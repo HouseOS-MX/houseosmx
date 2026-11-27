@@ -3,7 +3,10 @@ import {currentPhysicalBlocks} from '@/server/current-physical-blocks';
 import {projectHouseState,mergeAuthorizedHouseState} from '@/server/shared-state-policy';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 const f=vi.hoisted(()=>({docs:new Map<string,any>(),failed:false}));
-vi.mock('@/server/house-store',()=>({getSharedDocumentsRaw:async()=>{if(f.failed)throw Error('Storage unavailable');return f.docs;}}));
+vi.mock('@/server/house-store',()=>({
+ readSharedDocumentFields:async(scope:string,fields:string[])=>{expect(fields).toEqual(['guestCases']);if(f.failed)throw Error('Storage unavailable');return f.docs.get(scope);},
+ getSharedDocumentRaw:async(scope:string)=>f.docs.get(scope),
+}));
 const queue={ok:true,date:'2026-11-12',asOf:'2026-11-12T16:00:00Z',turnover:[],arrivalReadiness:[],counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0}} satisfies CloudbedsWorkQueue;
 const cleaner={id:'synthetic-cleaner',label:'Synthetic Cleaning',mode:'USER' as const,properties:['8335835769864192'],permissions:['HOUSEKEEPING_VIEW' as const]};
 beforeEach(()=>{f.failed=false;f.docs=new Map([['house',{state:{guestCases:[{id:'PRIVATE-CASE',reservationID:'PRIVATE-RESERVATION',guest:'PRIVATE-GUEST',detail:'PRIVATE-NOTE',status:'OPEN',blockedUnitIds:['123-3']}]}}]]);});

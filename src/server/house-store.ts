@@ -1,4 +1,5 @@
 import {operationalHouseState} from "@/domain/house-transport";
+import {operatingDateFor} from "@/domain/operating-day";
 import {measureActionPhase,measureAuthProviderPhase,recordAuthProviderAttempt} from "@/server/action-timing";
 import {createSharedSaveTrace,measureSharedSavePhase,type SharedSaveContext} from "@/server/shared-save-timing";
 import {createHash,randomBytes,randomUUID,scryptSync} from "node:crypto";
@@ -264,14 +265,14 @@ const inFlightDocumentReads=new Map<string,Promise<SharedDocument|null>>();
 async function getSharedDocumentRawUntimed(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));if(scope==="house")return projectSharedDocument(scope,await remoteRequest<SharedDocument|null>("rpc/houseos_get_operational_house"));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
 export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{const existing=inFlightDocumentReads.get(scope);if(existing)return existing;const request=getSharedDocumentRawUntimed(scope);inFlightDocumentReads.set(scope,request);try{return await request}finally{if(inFlightDocumentReads.get(scope)===request)inFlightDocumentReads.delete(scope)}}
 export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocumentMetadata|null>{
- if(!remoteConfig()){
-  const document=scope==="house"?await getSharedDocument(scope):sqlite.getSharedDocument(scope);
-  return document?{scope:document.scope,revision:document.revision,updatedAt:document.updatedAt,updatedBy:document.updatedBy}:null;
- }
- // House reads retain the operating-day reconciliation guard. Other scopes can
- // avoid loading and parsing the canonical state_json when only revision truth is needed.
  if(scope==="house"){
-  const document=await getSharedDocument(scope);
+  const current=await readCurrentHouseDayMetadata();
+  if(!current)return null;
+  const {revision,updatedAt,updatedBy}=current;
+  return{scope,revision,updatedAt,updatedBy};
+ }
+ if(!remoteConfig()){
+  const document=sqlite.getSharedDocument(scope);
   return document?{scope:document.scope,revision:document.revision,updatedAt:document.updatedAt,updatedBy:document.updatedBy}:null;
  }
  const rows=await remoteRequest<RemoteDocumentMetadataRow[]>(`houseos_shared_documents?select=scope,revision,updated_at,updated_by&scope=eq.${encodeURIComponent(scope)}&limit=1`),row=rows[0];
@@ -294,6 +295,16 @@ export async function readSharedDocumentFields(scope:string,fields:readonly stri
  const select=['scope','revision','updated_at','updated_by',...fields.map((field,index)=>`field${index}:state_json->${field.split('.').join('->')}`)].join(',');
  const row=(await remoteRequest<Array<Record<string,unknown>>>(`houseos_shared_documents?select=${encodeURIComponent(select)}&scope=eq.${encodeURIComponent(scope)}&limit=1`))[0];
  return row?{scope,revision:Number(row.revision),updatedAt:String(row.updated_at),updatedBy:String(row.updated_by),state:Object.fromEntries(fields.map((field,index)=>[field,row[`field${index}`]??null]))}:null;
+}
+/** Use a date-only read on the normal path. Rollover always gets a full, fresh document. */
+export async function readCurrentHouseDayMetadata(){
+ const projected=await readSharedDocumentFields("house",["operatingDate"]);
+ if(!projected)return null;
+ const current=(projected.state as {operatingDate?:unknown})?.operatingDate===operatingDateFor()
+  ?projected:await getSharedDocument("house");
+ if(!current)return null;
+ return{revision:current.revision,updatedAt:current.updatedAt,updatedBy:current.updatedBy,
+  operatingDate:(current.state as {operatingDate?:unknown})?.operatingDate};
 }
 export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}if(unique.includes("house")){const [house,rest]=await Promise.all([getSharedDocumentRaw("house"),getSharedDocumentsRaw(unique.filter(scope=>scope!=="house"))]);if(house)rest.set("house",house);return rest;}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
 /** House reads must not expose a previous operating day while rollover is pending. */
