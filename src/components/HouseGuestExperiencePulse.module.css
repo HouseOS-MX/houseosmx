@@ -45,3 +45,11 @@
 @container guest-experience (max-width:280px){.grid{grid-template-columns:1fr}.cell+.cell{border-left:0;border-top:1px solid rgba(255,255,255,.1)}}
 
 .pulse .cell .meta{font-size:12px;line-height:1.5;text-align:left;margin-top:0}
+
+.reputationLink{display:grid;gap:3px;color:inherit;text-decoration:none}
+.reputationLink:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.ratingLine,.reviewLine{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;min-width:0}
+.ratingLine .value,.reviewLine .value{min-height:0}
+.ratingLine .meta,.reviewLine .meta{margin:0;padding:0}
+.ratingLine .sourceState,.reviewLine .sourceState{font-size:12px}
+.reviewLine .reviewValue{font-size:14px}

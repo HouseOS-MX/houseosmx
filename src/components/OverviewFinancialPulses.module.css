@@ -20,3 +20,7 @@
 .heroRing{grid-column:1;grid-row:1 / span 2}.heroCopy{display:contents}.heroCopy>span,.heroCopy>b{grid-column:2}.heroCopy>b{margin:2px 0 0}
 .heroCopy>small{grid-column:1 / -1}.heroCopy>.heroDate{margin:2px 0;line-height:1.4}
 @media(max-width:520px){.heroPulse{grid-template-columns:54px minmax(0,1fr)}.heroRing{width:54px;height:54px;grid-row:1}.heroCopy>b{grid-column:1 / -1}}
+
+.heroSource{grid-column:1/-1;min-width:0;color:var(--color-on-dark-secondary);font:11px/1.4 var(--mono)}
+.heroSource summary{cursor:pointer;width:fit-content;max-width:100%;padding:2px 0}
+.heroSource small{display:block;font:inherit;overflow-wrap:anywhere}

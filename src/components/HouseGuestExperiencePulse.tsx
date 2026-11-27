@@ -73,21 +73,21 @@ export function HouseGuestExperiencePulse(){
   const countLabel=countAvailable?`${comparison.net>0?"+":""}${comparison.net}`:reputationPending?"…":noSnapshot||comparison?.state==="NO_BASELINE"?"UNKNOWN":"SOURCE UNAVAILABLE";
   const countMeta=countAvailable?`${shortRange(comparison.fromDate,comparison.toDate)}${reputation.state==="LAST_CONFIRMED"?" · LAST CONFIRMED · refresh unavailable":""}`:reputationPending?"Loading aggregate snapshots":comparison?.state==="NO_BASELINE"?"No earlier confirmed snapshot for comparison":"Two confirmed snapshots unavailable";
   return <div className={styles.pulse} data-guest-experience-pulse="true" aria-busy={reputationPending||undefined}>
-    <div className={styles.head}><span>Guest experience</span><small>reputation state · evidence · signals</small></div>
-    <div className={styles.grid}>
-      <Link className={styles.cell} href="/operations/reputation" data-guest-kpi="hostelworld">
+    <div className={styles.head}><span>Guest experience</span></div>
+    <Link className={styles.reputationLink} href="/operations/reputation">
+      <span className={styles.ratingLine} data-guest-kpi="hostelworld">
         <span className={styles.label}>Hostelworld</span>
         <b className={`${styles.value} ${!snapshot?styles.sourceState:""}`}>{snapshot?`${new Intl.NumberFormat("en-US",{minimumFractionDigits:1,maximumFractionDigits:2}).format(snapshot.rating)} / ${snapshot.scale}`:reputationPending?"…":noSnapshot?"NO SNAPSHOT":"SOURCE UNAVAILABLE"}</b>
         <span className={styles.support}>{snapshot?`${snapshot.reviewCount.toLocaleString()} reviews`:reputationPending?"Loading reputation state":noSnapshot?"Reputation unavailable":"Canonical reputation read unavailable"}</span>
-        <small className={styles.meta}>{snapshot?<>{reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}{snapshot.sourceStatus} · <time dateTime={snapshot.asOf} title={snapshot.asOf} aria-label={snapshot.asOf}>{shortDate(snapshot.asOf)}</time> →</>:noSnapshot?"NO SNAPSHOT":reputationPending?"Reading source":"SOURCE UNAVAILABLE"}</small>
-      </Link>
-      <Link className={styles.cell} href="/operations/reputation" aria-label={`Review change ${countLabel}${countAvailable?` net reviews, ${comparison.fromDate} to ${comparison.toDate}, ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED, refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:`. ${countMeta}`}`} data-guest-kpi="reviews">
+        <small className={styles.meta}>{snapshot?<>{reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}{snapshot.sourceStatus} · <time dateTime={snapshot.asOf} title={snapshot.asOf} aria-label={snapshot.asOf}>{shortDate(snapshot.asOf)}</time></>:noSnapshot?"NO SNAPSHOT":reputationPending?"Reading source":"SOURCE UNAVAILABLE"}</small>
+      </span>
+      <span role="group" className={styles.reviewLine} aria-label={`Review change ${countLabel}${countAvailable?` net reviews, ${comparison.fromDate} to ${comparison.toDate}, ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED, refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:`. ${countMeta}`}`} data-guest-kpi="reviews">
         <span className={styles.label}>Review change</span>
         <b className={`${styles.value} ${styles.reviewValue} ${countAvailable?"":styles.sourceState}`}>{countLabel}</b>
         <span className={styles.support}>Net reviews</span>
-        <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta} →</small>
-      </Link>
-    </div>
+        <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta}</small>
+      </span>
+    </Link>
     <SourceFeedback source={reputation} label="Guest experience"/>
   </div>;
 }
