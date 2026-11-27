@@ -40,7 +40,7 @@ export default function EventBuilder(){
  const standalone=query.get("create")==="activity-standard";
  const sourceEventId=standalone?query.get("sourceEvent")||"":"";
  const [authoredStandardId,setAuthoredStandardId]=useState(query.get("standard")||"");
- const {profile,user}=useAccessSession();
+ const {profile,user,verification}=useAccessSession();
  const canAuthorStandard=Boolean(profile&&hasPermission(profile,"TOOLS")&&hasPermission(profile,"TOOLS_EVENT_BUILDER")&&hasPermission(profile,"STANDARD_EDIT"));
  const canPublishStandard=Boolean(canAuthorStandard&&profile&&hasPermission(profile,"STANDARD_PUBLISH"));
  const {state,sync,saveEventPlan,saveEventPlanConfirmed,setEventPlanStatus,deleteEventBrief,archiveEventBrief,generateMarketingForEvent,saveStandardConfirmed,cloneStandardVersion,applyActivityStandardToEvent,readToolsConfirmed}=useToolsRuntime();
@@ -86,7 +86,7 @@ export default function EventBuilder(){
  const definition=effectiveStandard?.activityDefinition;
  const sourceSeed=useMemo(()=>{if(!sourceEventId)return null;try{return{definition:planningDefinitionFromBrief(state,sourceEventId),error:''}}catch(error){return{definition:null,error:error instanceof Error?error.message:'Source brief is unavailable.'}}},[sourceEventId,state.calendarEvents,state.eventPlans]);
  const [loadedSourceId,setLoadedSourceId]=useState('');
- useTeamExperienceScreen('BRIEF',interactive&&sync.status==='SYNCED'&&Boolean(event||standalone&&(!sourceEventId||sourceSeed?.definition&&loadedSourceId===sourceEventId)),Boolean(sourceSeed?.error));
+ useTeamExperienceScreen('BRIEF',interactive&&verification==='AUTHENTICATED'&&Boolean(profile&&user)&&sync?.status==='SYNCED'&&Boolean(event||standalone&&(!sourceEventId||sourceSeed?.definition&&loadedSourceId===sourceEventId)),Boolean(sourceSeed?.error));
  visibleTiming.current={notice:saveNotice,error:saveError,pending:Boolean(pendingSave)};
  const reportTiming=(outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED'|'UNAVAILABLE')=>timing.visible(timingToken.current,outcome,()=>outcome==='CONFIRMED'?Boolean(visibleTiming.current.notice&&!visibleTiming.current.error&&!visibleTiming.current.pending):Boolean(visibleTiming.current.error||visibleTiming.current.pending||visibleTiming.current.notice));
  const [sourceBaseline,setSourceBaseline]=useState<{event:CalendarEvent;plan:EventPlan}|undefined>();
