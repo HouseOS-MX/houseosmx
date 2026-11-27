@@ -59,9 +59,13 @@ export function useScopedTools(identity:string,empty:ToolsState){
      }
     }
     const body=await read('/api/shared/tools');
-    if(current()&&body.revision>=revision.current){
+    if(current()){
      if(readerScope.current&&!body.readScope)throw new Error('Scoped work access could not be confirmed. Reload before editing.');
-     accept(body);
+     if(readerScope.current&&body.readScope!==readerScope.current){
+      denied=true;readerBlocked.current=true;
+      throw new Error('Access changed. Reload under the current authenticated profile.');
+     }
+     if(body.revision>=revision.current)accept(body);
     }
     gate.succeeded();
    }catch(error){

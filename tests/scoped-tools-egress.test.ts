@@ -86,3 +86,16 @@ it('the same original projection proof recovers from a missing-proof outage with
  await tick(10000);expect(current.sync.status).toBe('SYNCED');expect(current.sync.updatedAt).toBe(stamp);
  expect(request.mock.calls.filter(([url])=>!url.includes('metadata=1'))).toHaveLength(1);
 });
+it('a changed scope on an older body still clears and latches the retained projection',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(Response.json(doc(5))).mockResolvedValueOnce(Response.json({...doc(6),state:undefined})).mockResolvedValueOnce(Response.json({...doc(4),readScope:'changed-scope'}));vi.stubGlobal('fetch',request);
+ await mount();await tick(10000);expect(current.state).toEqual(empty);expect(current.sync.status).toBe('RESTRICTED');
+ await tick(30000);expect(request).toHaveBeenCalledTimes(3);
+});
+it('a matching older body is ignored without downgrading the confirmed revision',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(Response.json(doc(5))).mockResolvedValueOnce(Response.json({...doc(6),state:undefined})).mockResolvedValueOnce(Response.json(doc(4)));vi.stubGlobal('fetch',request);
+ await mount();await tick(10000);expect(current.sync.status).toBe('SYNCED');expect(current.sync.revision).toBe(5);expect(current.state.scheduleAssignments).toHaveLength(1);expect(request).toHaveBeenCalledTimes(3);
+});
+it('an older body missing established proof remains unconfirmed instead of passing the revision guard silently',async()=>{
+ const {readScope:_,...missing}=doc(4);const request=vi.fn().mockResolvedValueOnce(Response.json(doc(5))).mockResolvedValueOnce(Response.json({...doc(6),state:undefined})).mockResolvedValueOnce(Response.json(missing));vi.stubGlobal('fetch',request);
+ await mount();await tick(10000);expect(current.sync.status).toBe('OFFLINE');expect(current.sync.revision).toBe(5);expect(request).toHaveBeenCalledTimes(3);
+});
