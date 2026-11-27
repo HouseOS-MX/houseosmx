@@ -16,7 +16,7 @@ const text=(node:any):string=>typeof node==='string'?node:(node?.children??[]).m
 const mount=async(props:Partial<React.ComponentProps<typeof DeferredWorldGuestMap>>={})=>{
  await act(async()=>{
   root=create(<DeferredWorldGuestMap summary={summary} confirmedAt="2026-11-27T13:00:00Z" {...props}/>,{
-   createNodeMock:element=>React.isValidElement<{'data-deferred-map'?:string}>(element)&&element.props['data-deferred-map']?{}:null,
+   createNodeMock:element=>element.props&&typeof element.props==='object'&&'data-deferred-map' in element.props?{}:null,
   });
  });
  return root!;
