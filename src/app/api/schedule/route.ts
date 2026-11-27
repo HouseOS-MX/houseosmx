@@ -1,5 +1,6 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {providerUnavailableResponse} from '@/server/provider-errors';
+import {readScheduleAssignment} from '@/server/schedule-assignment-readback';
 import {saveSchedule} from '@/server/schedule-save';
 import {authorizeDataAccess} from '@/server/data-access';
 import {readSharedDocumentFields} from '@/server/house-store';
@@ -12,6 +13,7 @@ export const runtime='nodejs';
 /** Minimal dated Calendar context for the Schedule module; no Event plans, leads or results. */
 export async function GET(request:Request){try{
  const access=await authorizeDataAccess(scheduleReadPermissions);if('response' in access)return access.response;
+ const query=new URL(request.url).searchParams;if(query.has('assignment')){if([...query.keys()].some(key=>!['assignment','templateWeek'].includes(key))||query.getAll('assignment').length!==1||query.getAll('templateWeek').length>1)return Response.json({error:'Choose one assignment.'},{status:400});return readScheduleAssignment(query.get('assignment')??'',access,query.has('templateWeek')?query.get('templateWeek')??'':undefined);}
  const week=new URL(request.url).searchParams.get('week')??'';if(weekStartForDate(week)!==week||!scheduleWeekDates(week).length)return Response.json({error:'Choose a valid Schedule week.'},{status:400});
  // Capability failure disables the exception; canonical Schedule/auth failures still fail.
  const [doc,developmentAmendments]=await Promise.all([readSharedDocumentFields('tools',['people','calendarEvents']),developmentScheduleAmendments().catch(()=>false)]);if(!doc?.state)return Response.json({error:'Canonical Schedule context is unavailable.'},{status:503});const state=doc.state as ToolsState,scope=toolsActorScope(state,access.profile,access.user);

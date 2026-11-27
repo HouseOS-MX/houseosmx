@@ -1,3 +1,5 @@
+import {oneShiftChange,scheduleAccessHash} from '@/domain/schedule-assignment-readback';
+import {assignmentReadbackEnvelope} from './schedule-one-assignment-confirmation';
 import type {ToolsState} from '@/domain/tools';
 import {applyScheduleChanges,scheduleChanges,type ScheduleChange} from '@/domain/schedule-write';
 import {cleanScheduleWeek} from '@/domain/schedule-week-reset';
@@ -7,7 +9,7 @@ export type ScheduleSavePhase='IDLE'|'SAVING'|'CHECKING'|'CONFIRMED'|'UNCONFIRME
 export type ScheduleSaveFeedback={phase:ScheduleSavePhase;message:string;recovered?:boolean};
 export class ScheduleSaveError extends Error{constructor(message:string,readonly uncertain:boolean){super(message);this.name='ScheduleSaveError'}}
 type Envelope={scope:string;revision:number;state:ToolsState;updatedAt:string|null;updatedBy:string|null};
-type Options={body:Record<string,unknown>;before:ToolsState;revision:number;latestRevision?:()=>number;isCurrent:()=>boolean;accept:(envelope:Envelope)=>void;feedback:(value:ScheduleSaveFeedback)=>void;request?:typeof fetch};
+type Options={body:Record<string,unknown>;before:ToolsState;revision:number;accessIdentity?:string|null;latestRevision?:()=>number;isCurrent:()=>boolean;accept:(envelope:Envelope)=>void;feedback:(value:ScheduleSaveFeedback)=>void;request?:typeof fetch};
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 // Only server-owned attribution may differ; business values/IDs are still exact.
 function withoutAttribution(value:unknown):unknown{if(Array.isArray(value))return value.map(withoutAttribution);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='humanAttribution').map(([key,v])=>[key,withoutAttribution(v)]));return value;}
@@ -41,9 +43,19 @@ export function createScheduleSaveRecovery(){
   const {options}=attempt;if(!options.isCurrent()){pending=null;throw new ScheduleSaveError('Access changed. Reopen Schedule under the current account.',true)}
   emit({phase:'CHECKING',recovered,message:'Checking the saved schedule… No second write is being sent.'});
   try{
-   const response=await (options.request||fetch)('/api/shared/tools',{cache:'no-store',signal:AbortSignal.timeout(15000)}),envelope=await response.json().catch(()=>null);
+   let envelope:Envelope|null=null;
+   const candidate=oneShiftChange(options.body),c=candidate?.assignment,proof=object(attempt.receipt?.shiftMutation);
+   const eligible=c&&options.accessIdentity&&options.latestRevision&&attempt.receipt?.revision===options.revision+1&&proof.version===1&&proof.id===c.id&&proof.fromRevision===options.revision&&proof.revision===attempt.receipt.revision&&proof.completeOneShift===true&&options.latestRevision()===options.revision;
+   let accessHash:string|null=null;if(eligible)try{accessHash=await scheduleAccessHash(options.accessIdentity!)}catch{/* Full canonical read when digest support is unavailable. */}
+   if(eligible&&accessHash){
+    const response=await (options.request||fetch)('/api/schedule?assignment='+encodeURIComponent(c.id)+(candidate?.hours?'&templateWeek='+encodeURIComponent(candidate.hours.weekId):''),{cache:'no-store',signal:AbortSignal.timeout(15000)}),projection=await response.json().catch(()=>null);
+    if(!options.isCurrent()){pending=null;throw new ScheduleSaveError('Access changed. Reopen Schedule under the current account.',true)}
+    if(!response.ok)throw Error('Current assignment confirmation is unavailable.');
+    envelope=assignmentReadbackEnvelope(projection,{body:options.body,before:options.before,baseRevision:options.revision,latestRevision:options.latestRevision!(),receipt:attempt.receipt!,accessHash});
+   }
+   if(!envelope){const response=await (options.request||fetch)('/api/shared/tools',{cache:'no-store',signal:AbortSignal.timeout(15000)});envelope=await response.json().catch(()=>null);if(!response.ok)throw Error('Canonical confirmation is unavailable.');}
    if(!options.isCurrent()){pending=null;throw new ScheduleSaveError('Access changed. Reopen Schedule under the current account.',true)}
-   if(!response.ok||envelope?.scope!=='tools'||!envelope.state||!Number.isSafeInteger(envelope.revision)||envelope.revision<Math.max(attempt.minimum,options.latestRevision?.()??0)||!attempt.matches(envelope.state,attempt.receipt))throw Error('Matching saved state is not yet confirmed.');
+   if(envelope?.scope!=='tools'||!envelope.state||!Number.isSafeInteger(envelope.revision)||envelope.revision<Math.max(attempt.minimum,options.latestRevision?.()??0)||!attempt.matches(envelope.state,attempt.receipt))throw Error('Matching saved state is not yet confirmed.');
    options.accept(envelope);
    const warning=typeof attempt.receipt?.auditWarning==='string'?attempt.receipt.auditWarning:recovered&&!attempt.receipt?'The matching schedule is saved; the original response and audit receipt were not recovered.':'';
    emit({phase:'CONFIRMED',recovered,message:(recovered?'Saved after checking.':'Saved · confirmed.')+(warning?' '+warning:'')});pending=null;return;

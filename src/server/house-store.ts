@@ -345,10 +345,11 @@ export async function saveEventExecutionAction(before:SharedDocument,planId:stri
  if(!result.document||result.document.scope!=='tools'||result.document.revision!==before.revision+1)throw Error('Canonical checklist save receipt is unconfirmed.');
  return{ok:true as const,document:result.document};
 }
-export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown,indexToolsRows=false){
+export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown,indexToolsRows=false,physicalTools=false){
  let housekeepingBefore:unknown;
  if(humanWriteScope(scope)){
-  const current=await getSharedDocumentRaw(scope);
+  if(physicalTools&&scope!=='tools')throw Error('Physical Tools preservation is scope-limited.');
+  const current=physicalTools?await calendarOwnerDocument():await getSharedDocumentRaw(scope);
   if(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))housekeepingBefore=current?.state;
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
   if(scope==='house')(await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current?.state,state);

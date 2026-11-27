@@ -11,13 +11,14 @@ export function useScopedTools(identity:string,empty:ToolsState){
  const saved=useRef(empty),revision=useRef(0),busy=useRef(false),active=useRef(true);
  const accept=useCallback((envelope:{scope:string;state:ToolsState|null;revision:number;updatedAt:string|null;updatedBy:string|null;auditWarning?:string})=>{
   if(!envelope.state)throw new Error('Canonical Tools source is unavailable.');
+  if(envelope.scope!=='tools'||!Number.isSafeInteger(envelope.revision)||envelope.revision<revision.current)throw new Error('Canonical Tools response is invalid or older than the confirmed state.');
   const next={...empty,...envelope.state};saved.current=next;revision.current=envelope.revision;
   if(active.current){setState(next);setSync({status:'SYNCED',revision:envelope.revision,updatedAt:envelope.updatedAt||undefined,updatedBy:envelope.updatedBy||undefined,...(envelope.auditWarning?{message:'Saved, but audit recording needs review. Do not repeat the save.'}:{})});}
   return next;
  },[empty]);
  useEffect(()=>{
   active.current=true;let cancelled=false;const controller=new AbortController();
-  const refresh=async()=>{if(busy.current||cancelled)return;try{const response=await fetch('/api/shared/tools',{cache:'no-store',signal:controller.signal});const body=await response.json();if(!response.ok)throw new Error(body.error||'Scoped work source unavailable.');if(!cancelled)accept(body);}catch(error){if(!cancelled)setSync({status:'OFFLINE',revision:revision.current,message:error instanceof Error?error.message:'Scoped work source unavailable.'});}};
+  const refresh=async()=>{if(busy.current||cancelled)return;try{const response=await fetch('/api/shared/tools',{cache:'no-store',signal:controller.signal});const body=await response.json();if(!response.ok)throw new Error(body.error||'Scoped work source unavailable.');if(!cancelled&&!(Number.isSafeInteger(body.revision)&&body.revision<revision.current))accept(body);}catch(error){if(!cancelled)setSync({status:'OFFLINE',revision:revision.current,message:error instanceof Error?error.message:'Scoped work source unavailable.'});}};
   saved.current=empty;revision.current=0;setState(empty);setSync({status:'LOADING',revision:0});void refresh();
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},10000);
   return()=>{cancelled=true;active.current=false;controller.abort();clearInterval(timer);};

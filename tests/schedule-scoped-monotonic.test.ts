@@ -1,0 +1,12 @@
+import {afterEach,it,expect,vi} from 'vitest';
+import {createElement} from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {useScopedTools} from '@/lib/use-scoped-tools';
+import type {ToolsState} from '@/domain/tools';
+const empty={scheduleAssignments:[],people:[],eventPlans:[]} as unknown as ToolsState;
+let current:ReturnType<typeof useScopedTools>,renderer:ReactTestRenderer;
+function Probe({identity='scope'}:{identity?:string}){current=useScopedTools(identity,empty);return null}
+const envelope=(revision:number,note:string)=>({scope:'tools',state:{...empty,eventPlans:[{id:'synthetic',notes:note}]},revision,updatedAt:'2026-11-27T18:00:00Z',updatedBy:'Synthetic'});
+afterEach(async()=>{if(renderer)await act(async()=>renderer.unmount());vi.useRealTimers();vi.unstubAllGlobals()});
+it('a held older scoped poll cannot replace a complete confirmed shift snapshot or downgrade sync',async()=>{vi.useFakeTimers();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('document',{visibilityState:'visible'});let release!:(v:Response)=>void;const request=vi.fn().mockResolvedValueOnce(Response.json(envelope(7,'base'))).mockImplementationOnce(()=>new Promise<Response>(r=>release=r));vi.stubGlobal('fetch',request);await act(async()=>{renderer=create(createElement(Probe))});await act(async()=>{await vi.advanceTimersByTimeAsync(10000)});await act(async()=>{current.acceptCanonical(envelope(8,'confirmed') as never)});await act(async()=>release(Response.json(envelope(7,'held old'))));expect(current.sync).toMatchObject({status:'SYNCED',revision:8});expect(current.state.eventPlans[0].notes).toBe('confirmed');expect(()=>current.acceptCanonical(envelope(7,'stale') as never)).toThrow('older');expect(request.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(0)});
+it('a prior account poll cannot enter a new account runtime',async()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('document',{visibilityState:'visible'});let release!:(v:Response)=>void;vi.stubGlobal('fetch',vi.fn().mockImplementationOnce(()=>new Promise<Response>(r=>release=r)).mockResolvedValue(Response.json(envelope(2,'new account'))));await act(async()=>{renderer=create(createElement(Probe,{identity:'old'}))});await act(async()=>renderer.update(createElement(Probe,{identity:'new'})));await act(async()=>release(Response.json(envelope(99,'old account'))));expect(current.sync.revision).toBe(2);expect(current.state.eventPlans[0].notes).toBe('new account')});
