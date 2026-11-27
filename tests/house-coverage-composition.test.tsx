@@ -43,7 +43,7 @@ describe('three-row canonical coverage composition',()=>{
  it('keeps the standing Night guard in one existing Night tile with no shift claim, preserving later published Night staffing separately',()=>{
   const data:StaffCoverage={scope:'PROPERTY',...coverageSchedule(state(),date)},before=structuredClone(data),html=view(data),oversight=html.slice(0,html.indexOf('data-coverage-group="house"'));
   expect(oversight).not.toContain('Fixture guard');expect(html.match(/data-standing-responsibility="night"/g)).toHaveLength(1);expect(html).toContain('Schedule not set');expect(html).not.toContain('Published Night coverage');expect(data).toEqual(before);
-  data.shifts.push({id:'real-night-shift',personId:'night-person',person:'Published Night person',function:'Night',position:'Night coverage',date,start:'23:00',end:'07:00',endDate:'2026-11-11',active:false});const staffed=view(data);expect(staffed).toContain('Published Night coverage');expect(staffed).toContain('Published Night person');expect(staffed).toContain('23:00–07:00');expect(staffed).toContain('Fixture guard');expect(staffed).not.toContain('Schedule not set');expect(data.shifts.filter(r=>r.person==='Fixture guard')).toHaveLength(0);
+  data.shifts.push({id:'real-night-shift',personId:'night-person',person:'Published Night person',function:'Night',position:'Night coverage',date,start:'23:00',end:'07:00',endDate:'2026-11-11',active:false});const staffed=view(data);expect(staffed).toContain('Published Night coverage');expect(staffed).toContain('Published Night person');expect(staffed).toContain('23:00–07:00');expect(staffed).toContain('Fixture guard');expect(staffed.split('data-coverage-department="Night"')[1].split('data-coverage-department=')[0]).not.toContain('Schedule not set');expect(data.shifts.filter(r=>r.person==='Fixture guard')).toHaveLength(0);
  });
  it('shows the full daily roster including ended, current and every upcoming shift',()=>{
   vi.setSystemTime(new Date('2026-11-10T14:00:00Z'));
@@ -108,14 +108,14 @@ describe('House Maintenance coverage beside Night',()=>{
   const cleaning=html.split('data-coverage-group="cleaning"')[1];expect(cleaning).not.toContain('Samuel fixture');expect(html).toContain('Fixture guard');expect(input).toEqual(before);
  });
  it('shows the regular Maintenance contact separately from dated shifts',()=>{
-  const house=view(),staff=view(undefined,'staff');expect(house).toContain('data-coverage-department="Maintenance"');const card=house.split('data-coverage-department="Maintenance"')[1].split('data-coverage-group="cleaning"')[0];expect(card).toContain('Samuel');expect(card).toContain('Regular Maintenance contact');expect(card).not.toContain('data-coverage-shift');
-  expect(house.split('data-coverage-department="Maintenance"')[1]).toContain('No published assignment');expect(staff).not.toContain('data-coverage-department="Maintenance"');expect(staff).not.toContain(styles.maintenanceLayout);
+  const house=view(),staff=view(undefined,'staff');expect(house).toContain('data-coverage-department="Maintenance"');const card=house.split('data-coverage-department="Maintenance"')[1].split('data-coverage-group="cleaning"')[0];expect(card).toContain('Samuel');expect(card).toContain('data-photo-surface="PEOPLE"');expect(card).toContain('Schedule not set');expect(card).not.toContain('Regular Maintenance contact');expect(card).not.toContain('No published assignment');expect(card).not.toContain('data-coverage-shift');
+  expect(staff).not.toContain('data-coverage-department="Maintenance"');expect(staff).not.toContain(styles.maintenanceLayout);
  });
  it('shows Samuel once for his own shift and keeps a substitute’s hours attached to the substitute',()=>{
   const shift={id:'maintenance-shift',personId:'PERSON-412a02fb-4de4-47f2-a9e5-99c1a4a2320b',person:'Samuel',date,function:'Maintenance',position:'Maintenance',start:'09:00',end:'18:00',active:false};
   const own=view({scope:'PROPERTY',shifts:[shift]});expect(own.match(/Samuel/g)).toHaveLength(1);expect(own).toContain('09:00–18:00');
   const cover=view({scope:'PROPERTY',shifts:[{...shift,personId:'cover',person:'Maintenance cover'}]});
-  expect(cover).toContain('Regular Maintenance contact');expect(cover).toContain('Maintenance cover');expect(cover.match(/09:00–18:00/g)).toHaveLength(1);
+  expect(cover).toContain('Schedule not set');expect(cover).toContain('Maintenance cover');expect(cover.match(/09:00–18:00/g)).toHaveLength(1);
  });
  it('uses empty space for staffed positions and lists unfilled positions together',()=>{
   const data:StaffCoverage={scope:'PROPERTY',cleaningPositions:positions,shifts:[{id:'last-shift',personId:'fixture-jocelyn',person:'Jocelyn',date,function:'Cleaning',position:'Housekeeping 5',templateSlotId:'hk-5',start:'11:00',end:'19:00',active:false}]};
