@@ -1,5 +1,5 @@
 import {scheduleFixture,completeSchedule} from './schedule-fixture.mjs';
-import {measureBrowserStep} from './measure-browser-step.mjs';
+import {checkUsableScreenBytes,measureBrowserStep} from './measure-browser-step.mjs';
 import {test,expect} from "@playwright/test";
 
 const owner={userCode:"01",pin:"2468"};
@@ -10,6 +10,7 @@ test('current responsibility roster persists edits, publishes only the selected 
  await page.setViewportSize({width:1440,height:1000});await login(page);
  const fixture=scheduleFixture('E2E-ROSTER'),{week,missing}=fixture;
  await page.goto('/tools/schedule');await expect(page.getByRole('heading',{name:'House schedule',exact:true})).toBeVisible();
+ await checkUsableScreenBytes(page,'Schedule');
  await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();
  await page.getByRole('button',{name:'Share with team',exact:true}).click();
  await expect(page.getByLabel('Publish validation')).not.toContainText('Required coverage and assignment integrity pass.');

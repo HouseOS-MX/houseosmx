@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {measureBrowserStep} from './measure-browser-step.mjs';
+import {checkUsableScreenBytes,measureBrowserStep} from './measure-browser-step.mjs';
 
 test('Event Command keeps structured debrief on its occurrence and preserves Standard governance',async({page,browser})=>{
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Debrief Owner',pin:'2468'}});
@@ -37,6 +37,7 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
   await page.goto(`/operations/events/${currentId}`,{waitUntil:'domcontentloaded'});
   await expect.poll(()=>contextStarted).toBe(true);
   await results.getByLabel('What worked?').fill('Hosts introduced every guest');
+  await checkUsableScreenBytes(page,'Brief');
   const contextArrived=page.waitForResponse(response=>isContext(new URL(response.url())));
   releaseContext.resolve();
   expect((await contextArrived).ok()).toBe(true);
