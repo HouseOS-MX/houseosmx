@@ -5,7 +5,7 @@ type Row=Record<string,unknown>;
 const object=(value:unknown):Row|undefined=>value&&typeof value==='object'&&!Array.isArray(value)?value as Row:undefined;
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const identityKey=(value:unknown)=>{const row=object(value);return row?String(row.id??row.operationId??row.requirementId??row.submissionId??(row.republishedAt?`${row.revision}:${row.republishedAt}`:Array.isArray(row.thresholds)?`bar-version:${row.version}`:row.recordedBy&&row.recordedAt?`follow-up:${row.recordedAt}`:'')):'';};
-// Opt-in for the bounded Event checklist writer. Keep the first matching row,
+// Opt-in for Event checklist and Schedule saves. Keep the first matching row,
 // exactly like Array.find, including duplicate/legacy identities.
 function previousByIdentity(previous:unknown[],indexed:boolean){
  if(!indexed)return(key:string)=>previous.find(row=>identityKey(row)===key);
