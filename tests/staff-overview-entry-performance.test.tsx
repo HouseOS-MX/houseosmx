@@ -36,7 +36,7 @@ describe('Staff Overview entry has no standard-workspace dependency',()=>{
 });
 
 it('keeps the actual root entry graph separated from the standard workspace payload',async()=>{
- const result=await build({entryPoints:['src/app/layout.tsx','src/app/tools/layout.tsx','src/app/operations/events/layout.tsx','src/app/operations/housekeeping/layout.tsx'].map(resolvePath=>resolve(resolvePath)),bundle:true,splitting:true,format:'esm',platform:'browser',outdir:resolve('.isolated-entry-budget'),write:false,metafile:true,minify:true,logLevel:'silent',alias:{'@':resolve('src')},external:['react','react-dom','react-dom/client','next/*'],loader:{'.css':'empty'}});
+ const result=await build({entryPoints:["src/app/layout.tsx","src/app/tools/schedule/page.tsx","src/app/tools/events/page.tsx","src/app/tools/people/page.tsx","src/app/tools/maintenance/page.tsx","src/app/operations/events/page.tsx","src/app/operations/events/[id]/page.tsx","src/app/operations/housekeeping/page.tsx"].map(resolvePath=>resolve(resolvePath)),bundle:true,splitting:true,format:'esm',platform:'browser',outdir:resolve('.isolated-entry-budget'),write:false,metafile:true,minify:true,logLevel:'silent',alias:{'@':resolve('src')},external:['react','react-dom','react-dom/client','next/*'],loader:{'.css':'empty'}});
  const outputs=result.metafile!.outputs,entry=Object.entries(outputs).find(([,value])=>value.entryPoint?.endsWith('app/layout.tsx'))!;
  expect(entry).toBeDefined();const initial=new Set<string>(),walk=(name:string)=>{if(initial.has(name))return;initial.add(name);for(const dependency of outputs[name]?.imports??[])if(!dependency.external&&dependency.kind!=='dynamic-import')walk(dependency.path)};walk(entry[0]);
  const initialInputs=[...initial].flatMap(name=>Object.keys(outputs[name]?.inputs??{}));
@@ -49,7 +49,7 @@ it('keeps the actual root entry graph separated from the standard workspace payl
  const withinBudget=(inputs:string[])=>{if(inputs.some(name=>name.endsWith('/StandardHouseRuntime.tsx')))throw Error('Staff entry includes the unused standard workspace payload')};
  expect(()=>withinBudget(initialInputs)).not.toThrow();
  expect(Object.values(outputs).some(value=>Object.keys(value.inputs).some(name=>name.endsWith('/StandardHouseRuntime.tsx')))).toBe(true);
- for(const route of ['tools/layout.tsx','operations/events/layout.tsx','operations/housekeeping/layout.tsx']){
+ for(const route of ["tools/schedule/page.tsx","tools/events/page.tsx","tools/people/page.tsx","tools/maintenance/page.tsx","operations/events/page.tsx","operations/events/[id]/page.tsx","operations/housekeeping/page.tsx"]){
   const routeEntry=Object.entries(outputs).find(([,value])=>value.entryPoint?.endsWith(route))!;expect(routeEntry).toBeDefined();
   const ready=new Set<string>(),include=(name:string)=>{if(ready.has(name))return;ready.add(name);for(const dependency of outputs[name]?.imports??[])if(!dependency.external&&dependency.kind!=='dynamic-import')include(dependency.path)};include(routeEntry[0]);
   expect([...ready].flatMap(name=>Object.keys(outputs[name]?.inputs??{})).some(name=>name.endsWith('/StandardHouseRuntime.tsx'))).toBe(true);

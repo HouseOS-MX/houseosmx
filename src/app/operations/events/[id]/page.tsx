@@ -1,4 +1,5 @@
 "use client";
+import '@/components/standard-house-runtime-entry';
 
 import {EventBriefContext} from '@/components/EventBriefContext';
 import {EventCommandBrief} from '@/components/EventCommandBrief';

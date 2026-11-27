@@ -1,4 +1,5 @@
 "use client";
+import '@/components/standard-house-runtime-entry';
 import Link from "next/link";
 import {useEffect,useState,type FormEvent} from "react";
 import {useAccessSession} from '@/components/AccessGate';
