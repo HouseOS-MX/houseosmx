@@ -10,6 +10,7 @@ import {saveEventResults} from '@/server/event-results-save';
 import {providerUnavailableResponse} from '@/server/provider-errors';
 import type {CalendarEvent,RosterPerson,ToolsState} from '@/domain/tools';
 import {readEventSaveReceipt} from '@/server/event-save-receipt';
+import {eventSaveRequestId} from '@/domain/event-save-intent';
 export const runtime="nodejs";export const dynamic="force-dynamic";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
@@ -39,8 +40,9 @@ async function saveConfirmation(user:StoredUser,profile:AccessProfile,id:string,
  const requestId=query.get('saveRequestId'),intentHash=query.get('saveIntent');
  let receipt;
  if(requestId!==null||intentHash!==null){
-  if(!requestId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)||!intentHash||!/^[0-9a-f]{64}$/i.test(intentHash))return Response.json({error:'Invalid confirmation reference.'},{status:400});
-  receipt=await readEventSaveReceipt({user,propertyId:PROPERTY_ID,eventId:id,plan,revision:document.revision,requestId,intentHash});
+  if(!eventSaveRequestId(requestId)||!intentHash||!/^[0-9a-f]{64}$/.test(intentHash))return Response.json({error:'Invalid confirmation reference.'},{status:400});
+  try{receipt=await readEventSaveReceipt({user,propertyId:PROPERTY_ID,eventId:id,plan,revision:document.revision,requestId,intentHash});}
+  catch{return unavailable();}
  }
  return Response.json({ok:true,revision:document.revision,event:{id:event.id,date:event.date,status:event.status,briefArchive:Boolean(event.briefArchive)},plan,receipt},{headers:{'cache-control':'no-store'}});
 }
