@@ -1,10 +1,16 @@
 import {test,expect} from "@playwright/test";
+import {scheduleFixture,completeSchedule} from './schedule-fixture.mjs';
+import {DatabaseSync} from "node:sqlite";
 
 const owner={displayName:"E2E Owner",pin:"2468"};
 
 async function bootstrapOwner(page){
   const response=await page.request.post("/api/auth/bootstrap",{data:owner});
   expect(response.ok(),"fresh E2E owner bootstrap").toBeTruthy();
+  // The real server write must be visible in the setup/worker database too.
+  expect(process.env.HOUSEOS_DB_PATH).toBe(process.env.HOUSEOS_E2E_SEEDED_DB);
+  const db=new DatabaseSync(process.env.HOUSEOS_DB_PATH,{readOnly:true});
+  try{expect(db.prepare("SELECT id FROM users WHERE user_code='01'").get()?.id).toBe((await response.json()).user.id);}finally{db.close();}
   // The production build correctly marks the session cookie Secure. The CI
   // browser runs on localhost HTTP, so mirror the exact token into the local
   // browser context without weakening production cookie settings.
@@ -222,7 +228,15 @@ test.describe.serial("House OS canonical operating loop",()=>{
     // Daily Brief publication is a separate 07:05+ readiness gate and may correctly
     // return 503 in CI when its own source data is not ready, after rollover succeeded.
     houseEnvelope=await getShared(page,"house");
-    await putShared(page,"house",houseEnvelope,{...houseEnvelope.state,operatingDate:"2000-01-01"});
+    // Backdating through the operator API is correctly forbidden. Prepare only
+    // this disposable database's old-day fixture, then exercise the real API.
+    await page.goto('about:blank'); // Stop background House readers rolling it over first.
+    expect(process.env.HOUSEOS_DB_PATH).toBe(process.env.HOUSEOS_E2E_SEEDED_DB);
+    const rolloverFixture=new DatabaseSync(process.env.HOUSEOS_DB_PATH);
+    try{
+      rolloverFixture.prepare("UPDATE shared_documents SET state_json=json_set(state_json,'$.operatingDate',?),revision=revision+1 WHERE scope='house'").run('2000-01-01');
+      expect(JSON.parse(rolloverFixture.prepare("SELECT state_json FROM shared_documents WHERE scope='house'").get().state_json).operatingDate).toBe('2000-01-01');
+    }finally{rolloverFixture.close();}
     const rolloverResponse=await page.request.post("/api/system/operating-day");
     expect([200,503]).toContain(rolloverResponse.status());
     const rollover=await rolloverResponse.json();
@@ -234,32 +248,21 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect(afterRollover.requirement.status).toBe("VERIFIED");
     expect(afterRollover.events.length).toBeGreaterThanOrEqual(historyBeforeRollover);
 
-    // Weekly roster publication is scoped to the selected week.
-    await page.goto("/tools/schedule");
-    await expect(page.getByRole("heading",{name:"Weekly roster"})).toBeVisible();
-    const today=new Date(),mondayDate=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate(),12));
-    mondayDate.setUTCDate(mondayDate.getUTCDate()-(mondayDate.getUTCDay()===0?6:mondayDate.getUTCDay()-1));
-    const weekStart=mondayDate.toISOString().slice(0,10);
-    await page.getByRole("button",{name:"Add assignment"}).click();
-    await page.getByLabel("Person").selectOption({label:"Jair"});
-    await page.getByRole("button",{name:"Save assignment"}).click();
-    await expect.poll(async()=>{
-      const tools=(await getShared(page,"tools")).state;
-      return tools.scheduleAssignments.some(row=>row.person==="Jair"&&row.date>=weekStart);
-    }).toBe(true);
-    await page.getByRole("button",{name:"Publish this week"}).click();
-    await expect(page.locator(".schedule-week-nav .tool-status")).toHaveText("PUBLISHED");
-    await expect.poll(async()=>{
-      const tools=(await getShared(page,"tools")).state;
-      return tools.schedulePublications?.[weekStart]?.status;
-    }).toBe("PUBLISHED");
-    await page.getByRole("button",{name:"Next →"}).click();
-    await expect(page.locator(".schedule-week-nav .tool-status")).toHaveText("DRAFT");
-    expect((await getShared(page,"tools")).state.schedulePublications?.[weekStart]?.status).toBe("PUBLISHED");
+    // Current responsibility workflow: a missing required assignment blocks
+    // publication; filling it normally publishes only the selected future week.
+    const schedule=scheduleFixture('E2E-CANONICAL-SCHEDULE');
+    await completeSchedule(page,schedule);
+    await expect.poll(async()=>(await getShared(page,'tools')).state.scheduleAssignments.some(row=>row.date===schedule.missing.date&&row.personId===schedule.missing.personId)).toBe(true);
+    await page.getByRole('button',{name:'Share with team',exact:true}).click();
+    await expect(page.getByRole('status').filter({hasText:'Schedule shared with team.'})).toBeVisible();
+    await expect.poll(async()=>(await getShared(page,'tools')).state.schedulePublications?.[schedule.week]?.status).toBe('PUBLISHED');
+    await page.getByRole('button',{name:'Next →',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Share with team',exact:true})).toBeVisible();
+    expect((await getShared(page,'tools')).state.schedulePublications?.[schedule.week]?.status).toBe('PUBLISHED');
 
     // Canonical Person/access surface resolves the authenticated human.
     await page.goto("/tools/people");
-    await expect(page.getByRole("heading",{name:"People"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"People",exact:true})).toBeVisible();
     await expect(page.getByText(/E2E Owner/).first()).toBeVisible();
     const peopleResponse=await page.request.get("/api/people");
     expect(peopleResponse.ok()).toBeTruthy();

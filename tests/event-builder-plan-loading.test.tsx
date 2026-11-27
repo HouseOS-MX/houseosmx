@@ -33,6 +33,21 @@ beforeEach(()=>{
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals()});
 
 describe('Canonical Event brief loading and missing-plan truth',()=>{
+ it('keeps the first confirmed plan save feedback visible and clears it on a different Event selection',async()=>{
+  mocks.runtime.state=state(true,false);await render();
+  mocks.runtime.saveEventPlanConfirmed.mockImplementation(async(next:EventPlan)=>{mocks.runtime.state={...mocks.runtime.state,eventPlans:[structuredClone(next)]};return structuredClone(next)});
+  await act(async()=>intention().props.onChange({target:{value:'First saved preparation'}}));
+  const save=renderer!.root.findAllByType('button').find(row=>row.children.join('')==='Save draft')!;
+  await act(async()=>save.props.onClick());
+  expect(text()).toContain('Event plan saved to shared state.');
+  expect(mocks.runtime.saveEventPlanConfirmed).toHaveBeenCalledTimes(1);
+  expect(mocks.runtime.state.eventPlans[0].intention).toBe('First saved preparation');
+  const other={...event,id:'local-another-event',title:'Another synthetic Event'};
+  mocks.runtime.state={...mocks.runtime.state,calendarEvents:[event,other]};await update();
+  await act(async()=>renderer!.root.findByProps({'aria-label':'Event occurrence'}).props.onChange({target:{value:other.id}}));
+  expect(text()).not.toContain('Event plan saved to shared state.');
+  expect(intention().props.value).toBe('');
+ });
  it('loads the existing published plan after delayed Tools hydration without a selection change',async()=>{
   mocks.runtime.state=state(false,false);mocks.runtime.sync.status='LOADING';await render();
   mocks.runtime.state=state();mocks.runtime.sync.status='SYNCED';await update();

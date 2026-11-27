@@ -50,7 +50,7 @@ describe("Overview Guest Experience composition",()=>{
   it.each(["CURRENT","AGING","STALE"] as const)("renders the existing rating, review count and %s status without refreshing the source",async sourceStatus=>{
     const fetchMock=vi.fn().mockImplementation(async()=>Response.json({ok:true,hostelworld:{rating:9.4,scale:10,reviewCount:1252,asOf:"2026-09-28",sourceStatus},hostelworldStatus:sourceStatus,hostelworldReadState:"AVAILABLE",reviews:{connected:false,newCount:null},signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}}));
     vi.stubGlobal("fetch",fetchMock);
-    vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
+    vi.stubGlobal("window",Object.assign(new EventTarget(),{setInterval:vi.fn(()=>1),clearInterval:vi.fn()}));
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
     expect(text(view!.toJSON())).toContain("9.4 / 10");
     expect(text(view!.toJSON())).toContain(`1,252 reviews${sourceStatus} · SEP 28`);
@@ -61,7 +61,7 @@ describe("Overview Guest Experience composition",()=>{
 
   it("honestly shows unavailable when no snapshot exists",async()=>{
     vi.stubGlobal("fetch",vi.fn().mockImplementation(async()=>Response.json({ok:true,hostelworld:null,hostelworldStatus:"UNAVAILABLE",hostelworldReadState:"NO_SNAPSHOT",reviews:{connected:false,newCount:null},signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}})));
-    vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
+    vi.stubGlobal("window",Object.assign(new EventTarget(),{setInterval:vi.fn(()=>1),clearInterval:vi.fn()}));
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
     expect(text(view!.toJSON())).toContain("NO SNAPSHOT");
     expect(text(view!.toJSON())).toContain("Reputation unavailable");
@@ -87,7 +87,7 @@ it("places Signals immediately after all three primary cards while reputation st
 
 it("shares a single pair of source subscriptions across the two Overview surfaces",async()=>{
  const timers:Array<()=>void>=[];
- vi.stubGlobal("window",{setInterval:vi.fn(fn=>{timers.push(fn);return timers.length}),clearInterval:vi.fn()});
+ vi.stubGlobal("window",Object.assign(new EventTarget(),{setInterval:vi.fn(fn=>{timers.push(fn);return timers.length}),clearInterval:vi.fn()}));
  const source={ok:true,hostelworld:{rating:9.34,scale:10,reviewCount:1290,asOf:"2026-10-27",sourceStatus:"CURRENT"},hostelworldReadState:"AVAILABLE",reviewCountChange:{state:"AVAILABLE",net:24,fromDate:"2026-10-20",toDate:"2026-10-27"},signals:{sourceStatus:"CURRENT",active:1,attention:1,items:[{title:"Reported synthetic concern",severity:"ATTENTION",status:"WATCHING",href:"/operations/signals?signal=synthetic-id"}]}};
  const read=vi.fn(async()=>Response.json(source));vi.stubGlobal("fetch",read);
  await act(async()=>{view=create(createElement(OverviewPage))});

@@ -14,6 +14,7 @@ import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useDobDetails} from '@/lib/use-dob-details';
+import {OVERVIEW_DOB_CONFIRMED} from '@/domain/overview-dob-confirmation';
 import {dobGapSummary,validDobUnresolvedBreakdown,type DobUnresolvedBreakdown} from '@/domain/dob-unresolved-positions';
 import {readDobReservationContext,type DobReservationContext} from '@/domain/dob-reservation-context';
 
@@ -242,7 +243,7 @@ export function BirthdayCoverageBridge(){
  const {user,profile,verification}=useAccessSession();
  const detailAllowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW');
  const detailScope=JSON.stringify([clientSecurityIdentity(user,profile),today,detailAllowed,pathname]);
- const details=useDobDetails({open:detailOpen&&pathname==='/operations/overview',enabled:detailAllowed,scope:detailScope,date:today,referenceCoverage:coverageRef.current,onDetail:body=>{coverageRef.current=body.coverage;setData(current=>({...current,ok:true,guestDataCoverage:body.coverage}))}});
+ const details=useDobDetails({open:detailOpen&&pathname==='/operations/overview',enabled:detailAllowed,scope:detailScope,date:today,referenceCoverage:coverageRef.current,onDetail:body=>{coverageRef.current=body.coverage;setData(current=>({...current,ok:true,guestDataCoverage:body.coverage}));window.dispatchEvent(new CustomEvent(OVERVIEW_DOB_CONFIRMED,{detail:{identity:clientSecurityIdentity(user,profile),propertyId:body.propertyId,date:body.date,coverage:body.coverage.dobCoverage}}))}});
  const detailRefreshRef=useRef(details.refresh);detailRefreshRef.current=details.refresh;
  useEffect(()=>{setDetailOpen(false)},[detailScope]);
  const detailOpenRef=useRef(false);
@@ -269,7 +270,8 @@ export function BirthdayCoverageBridge(){
  },[pathname]);
 
  useEffect(()=>{
-  if(pathname!=="/operations/overview")return;
+  setData(null);coverageRef.current=undefined;setFailed(false);
+  if(pathname!=="/operations/overview"||!detailAllowed)return;
   let active=true;
   let freshAccepted=false;
   const accept=(body:GuestIntelligenceResponse)=>{const coverage=detailOpenRef.current?coverageRef.current:body.guestDataCoverage?chooseDobCoverage(coverageRef.current,body.guestDataCoverage):coverageRef.current;coverageRef.current=coverage;setData(current=>({...chooseBirthdayProjection(current,body),guestDataCoverage:coverage}));};
@@ -279,7 +281,7 @@ export function BirthdayCoverageBridge(){
   const timer=window.setInterval(load,OVERVIEW_DOB_REFRESH_MS);
   const populationTimer=window.setInterval(()=>{if(detailOpenRef.current){detailRefreshRef.current();return;}void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&body.guestDataCoverage&&!detailOpenRef.current){const coverage=chooseDobCoverage(coverageRef.current,body.guestDataCoverage);coverageRef.current=coverage;setData(current=>({...chooseBirthdayProjection(current,body),guestDataCoverage:coverage}));}}).catch(()=>{});},OVERVIEW_DOB_POPULATION_REFRESH_MS);
   return()=>{active=false;window.clearInterval(timer);window.clearInterval(populationTimer);};
- },[pathname]);
+ },[detailScope]);
 
  useEffect(()=>{if(!detailOpen)return;const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")setDetailOpen(false)};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[detailOpen]);
 
@@ -301,7 +303,7 @@ export function BirthdayCoverageBridge(){
   return()=>{observer.disconnect();target.style.position=previous.position;target.style.paddingRight=previous.paddingRight;target.style.minHeight=previous.minHeight;target.style.overflow=previous.overflow;const value=target.querySelector<HTMLElement>("b");if(value)value.style.color=previous.birthdayColor;};
  },[target,data]);
 
- if(pathname!=="/operations/overview"||!target)return null;
+ if(pathname!=="/operations/overview"||!detailAllowed||!target)return null;
  const coverage=data?.guestDataCoverage?.dobCoverage??data?.guestDataCoverage??null;
  const expected=coverage?.expectedGuests??0;
  const known=coverage?.dobKnown??0;
