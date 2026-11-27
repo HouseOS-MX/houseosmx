@@ -28,12 +28,12 @@ async function saveConfirmation(user:StoredUser,profile:AccessProfile,id:string,
  const unavailable=()=>Response.json({ok:false,error:'Saved occurrence could not be confirmed.'},{status:503,headers:{'cache-control':'no-store'}});
  const document=await readSharedDocumentFields('tools',['calendarEvents','eventPlans','people']);
  const state=document?.state as Partial<ToolsState>|undefined;
- if(!document||!Number.isSafeInteger(document.revision)||document.revision<1||!Array.isArray(state?.calendarEvents)||!Array.isArray(state.eventPlans)||!Array.isArray(state.people))return unavailable();
+ if(!document||!Number.isSafeInteger(document.revision)||document.revision<1||!Array.isArray(state?.calendarEvents)||!Array.isArray(state.eventPlans)||(state.people!=null&&!Array.isArray(state.people)))return unavailable();
  const events=state.calendarEvents.filter(row=>row.id===id);
  if(!events.length)return Response.json({error:'Event not found.'},{status:404});
  if(events.length!==1)return unavailable();
  const [event]=events;
- if(!canReadEvent(user,profile,event,state.people))return Response.json({error:'Event access required.'},{status:403});
+ if(!canReadEvent(user,profile,event,state.people??[]))return Response.json({error:'Event access required.'},{status:403});
  const plans=state.eventPlans.filter(row=>row.eventId===id);
  if(plans.length!==1||!plans[0].id||state.eventPlans.some(row=>row.id===plans[0].id&&row.eventId!==id))return unavailable();
  const [plan]=plans;
