@@ -1,19 +1,21 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {getClientSecuritySnapshot} from '@/lib/client-security-context';
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import type {OperatingRosterAssignment} from "@/domain/types";
 
 const rosterSignature=(rows:OperatingRosterAssignment[])=>rows
-  .map(a=>`${a.id}|${a.date}|${a.function}|${a.position}|${a.person}|${a.start}|${a.end}|${a.endDate||""}|${a.location}`)
+  .map(a=>JSON.stringify([a.id,a.date,a.function,a.position,a.person,a.personId??null,a.start,a.end,a.endDate??null,a.location,a.notes??null]))
   .sort()
   .join("~");
 
 export function OperatingSpineBridge(){
-  const {state:tools}=useToolsRuntime();
-  const {state:house,publishRoster}=useHouseRuntime();
+  const {state:tools,sync:toolsSync}=useToolsRuntime();
+  const {state:house,sync:houseSync,publishRoster}=useHouseRuntime();
   const [hydrated,setHydrated]=useState(false);
+  const attemptedIntent=useRef<string|null>(null);
 
   const publishedAssignments=useMemo<OperatingRosterAssignment[]>(()=>tools.scheduleAssignments
     .filter(a=>a.status==="PUBLISHED")
@@ -21,6 +23,9 @@ export function OperatingSpineBridge(){
 
   const toolsSignature=useMemo(()=>rosterSignature(publishedAssignments),[publishedAssignments]);
   const houseSignature=useMemo(()=>rosterSignature(house.publishedRoster?.assignments??[]),[house.publishedRoster]);
+  const publicationSignature=JSON.stringify(Object.entries(tools.schedulePublications??{}).map(([week,row])=>[week,row.status,row.publishedAt??null,row.publishedBy??null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+  const security=getClientSecuritySnapshot();
+  const intent=JSON.stringify([security.identity,security.resetVersion,toolsSignature,publicationSignature]);
 
   // Both providers restore local state in mount effects. Waiting one committed render
   // prevents the bridge from treating their initial seed values as authoritative and
@@ -28,10 +33,14 @@ export function OperatingSpineBridge(){
   useEffect(()=>{setHydrated(true)},[]);
 
   useEffect(()=>{
-    if(!hydrated||tools.scheduleStatus!=="PUBLISHED"||!publishedAssignments.length||toolsSignature===houseSignature)return;
+    if(!hydrated||security.phase!=='VERIFIED'||toolsSync.status!=='SYNCED'||houseSync.status!=='SYNCED'||tools.scheduleStatus!=="PUBLISHED"||!publishedAssignments.length||toolsSignature===houseSignature||attemptedIntent.current===intent)return;
+    // Fence before calling the writer: sync feedback/callback identity changes
+    // cannot replay the same rejected or ambiguous automatic intent. Genuine
+    // assignment/publication or verified account changes produce a new intent.
+    attemptedIntent.current=intent;
     const dates=publishedAssignments.map(a=>a.date).sort();
     publishRoster({weekStart:dates[0]??house.operatingDate,publishedAt:new Date().toISOString(),assignments:publishedAssignments});
-  },[hydrated,tools.scheduleStatus,publishedAssignments,toolsSignature,houseSignature,house.operatingDate,publishRoster]);
+  },[hydrated,security.phase,toolsSync.status,houseSync.status,tools.scheduleStatus,publishedAssignments,toolsSignature,houseSignature,publicationSignature,intent,house.operatingDate,publishRoster]);
 
   return null;
 }

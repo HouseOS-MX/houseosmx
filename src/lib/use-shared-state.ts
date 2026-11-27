@@ -6,6 +6,7 @@ import {subscribeHousekeepingChanges,type SharedChange} from './housekeeping-not
 import {ClientSecurityChangedError,getClientSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,retireLegacyClientCache,scopedClientCacheKey} from '@/lib/client-security-context';
 import {toolsWriteBody,ToolsWriteSizeError} from '@/domain/tools-write';
 import {houseWriteBody,HouseWriteSizeError} from '@/domain/house-write';
+import {HOUSE_STALE_SAVE_HEADER,HOUSE_STALE_SAVE_CAPABILITY,houseStaleMetadata,type HouseStaleMetadata} from '@/domain/house-stale-save';
 import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activity-recurrence-command';
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
@@ -13,18 +14,19 @@ type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|nul
 type Metadata={scope:string;revision:number;updatedAt:string|null;updatedBy:string|null};
 type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
 export type PreparedSharedWrite={body:string;expectedRevision:number};
-export type SharedCommitOptions={optimistic?:boolean;recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void;onWritePrepared?:(command:PreparedSharedWrite)=>void};
+export type SharedCommitOptions={optimistic?:boolean;conflictRecovery?:'DEFER_AUTOMATIC';recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void;onWritePrepared?:(command:PreparedSharedWrite)=>void};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
 
-export class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false){super(message);}}
+export class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false,readonly houseMetadata?:HouseStaleMetadata){super(message);}}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
-async function rejectedWrite(response:Response){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`);}
+async function rejectedWrite(response:Response,expectedRevision?:number){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`,false,expectedRevision===undefined?undefined:houseStaleMetadata(body,expectedRevision)??undefined);}
 async function sharedRead<T>(scope:string){return requestOverviewSource<Envelope<T>>(`shared:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
 async function sharedMetadata(scope:string){return requestOverviewSource<Metadata>(`shared-metadata:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}?metadata=1`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state metadata unavailable (${response.status})`,response.status);return response.json() as Promise<Metadata>})}
 
 const ACTIVE_POLL_MS=10_000;
 const boundedScope=(scope:string)=>scope==='tools'||scope==='house';
 const scopeLabel=(scope:string)=>scope==='house'?'House':'Tools';
+const writeHeaders=(scope:string)=>({'content-type':'application/json',...(scope==='house'?{[HOUSE_STALE_SAVE_HEADER]:HOUSE_STALE_SAVE_CAPABILITY}:{})});
 const writeBody=(scope:string,before:unknown,next:unknown,revision:number)=>scope==='tools'?toolsWriteBody(before,next,revision):scope==='house'?houseWriteBody(before,next,revision):JSON.stringify({state:next,expectedRevision:revision});
 
 export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
@@ -51,6 +53,10 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const pollGateRef=useRef(new ProviderPollGate());
   const lastRemoteRef=useRef("");
   const saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  // Only the derived automatic roster writer may defer its conflict readback.
+  // Keep the old snapshot/clock visibly unconfirmed, never adopt metadata as
+  // full state and never move its rejected download into the next poll.
+  const deferredHouseRevision=useRef<number|null>(null);
   const pendingKey=`${storageKey}:pending:${scope}`;
   const prepare=(value:T,previous?:T)=>optionsRef.current.prepareRemote?optionsRef.current.prepareRemote(value,previous):value;
   const acceptedState=(envelope:Envelope<T>,fallback:T)=>envelope.state!==null&&envelope.state!==undefined?optionsRef.current.normalize(envelope.state):fallback;
@@ -105,11 +111,12 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
           stateRef.current=resolved;
           setState(resolved);
           revisionRef.current=envelope.revision;
+          deferredHouseRevision.current=null;
           lastRemoteRef.current=JSON.stringify(prepare(remote));
           setSync({status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:pending?"A previous unsaved local change was discarded after canonical state recovered.":undefined});
         }else{
           const prepared=prepare(local);
-          const init=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:writeBody(scope,{},prepared,0)});
+          const init=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:writeHeaders(scope),body:writeBody(scope,{},prepared,0)});
           if(!init.ok)throw new Error(`Could not initialize shared state (${init.status})`);
           const created=await init.json() as Envelope<T>;
           if(cancelled)return;
@@ -149,6 +156,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     const writeAuthority=getClientSecuritySnapshot();
     if(writeAuthority.identity!==authority.identity||writeAuthority.resetVersion!==authority.resetVersion||writeAuthority.phase==='PAUSED'||writeAuthority.phase==='SIGNED_OUT')throw new ClientSecurityChangedError();
     if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
+    if(deferredHouseRevision.current!==null)throw new RejectedSharedWrite('House changed. Reload saved House before editing; the automatic roster update was not saved.');
     if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
     if(options.recurrence&&dirtyRef.current)throw Error('Another local change is pending. Save or refresh it before changing recurrence.');
     const before=stateRef.current;
@@ -163,10 +171,10 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     try{
       const body=options.recurrence?JSON.stringify({recurrence:options.recurrence,expectedRevision:revisionRef.current}):writeBody(scope,prepare(canonicalRef.current),prepare(optimistic,before),revisionRef.current);
       options.onWritePrepared?.({body,expectedRevision:revisionRef.current});
-      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body}),next:optimistic};
+      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:writeHeaders(scope),body}),next:optimistic};
       if(result.response.status===409){
-        const conflict=await rejectedWrite(result.response);
-        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);
+        const conflict=await rejectedWrite(result.response,scope==='house'?revisionRef.current:undefined);
+        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,!conflict.houseMetadata,conflict.houseMetadata);
       }
       if(!result.response.ok){
         if(boundedScope(scope)&&result.response.status>=500)throw Error(`${scopeLabel(scope)} save is unconfirmed. Refresh saved shared state before retrying.`);
@@ -201,7 +209,16 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         throw error;
       }
       if(error instanceof ToolsWriteSizeError||error instanceof HouseWriteSizeError){await recoverRejectedWrite(new RejectedSharedWrite(error.message));throw error;}
-      if(error instanceof RejectedSharedWrite){await recoverRejectedWrite(error);throw error;}
+      if(error instanceof RejectedSharedWrite){
+        if(scope==='house'&&options.conflictRecovery==='DEFER_AUTOMATIC'&&error.houseMetadata){
+          deferredHouseRevision.current=error.houseMetadata.revision;
+          const accepted=canonicalRef.current;
+          dirtyRef.current=false;clearPending();stateRef.current=accepted;
+          lastRemoteRef.current=JSON.stringify(prepare(accepted));setState(accepted);
+          setSync(s=>({...s,status:'CONFLICT',pendingOffline:false,message:'Changes were not saved: automatic roster synchronization paused because House changed. Showing last-confirmed House; reload saved House before editing. The published Schedule remains available.'}));
+        }else await recoverRejectedWrite(error);
+        throw error;
+      }
       dirtyRef.current=false;
       clearPending();const accepted=canonicalRef.current;lastRemoteRef.current=JSON.stringify(prepare(accepted));stateRef.current=accepted;setState(accepted);persistLocal(accepted);
       setSync(s=>({...s,status:"OFFLINE",message:boundedScope(scope)?`${scopeLabel(scope)} save is unconfirmed. Refresh saved shared state before retrying; no automatic retry was made.`:`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry the action after connectivity recovers.`,pendingOffline:false}));
@@ -213,7 +230,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   },[scope,storageKey]);
 
   useEffect(()=>{
-    if(!hydratedRef.current||committingRef.current)return;
+    if(!hydratedRef.current||committingRef.current||deferredHouseRevision.current!==null)return;
     const prepared=prepare(state);
     const json=JSON.stringify(prepared);
     if(json===lastRemoteRef.current){persistLocal(state);return;}
@@ -223,7 +240,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     saveTimer.current=setTimeout(async()=>{
       committingRef.current=true;
       try{
-        const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:writeBody(scope,prepare(canonicalRef.current),prepared,revisionRef.current)});
+        const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:writeHeaders(scope),body:writeBody(scope,prepare(canonicalRef.current),prepared,revisionRef.current)});
         if(response.status===409){const conflict=await rejectedWrite(response);throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);}
         if(boundedScope(scope)&&response.status>=500)throw Error(`${scopeLabel(scope)} save is unconfirmed. Refresh before retrying.`);
         if(!response.ok)throw await rejectedWrite(response);
@@ -258,7 +275,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     const queued:{current:SharedChange|undefined}={current:undefined};
     const refresh=async(change?:SharedChange)=>{
       if(change)queued.current=change;
-      if(!active||document.visibilityState!=="visible"||!hydratedRef.current||dirtyRef.current||committingRef.current||!pollGateRef.current.tryStart())return;
+      if(!active||document.visibilityState!=="visible"||!hydratedRef.current||dirtyRef.current||committingRef.current||deferredHouseRevision.current!==null||!pollGateRef.current.tryStart())return;
       const notice=queued.current;queued.current=undefined;
       const mutation=mutationRef.current;
       const degraded=()=>setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Provider unavailable; showing last-known shared state. Freshness is not confirmed.",pendingOffline:false});
@@ -341,10 +358,12 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   const acceptCanonical=(envelope:Envelope<T>)=>{
     if(committingRef.current||dirtyRef.current)throw new Error("Another local change is pending. Refresh to retrieve the saved verification.");
+    if(deferredHouseRevision.current!==null&&(!isClientSecurityCurrent(authority)||envelope.scope!=='house'||!envelope.state||typeof envelope.state!=='object'||Array.isArray(envelope.state)||envelope.revision<deferredHouseRevision.current))throw new Error('A complete current House snapshot is required before resuming.');
     if(envelope.revision<revisionRef.current)throw new Error("Canonical response is older than last known state.");
     mutationRef.current+=1;
     const accepted=optionsRef.current.mergeRemote?optionsRef.current.mergeRemote(envelope.state,stateRef.current):acceptedState(envelope,stateRef.current);
     revisionRef.current=envelope.revision;lastRemoteRef.current=JSON.stringify(prepare(accepted));
+    deferredHouseRevision.current=null;
     canonicalRef.current=accepted;stateRef.current=accepted;setState(accepted);persistLocal(accepted);clearPending();
     setSync({status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined});
   };

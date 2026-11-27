@@ -2,6 +2,7 @@ import {applyToolsDelta} from '@/domain/tools-write';
 import {createHash} from 'node:crypto';
 import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
 import {applyHouseDelta} from '@/domain/house-write';
+import {HOUSE_STALE_SAVE_HEADER,HOUSE_STALE_SAVE_CAPABILITY} from '@/domain/house-stale-save';
 import {sharedDocumentResponse} from '@/server/shared-document-response';
 import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
 import type {ToolsState} from '@/domain/tools';
@@ -95,6 +96,16 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   if(body.houseDelta!==undefined&&(!houseDelta||Object.keys(body).sort().join(',')!=='expectedRevision,houseDelta'))return Response.json({error:'Invalid House write envelope.'},{status:400});
   if(body.toolsDelta!==undefined&&(!delta||Object.keys(body).sort().join(',')!=='expectedRevision,toolsDelta'))return Response.json({error:'Invalid Tools write envelope.'},{status:400});
   if(!Number.isSafeInteger(body.expectedRevision)||(!command&&!delta&&!houseDelta&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
+  // Opt-in rejection only. Authorization above is unchanged; metadata retains
+  // the existing full operating-day barrier when genuine rollover is needed.
+  // A matching metadata revision is NOT admission: the full read and final CAS
+  // below still catch changes racing this inexpensive precheck.
+  if(scope==='house'&&request.headers.get(HOUSE_STALE_SAVE_HEADER)===HOUSE_STALE_SAVE_CAPABILITY){
+    const metadata=await getSharedDocumentMetadata('house');
+    if(metadata&&metadata.revision>Number(body.expectedRevision)){
+      return Response.json({error:'Shared state changed on another device.',conflict:'HOUSE_METADATA_V1',expectedRevision:body.expectedRevision,currentMetadata:metadata},{status:409,headers:{'cache-control':'no-store'}});
+    }
+  }
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
   if(delta){
     try{body.state=applyToolsDelta(project('tools',current?.state,access.profile,{id:access.user.id,userCode:access.user.userCode}),body.toolsDelta);}

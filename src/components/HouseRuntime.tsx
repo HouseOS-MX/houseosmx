@@ -5,7 +5,7 @@ import {seedRuntime} from "@/simulator/seed";
 import type {AuditCheckStatus,CashRequest,EventReadiness,ExpenseCategory,GuestCase,GuestCaseStatus,PaymentStatus,PublishedRosterSnapshot,RoomState,RuntimeState,SimulationScenario,TaskStatus,UiRole} from "@/domain/types";
 import {canTransitionTask} from "@/domain/rules";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
-import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
+import {useSharedState,type SharedSyncState,type SharedCommitOptions} from "@/lib/use-shared-state";
 import {useAccessSession} from "@/components/AccessGate";
 import {useCleaningObstructionReceipts} from '@/lib/use-cleaning-obstruction-receipts';
 import type {ClientSecuritySnapshot} from '@/lib/client-security-context';
@@ -40,8 +40,8 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
   const {state:sharedState,setState,sync,commit:commitShared,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:(value,previous)=>profile?prepareHouseStateForWrite(prepareRemote(value),profile,previous?prepareRemote(previous):undefined):{},mergeRemote,mergeLocalOnHydrate:true});
   const obstructionDisplay=useCleaningObstructionReceipts(sharedState,sync.revision,profile,user);
   const state=useMemo(()=>({...obstructionDisplay.state,role}),[obstructionDisplay.state,role]);
-  const commit=useCallback((updater:(current:RuntimeState)=>RuntimeState)=>commitShared(current=>updater({...current,role})),[commitShared,role]);
-  const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
+  const commit=useCallback((updater:(current:RuntimeState)=>RuntimeState,options?:SharedCommitOptions)=>commitShared(current=>updater({...current,role}),options),[commitShared,role]);
+  const save=(updater:(current:RuntimeState)=>RuntimeState,options?:SharedCommitOptions)=>{void commit(updater,options).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
   const value=useMemo<RuntimeContextValue>(()=>({state,sync,acceptCleaningObstructionReceipt:obstructionDisplay.acceptReceipt,
@@ -49,7 +49,7 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
     setRole,
 
     /** Publishing a roster records staffing truth only. It does not invent staffing gaps or auto-generate a daily plan. */
-    publishRoster:(snapshot)=>save(current=>({...current,publishedRoster:snapshot,auditTrail:[audit("ROSTER",current.role,`Roster published · ${snapshot.assignments.length} assignments`,current.publishedRoster,snapshot),...current.auditTrail].slice(0,250)})),
+    publishRoster:(snapshot)=>save(current=>({...current,publishedRoster:snapshot,auditTrail:[audit("ROSTER",current.role,`Roster published · ${snapshot.assignments.length} assignments`,current.publishedRoster,snapshot),...current.auditTrail]}),{conflictRecovery:'DEFER_AUTOMATIC'}),
 
     /** Manual room control records truth. Published Standards decide what work follows from that truth. */
     setRoomStatus:(roomId,status,reason)=>save(current=>{const previous=current.rooms[roomId];if(!previous||previous===status)return current;const stamp=now();return{...current,rooms:{...current.rooms,[roomId]:status},roomControls:{...current.roomControls,[roomId]:{status,reason:reason||"Manual room control",actor:current.role,changedAt:stamp}},auditTrail:[audit("ROOM",current.role,`${roomId} ${previous} → ${status} · ${reason||"Manual room control"}`,previous,status),...current.auditTrail].slice(0,250)}}),
