@@ -16,7 +16,8 @@ import EventCommandPage from '@/app/operations/events/[id]/page';
 import {RouteAccessBoundary} from '@/components/RouteAccessBoundary';
 const person:RosterPerson={id:'person',name:'Synthetic Lead',active:true,primaryFunction:'Activities',functions:[],phone:''};
 const plan:EventPlan={id:'plan',eventId:'synthetic',status:'PUBLISHED',intention:'',guestPromise:'',dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:'',successMeasures:[{id:'target',name:'Attendance',unit:'people',metric:'manual',target:40,explanation:''}]};
-const payload=(canEditDebrief=true,value=plan)=>({ok:true,revision:1,event:{id:'synthetic',title:'Synthetic Event',type:'EVENT',owner:person.name,status:'PUBLISHED',date:'2026-09-25',start:'20:00',end:'22:00',location:'Test'},plan:value,canEditDebrief,debriefPeople:[person],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',history:[],marketing:[],requirementCounts:{open:0,critical:0,high:0,waitingVerification:0}});
+// Full legacy response, not an incomplete progressive-core lookalike.
+const payload=(canEditDebrief=true,value=plan)=>({ok:true,revision:1,event:{id:'synthetic',title:'Synthetic Event',type:'EVENT',owner:person.name,status:'PUBLISHED',date:'2026-09-25',start:'20:00',end:'22:00',location:'Test'},plan:value,nightBarRevenue:{state:'UNKNOWN',basis:'NET_FINISHED_ORDER_SALES',serviceDate:'2026-09-25',explanation:'Synthetic canonical report unavailable'},canEditDebrief,debriefPeople:[person],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',history:[],marketing:[],requirementCounts:{open:0,critical:0,high:0,waitingVerification:0}});
 let renderer:TestRenderer.ReactTestRenderer;
 const text=()=>JSON.stringify(renderer.toJSON());
 const button=()=>renderer.root.findAllByType('button').find(row=>['Save event debrief','Save event results'].includes(row.props.children));
