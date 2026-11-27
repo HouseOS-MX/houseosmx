@@ -13,7 +13,7 @@ vi.mock('@/components/EventCommandExecution',()=>({EventCommandExecution:()=>nul
 import EventCommandPage from '@/app/operations/events/[id]/page';
 let renderer:ReactTestRenderer|undefined,fetcher:ReturnType<typeof vi.fn>,store:ReturnType<typeof resultsFixture>,cache:Map<string,string>;
 const deferred=<T,>()=>{let resolve!:(v:T)=>void;const promise=new Promise<T>(r=>{resolve=r});return {resolve,promise}};
-const payload=(id=runtime.id)=>({ok:true,revision:1,event:store.calendarEvents.find(e=>e.id===id),plan:store.eventPlans.find(p=>p.eventId===id),nightBarRevenue:{state:'UNKNOWN'},canEditDebrief:true,debriefPeople:[],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',requirementCounts:null,marketing:[],history:[]});
+const payload=(id=runtime.id)=>({ok:true,revision:1,event:store.calendarEvents.find(e=>e.id===id),plan:store.eventPlans.find(p=>p.eventId===id),nightBarRevenue:{state:'UNKNOWN',basis:'NET_FINISHED_ORDER_SALES',serviceDate:store.calendarEvents.find(e=>e.id===id)!.date,explanation:'Synthetic canonical report unavailable'},canEditDebrief:true,debriefPeople:[],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',requirementCounts:{open:0,critical:0,high:0,waitingVerification:0},marketing:[],history:[]});
 const confirmation=(id=runtime.id)=>{const {event,plan}=payload(id);return {ok:true,revision:1,event:{id:event!.id,date:event!.date,status:event!.status},plan}};
 const expectUnconfirmedDraft=()=>{expect([...cache.keys()].filter(key=>!key.includes(':pending:v1:'))).toHaveLength(1);expect([...cache.keys()].filter(key=>key.includes(':pending:v1:'))).toHaveLength(1);expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);expect(save().props.disabled).toBe(true)};
 const mount=async()=>{await act(async()=>{renderer=create(<EventCommandPage/>)});};
@@ -43,7 +43,7 @@ describe('recurring occurrence identity and acknowledged drafts',()=>{
  });
  it('hides the old form immediately during an occurrence transition and rejects an incorrect response id',async()=>{
   await mount();const pending=deferred<Response>();fetcher.mockImplementationOnce(()=>pending.promise);runtime.id=resultEventIds[1];await act(async()=>renderer!.update(<EventCommandPage/>));expect(text()).not.toContain('Save event results');
-  await act(async()=>pending.resolve(Response.json(payload(resultEventIds[0]))));expect(text()).toContain('does not match the selected occurrence');expect(text()).not.toContain('Save event results');
+  await act(async()=>pending.resolve(Response.json(payload(resultEventIds[0]))));expect(text()).toContain('The response does not identify the authorized saved brief.');expect(text()).not.toContain('Save event results');
  });
  it('retains newer typing and its recovery draft after the earlier response, then saves it on a second explicit save',async()=>{
   await mount();await edit('Synthetic submitted text');const pending=deferred<Response>();let accepted:EventPlan;

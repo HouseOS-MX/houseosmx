@@ -13,7 +13,8 @@ vi.mock('@/components/EventCommandExecution',()=>({EventCommandExecution:()=>nul
 import EventCommandPage from '@/app/operations/events/[id]/page';
 let renderer:ReactTestRenderer|undefined,fetcher:ReturnType<typeof vi.fn>,cache:Map<string,string>,canonical:EventPlan;
 const base=()=>structuredClone(fixture.eventPlans.find(p=>p.eventId==='ACT-rec-1790989468592-2026-10-10')!) as unknown as EventPlan;
-const payload=()=>({ok:true,revision:1,event:fixture.calendarEvents.find(e=>e.id===canonical.eventId),plan:canonical,canEditDebrief:true,debriefPeople:[],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',requirementCounts:null,marketing:[],history:[],planPublished:true});
+// Complete legacy context is still an explicitly supported rolling response.
+const payload=()=>({ok:true,revision:1,event:fixture.calendarEvents.find(e=>e.id===canonical.eventId),plan:canonical,nightBarRevenue:{state:'UNKNOWN',basis:'NET_FINISHED_ORDER_SALES',serviceDate:fixture.calendarEvents.find(e=>e.id===canonical.eventId)!.date,explanation:'Synthetic canonical report unavailable'},canEditDebrief:true,debriefPeople:[],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',requirementCounts:{open:0,critical:0,high:0,waitingVerification:0},marketing:[],history:[],planPublished:true});
 const confirmation=()=>({ok:true,revision:1,event:{id:canonical.eventId,date:payload().event!.date,status:payload().event!.status},plan:canonical});
 const retainedDraft=()=>{
  expect([...cache.keys()].filter(key=>!key.includes(':pending:v1:'))).toHaveLength(1);
