@@ -14,6 +14,8 @@ import EventCommandPage from '@/app/operations/events/[id]/page';
 let renderer:ReactTestRenderer|undefined,fetcher:ReturnType<typeof vi.fn>,store:ReturnType<typeof resultsFixture>,cache:Map<string,string>;
 const deferred=<T,>()=>{let resolve!:(v:T)=>void;const promise=new Promise<T>(r=>{resolve=r});return {resolve,promise}};
 const payload=(id=runtime.id)=>({ok:true,revision:1,event:store.calendarEvents.find(e=>e.id===id),plan:store.eventPlans.find(p=>p.eventId===id),nightBarRevenue:{state:'UNKNOWN'},canEditDebrief:true,debriefPeople:[],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',requirementCounts:null,marketing:[],history:[]});
+const confirmation=(id=runtime.id)=>{const {event,plan}=payload(id);return {ok:true,revision:1,event:{id:event!.id,date:event!.date,status:event!.status},plan}};
+const expectUnconfirmedDraft=()=>{expect([...cache.keys()].filter(key=>!key.includes(':pending:v1:'))).toHaveLength(1);expect([...cache.keys()].filter(key=>key.includes(':pending:v1:'))).toHaveLength(1);expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);expect(save().props.disabled).toBe(true)};
 const mount=async()=>{await act(async()=>{renderer=create(<EventCommandPage/>)});};
 const text=()=>JSON.stringify(renderer?.toJSON());
 const edit=async(value:string)=>{await act(async()=>renderer!.root.findByProps({'aria-label':'What worked?'}).props.onChange({target:{value}}));};
@@ -22,7 +24,7 @@ const replacePlan=(plan:EventPlan)=>{store.eventPlans=store.eventPlans.map(p=>p.
 beforeEach(()=>{
  store=resultsFixture();runtime.id=resultEventIds[0];runtime.plans=structuredClone(store.eventPlans);runtime.refresh=vi.fn(async()=>{runtime.plans=structuredClone(store.eventPlans)});
  cache=new Map();vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{sessionStorage:{getItem:(k:string)=>cache.get(k)??null,setItem:(k:string,v:string)=>cache.set(k,v),removeItem:(k:string)=>cache.delete(k)}});
- fetcher=vi.fn(async(url:string,init?:RequestInit)=>{const id=decodeURIComponent(url.split('/')[3]);if(init?.method==='PATCH'){const body=JSON.parse(init.body as string),p=store.eventPlans.find(p=>p.eventId===id)!;replacePlan({...p,...body.results});return Response.json({ok:true,revision:1,plan:store.eventPlans.find(row=>row.id===p.id&&row.eventId===id)})}return Response.json(payload(id))});
+ fetcher=vi.fn(async(url:string,init?:RequestInit)=>{const id=decodeURIComponent(url.split('/')[3]);if(init?.method==='PATCH'){const body=JSON.parse(init.body as string),p=store.eventPlans.find(p=>p.eventId===id)!;replacePlan({...p,...body.results});return Response.json({ok:true,revision:1,plan:store.eventPlans.find(row=>row.id===p.id&&row.eventId===id)})}return Response.json(url.includes('?view=save-confirmation')?confirmation(id):payload(id))});
  vi.stubGlobal('fetch',fetcher);
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals()});
@@ -51,10 +53,10 @@ describe('recurring occurrence identity and acknowledged drafts',()=>{
  it.each(['unavailable','different results','different occurrence'])('does not claim persistence or discard drafts after readback is %s',async reason=>{
   await mount();await edit('Synthetic pending confirmation');
   fetcher.mockImplementationOnce(async(_url,init)=>{const p={...store.eventPlans[0],...JSON.parse(init!.body as string).results};replacePlan(p);return Response.json({ok:true,revision:1,plan:p})});
-  fetcher.mockImplementationOnce(async()=>reason==='unavailable'?Response.json({ok:false},{status:503}):Response.json(reason==='different occurrence'?payload(resultEventIds[1]):{...payload(),plan:{...store.eventPlans[0],debrief:{...store.eventPlans[0].debrief,worked:'Newer canonical writer'}}}));
-  await act(async()=>save().props.onClick());expect(text()).toContain('persistence confirmation is incomplete');expect(text()).not.toContain('Canonical readback confirmed');expect(cache.size).toBe(1);expect(renderer!.root.findByProps({'aria-label':'What worked?'}).props.value).toBe('Synthetic pending confirmation');
+  fetcher.mockImplementationOnce(async(url,init)=>{expect(url).toBe('/api/events/'+runtime.id+'/command?view=save-confirmation');expect(init?.method??'GET').toBe('GET');return reason==='unavailable'?Response.json({ok:false},{status:503}):Response.json(reason==='different occurrence'?confirmation(resultEventIds[1]):{...confirmation(),plan:{...store.eventPlans[0],debrief:{...store.eventPlans[0].debrief,worked:'Newer canonical writer'}}})});
+  await act(async()=>save().props.onClick());expect(text()).toContain('persistence confirmation is incomplete');expect(text()).not.toContain('Canonical readback confirmed');expectUnconfirmedDraft();expect(renderer!.root.findByProps({'aria-label':'What worked?'}).props.value).toBe('Synthetic pending confirmation');
  });
- it('does not accept an incorrect occurrence in the save response',async()=>{await mount();await edit('Synthetic edit');fetcher.mockImplementationOnce(async()=>Response.json({ok:true,revision:1,plan:store.eventPlans[1]}));await act(async()=>save().props.onClick());expect(text()).toContain('save response identifies a different occurrence');expect(cache.size).toBe(1)});
+ it('does not accept an incorrect occurrence in the save response',async()=>{await mount();await edit('Synthetic edit');fetcher.mockImplementationOnce(async()=>Response.json({ok:true,revision:1,plan:store.eventPlans[1]}));await act(async()=>save().props.onClick());expect(text()).toContain('save response identifies a different occurrence');expectUnconfirmedDraft()});
  it('retains newer edits field by field while using the saved authenticated provenance on unchanged facts',()=>{
   const original=resultsFixture().eventPlans[0],submitted=structuredClone(original),current=structuredClone(original),saved=structuredClone(original);
   current.debrief!.worked='Typed after submission';saved.performance!.facts!.AVERAGE_ATTENDANCE!.actor='Authenticated server actor';saved.performance!.facts!.AVERAGE_ATTENDANCE!.recordedAt='2026-10-16T12:00:00Z';
