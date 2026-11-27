@@ -42,6 +42,10 @@ export function reviewEventResultsDraft(current:EventResultsEditorState,incoming
    const labels={worked:'What worked?',improve:'What needs improvement?',surprised:'What surprised us?',nextChange:'What should change next time?',standardRevision:'Standard revision review note',standardRevisionNeeded:'Standard revision needed'};
    Object.assign(debrief,{[key]:merge('debrief.'+key,labels[key],a[key],b[key],c[key])});}
   const owner=(row:typeof a)=>({improvementOwner:row.improvementOwner,improvementOwnerId:row.improvementOwnerId});
+  // Legacy missing Notes and an explicitly blank field mean the same content.
+  // Preserve absent legacy fields while giving competing text the normal review.
+  const notes=merge('debrief.notes','Notes',a.notes??'',b.notes??'',c.notes??'');
+  if([a,b,c].some(row=>row.notes!==undefined))Object.assign(debrief,{notes});
   Object.assign(debrief,merge('debrief.owner','Improvement owner',owner(a),owner(b),owner(c)));
  }
  // Removed targets with local edits require review; never restore old definitions.

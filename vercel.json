@@ -291,7 +291,8 @@
       "perf/c-shared-read-egress-20261127": false,
       "ui/a-samuel-maintenance-identity-20261127": false,
       "fix/c-house-stale-roster-20261127": false,
-      "ui/a-business-plan-style-20261127": false
+      "ui/a-business-plan-style-20261127": false,
+      "feat/b-event-brief-notes-20261127": false
     }
   },
   "crons": [

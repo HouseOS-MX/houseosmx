@@ -11,6 +11,7 @@ const actor={id:"owner",displayName:"Owner",userCode:"01"};
 const profile=(permissions:string[])=>({id:"p",label:"test",mode:"USER" as const,properties:["8335835769864192"],permissions:permissions as never});
 
 describe("safe Event brief cleanup",()=>{
+  it('preserves a Draft containing only optional Notes as recorded debrief history',()=>{const before=state({eventPlans:[{...plan,debrief:{worked:'',improve:'',surprised:'',nextChange:'',improvementOwner:'',standardRevision:'',notes:'Synthetic retained Notes'}}]});expect(eventBriefDeleteAssessment(before,event.id).reasons).toContain('A Debrief is recorded for this brief.');expect(()=>deleteUnusedEventBrief(before,event.id)).toThrow();});
   it("allows and atomically removes a truly unused Draft",()=>{const before=state(),assessment=eventBriefDeleteAssessment(before,event.id);expect(assessment).toMatchObject({allowed:true,reasons:[]});const next=deleteUnusedEventBrief(before,event.id);expect(next.calendarEvents).toHaveLength(0);expect(next.eventPlans).toHaveLength(0)});
   it("blocks a published brief",()=>expect(eventBriefDeleteAssessment(state({calendarEvents:[{...event,status:"PUBLISHED"}],eventPlans:[{...plan,status:"PUBLISHED"}]}),event.id).reasons.join(" ")).toMatch(/never been published/));
   it("blocks Event Command execution history",()=>expect(eventBriefDeleteAssessment(state({eventPlans:[{...plan,departmentWork:[{id:"w1",department:"Bar",task:"Open",status:"DONE"}]}]}),event.id).reasons.join(" ")).toMatch(/execution history/));
