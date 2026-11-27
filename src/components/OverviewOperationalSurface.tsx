@@ -11,7 +11,7 @@ import {Card} from './Primitives';
 import {HouseConditionCard} from './HouseConditionCard';
 import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from './HouseTodayPanels';
 import {HouseCoverage} from './HouseCoverage';
-import {WorldGuestMap} from './WorldGuestMap';
+import {DeferredWorldGuestMap as WorldGuestMap} from './DeferredWorldGuestMap';
 import {TomorrowLookAhead,type LookAheadGuestIntel} from './TomorrowLookAheadBridge';
 import {TurnoverProgressCard} from './TurnoverProgressCard';
 import {OverviewMetricGroups} from './OverviewMetricGroups';
