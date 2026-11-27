@@ -8,6 +8,7 @@
 .mapPanel{min-width:0;position:relative;display:flex;flex-direction:column;padding:16px 20px 0;background:radial-gradient(ellipse at center,var(--paper2),var(--paper))}
 .mapCaption{display:flex;justify-content:space-between;gap:12px;font:7px var(--mono);letter-spacing:.09em;color:var(--muted)}
 .map{display:block;flex:1;width:100%;height:auto;min-height:275px;margin:15px 0 0;overflow:visible}.graticule{fill:none;stroke:var(--line);stroke-width:.5;opacity:.27}
+.mapViewport{display:flex;flex:1;flex-direction:column;min-width:0}.mapPlaceholder{aspect-ratio:900/390;display:grid;place-content:center;text-align:center;font:10px/1.6 var(--mono);color:var(--muted);padding:12px;box-sizing:border-box}.loadMap{align-self:center;margin:0 0 12px;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--ink);padding:7px 12px;font:10px var(--mono);cursor:pointer}.loadMap:focus-visible{outline:2px solid var(--map-line);outline-offset:3px}
 .neutralDots{fill:var(--map-land)}.representedDots{fill:var(--map-green)}
 /* Decorative motion only; country geometry, interaction targets and source indicators stay still. */
 .representedDots{--map-dot-radius:1.7px;r:var(--map-dot-radius);animation:greenBreath 4.2s ease-in-out infinite}

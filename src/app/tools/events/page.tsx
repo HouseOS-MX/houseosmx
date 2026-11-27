@@ -7,6 +7,9 @@ import {hasPermission} from "@/config/access/permissions";
 import {EventExecutionPlan,EventPlanningTargets} from '@/components/EventExecutionPlan';
 import {Wave2EventControlsBridge} from '@/components/Wave2EventControlsBridge';
 import {executionPlanError} from '@/domain/event-execution-plan';
+import {builderRecovery,builderOriginalCommand,builderSavedRecord,sameBuilderRecord,type BuilderPendingSave,type BuilderRecovery,type BuilderBasics} from '@/domain/event-builder-save-recovery';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {RejectedSharedWrite,type PreparedSharedWrite} from '@/lib/use-shared-state';
 import {AVERAGE_GUEST_SPEND_CHANGE_NOTE,averageGuestSpendDefinition} from '@/domain/event-average-guest-spend';
 import {eventActionKey} from '@/domain/event-action-readiness';
 import {activityBriefFields,activityPlanningMeasures,EVENT_BRIEF_SECTION_ORDER,occurrenceMeasures,planBriefFields} from '@/domain/event-brief';
@@ -27,15 +30,20 @@ const nullableNumber=(value:string)=>value.trim()===""?undefined:Number(value);
 const activityKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 const cloneWork=(rows:ActivityStandardDefinition["departmentWork"])=>(rows||[]).map((row,index)=>{const id=row.id||`activity-work-${index}`;return{...row,id,sourceActionId:row.sourceActionId||id,status:"OPEN" as const}});
 
+import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
+import {useTeamExperienceScreen} from '@/lib/use-team-experience-screen';
+import type {ExperienceToken} from '@/lib/team-experience';
+
 export default function EventBuilder(){
+ const timing=useTeamExperienceAction('BRIEF'),timingToken=useRef<ExperienceToken|null>(null),timingKind=useRef<'SAVE'|'REOPEN'>('SAVE'),restoredForTiming=useRef(false),visibleTiming=useRef({notice:'',error:'',pending:false});
  const query=useSearchParams(),router=useRouter();
  const standalone=query.get("create")==="activity-standard";
  const sourceEventId=standalone?query.get("sourceEvent")||"":"";
  const [authoredStandardId,setAuthoredStandardId]=useState(query.get("standard")||"");
- const {profile}=useAccessSession();
+ const {profile,user,verification}=useAccessSession();
  const canAuthorStandard=Boolean(profile&&hasPermission(profile,"TOOLS")&&hasPermission(profile,"TOOLS_EVENT_BUILDER")&&hasPermission(profile,"STANDARD_EDIT"));
  const canPublishStandard=Boolean(canAuthorStandard&&profile&&hasPermission(profile,"STANDARD_PUBLISH"));
- const {state,sync,saveEventPlan,saveEventPlanConfirmed,setEventPlanStatus,deleteEventBrief,archiveEventBrief,generateMarketingForEvent,saveStandardConfirmed,cloneStandardVersion,applyActivityStandardToEvent}=useToolsRuntime();
+ const {state,sync,saveEventPlan,saveEventPlanConfirmed,setEventPlanStatus,deleteEventBrief,archiveEventBrief,generateMarketingForEvent,saveStandardConfirmed,cloneStandardVersion,applyActivityStandardToEvent,readToolsConfirmed}=useToolsRuntime();
  const eventChoices=useMemo(()=>state.calendarEvents.filter(e=>!e.briefArchive&&(e.type==="EVENT"||e.type==="ACTIVITY"||e.type==="SPECIAL_DATE")),[state.calendarEvents]);
  const navigation=useMemo(()=>eventBuilderNavigation(state),[state.calendarEvents,state.activityRecurrenceSeries,state.standards]);
  const defaultSeries=!query.get("event")&&eventChoices[0]?.type==="ACTIVITY"&&navigation.series.some(row=>row.series.id===eventChoices[0]?.recurrenceSeriesId)?eventChoices[0]?.recurrenceSeriesId:"";
@@ -53,18 +61,34 @@ export default function EventBuilder(){
  const workingStandard=standardsForActivity.find(row=>row.status==="DRAFT"||row.status==="IN_REVIEW")||null;
  const publishedStandard=standardsForActivity.find(row=>row.status==="PUBLISHED")||null;
  const effectiveStandard=workingStandard||publishedStandard;
+ const [baseStandard,setBaseStandard]=useState<StandardTemplateDefinition|undefined>(effectiveStandard??undefined);
  const [saveError,setSaveError]=useState(''),[saveNotice,setSaveNotice]=useState(''),[saving,setSaving]=useState(false);
+ const [pendingSave,setPendingSave]=useState<BuilderPendingSave|null>(null),pendingRef=useRef<BuilderPendingSave|null>(null),saveFlight=useRef(false);
+ const [canReviewOriginal,setCanReviewOriginal]=useState(false),[recoveryReady,setRecoveryReady]=useState(''),[recoveryWarning,setRecoveryWarning]=useState('');
+ const [recoveryInvalid,setRecoveryInvalid]=useState(false);
+ const [checkingBuilder,setCheckingBuilder]=useState(false);
+ const identity=user?clientSecurityIdentity(user,profile):'',identityRef=useRef(identity);identityRef.current=identity;
+ const draftIdentity=useRef(identity);
+ const context=standalone?'standard:'+(query.get('standard')||sourceEventId||'new'):'event:'+eventId;
+ const contextRef=useRef(context);contextRef.current=context;
+ const recoveryKey=identity?`houseos:builder-draft:v1:${identity}:${context}`:'';
+ const saveBlocked=saving||Boolean(pendingSave)||recoveryInvalid;
  const [archiveReason,setArchiveReason]=useState<EventBriefArchiveReason|"">(""),[otherArchiveReason,setOtherArchiveReason]=useState("");
  const [basePlan,setBasePlan]=useState<EventPlan|undefined>(existing);
  const [draft,setDraft]=useState<EventPlan>(existing||empty(standalone?"":eventId));
  const currentDraft=useRef(draft);currentDraft.current=draft;
  const loadedDraft=useRef({eventId,planId:existing?.id,draft});
- const [basics,setBasics]=useState(()=>({title:event?.title||"",start:event?.start||"",end:event?.end||"",location:event?.location||"",owner:event?.owner||"",expectedAttendance:event?.expectedAttendance as number|undefined,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice}));
+ const [basics,setBasics]=useState<BuilderBasics>(()=>({title:event?.title||"",start:event?.start||"",end:event?.end||"",location:event?.location||"",owner:event?.owner||"",expectedAttendance:event?.expectedAttendance as number|undefined,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice}));
+ const currentBasics=useRef(basics);currentBasics.current=basics;
+ const preserveStandardForm=useRef<{id:string;draft:EventPlan;basics:typeof basics}|null>(null);
  const isActivity=standalone||event?.type==="ACTIVITY";
  const standardEditable=Boolean(isActivity&&(!publishedStandard||workingStandard));
  const definition=effectiveStandard?.activityDefinition;
  const sourceSeed=useMemo(()=>{if(!sourceEventId)return null;try{return{definition:planningDefinitionFromBrief(state,sourceEventId),error:''}}catch(error){return{definition:null,error:error instanceof Error?error.message:'Source brief is unavailable.'}}},[sourceEventId,state.calendarEvents,state.eventPlans]);
  const [loadedSourceId,setLoadedSourceId]=useState('');
+ useTeamExperienceScreen('BRIEF',interactive&&verification==='AUTHENTICATED'&&Boolean(profile&&user)&&sync?.status==='SYNCED'&&Boolean(event||standalone&&(!sourceEventId||sourceSeed?.definition&&loadedSourceId===sourceEventId)),Boolean(sourceSeed?.error));
+ visibleTiming.current={notice:saveNotice,error:saveError,pending:Boolean(pendingSave)};
+ const reportTiming=(outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED'|'UNAVAILABLE')=>timing.visible(timingToken.current,outcome,()=>outcome==='CONFIRMED'?Boolean(visibleTiming.current.notice&&!visibleTiming.current.error&&!visibleTiming.current.pending):Boolean(visibleTiming.current.error||visibleTiming.current.pending||visibleTiming.current.notice));
  const [sourceBaseline,setSourceBaseline]=useState<{event:CalendarEvent;plan:EventPlan}|undefined>();
  useEffect(()=>{
   if(!sourceSeed?.definition||effectiveStandard||authoredStandardId||loadedSourceId===sourceEventId)return;
@@ -74,15 +98,18 @@ export default function EventBuilder(){
 
  useEffect(()=>{
   if(!event&&!effectiveStandard)return;
+  if(pendingRef.current?.kind==='STANDARD'&&recoveryReady===recoveryKey)return;
   const occurrence=standalone?undefined:state.eventPlans.find(plan=>plan.eventId===event?.id);
   if(!standalone&&loadedDraft.current.eventId===eventId&&!basePlan&&occurrence&&JSON.stringify(currentDraft.current)!==JSON.stringify(loadedDraft.current.draft)){
    if(!saving)setSaveError('A saved Event Plan is now available. Your unsaved fields are retained. Reopen this occurrence to review the saved plan before saving.');return;
   }
   const loadDraft=(next:EventPlan)=>{loadedDraft.current={eventId,planId:occurrence?.id,draft:next};setDraft(next)};
   const firstConfirmedSave=loadedDraft.current.eventId===eventId&&!loadedDraft.current.planId&&Boolean(occurrence&&basePlan?.id===occurrence.id);
-  setBasePlan(occurrence);if(!standalone&&!firstConfirmedSave){setSaveNotice('');setSaveError('');}
+  setBasePlan(occurrence);if(!standalone&&!firstConfirmedSave&&loadedDraft.current.eventId!==eventId){setSaveNotice('');setSaveError('');}
   const standard=effectiveStandard?.activityDefinition;
   if(isActivity&&standard){
+   const retained=preserveStandardForm.current;if(retained?.id===effectiveStandard?.id){setDraft(retained.draft);setBasics(retained.basics);preserveStandardForm.current=null;return;}
+   setBaseStandard(effectiveStandard??undefined);
    const priorWork=occurrence?.departmentWork||[];
    const departmentWork=cloneWork(standard.departmentWork).map(row=>{const previous=priorWork.find(item=>eventActionKey(item)===eventActionKey(row))||priorWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return previous?{...row,id:previous.id,status:previous.status}:row;});
    loadDraft({id:occurrence?.id||`plan-${event?.id||"new"}`,eventId:event?.id||"",status:occurrence?.status||"DRAFT",intention:standard.intention,guestPromise:standard.guestPromise,...planBriefFields(standard),dependencies:[...standard.dependencies],contingencies:[...standard.contingencies],contentCapture:[...standard.contentCapture],closeConditions:[...standard.closeConditions],notes:standard.notes,departmentWork,successMeasures:occurrenceMeasures(standard,occurrence),performance:{capacity:standard.capacity,ticketPrice:standard.ticketPrice,...(occurrence?.performance||{})},activityStandardId:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.id:occurrence?.activityStandardId,activityStandardVersion:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.version:occurrence?.activityStandardVersion});
@@ -93,34 +120,101 @@ export default function EventBuilder(){
   }
  // Load on selection/standard identity or first canonical plan arrival, not every save.
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[eventId,existing?.id,effectiveStandard?.id,standalone]);
+ },[eventId,existing?.id,effectiveStandard?.id,standalone,identity]);
+
+ useEffect(()=>{
+  timingToken.current=null;timingKind.current='SAVE';restoredForTiming.current=false;setRecoveryReady('');pendingRef.current=null;setPendingSave(null);setCanReviewOriginal(false);setRecoveryWarning('');setRecoveryInvalid(false);
+  if(draftIdentity.current!==identity){draftIdentity.current=identity;setSaveError('');setSaveNotice('');setDraft(existing||empty(standalone?'':eventId));setBasePlan(existing);setBaseStandard(effectiveStandard??undefined);setBasics({title:event?.title||'',start:event?.start||'',end:event?.end||'',location:event?.location||'',owner:event?.owner||'',expectedAttendance:event?.expectedAttendance,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice});setSourceBaseline(undefined);setLoadedSourceId('');preserveStandardForm.current=null;}
+  let stored:string|null=null;if(recoveryKey)try{stored=window.sessionStorage.getItem(recoveryKey)}catch{setRecoveryWarning('Browser recovery storage is unavailable. Keep this tab open until your save is confirmed.');}
+  if(stored)try{const recovered=builderRecovery(JSON.parse(stored),identity,context);if(!recovered)throw Error('invalid recovery');setDraft(recovered.draft);setBasics(recovered.basics);setBasePlan(recovered.basePlan);setBaseStandard(recovered.baseStandard);if(recovered.sourceBaseline)setSourceBaseline(recovered.sourceBaseline);pendingRef.current=recovered.pending??null;setPendingSave(recovered.pending??null);restoredForTiming.current=Boolean(recovered.pending);setRecoveryWarning(recovered.pending?'Recovered your original unconfirmed save and fields. Check the saved record before another save.':'Recovered your Builder fields and original baseline. Review before saving.');}catch{setRecoveryInvalid(true);setRecoveryWarning('The retained Builder reference is malformed. A replacement save is blocked; this is not evidence that the original saved.');}
+  setRecoveryReady(recoveryKey);
+ },[recoveryKey]);
+ useEffect(()=>{
+  if(!recoveryKey||recoveryReady!==recoveryKey||recoveryInvalid)return;
+  try{const recovery:BuilderRecovery={version:1,identity,context,draft,basics,basePlan,baseStandard,sourceBaseline,...(pendingSave?{pending:pendingSave}:{})};window.sessionStorage.setItem(recoveryKey,JSON.stringify(recovery));}catch{setRecoveryWarning('This tab retains your fields, but browser recovery storage is unavailable. Keep it open until confirmed.');}
+ },[recoveryReady,recoveryKey,recoveryInvalid,draft,basics,basePlan,baseStandard,sourceBaseline,pendingSave]);
+ const retainOriginal=(pending:BuilderPendingSave|null)=>{
+  pendingRef.current=pending;setPendingSave(pending);if(!pending)restoredForTiming.current=false;setCanReviewOriginal(false);
+  if(recoveryKey)try{window.sessionStorage.setItem(recoveryKey,JSON.stringify({version:1,identity,context,draft:currentDraft.current,basics:currentBasics.current,basePlan,baseStandard,sourceBaseline,...(pending?{pending}:{})}));}catch{setRecoveryWarning('This tab retains the original save; browser recovery is unavailable. Keep it open.');}
+ };
+ const preparedFor=(original:BuilderPendingSave)=>(command:PreparedSharedWrite)=>{const safe=builderOriginalCommand(command,original);retainOriginal({...original,prepared:true,...(safe?{command:safe}:{})});};
+ const originalWasPrepared=()=>Boolean(pendingRef.current?.prepared);
+ const finishOriginal=(original:BuilderPendingSave,saved:EventPlan|StandardTemplateDefinition)=>{
+  const newer=!sameBuilderRecord(currentDraft.current,original.formDraft)||!sameBuilderRecord(currentBasics.current,original.formBasics);
+  if(original.kind==='PLAN'){
+   const plan=saved as EventPlan;if(currentDraft.current.eventId!==plan.eventId)return;setBasePlan(plan);setDraft(newer?{...currentDraft.current,status:plan.status}:plan);
+   setSaveNotice('Event plan saved to shared state. Find it again in Event Command.'+(newer?' Newer planning edits remain unsaved.':''));
+  }else{
+   const standard=saved as StandardTemplateDefinition;setBaseStandard(standard);preserveStandardForm.current={id:standard.id,draft:currentDraft.current,basics:currentBasics.current};
+   if(standalone){setAuthoredStandardId(standard.id);const nextQuery=new URLSearchParams(query.toString());nextQuery.set('standard',standard.id);router.replace('/tools/events?'+nextQuery,{scroll:false});}
+   setSaveNotice(`Activity Standard v${standard.version} ${standard.status==='PUBLISHED'?'published':standard.status==='IN_REVIEW'?'sent to review':'saved as a draft'}. Canonical saved values confirmed.${newer?' Newer planning edits remain unsaved.':''}`);
+  }
+  retainOriginal(null);setSaveError('');reportTiming('CONFIRMED');
+ };
+ const inspectOriginal=async(original:BuilderPendingSave)=>{
+  const saved=await readToolsConfirmed();if(identityRef.current!==identity||contextRef.current!==context)throw Error('Access or selection changed. The earlier saved response was not applied.');
+  const matched=builderSavedRecord(original,saved.state);
+  if(matched&&(!original.command||saved.revision>original.command.expectedRevision)){finishOriginal(original,matched);return null;}
+  if(original.command&&saved.revision>original.command.expectedRevision){setCanReviewOriginal(true);setSaveError('The saved revision advanced and the original command cannot commit later. Your fields remain; review the latest saved version before a new save.');return saved.revision;}
+  setSaveError('Checking whether it saved. No matching saved record is confirmed. Your original fields and command remain; nothing was resubmitted.');return saved.revision;
+ };
+ const recoverOriginal=async(retry=false)=>{
+  const original=pendingRef.current;if(saveFlight.current||!original)return;
+  if(retry){if(timingKind.current==='REOPEN'){reportTiming('UNAVAILABLE');timingToken.current=null;}restoredForTiming.current=false;}else if(!timingToken.current&&restoredForTiming.current){timingToken.current=timing.begin('REOPEN');timingKind.current='REOPEN';}
+  saveFlight.current=true;setSaving(true);setCheckingBuilder(true);setSaveError('');
+  try{
+   const revision=await inspectOriginal(original);if(revision!==null)reportTiming('UNCONFIRMED');if(revision===null||!retry||!original.command||revision!==original.command.expectedRevision)return;
+   await fetch('/api/shared/tools',{method:'PUT',headers:{'content-type':'application/json'},body:original.command.body});
+   await inspectOriginal(original);
+  }catch(error){if(identityRef.current===identity&&contextRef.current===context)setSaveError(`Checking whether it saved. ${error instanceof Error?error.message:'Saved record is unavailable.'} Your fields remain; no automatic write retry.`);if(identityRef.current===identity&&contextRef.current===context)reportTiming('UNCONFIRMED');}finally{saveFlight.current=false;setSaving(false);setCheckingBuilder(false)}
+ };
+ const endOriginalCheck=async()=>{
+  const original=pendingRef.current;if(saveFlight.current||!original?.command)return;saveFlight.current=true;setSaving(true);setCheckingBuilder(true);
+  try{const saved=await readToolsConfirmed();if(identityRef.current!==identity||contextRef.current!==context)throw Error('Access or selection changed.');if(saved.revision<=original.command.expectedRevision)throw Error('The original command is not yet fenced by a newer saved revision.');
+   if(original.kind==='STANDARD'){
+    const current=saved.state.standards.filter(row=>row.id===original.record.id);if(current.length>1)throw Error('The original Standard identity is not unique.');
+    if(current.length===1){setBaseStandard(original.record as StandardTemplateDefinition);preserveStandardForm.current={id:original.record.id,draft:currentDraft.current,basics:currentBasics.current};if(standalone){setAuthoredStandardId(original.record.id);const nextQuery=new URLSearchParams(query.toString());nextQuery.set('standard',original.record.id);router.replace('/tools/events?'+nextQuery,{scroll:false});}}
+   }
+   retainOriginal(null);setSaveNotice('Original save check ended: that command cannot commit later. Your draft and original editing baseline are retained. Review any newer saved plan before another deliberate save. No new fields were submitted.');setSaveError('');reportTiming('UNCONFIRMED');}
+  catch(error){if(identityRef.current===identity&&contextRef.current===context)setSaveError(error instanceof Error?error.message:'The original outcome remains unconfirmed.');}finally{saveFlight.current=false;setSaving(false);setCheckingBuilder(false)}
+ };
 
  useEffect(()=>setEventId(current=>eventChoices.some(row=>row.id===query.get('event'))?query.get('event')!:(eventChoices.some(row=>row.id===current)?current:eventChoices[0]?.id||"")),[eventChoices,query]);
  const load=(id:string)=>{
   if(id.startsWith("series:")){router.replace("/tools/events?series="+encodeURIComponent(id.slice(7)),{scroll:false});return;}
   setEventId(id);router.replace("/tools/events?event="+encodeURIComponent(id),{scroll:false});
  };
- const saveOccurrence=async(next=draft,publishOccurrence=false)=>{if(saving||standalone)return false;setSaving(true);setSaveError('');setSaveNotice('');try{const error=executionPlanError(next,basePlan);if(error)throw new Error(error);const saved=await saveEventPlanConfirmed(next,basePlan,publishOccurrence);if(currentDraft.current.eventId!==saved.eventId)return true;const newer=currentDraft.current!==draft;setBasePlan(saved);setDraft(newer?{...currentDraft.current,status:saved.status}:saved);setSaveNotice('Event plan saved to shared state. Find it again in Event Command.'+(newer?' Newer planning edits remain unsaved.':''));return true;}catch(error){setSaveError(error instanceof Error?error.message:'Save failed. Nothing is confirmed saved.');return false;}finally{setSaving(false)}};
+ const saveOccurrence=async(next=draft,publishOccurrence=false)=>{
+  if(saveFlight.current||pendingRef.current||recoveryInvalid||standalone)return false;timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;setSaving(true);setSaveError('');setSaveNotice('');
+  try{
+   const error=executionPlanError(next,basePlan);if(error)throw Error(error);
+   const original:BuilderPendingSave={kind:'PLAN',record:structuredClone(next),event:structuredClone(event),publish:publishOccurrence,formDraft:structuredClone(draft),formBasics:structuredClone(basics)};retainOriginal(original);
+   const saved=await saveEventPlanConfirmed(next,basePlan,publishOccurrence,preparedFor(original));
+   if(identityRef.current!==identity||contextRef.current!==context)return false;
+   if(!sameBuilderRecord(next,saved))throw Error('Canonical response did not confirm these Event plan fields.');
+   finishOriginal(original,saved);return true;
+  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original command and fields remain; do not create a replacement.'} ${error instanceof Error?error.message:'Save confirmation is unavailable.'}`);reportTiming(rejected?'FAILED':'UNCONFIRMED');}return false;}
+  finally{saveFlight.current=false;setSaving(false)}
+ };
  const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next,true))generateMarketingForEvent(next.eventId)};
  const makeDefinition=():ActivityStandardDefinition=>({sourceEvent:effectiveStandard?.activityDefinition?.sourceEvent||sourceSeed?.definition?.sourceEvent,activityKey:effectiveStandard?.activityDefinition?.activityKey||activityKey(event?.title||basics.title||"activity"),title:basics.title||event?.title||"Activity",start:basics.start||"TBD",end:basics.end||"TBD",location:basics.location||event?.location||"",owner:basics.owner||event?.owner||"Activities",expectedAttendance:basics.expectedAttendance,capacity:basics.capacity,ticketPrice:basics.ticketPrice,intention:draft.intention,guestPromise:draft.guestPromise,...activityBriefFields(draft),successMeasures:activityPlanningMeasures(draft),dependencies:[...draft.dependencies],contingencies:[...draft.contingencies],contentCapture:[...draft.contentCapture],closeConditions:[...draft.closeConditions],departmentWork:(draft.departmentWork||[]).map(row=>({...row,sourceActionId:row.sourceActionId||row.id,status:"OPEN"})),notes:draft.notes});
- const persistActivityStandard=async(status:ToolStatus,expected=workingStandard)=>{
-  if(!isActivity||saving||!canAuthorStandard||(status==="PUBLISHED"&&!canPublishStandard))return false;
+ const persistActivityStandard=async(status:ToolStatus,expected=baseStandard??workingStandard)=>{
+  if(!isActivity||saveFlight.current||pendingRef.current||recoveryInvalid||!canAuthorStandard||(status==="PUBLISHED"&&!canPublishStandard))return false;
+  timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;
   setSaving(true);setSaveError("");setSaveNotice("");
   try{
    if(standalone&&!basics.title.trim())throw new Error("Enter an Activity title before saving the Standard.");
    if(sourceEventId&&!effectiveStandard&&(!sourceSeed?.definition||loadedSourceId!==sourceEventId))throw new Error(sourceSeed?.error||'Source brief has not loaded. No Activity Standard was created.');
    if(standalone&&authoredStandardId&&!effectiveStandard)throw new Error("Saved Activity Standard is unavailable. Reload before saving; no new Standard was created.");
-   const standard:StandardTemplateDefinition=expected?{...expected,status,title:(basics.title||event?.title)+" Activity Standard",owner:basics.owner||expected.owner,intent:draft.intention,activityDefinition:makeDefinition()}:{id:standalone?"std-activity-"+activityKey(basics.title)+"-"+crypto.randomUUID():"std-activity-"+activityKey(event?.title||basics.title)+"-"+Date.now(),title:(basics.title||event?.title)+" Activity Standard",area:"Activities",version:Math.max(0,...standardsForActivity.map(row=>row.version))+1,status,owner:basics.owner||event?.owner||"Activities",intent:draft.intention,criteria:[],evidence:"Occurrence execution + verification + activity results",verifier:"Management",frequency:"Every occurrence",failureResponse:"Do not vary the occurrence silently. Revise and publish a new Activity Standard before changing the operating definition.",changeNote:standardsForActivity.length?"Revised standardized activity definition":"Initial standardized activity definition",activityDefinition:makeDefinition()};
+   const standard:StandardTemplateDefinition=expected?{...expected,status,title:(basics.title||event?.title)+" Activity Standard",owner:basics.owner||expected.owner,intent:draft.intention,activityDefinition:makeDefinition()}:{id:"std-activity-"+activityKey(event?.title||basics.title)+"-"+crypto.randomUUID(),title:(basics.title||event?.title)+" Activity Standard",area:"Activities",version:Math.max(0,...standardsForActivity.map(row=>row.version))+1,status,owner:basics.owner||event?.owner||"Activities",intent:draft.intention,criteria:[],evidence:"Occurrence execution + verification + activity results",verifier:"Management",frequency:"Every occurrence",failureResponse:"Do not vary the occurrence silently. Revise and publish a new Activity Standard before changing the operating definition.",changeNote:standardsForActivity.length?"Revised standardized activity definition":"Initial standardized activity definition",activityDefinition:makeDefinition()};
    if(standard.activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend'&&averageGuestSpendDefinition(measure)!==averageGuestSpendDefinition(expected?.activityDefinition?.successMeasures?.find(row=>row.id===measure.id)||{id:'',name:'',unit:'',explanation:''})))standard.changeNote=`${standard.changeNote} ${AVERAGE_GUEST_SPEND_CHANGE_NOTE}`;
-   await saveStandardConfirmed(standard,expected||undefined,!expected&&sourceEventId?sourceBaseline:undefined);
-   if(standalone){
-    setAuthoredStandardId(standard.id);
-    const nextQuery=new URLSearchParams(query.toString());nextQuery.set("standard",standard.id);
-    router.replace("/tools/events?"+nextQuery,{scroll:false});
-   }
-   setSaveNotice(status==="PUBLISHED"?"Activity Standard v"+standard.version+" published. "+(standalone?"Return to House Calendar to schedule this published Standard.":"Apply it to this occurrence to make the approved plan available in Event Command."):status==="IN_REVIEW"?"Activity Standard v"+standard.version+" sent to review.":"Activity Standard v"+standard.version+" saved as a draft.");
+   const original:BuilderPendingSave={kind:'STANDARD',record:structuredClone(standard),formDraft:structuredClone(draft),formBasics:structuredClone(basics)};retainOriginal(original);
+   const saved=await saveStandardConfirmed(standard,expected||undefined,!expected&&sourceEventId?sourceBaseline:undefined,preparedFor(original));
+   if(identityRef.current!==identity||contextRef.current!==context)return false;
+   if(!saved||!sameBuilderRecord(standard,saved))throw Error('The Activity Standard response did not confirm the original fields.');
+   finishOriginal(original,saved);
    return true;
-  }catch(error){setSaveError(error instanceof Error?error.message:"Activity Standard was not saved.");return false;}finally{setSaving(false)}
+  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original Standard ID and fields remain; no replacement will be created.'} ${error instanceof Error?error.message:'Activity Standard confirmation is unavailable.'}`);reportTiming(rejected?'FAILED':'UNCONFIRMED');}return false;}finally{saveFlight.current=false;setSaving(false)}
  };
  const createActivityStandard=()=>{
   if(!isActivity)return;
@@ -148,7 +242,7 @@ export default function EventBuilder(){
  const planStatus=standalone?effectiveStandard?.status:existing?`${draft.status}${planConfirmed?'':` · RETAINED · ${planSourceStatus}`}`:planLoading?'LOADING PLAN':planConfirmed?'UNSAVED PLAN':'PLAN UNAVAILABLE';
  const consequencePlanLabel=existing?`Plan ${existing.status.replaceAll('_',' ').toLowerCase()}${planConfirmed?'':` · retained, ${planSourceStatus.toLowerCase()}`}`:planLoading?'Loading plan':planConfirmed?'No saved plan':`Plan unavailable · ${planSourceStatus.toLowerCase()}`;
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 03" title="Activity + Event Builder" right={<>same operating depth · different change authority<br/>activity = standardized · event = bespoke</>}/><ToolsNav/>
-  {!standalone&&<div className="tool-toolbar"><div className="tool-toolbar-left"><label><span className="eyebrow">Activity / Event</span><select disabled={!interactive} aria-label="Event occurrence" value={requestedSeries?seriesNavigationId(requestedSeries):event?.type==="ACTIVITY"&&navigation.series.some(row=>row.series.id===event.recurrenceSeriesId)?seriesNavigationId(event.recurrenceSeriesId!):eventId} onChange={e=>load(e.target.value)}>
+  {!standalone&&<div className="tool-toolbar"><div className="tool-toolbar-left"><label><span className="eyebrow">Activity / Event</span><select disabled={!interactive||saveBlocked} aria-label="Event occurrence" value={requestedSeries?seriesNavigationId(requestedSeries):event?.type==="ACTIVITY"&&navigation.series.some(row=>row.series.id===event.recurrenceSeriesId)?seriesNavigationId(event.recurrenceSeriesId!):eventId} onChange={e=>load(e.target.value)}>
     <option value="">Choose an Activity or Event…</option>
     {navigation.series.length>0&&<optgroup label="Recurring Activities">{navigation.series.map(({series})=><option key={series.id} value={seriesNavigationId(series.id)}>{series.title} · recurring · Standard v{series.activityStandardVersion}{series.active?"":" · paused"}</option>)}</optgroup>}
     <optgroup label="One-off Activities / Events">{navigation.oneOffs.map(e=><option key={e.id} value={e.id}>{e.date} · {e.title} · {e.type.replaceAll("_"," ")}</option>)}</optgroup>
@@ -159,16 +253,19 @@ export default function EventBuilder(){
   {standalone&&origin&&<section className="rule" aria-label="Source Event"><strong>BRIEF CARRIED FORWARD FROM {origin.title}</strong><p>Source calendar brief dated {origin.date} remains unchanged. Planning content is copied; actual results, execution evidence and debrief stay with the source. Occurrence-specific deadlines require review.</p><Link href={'/tools/events?event='+encodeURIComponent(origin.eventId)}>View source brief / continue recreation</Link></section>}
   {standalone&&sourceEventId&&!effectiveStandard&&sourceSeed?.error&&<p role="alert">{sourceSeed.error}</p>}
   {standalone&&authoredStandardId&&!effectiveStandard&&<p role="status">Saved Activity Standard is not available yet. Reload to load its canonical state. Creating a replacement is disabled.</p>}
+  {recoveryWarning&&<p role="status">{recoveryWarning}</p>}
+  {saving&&<p role="status" aria-live="polite">{checkingBuilder?'Checking whether it saved…':'Saving…'} Your fields remain here.</p>}
+  {pendingSave&&(!saving||checkingBuilder)&&<section className="rule" aria-label="Builder save recovery"><p>Checking whether it saved. The original {pendingSave.kind==='STANDARD'?'Activity Standard ID':'Event plan'} and fields are retained. No replacement is created automatically.</p><div className="actions"><button className="btn" disabled={saving} onClick={()=>void recoverOriginal()}>Check saved brief</button>{pendingSave.command&&<button className="btn" disabled={saving||canReviewOriginal} onClick={()=>void recoverOriginal(true)}>Retry original Builder save</button>}{canReviewOriginal&&<button className="btn" disabled={saving} onClick={()=>void endOriginalCheck()}>Keep draft; end original check</button>}</div></section>}
   {saveError&&<p role="alert">{saveError}</p>}{saveNotice&&<p role="status">{saveNotice}</p>}
   {requestedSeries?(selectedSeries?<RecurringActivityBuilder entry={selectedSeries}/>:<p role="alert">Recurring Activity is unavailable. Choose another Activity or Event; no replacement was created.</p>):<div className="tool-grid">
    <section className="card tool-main"><div className="tool-toolbar"><div className="tool-toolbar-left">{(event||effectiveStandard)&&planStatus&&<span className={`tool-status ${statusClass(standalone?effectiveStandard!.status:draft.status)}`}>{planStatus.replaceAll("_"," ")}</span>}</div><div className="tool-toolbar-right">
-    {event?.type==="EVENT"&&canEditOccurrence&&<><button className="btn" disabled={saving} onClick={()=>void saveOccurrence()}>Save draft</button><button className="btn" disabled={saving} onClick={()=>void saveOccurrence({...draft,status:"IN_REVIEW"})}>Send to review</button>{canPublishEvent&&<button className="btn primary" disabled={saving} onClick={()=>void publishEventPlan()}>Publish event plan</button>}</>}
-    {isActivity&&!effectiveStandard&&canAuthorStandard&&<button className="btn primary" disabled={saving||Boolean(standalone&&authoredStandardId)||Boolean(sourceEventId&&(!sourceSeed?.definition||loadedSourceId!==sourceEventId))} onClick={createActivityStandard}>Create activity standard</button>}
-    {isActivity&&workingStandard&&canAuthorStandard&&<><button className="btn" disabled={saving} onClick={saveActivityStandard}>Save standard draft</button>{workingStandard.status==="DRAFT"&&<button className="btn" disabled={saving} onClick={()=>void persistActivityStandard("IN_REVIEW")}>Send standard to review</button>}<button className="btn primary" disabled={saving||!canPublishStandard} onClick={publishActivityStandard}>Publish standard v{workingStandard.version}</button></>}
-    {event?.type==="ACTIVITY"&&publishedStandard&&!workingStandard&&canEditOccurrence&&canPublishEvent&&profile&&hasPermission(profile,"TOOLS_MARKETING")&&<><button className="btn primary" disabled={saving} onClick={()=>void applyPublishedStandard()}>Apply standard v{publishedStandard.version}</button>{canAuthorStandard&&<button className="btn" disabled={saving} onClick={()=>cloneStandardVersion(publishedStandard.id)}>Create v{publishedStandard.version+1} revision</button>}</>}
-    {event?.type==="SPECIAL_DATE"&&<><button className="btn" disabled={saving} onClick={()=>void saveOccurrence()}>Save plan</button><button className="btn primary" onClick={publishEventPlan}>Publish plan</button></>}
+    {event?.type==="EVENT"&&canEditOccurrence&&<><button className="btn" disabled={saveBlocked} onClick={()=>void saveOccurrence()}>Save draft</button><button className="btn" disabled={saveBlocked} onClick={()=>void saveOccurrence({...draft,status:"IN_REVIEW"})}>Send to review</button>{canPublishEvent&&<button className="btn primary" disabled={saveBlocked} onClick={()=>void publishEventPlan()}>Publish event plan</button>}</>}
+    {isActivity&&!effectiveStandard&&canAuthorStandard&&<button className="btn primary" disabled={saveBlocked||Boolean(standalone&&authoredStandardId)||Boolean(sourceEventId&&(!sourceSeed?.definition||loadedSourceId!==sourceEventId))} onClick={createActivityStandard}>Create activity standard</button>}
+    {isActivity&&workingStandard&&canAuthorStandard&&<><button className="btn" disabled={saveBlocked} onClick={saveActivityStandard}>Save standard draft</button>{workingStandard.status==="DRAFT"&&<button className="btn" disabled={saveBlocked} onClick={()=>void persistActivityStandard("IN_REVIEW")}>Send standard to review</button>}<button className="btn primary" disabled={saveBlocked||!canPublishStandard} onClick={publishActivityStandard}>Publish standard v{workingStandard.version}</button></>}
+    {event?.type==="ACTIVITY"&&publishedStandard&&!workingStandard&&canEditOccurrence&&canPublishEvent&&profile&&hasPermission(profile,"TOOLS_MARKETING")&&<><button className="btn primary" disabled={saveBlocked} onClick={()=>void applyPublishedStandard()}>Apply standard v{publishedStandard.version}</button>{canAuthorStandard&&<button className="btn" disabled={saveBlocked} onClick={()=>cloneStandardVersion(publishedStandard.id)}>Create v{publishedStandard.version+1} revision</button>}</>}
+    {event?.type==="SPECIAL_DATE"&&<><button className="btn" disabled={saveBlocked} onClick={()=>void saveOccurrence()}>Save plan</button><button className="btn primary" disabled={saveBlocked} onClick={publishEventPlan}>Publish plan</button></>}
    </div></div>
-    {event&&canManageBrief&&<div className="builder-section" aria-label="Brief cleanup controls"><h4>Duplicate / cancelled brief cleanup</h4><p className="policy">A truly unused unpublished draft may be permanently deleted. If publication, execution, results, debrief, Activity, recurrence, Schedule, Requirement, marketing or other operational history exists, the server blocks deletion and the brief must be archived.</p><div className="buttonrow">{deleteAssessment?.allowed&&<button className="btn" disabled={saving} onClick={()=>void removeDraft()}>Delete Draft</button>}<select aria-label="Archive reason" value={archiveReason} onChange={e=>setArchiveReason(e.target.value as EventBriefArchiveReason|"")}><option value="">Select archive reason…</option>{EVENT_BRIEF_ARCHIVE_REASONS.map(row=><option key={row.value} value={row.value}>{row.label}</option>)}</select>{archiveReason==="OTHER"&&<input aria-label="Other archive reason" value={otherArchiveReason} onChange={e=>setOtherArchiveReason(e.target.value)} placeholder="Archive reason"/>}<button className="btn" disabled={saving||!archiveReason||(archiveReason==="OTHER"&&!otherArchiveReason.trim())} onClick={()=>void archive()}>Archive Brief</button></div>{deleteAssessment&&!deleteAssessment.allowed&&<p className="policy">Hard delete unavailable: {deleteAssessment.reasons.join(" ")} Use Archive Brief.</p>}</div>}
+    {event&&canManageBrief&&<div className="builder-section" aria-label="Brief cleanup controls"><h4>Duplicate / cancelled brief cleanup</h4><p className="policy">A truly unused unpublished draft may be permanently deleted. If publication, execution, results, debrief, Activity, recurrence, Schedule, Requirement, marketing or other operational history exists, the server blocks deletion and the brief must be archived.</p><div className="buttonrow">{deleteAssessment?.allowed&&<button className="btn" disabled={saveBlocked} onClick={()=>void removeDraft()}>Delete Draft</button>}<select aria-label="Archive reason" value={archiveReason} onChange={e=>setArchiveReason(e.target.value as EventBriefArchiveReason|"")}><option value="">Select archive reason…</option>{EVENT_BRIEF_ARCHIVE_REASONS.map(row=><option key={row.value} value={row.value}>{row.label}</option>)}</select>{archiveReason==="OTHER"&&<input aria-label="Other archive reason" value={otherArchiveReason} onChange={e=>setOtherArchiveReason(e.target.value)} placeholder="Archive reason"/>}<button className="btn" disabled={saveBlocked||!archiveReason||(archiveReason==="OTHER"&&!otherArchiveReason.trim())} onClick={()=>void archive()}>Archive Brief</button></div>{deleteAssessment&&!deleteAssessment.allowed&&<p className="policy">Hard delete unavailable: {deleteAssessment.reasons.join(" ")} Use Archive Brief.</p>}</div>}
     {planLoading&&event&&<p role="status">Loading the saved Event Plan…</p>}
     {!standalone&&planConfirmed&&event&&!existing&&<p role="status"><strong>No saved Event Plan is linked to this Calendar entry.</strong> Calendar status: {event.status.replaceAll('_',' ')}. The guest promise comes from Calendar; the remaining fields are an unsaved plan, not recovered preparation or debrief.</p>}
     {!standalone&&!planLoading&&!planConfirmed&&event&&<p role="status">The saved Event Plan could not be confirmed. Refresh before treating the displayed fields as current saved preparation.</p>}

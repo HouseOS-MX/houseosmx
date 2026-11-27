@@ -10,8 +10,10 @@ import {getEventNightBarRevenue} from './event-night-bar-revenue';
 import {authorizeDataAccess} from './data-access';
 import {humanAttributionOf} from '@/domain/human-attribution';
 import {eventResultsSaveIssues,type EventResultsSaveIssue} from '@/domain/event-results-feedback';
+import {eventSaveRequestId} from '@/domain/event-save-intent';
+import {commitEventSave,eventSaveBinding,eventSaveHash,rejectEventSave,replayEventSave} from './event-save-receipt';
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
-const fail=(status:number,error:string,validationIssues?:EventResultsSaveIssue[])=>Response.json({ok:false,error,...(validationIssues?.length?{validationIssues}:{})},{status,headers:{'cache-control':'no-store'}});
+const fail=(status:number,error:string,validationIssues?:EventResultsSaveIssue[])=>Response.json({ok:false,error,saveState:'REJECTED',...(validationIssues?.length?{validationIssues}:{})},{status,headers:{'cache-control':'no-store'}});
 const actualFields=new Set(['actual','actualVerification','actualSource','actualActor','actualRecordedAt','explanation','humanAttribution']);
 const definition=(row:Record<string,unknown>)=>Object.fromEntries(Object.entries(row).filter(([k])=>!actualFields.has(k)));
 const performanceFields=new Set(['spotsSold','participants','eventRevenue','capacity','guestsInHouse','ticketPrice','commissionAmount','recordedAt','notes','facts']);
@@ -49,7 +51,8 @@ function validateResults(value:unknown,plan:EventPlan):string|null{
 }
 /** Merge only occurrence results into fresh canonical state; task saves are independent. */
 export async function saveEventResults(eventId:string,input:unknown,user:StoredUser,profile:AccessProfile){
- const body=record(input);if(!body||!record(body.expectedResults)||Object.keys(body).some(k=>!['results','expectedResults'].includes(k)))return fail(400,'Results and their original occurrence snapshot are required. Nothing was saved.');
+ const body=record(structuredClone(input));if(!body||!record(body.expectedResults)||Object.keys(body).some(k=>!['results','expectedResults','requestId','occurrenceDate'].includes(k))||body.requestId!==undefined&&!eventSaveRequestId(body.requestId))return fail(400,'Results and their original occurrence snapshot are required. Nothing was saved.');
+ const requestId=body.requestId as string|undefined,intentHash=eventSaveHash(body);
  for(let attempt=0;attempt<3;attempt++){
   const access=await authorizeDataAccess(['EVENT_EDIT']);if('response' in access)return access.response;
   if(access.user.id!==user.id)return fail(401,'Authenticated identity changed. Nothing was saved.');
@@ -58,9 +61,14 @@ export async function saveEventResults(eventId:string,input:unknown,user:StoredU
   const events=state?.calendarEvents?.filter(e=>e.id===eventId)??[],plans=state?.eventPlans?.filter(p=>p.eventId===eventId)??[];
   if(events.length!==1||plans.length!==1||state!.eventPlans!.filter(p=>p.id===plans[0].id).length!==1)return fail(404,'A unique canonical Event and plan are required. Nothing was saved.');
   const event=events[0],plan=plans[0];
+  if(body.occurrenceDate!==undefined&&body.occurrenceDate!==event.date)return fail(409,'The occurrence date changed. Reopen and review before saving.');
   if(!hasPermission(profile,'EVENT_EDIT')||plan.status==='PUBLISHED'&&!hasPermission(profile,'EVENT_PUBLISH'))return fail(403,'Existing Event edit and published-plan authority are required to save results.');
+  if(requestId){const replay=await replayEventSave(eventSaveBinding(user,eventId,plan,doc!,requestId,input));if(replay)return replay;}
   if(event.briefArchive||event.status==='ARCHIVED'||plan.status==='ARCHIVED')return fail(409,'Archived occurrences cannot be edited. Nothing was saved.');
-  if(!sameEventResults(eventResultsSnapshot(plan),body.expectedResults))return fail(409,'These occurrence results changed while you were editing. Your entries were not saved; review the newer results before retrying.');
+  if(!sameEventResults(eventResultsSnapshot(plan),body.expectedResults)){
+   if(requestId){await rejectEventSave({user,eventId,planId:plan.id,kind:'RESULTS',requestId,intentHash,state:state as ToolsState,revision:doc!.revision});}
+   return fail(409,'These occurrence results changed while you were editing. Your entries were not saved; review the newer results before retrying.');
+  }
   const invalid=validateResults(body.results,plan);if(invalid)return fail(400,invalid,eventResultsSaveIssues(body.results as EventResultsSnapshot,plan));
   const results=body.results as EventResultsSnapshot;
   if(results.debrief?.improvementOwnerId&&!sameEventResults(results.debrief,plan.debrief)){const owners=state?.people?.filter(p=>p.id===results.debrief!.improvementOwnerId)??[];if(owners.length!==1||!owners[0].active&&plan.debrief?.improvementOwnerId!==owners[0].id)return fail(400,'Select an available improvement owner. Nothing was saved.');results.debrief={...results.debrief,improvementOwner:owners[0].name};}
@@ -76,7 +84,9 @@ export async function saveEventResults(eventId:string,input:unknown,user:StoredU
   for(const [key,fact] of Object.entries(performance?.facts??{})){if(key==='humanAttribution'||canonicalNight&&key==='FULL_NIGHT_BAR_REVENUE'||fact.verification==='UNKNOWN'||sameEventResults(fact,plan.performance?.facts?.[key as EventPerformanceFactKey]))continue;fact.actor=user.displayName;fact.recordedAt=new Date().toISOString();}
   const successMeasures=plan.successMeasures?.map(prior=>{const submitted=results.successMeasures?.find(m=>m.id===prior.id)!;return {...prior,...Object.fromEntries(Object.entries(submitted).filter(([k])=>actualFields.has(k)&&k!=='humanAttribution'))};});
   const savedPlan=preserveEventCloseoutCompletion(event,{...plan,...results,performance,successMeasures});
-  const saved=await saveSharedDocument('tools',{...state,eventPlans:state!.eventPlans!.map(p=>p.id===plan.id?savedPlan:p)},doc!.revision,user.displayName,(before,submitted,attributed)=>preserveResultsBoundary(plan.id,before,submitted,attributed));if(!saved.ok)continue;
+  const next={...state,eventPlans:state!.eventPlans!.map(p=>p.id===plan.id?savedPlan:p)} as ToolsState;
+  const preserve=(before:unknown,submitted:unknown,attributed:unknown)=>preserveResultsBoundary(plan.id,before,submitted,attributed);
+  const saved=requestId?await commitEventSave({user,eventId,planId:plan.id,kind:'RESULTS',requestId,intentHash,state:next,revision:doc!.revision,preserve}):await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserve);if(!saved.ok)continue;
   const persisted=(saved.document.state as ToolsState).eventPlans.find(p=>p.id===plan.id);if(!persisted)throw Error('Canonical storage returned no saved Event Plan.');
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_EVENT_RESULTS',scope:'tools',target:plan.id,changedKeys:['eventPlans'],source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,note:`Occurrence results saved for ${eventId}.`});}catch{auditWarning='Results saved; audit history is temporarily unavailable.';}
   return Response.json({ok:true,plan:persisted,revision:saved.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});

@@ -12,7 +12,7 @@ import {calendarSupportState,calendarSupportStandard} from './fixtures/calendar-
 const mocks=vi.hoisted(()=>({token:'',user:{id:'',displayName:'',userCode:''},profile:null as AccessProfile|null,state:null as ToolsState|null,commit:vi.fn(),normalize:(value:unknown)=>value as ToolsState,statuses:[] as number[],wait:null as Promise<void>|null}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:mocks.token})})}));
 vi.mock('next/server',()=>({after:()=>{}}));
-vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams('date=2026-10-23')}));
+vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams('date=2026-10-23'),usePathname:()=>'/tools/calendar'}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:mocks.profile,user:mocks.user})}));
 vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));

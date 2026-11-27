@@ -25,7 +25,7 @@ export function ScheduleActivitiesCell({state,date,contextAvailable,canAssign,ca
     const invalid=candidate?validateScheduleCandidate(state.scheduleAssignments,state.people,weekStartForDate(date),candidate):[];
     if(!person||invalid.length){setError(invalid[0]?.message||'Choose an active eligible Activities Person.');return;}
     staffSaving.current=true;setStaffBusy(true);
-    try{if(await onAssign(event,undefined,person.id,{start:staffDraft.start,end:staffDraft.end})===true)setStaffDraft(null);else setError('Shift save is not confirmed. Review the save feedback and refresh before retrying.');}
+    try{if(await onAssign(event,undefined,person.id,{start:staffDraft.start,end:staffDraft.end})===true)setStaffDraft(null);else setError('Shift save is not confirmed. Keep these fields and check saved schedule before trying another save.');}
     catch(failure){setError(failure instanceof Error?failure.message:'Shift save is not confirmed. Refresh before retrying.');}
     finally{staffSaving.current=false;setStaffBusy(false);}
    }}>

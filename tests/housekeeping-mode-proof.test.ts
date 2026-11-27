@@ -14,6 +14,6 @@ it('does not authorize the normalized DEVELOPMENT fallback or discard a raw go-l
 });
 it.each([true,false])('retains physical-block projection alongside the independently governed prelaunch flag %s',async approved=>{
  m.doc=approved?{revision:1,state:{propertyId:'8335835769864192',mode:'DEVELOPMENT',history:[]}}:null;
- const response=await GET(),body=await response.json();expect(response.status).toBe(200);expect(body).toMatchObject({prelaunchCalendarAdmission:approved,physicalBlocks:{status:'CURRENT',unitIds:['123-3']}});
+ const response=await GET(new Request('https://isolated.invalid/api/integrations/cloudbeds/operations')),body=await response.json();expect(response.status).toBe(200);expect(body).toMatchObject({prelaunchCalendarAdmission:approved,physicalBlocks:{status:'CURRENT',unitIds:['123-3']}});
  expect(JSON.stringify(body)).not.toMatch(/guestCases|actorId|caseSafetyKey/);
 });

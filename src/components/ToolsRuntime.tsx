@@ -1,7 +1,8 @@
 "use client";
 import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activity-recurrence-command';
 
-import {createContext,useContext,useMemo,useRef} from "react";
+import {useScheduleExperience} from '@/lib/use-schedule-experience';
+import {createContext,useContext,useMemo,useRef,useState} from "react";
 import {recreateCalendarBrief as recreateBrief,savedRecreation,type RecreationInput} from '@/domain/calendar-recreation';
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -15,7 +16,7 @@ import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubmit,type MaintenanceAssignmentInput,validateMaintenanceAssignment} from "@/domain/maintenance-assignment";
 import type {MaintenanceStepCommand} from '@/domain/maintenance-steps';
 import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
-import {useSharedState,type SharedCommitOptions,type SharedSyncState} from "@/lib/use-shared-state";
+import {useSharedState,type SharedCommitOptions,type SharedSyncState,type PreparedSharedWrite} from "@/lib/use-shared-state";
 import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
 import {assignResponsibility,changeResponsibilityTimes,isOperatingWeek} from "@/domain/schedule-responsibilities";
@@ -25,6 +26,8 @@ import {scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
 import {saveResponsibilityDefinition,type ResponsibilityInput} from "@/domain/schedule-responsibility-definitions";
 import type {RecurringStaffingCommand} from '@/domain/schedule-recurring-staffing';
 import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
+
+import {createScheduleSaveRecovery,type ScheduleSaveFeedback} from '@/lib/schedule-save-recovery';
 
 const STORAGE_KEY="houseos-tools-v3";
 const id=(prefix:string)=>`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
@@ -66,10 +69,11 @@ const seed:ToolsState={scheduleStatus:"DRAFT",scheduleAssignments:[],schedulePub
 const normalizeTools=(value:unknown):ToolsState=>{const parsed=value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};return{...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments,schedulePublications:parsed.schedulePublications??seed.schedulePublications,calendarEvents:parsed.calendarEvents??seed.calendarEvents,activityRecurrenceSeries:parsed.activityRecurrenceSeries??[],eventPlans:parsed.eventPlans??seed.eventPlans,marketingItems:parsed.marketingItems??seed.marketingItems,checklists:parsed.checklists??seed.checklists,standards:parsed.standards??seed.standards,trainingPrograms:parsed.trainingPrograms??seed.trainingPrograms,trainingProgress:parsed.trainingProgress??seed.trainingProgress,messageTemplates:parsed.messageTemplates??seed.messageTemplates,maintenanceTickets:parsed.maintenanceTickets??seed.maintenanceTickets,exportHistory:parsed.exportHistory??seed.exportHistory};};
 
 interface ToolsContextValue{
+  scheduleSave:ScheduleSaveFeedback;checkScheduleSave:()=>Promise<void>;
   correctActivityTime:(correction:ActivityTimeCorrection)=>Promise<void>;
   startScheduleWeek:(week:string)=>Promise<void>;
   clearScheduleWeek:(week:string,expected:ReturnType<typeof scheduleWeekSnapshot>)=>Promise<void>;
-  refreshToolsConfirmed:()=>Promise<void>;
+  refreshToolsConfirmed:()=>Promise<void>;readToolsConfirmed:()=>Promise<{state:ToolsState;revision:number}>;
   saveResponsibilityDefinition:(input:ResponsibilityInput,developmentAmendments?:boolean)=>Promise<void>;
   applyRecurringStaffing:(command:RecurringStaffingCommand)=>Promise<void>;
   saveMaintenanceStep:(ticketId:string,command:MaintenanceStepCommand)=>Promise<{ok:boolean;error?:string;uncertain?:boolean;warning?:string}>;
@@ -80,7 +84,7 @@ interface ToolsContextValue{
   applyScheduleTemplate:(templateId:string,weekStart:string,propertyId:string)=>Promise<void>;
   overrideTemplateSlot:(snapshotId:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   addScheduleTemplateSlot:(snapshotId:string,slot:ScheduleTemplateSlot)=>Promise<void>;
-  recreateCalendarBrief:(input:RecreationInput,source:{event:CalendarEvent;plan:EventPlan;target?:CalendarEvent})=>Promise<{eventId:string;recovered:boolean}>;recoverRecreatedBrief:(input:RecreationInput)=>Promise<string|null>;state:ToolsState;sync:SharedSyncState;resetTools:()=>void;setScheduleStatus:(status:ToolStatus)=>void;setScheduleWeekStatus:(weekStart:string,status:ToolStatus,actor?:string)=>Promise<void>;addScheduleAssignment:(row:Omit<ScheduleAssignment,"id">)=>Promise<void>;addScheduleAssignments:(rows:Omit<ScheduleAssignment,"id">[])=>Promise<void>;updateScheduleAssignment:(assignmentId:string,patch:Partial<Omit<ScheduleAssignment,"id">>)=>Promise<void>;removeScheduleAssignment:(assignmentId:string)=>Promise<void>;addPerson:(row:Omit<RosterPerson,"id">)=>void;updatePerson:(personId:string,patch:Partial<Omit<RosterPerson,"id">>)=>Promise<void>;addCalendarEvent:(row:Omit<CalendarEvent,"id">)=>Promise<void>;updateCalendarEvent:(id:string,patch:Partial<Omit<CalendarEvent,"id">>)=>void;setCalendarEventStatus:(id:string,status:ToolStatus)=>void;deleteEventBrief:(id:string)=>Promise<string[]>;archiveEventBrief:(id:string,reason:EventBriefArchiveReason,otherReason?:string)=>Promise<string[]>;saveActivityRecurrence:(row:ActivityRecurrenceSeries)=>Promise<{created:number;updated:number;archived:number;auditWarning?:string}>;refreshActivityRecurrence:(id:string)=>Promise<{created:number;updated:number;archived:number;auditWarning?:string}>;upgradeActivityRecurrence:(id:string,standardId:string)=>Promise<{created:number;updated:number;archived:number;auditWarning?:string}>;saveEventPlan:(plan:EventPlan)=>void;saveEventPlanConfirmed:(plan:EventPlan,expected:EventPlan|undefined,publishOccurrence?:boolean)=>Promise<EventPlan>;setEventPlanStatus:(id:string,status:ToolStatus)=>void;applyActivityStandardToEvent:(eventId:string,standardId:string)=>Promise<void>;generateMarketingForEvent:(eventId:string)=>void;setMarketingStage:(id:string,stage:MarketingStage)=>void;setMarketingPromiseStatus:(id:string,status:MarketingItem["promiseStatus"])=>void;saveChecklist:(template:ChecklistTemplateDefinition)=>void;cloneChecklistVersion:(id:string)=>void;setChecklistStatus:(id:string,status:ToolStatus)=>void;saveStandard:(template:StandardTemplateDefinition)=>void;saveStandardConfirmed:(template:StandardTemplateDefinition,expected:StandardTemplateDefinition|undefined,source?:{event:CalendarEvent;plan:EventPlan})=>Promise<void>;cloneStandardVersion:(id:string)=>void;setStandardStatus:(id:string,status:ToolStatus)=>void;setTrainingProgress:(personId:string,programId:string,moduleId:string,status:TrainingProgressStatus,verifiedBy?:string)=>Promise<void>;setMessageTemplateStatus:(id:string,status:MessageTemplate["status"])=>void;addMaintenanceTicket:(row:Omit<MaintenanceTicket,"id">)=>Promise<void>;assignMaintenanceTicket:(id:string,input:MaintenanceAssignmentInput)=>Promise<{ok:boolean;error?:string}>;setMaintenanceStatus:(id:string,status:MaintenanceStatus,verification?:string)=>Promise<{ok:boolean;error?:string}>;addMaintenanceEvidence:(id:string,evidence:string)=>Promise<void>;recordExport:(row:Omit<ExportRecord,"id"|"generatedAt">)=>void;
+  recreateCalendarBrief:(input:RecreationInput,source:{event:CalendarEvent;plan:EventPlan;target?:CalendarEvent})=>Promise<{eventId:string;recovered:boolean}>;recoverRecreatedBrief:(input:RecreationInput)=>Promise<string|null>;state:ToolsState;sync:SharedSyncState;resetTools:()=>void;setScheduleStatus:(status:ToolStatus)=>void;setScheduleWeekStatus:(weekStart:string,status:ToolStatus,actor?:string)=>Promise<void>;addScheduleAssignment:(row:Omit<ScheduleAssignment,"id">)=>Promise<void>;addScheduleAssignments:(rows:Omit<ScheduleAssignment,"id">[])=>Promise<void>;updateScheduleAssignment:(assignmentId:string,patch:Partial<Omit<ScheduleAssignment,"id">>)=>Promise<void>;removeScheduleAssignment:(assignmentId:string)=>Promise<void>;addPerson:(row:Omit<RosterPerson,"id">)=>void;updatePerson:(personId:string,patch:Partial<Omit<RosterPerson,"id">>)=>Promise<void>;addCalendarEvent:(row:Omit<CalendarEvent,"id">)=>Promise<void>;updateCalendarEvent:(id:string,patch:Partial<Omit<CalendarEvent,"id">>)=>void;setCalendarEventStatus:(id:string,status:ToolStatus)=>void;deleteEventBrief:(id:string)=>Promise<string[]>;archiveEventBrief:(id:string,reason:EventBriefArchiveReason,otherReason?:string)=>Promise<string[]>;saveActivityRecurrence:(row:ActivityRecurrenceSeries)=>Promise<{created:number;updated:number;archived:number;auditWarning?:string}>;refreshActivityRecurrence:(id:string)=>Promise<{created:number;updated:number;archived:number;auditWarning?:string}>;upgradeActivityRecurrence:(id:string,standardId:string)=>Promise<{created:number;updated:number;archived:number;auditWarning?:string}>;saveEventPlan:(plan:EventPlan)=>void;saveEventPlanConfirmed:(plan:EventPlan,expected:EventPlan|undefined,publishOccurrence?:boolean,onWritePrepared?:(command:PreparedSharedWrite)=>void)=>Promise<EventPlan>;setEventPlanStatus:(id:string,status:ToolStatus)=>void;applyActivityStandardToEvent:(eventId:string,standardId:string)=>Promise<void>;generateMarketingForEvent:(eventId:string)=>void;setMarketingStage:(id:string,stage:MarketingStage)=>void;setMarketingPromiseStatus:(id:string,status:MarketingItem["promiseStatus"])=>void;saveChecklist:(template:ChecklistTemplateDefinition)=>void;cloneChecklistVersion:(id:string)=>void;setChecklistStatus:(id:string,status:ToolStatus)=>void;saveStandard:(template:StandardTemplateDefinition)=>void;saveStandardConfirmed:(template:StandardTemplateDefinition,expected:StandardTemplateDefinition|undefined,source?:{event:CalendarEvent;plan:EventPlan},onWritePrepared?:(command:PreparedSharedWrite)=>void)=>Promise<StandardTemplateDefinition>;cloneStandardVersion:(id:string)=>void;setStandardStatus:(id:string,status:ToolStatus)=>void;setTrainingProgress:(personId:string,programId:string,moduleId:string,status:TrainingProgressStatus,verifiedBy?:string)=>Promise<void>;setMessageTemplateStatus:(id:string,status:MessageTemplate["status"])=>void;addMaintenanceTicket:(row:Omit<MaintenanceTicket,"id">)=>Promise<void>;assignMaintenanceTicket:(id:string,input:MaintenanceAssignmentInput)=>Promise<{ok:boolean;error?:string}>;setMaintenanceStatus:(id:string,status:MaintenanceStatus,verification?:string)=>Promise<{ok:boolean;error?:string}>;addMaintenanceEvidence:(id:string,evidence:string)=>Promise<void>;recordExport:(row:Omit<ExportRecord,"id"|"generatedAt">)=>void;
 }
 const ToolsContext=createContext<ToolsContextValue|null>(null);
 
@@ -110,6 +114,10 @@ function ConnectedToolsRuntime({children}:{children:React.ReactNode}){
 function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>Promise<ToolsState>;acceptCanonical?:(envelope:{scope:string;revision:number;state:ToolsState|null;updatedAt:string|null;updatedBy:string|null})=>void}){
   const {user}=useAccessSession();
   const scheduleSaving=useRef(false);
+  const [scheduleSave,setScheduleSave]=useState<ScheduleSaveFeedback>({phase:'IDLE',message:''});
+  const startScheduleExperience=useScheduleExperience(scheduleSave);
+  const scheduleRecovery=useRef<ReturnType<typeof createScheduleSaveRecovery>|null>(null);if(!scheduleRecovery.current)scheduleRecovery.current=createScheduleSaveRecovery();
+  const scheduleRevision=useRef(sync.revision);scheduleRevision.current=Math.max(scheduleRevision.current,sync.revision);
   const maintenanceSaving=useRef(false);
   const maintenanceRevision=useRef(0);maintenanceRevision.current=Math.max(maintenanceRevision.current,sync.revision);
   const acceptMaintenance=async(response:Response,authority:ReturnType<typeof getClientSecuritySnapshot>,receipt?:{ticketId:string;operationId:string})=>{
@@ -129,16 +137,11 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const scheduleRequest=async(body:Record<string,unknown>)=>{
     if(scheduleSaving.current)throw Error('A Schedule change is already saving.');
     if(sync.status!=='SYNCED'||!acceptCanonical)throw Error('Canonical Schedule is unavailable. Refresh before editing.');
-    scheduleSaving.current=true;
-    try{
-      const response=await fetch('/api/schedule',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);
-      if(!response.ok)throw Error(result?.error||`Schedule not saved (${response.status}).`);
-      const fresh=await fetch('/api/shared/tools',{cache:'no-store'}),envelope=await fresh.json().catch(()=>null);
-      if(!fresh.ok||!envelope?.state||envelope.revision<result.revision)throw Error(`Schedule saved, but canonical readback is unavailable (${fresh.status}). Refresh before editing again.`);
-      acceptCanonical(envelope);
-      if(result.auditWarning)throw Error(result.auditWarning+' The saved schedule is visible; do not repeat this action.');
-      if(body.mode==='ACTIVITY_TIME'&&result.confirmed!==true)throw Error('Activity correction was not confirmed. Refresh before retrying.');
-    }finally{scheduleSaving.current=false;}
+    const authority=getClientSecuritySnapshot();
+    if(authority.phase!=='VERIFIED')throw Error('Session verification is unavailable. No Schedule change was sent; keep your draft until verification succeeds.');
+    scheduleSaving.current=true;startScheduleExperience();
+    try{await scheduleRecovery.current!.save({body,before:state,revision:sync.revision,latestRevision:()=>scheduleRevision.current,isCurrent:()=>authority.phase==='VERIFIED'&&isClientSecurityCurrent(authority),accept:acceptCanonical,feedback:setScheduleSave});}
+    finally{scheduleSaving.current=false;}
   };
   const scheduleCommit=async(updater:(current:ToolsState)=>ToolsState)=>{const changes=scheduleChanges(state,updater(state));if(changes.length)await scheduleRequest({mode:'EDIT',changes});};
   const save=(updater:(current:ToolsState)=>ToolsState)=>{void commit(updater);};
@@ -151,6 +154,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     acceptCanonical({...envelope,state:canonical});return found;
   };
   const value=useMemo<ToolsContextValue>(()=>({
+    scheduleSave,checkScheduleSave:()=>scheduleRecovery.current!.check(),
     correctActivityTime:async(correction)=>{await scheduleRequest({mode:'ACTIVITY_TIME',correction});},
     state,sync,
     refreshMaintenanceSteps:async()=>{if(maintenanceSaving.current)throw Error('A repair step is already saving.');const authority=getClientSecuritySnapshot();await acceptMaintenance(await fetch('/api/shared/tools',{cache:'no-store',signal:AbortSignal.timeout(15000)}),authority);},
@@ -185,6 +189,13 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     startScheduleWeek:async week=>scheduleRequest({mode:'NEW',week,expectedWeek:scheduleWeekSnapshot(state,week)}),
     clearScheduleWeek:async(week,expectedWeek)=>scheduleRequest({mode:'CLEAR',week,expectedWeek}),
     refreshToolsConfirmed:async()=>{if(!acceptCanonical)throw new Error('Canonical Tools refresh is unavailable.');const response=await fetch('/api/shared/tools',{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error||'Canonical Tools refresh is unavailable.');acceptCanonical(result);},
+    readToolsConfirmed:async()=>{
+      if(!acceptCanonical)throw Error('Saved Tools are unavailable.');const authority=getClientSecuritySnapshot();
+      const response=await fetch('/api/shared/tools',{cache:'no-store'}),result=await response.json();
+      if(!isClientSecurityCurrent(authority)||authority.phase!=='VERIFIED')throw Error('Access changed. The earlier saved view was not applied.');
+      if(!response.ok||result.scope!=='tools'||!Number.isSafeInteger(result.revision)||!result.state||!Array.isArray(result.state.eventPlans)||!Array.isArray(result.state.standards)||!Array.isArray(result.state.calendarEvents))throw Error('Saved Tools could not be confirmed.');
+      acceptCanonical(result);return{state:result.state as ToolsState,revision:result.revision};
+    },
     saveResponsibilityDefinition:async(input,developmentAmendments=false)=>{const responsibilityId=id("RSP");await scheduleCommit(s=>saveResponsibilityDefinition(s,input,()=>responsibilityId,developmentAmendments));},
     applyRecurringStaffing:async(command)=>{await scheduleRequest({mode:'APPLY_RECURRING',...command});},
     assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await scheduleCommit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
@@ -210,7 +221,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     saveActivityRecurrence:async(series)=>recurrenceRequest({action:'SAVE',series}),
     refreshActivityRecurrence:async(seriesId)=>recurrenceRequest({action:'REFRESH',seriesId}),
     upgradeActivityRecurrence:async(seriesId,standardId)=>recurrenceRequest({action:'UPGRADE',seriesId,standardId}),
-    saveEventPlanConfirmed:async(plan,expected,publishOccurrence=false)=>{const saved=await commit(s=>{const current=s.eventPlans.find(p=>p.eventId===plan.eventId);if(JSON.stringify(current)!==JSON.stringify(expected))throw new Error("Event plan changed. Reload and review before saving; nothing was overwritten.");return {...s,eventPlans:current?s.eventPlans.map(p=>p.id===current.id?plan:p):[...s.eventPlans,plan],calendarEvents:publishOccurrence?s.calendarEvents.map(e=>e.id===plan.eventId?{...e,status:"PUBLISHED" as const}:e):s.calendarEvents};},{optimistic:false});const matches=saved.eventPlans.filter(row=>row.eventId===plan.eventId&&row.id===plan.id);if(matches.length!==1)throw Error('A unique canonical saved Event Plan could not be confirmed.');return matches[0];},
+    saveEventPlanConfirmed:async(plan,expected,publishOccurrence=false,onWritePrepared)=>{const saved=await commit(s=>{const current=s.eventPlans.find(p=>p.eventId===plan.eventId);if(JSON.stringify(current)!==JSON.stringify(expected))throw new Error("Event plan changed. Reload and review before saving; nothing was overwritten.");return {...s,eventPlans:current?s.eventPlans.map(p=>p.id===current.id?plan:p):[...s.eventPlans,plan],calendarEvents:publishOccurrence?s.calendarEvents.map(e=>e.id===plan.eventId?{...e,status:"PUBLISHED" as const}:e):s.calendarEvents};},{optimistic:false,onWritePrepared});const matches=saved.eventPlans.filter(row=>row.eventId===plan.eventId&&row.id===plan.id);if(matches.length!==1)throw Error('A unique canonical saved Event Plan could not be confirmed.');return matches[0];},
     saveEventPlan:(plan)=>save(s=>({...s,eventPlans:s.eventPlans.some(x=>x.id===plan.id)?s.eventPlans.map(x=>x.id===plan.id?plan:x):[...s.eventPlans,plan]})),
     setEventPlanStatus:(planId,status)=>save(s=>({...s,eventPlans:s.eventPlans.map(p=>p.id===planId?{...p,status}:p),calendarEvents:s.calendarEvents.map(e=>s.eventPlans.find(p=>p.id===planId)?.eventId===e.id?{...e,status}:e)})),
     applyActivityStandardToEvent:async(eventId,standardId)=>{await commit(s=>{
@@ -229,7 +240,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     cloneChecklistVersion:(templateId)=>save(s=>{const source=s.checklists.find(x=>x.id===templateId);if(!source)return s;const clone={...source,id:id("CL"),version:source.version+1,status:"DRAFT" as const,changeNote:"New version draft",items:source.items.map(i=>({...i,id:id("CLI")}))};return{...s,checklists:[clone,...s.checklists]};}),
     setChecklistStatus:(templateId,status)=>save(s=>({...s,checklists:s.checklists.map(c=>c.id===templateId?{...c,status}:c)})),
     saveStandard:(template)=>save(s=>({...s,standards:s.standards.some(x=>x.id===template.id)?s.standards.map(x=>x.id===template.id?template:x):[...s.standards,template]})),
-    saveStandardConfirmed:async(template,expected,source)=>{await commit(s=>{if(source&&(JSON.stringify(s.calendarEvents.find(row=>row.id===source.event.id))!==JSON.stringify(source.event)||JSON.stringify(s.eventPlans.find(row=>row.id===source.plan.id))!==JSON.stringify(source.plan)))throw new Error("Source Event brief changed. Reload and review before recreating; nothing was saved.");const current=s.standards.find(row=>row.id===template.id);if(JSON.stringify(current)!==JSON.stringify(expected))throw new Error("Activity Standard changed. Reload and review before saving; nothing was overwritten.");return{...s,standards:current?s.standards.map(row=>row.id===template.id?template:row):[...s.standards,template]};});},
+    saveStandardConfirmed:async(template,expected,source,onWritePrepared)=>{const saved=await commit(s=>{if(source&&(JSON.stringify(s.calendarEvents.find(row=>row.id===source.event.id))!==JSON.stringify(source.event)||JSON.stringify(s.eventPlans.find(row=>row.id===source.plan.id))!==JSON.stringify(source.plan)))throw new Error("Source Event brief changed. Reload and review before recreating; nothing was saved.");const current=s.standards.find(row=>row.id===template.id);if(JSON.stringify(current)!==JSON.stringify(expected))throw new Error("Activity Standard changed. Reload and review before saving; nothing was overwritten.");return{...s,standards:current?s.standards.map(row=>row.id===template.id?template:row):[...s.standards,template]};},{optimistic:false,onWritePrepared});const rows=saved.standards.filter(row=>row.id===template.id);if(rows.length!==1)throw Error("A unique saved Activity Standard could not be confirmed.");return rows[0];},
     cloneStandardVersion:(standardId)=>save(s=>{const source=s.standards.find(x=>x.id===standardId);if(!source)return s;if(source.status==='PUBLISHED'&&source.activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend')){const revision=averageGuestSpendStandardRevision(s,source.id,id('STD'),user.displayName,new Date().toISOString());return{...s,standards:[revision,...s.standards]};}const clone={...source,id:id("STD"),version:source.version+1,status:"DRAFT" as const,changeNote:"New version draft",execution:source.execution?{...source.execution,conditions:source.execution.conditions?.map(condition=>({...condition})),escalation:source.execution.escalation.map(step=>({...step,notify:[...step.notify]})),evidencePolicy:[...source.execution.evidencePolicy]}:undefined,revenueStrategy:cloneRevenueStrategy(source.revenueStrategy),activityDefinition:source.activityDefinition?{...source.activityDefinition,experienceStandards:[...(source.activityDefinition.experienceStandards||[])],antiStandards:[...(source.activityDefinition.antiStandards||[])],decisionRules:[...(source.activityDefinition.decisionRules||[])],successMeasures:(source.activityDefinition.successMeasures||[]).map(measure=>({...measure})),dependencies:[...source.activityDefinition.dependencies],contingencies:[...source.activityDefinition.contingencies],contentCapture:[...source.activityDefinition.contentCapture],closeConditions:[...source.activityDefinition.closeConditions],departmentWork:source.activityDefinition.departmentWork.map(row=>({...row}))}:undefined};return{...s,standards:[clone,...s.standards]};}),
     setStandardStatus:(standardId,status)=>save(s=>({...s,standards:s.standards.map(c=>c.id===standardId?{...c,status}:c)})),
     setTrainingProgress:async(personId,programId,moduleId,status,verifiedBy)=>{await commit(s=>{const existing=s.trainingProgress.find(x=>x.personId===personId&&x.programId===programId&&x.moduleId===moduleId);const row={...existing,id:existing?.id||id("TRP"),personId,programId,moduleId,status,completedAt:status==="CERTIFIED"||status==='COMPLETED'?new Date().toISOString():existing?.completedAt,verifiedBy:verifiedBy||existing?.verifiedBy};return{...s,trainingProgress:existing?s.trainingProgress.map(x=>x.id===existing.id?row:x):[...s.trainingProgress,row]};});},
@@ -253,7 +264,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     recordExport:(row)=>save(s=>({...s,exportHistory:[{...row,id:id("EXP"),generatedAt:new Date().toISOString()},...s.exportHistory].slice(0,100)})),
   // commit is stable for a mounted scope; state/sync drive consumer updates.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }),[state,sync]);
+  }),[state,sync,scheduleSave]);
   return <ToolsContext.Provider value={value}>{children}</ToolsContext.Provider>;
 }
 export function useToolsRuntime(){const value=useContext(ToolsContext);if(!value)throw new Error("useToolsRuntime must be used inside ToolsRuntimeProvider");return value;}

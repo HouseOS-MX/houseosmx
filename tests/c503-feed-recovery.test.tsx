@@ -23,14 +23,14 @@ beforeEach(()=>{
  m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;m.work={};m.permissions=['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'];
  vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('window',{setInterval:vi.fn((fn:()=>void)=>{m.callbacks.push(fn);return m.callbacks.length}),clearInterval:vi.fn(),requestAnimationFrame:vi.fn((fn:any)=>fn())});
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
 describe('C503 operator feed failure and recovery',()=>{
  it('mounts the explicit physical bridge control and never counts blocked historical VERIFIED work as READY',async()=>{
   m.permissions='ALL';m.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',blockedUnitIds:['123-3'],roomId:'room-25'}];
   const source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25'}]};m.work={[source.turnover[0].id]:{status:'VERIFIED',evidence:[],updatedAt:'2026-10-17T18:00:00Z'}};
-  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move physical reconciliation');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
  });
  it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
@@ -46,7 +46,7 @@ describe('C503 operator feed failure and recovery',()=>{
  it('a delayed older success cannot hide a newer failed Front Desk refresh',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});
   let release!:(value:Response)=>void;
-  vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
+  vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
   await act(async()=>{for(const refresh of m.callbacks)refresh();});
   vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
   await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Readiness unavailable');

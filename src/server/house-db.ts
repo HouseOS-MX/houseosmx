@@ -109,7 +109,7 @@ export function sessionUser(token:string|undefined){if(!token)return null;const 
 export function getSharedDocument(scope:string):SharedDocument|null{const row=openDatabase().prepare("SELECT * FROM shared_documents WHERE scope=?").get(scope) as DocumentRow|undefined;if(!row)return null;return{scope:row.scope,revision:Number(row.revision),state:JSON.parse(row.state_json),updatedAt:row.updated_at,updatedBy:row.updated_by};}
 /** Read only selected JSON fields; never load finance-bearing collections to filter later. */
 export function readSharedDocumentFields(scope:string,fields:readonly string[]):SharedDocument|null{
- if(!fields.length||fields.some(field=>!/^\w+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document projection.');
+ if(!fields.length||fields.some(field=>!/^[\w-]+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document projection.');
  const pairs=fields.map(()=>"?,json_extract(state_json,?)").join(','),args=fields.flatMap(field=>[field,'$'+field.split('.').map(part=>/^\d+$/.test(part)?`[${part}]`:`.${part}`).join('')]);
  const row=openDatabase().prepare(`SELECT scope,revision,updated_at,updated_by,json_object(${pairs}) AS state_json FROM shared_documents WHERE scope=?`).get(...args,scope) as DocumentRow|undefined;
  return row?{scope:row.scope,revision:Number(row.revision),state:JSON.parse(row.state_json),updatedAt:row.updated_at,updatedBy:row.updated_by}:null;

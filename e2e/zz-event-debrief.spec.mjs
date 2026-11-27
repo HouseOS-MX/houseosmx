@@ -29,8 +29,33 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  await results.getByLabel('Improvement owner').selectOption(personId);
  await results.getByLabel('Standard revision needed').check();
  await results.getByLabel('Standard revision review note').fill('Review the arrival sequence');
- await page.getByRole('button',{name:'Save event results'}).click();
+ // Hold only the browser acknowledgement. The normal application route still
+ // performs the actual combined save against the disposable test database.
+ const commandRoute='**/api/events/'+currentId+'/command';
+ const confirmation=Promise.withResolvers();
+ let saveRequests=0;
+ const confirmationReads=[];
+ page.on('response',response=>{
+  const url=new URL(response.url());
+  if(url.pathname==='/api/events/'+currentId+'/command'&&url.searchParams.get('view')==='save-confirmation')confirmationReads.push(response.status());
+ });
+ await page.route(commandRoute,async route=>{
+  if(route.request().method()!=='PATCH')return route.continue();
+  saveRequests++;
+  const response=await route.fetch();
+  await confirmation.promise;
+  await route.fulfill({response});
+ });
+ try{
+  await page.getByRole('button',{name:'Save event results'}).click();
+  await expect.poll(()=>saveRequests).toBe(1);
+  await expect(page.getByRole('button',{name:/^Saving/i})).toBeDisabled();
+  await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ }finally{confirmation.resolve()}
  await expect(page.getByRole('status').filter({hasText:'Results saved'})).toBeVisible();
+ expect(saveRequests).toBe(1);
+ expect(confirmationReads).toEqual([200]);
+ await page.unroute(commandRoute);
  let saved=(await read()).state;
  const savedPlan=saved.eventPlans.find(row=>row.eventId===currentId);
  expect(savedPlan.debrief).toMatchObject({worked:'Hosts introduced every guest',improve:'Open setup thirty minutes earlier',surprised:'Late arrivals joined quickly',nextChange:'Move the welcome point',improvementOwner:'E2E Debrief Owner',improvementOwnerId:personId,standardRevisionNeeded:true,standardRevision:'Review the arrival sequence'});
@@ -42,6 +67,34 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
  await expect(results.getByLabel('Improvement owner')).toHaveValue(personId);
  await expect(results.getByLabel('Standard revision needed')).toBeChecked();
+ // The server commits, but the operator loses both the reply and the first
+ // confirmation read. Reopening must recover that submission without a write.
+ const recoveryText='A second host will prepare the welcome point';
+ const proofRoute=commandRoute+'?view=save-confirmation*';
+ let committedStatus;
+ let recoveryWrites=0;
+ await page.route(commandRoute,async route=>{
+  if(route.request().method()!=='PATCH')return route.continue();
+  recoveryWrites++;
+  committedStatus=(await route.fetch()).status();
+  await route.abort('failed');
+ });
+ await page.route(proofRoute,route=>route.fulfill({status:503,json:{ok:false}}));
+ await results.getByLabel('What needs improvement?').fill(recoveryText);
+ await page.getByRole('button',{name:'Save event results'}).click();
+ const checkSave=page.getByRole('button',{name:'Check whether it saved'});
+ await expect(checkSave).toBeEnabled();
+ expect(committedStatus).toBe(200);
+ await expect(page.getByRole('button',{name:'Save event results'})).toBeDisabled();
+ await expect(results.getByLabel('What needs improvement?')).toHaveValue(recoveryText);
+ await page.unroute(proofRoute);
+ await page.reload();
+ await expect(checkSave).toBeEnabled();
+ await checkSave.click();
+ await expect(page.getByRole('status').filter({hasText:'Canonical readback confirmed'})).toBeVisible();
+ expect(recoveryWrites).toBe(1);
+ expect((await read()).state.eventPlans.find(row=>row.id===currentPlan.id).debrief.improve).toBe(recoveryText);
+ await page.unroute(commandRoute);
  await page.goto(`/operations/events/${eventId}`);
  await expect(page.getByRole('region',{name:'Event results'}).getByLabel('Standard revision needed')).toHaveCount(0);
  await expect(page.getByRole('region',{name:'Event results'})).toContainText('Standard revision review applies only to Activities');

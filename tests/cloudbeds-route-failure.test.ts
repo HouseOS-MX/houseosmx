@@ -11,7 +11,7 @@ import {GET} from "@/app/api/integrations/cloudbeds/operations/route";
 
 describe("Cloudbeds route failure transport",()=>{
  beforeEach(()=>{state.error=null;});
- it("preserves an identifiable upstream failure category",async()=>{state.error=new CloudbedsSourceError("CLOUDBEDS_TIMEOUT","TIMEOUT","Cloudbeds timed out.",504);const response=await GET();expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"TIMEOUT",code:"CLOUDBEDS_TIMEOUT"});});
- it("keeps an unclassified failure explicitly unknown",async()=>{state.error=new Error("unexpected");const response=await GET();expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"UNKNOWN",code:"CLOUDBEDS_UNKNOWN_FAILURE"});});
+ it("preserves an identifiable upstream failure category",async()=>{state.error=new CloudbedsSourceError("CLOUDBEDS_TIMEOUT","TIMEOUT","Cloudbeds timed out.",504);const response=await GET(new Request('https://isolated.invalid/api/integrations/cloudbeds/operations'));expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"TIMEOUT",code:"CLOUDBEDS_TIMEOUT"});});
+ it("keeps an unclassified failure explicitly unknown",async()=>{state.error=new Error("unexpected");const response=await GET(new Request('https://isolated.invalid/api/integrations/cloudbeds/operations'));expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"UNKNOWN",code:"CLOUDBEDS_UNKNOWN_FAILURE"});});
 });
 

@@ -43,7 +43,7 @@ it('shows closeout from saved canonical data even when a complete unsaved debrie
 it('explicitly saves only debrief while invalid Results and newer typing remain unsaved and recoverable',async()=>{
  await mount();await edit('Average attendance value','24');await edit('Average attendance verification','VERIFIED_MANUAL');await edit('What worked?','Synthetic valid debrief');
  await act(async()=>button('Save debrief only').props.onClick());
- const body=requestBodies()[0];expect(Object.keys(body)).toEqual(['debrief','expectedPlan']);expect(canonical.performance!.facts).toBeUndefined();expect(canonical.debrief!.worked).toBe('Synthetic valid debrief');
+ const body=requestBodies()[0];expect(Object.keys(body)).toEqual(['requestId','occurrenceDate','debrief','expectedPlan']);expect(canonical.performance!.facts).toBeUndefined();expect(canonical.debrief!.worked).toBe('Synthetic valid debrief');
  expect(field('Average attendance value').props.value).toBe(24);expect(text()).toContain('Only debrief was submitted; any Results edits remain unsaved.');expect(cache.size).toBe(1);
  await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(field('Average attendance value').props.value).toBe(24);expect(field('What worked?').props.value).toBe('Synthetic valid debrief');
 });
@@ -65,10 +65,62 @@ it('keeps newer typing when an earlier debrief-only receipt arrives and clears o
 it('does not claim section success when a durable receipt cannot be confirmed by canonical readback',async()=>{
  await mount();await edit('What worked?','Synthetic retained until confirmed');let accepted=false;
  fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{if(init?.method){accepted=true;canonical={...canonical,debrief:JSON.parse(init.body as string).debrief};return Response.json({ok:true,revision:3,plan:canonical})}return accepted?Response.json({ok:false,error:'Synthetic unavailable readback'},{status:503}):Response.json(payload())});
- await act(async()=>button('Save debrief only').props.onClick());expect(text()).toContain('Save accepted, but persistence confirmation is incomplete.');expect(text()).not.toContain('Debrief saved.');expect(field('What worked?').props.value).toBe('Synthetic retained until confirmed');expect(cache.size).toBe(1);
+ await act(async()=>button('Save debrief only').props.onClick());expect(text()).toContain('Save accepted, but persistence confirmation is incomplete.');expect(text()).not.toContain('Debrief saved.');expect(field('What worked?').props.value).toBe('Synthetic retained until confirmed');expect(cache.size).toBe(2);expect([...cache.keys()].filter(key=>key.includes(':pending:v1:'))).toHaveLength(1);
 });
 it.each([400,401,403,409,503,'network'] as const)('preserves sections and distinguishes rejection from uncertainty for %s',async status=>{
  await mount();await edit('What worked?','Synthetic do not lose');fetcher.mockImplementationOnce(async()=>{if(status==='network')throw Error('Synthetic network loss');return Response.json({ok:false,error:'Synthetic failure '+status},{status})});
- await act(async()=>button('Save debrief only').props.onClick());expect(field('What worked?').props.value).toBe('Synthetic do not lose');expect(cache.size).toBe(1);expect(text()).not.toContain('Debrief saved.');
+ await act(async()=>button('Save debrief only').props.onClick());expect(field('What worked?').props.value).toBe('Synthetic do not lose');expect(cache.size).toBe(status===503||status==='network'?2:1);expect(text()).not.toContain('Debrief saved.');
  expect(text()).toContain(status==='network'||status===503?'Save outcome unconfirmed':'NOT SAVED');
+});
+it('checks a committed lost response without sending the combined Results and learning twice',async()=>{
+ await mount();await edit('What worked?','Synthetic whole brief retained');await edit('Average attendance value','24');
+ fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{
+  if(init?.method==='PATCH'){const input=JSON.parse(String(init.body));canonical={...canonical,...input.results};throw Error('Synthetic response lost after commit')}
+  return Response.json({...payload(),receipt:{status:'CONFIRMED',requestId:requestBodies()[0]?.requestId,revision:3}});
+ });
+ await act(async()=>button('Save event results').props.onClick());
+ expect(requestBodies()).toHaveLength(1);expect(requestBodies()[0].results.debrief.worked).toBe('Synthetic whole brief retained');
+ expect(requestBodies()[0].results.performance.facts.AVERAGE_ATTENDANCE.value).toBe(24);
+ expect(text()).toContain('Saved values match your submitted entries');expect(field('What worked?').props.value).toBe('Synthetic whole brief retained');
+ await act(async()=>button('Save event results').props.onClick());expect(requestBodies()).toHaveLength(1);
+});
+it('retains an unknown submission across reopen and permits only read-only confirmation, not another write',async()=>{
+ await mount();await edit('What worked?','Synthetic unknown outcome');
+ fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{if(init?.method==='PATCH')throw Error('Synthetic lost response');return Response.json(payload())});
+ await act(async()=>button('Save event results').props.onClick());expect(button('Save event results').props.disabled).toBe(true);expect(text()).toContain('Checking whether it saved');expect(requestBodies()).toHaveLength(1);
+ await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(field('What worked?').props.value).toBe('Synthetic unknown outcome');expect(button('Save event results').props.disabled).toBe(true);
+ await act(async()=>button('Check whether it saved').props.onClick());expect(requestBodies()).toHaveLength(1);expect(text()).not.toContain('Results saved.');
+});
+it('allows only an explicit same-ID original retry after a lost response, preserving newer typing until exact confirmation',async()=>{
+ await mount();await edit('What worked?','Synthetic original learning');let writes=0,committed=false;
+ fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{
+  if(init?.method==='PATCH'){writes++;if(writes===1)throw Error('Synthetic lost request');const input=JSON.parse(String(init.body));canonical={...canonical,...input.results};committed=true;return Response.json({ok:true,revision:3,plan:canonical})}
+  return Response.json({...payload(),receipt:{status:committed?'CONFIRMED':'ABSENT',requestId:requestBodies()[0]?.requestId,revision:3}});
+ });
+ await act(async()=>button('Save event results').props.onClick());await edit('What worked?','Synthetic newer unsaved learning');expect(requestBodies()).toHaveLength(1);
+ await act(async()=>button('Retry original save').props.onClick());expect(requestBodies()).toHaveLength(2);expect(requestBodies()[1]).toEqual(requestBodies()[0]);expect(canonical.debrief!.worked).toBe('Synthetic original learning');expect(field('What worked?').props.value).toBe('Synthetic newer unsaved learning');expect(text()).toContain('Canonical readback confirmed');expect(button('Save event results').props.disabled).toBe(false);
+});
+it('reopens a retained rejected original for review without a replacement write or permanent UNKNOWN',async()=>{
+ await mount();await edit('What worked?','Synthetic pending original');let rejected=false;
+ fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{if(init?.method==='PATCH'){if(!rejected)throw Error('Synthetic lost request');return Response.json({ok:false,saveState:'REJECTED'},{status:409})}return Response.json({...payload(),receipt:{status:rejected?'REJECTED':'ABSENT',requestId:requestBodies()[0]?.requestId,revision:3}})});
+ await act(async()=>button('Save event results').props.onClick());rejected=true;await act(async()=>button('Retry original save').props.onClick());expect(requestBodies()).toHaveLength(2);expect(requestBodies()[1]).toEqual(requestBodies()[0]);expect(text()).toContain('original command was rejected');expect(button('Retry original save')).toBeUndefined();expect(field('What worked?').props.value).toBe('Synthetic pending original');
+});
+it('distinguishes a proven pre-write source rejection from an unknown response and keeps the form editable',async()=>{
+ await mount();await edit('What worked?','Synthetic retained on source failure');fetcher.mockImplementationOnce(async()=>Response.json({ok:false,saveState:'REJECTED',error:'Canonical source could not be verified. Nothing was saved.'},{status:503}));
+ await act(async()=>button('Save event results').props.onClick());expect(requestBodies()).toHaveLength(1);expect(button('Save event results').props.disabled).toBe(false);expect(text()).toContain('NOT SAVED');expect(text()).not.toContain('Save outcome unconfirmed');expect(field('What worked?').props.value).toBe('Synthetic retained on source failure');
+});
+it('does not recover another account’s pending submission on reopen',async()=>{
+ await mount();await edit('What worked?','Synthetic private draft');fetcher.mockImplementationOnce(async()=>{throw Error('Synthetic unknown')});await act(async()=>button('Save event results').props.onClick());await act(async()=>renderer!.unmount());renderer=undefined;runtime.userId='synthetic-other';await mount();expect(field('What worked?').props.value).not.toBe('Synthetic private draft');expect(button('Retry original save')).toBeUndefined();expect(requestBodies()).toHaveLength(1);
+});
+it('discards the earlier editor immediately when the account changes without unmounting the page',async()=>{
+ await mount();await edit('What worked?','Synthetic earlier account draft');fetcher.mockImplementationOnce(async()=>{throw Error('Synthetic unknown')});await act(async()=>button('Save event results').props.onClick());runtime.userId='synthetic-other';await act(async()=>renderer!.update(<EventCommandPage/>));
+ expect(field('What worked?').props.value).not.toBe('Synthetic earlier account draft');expect(button('Retry original save')).toBeUndefined();expect(requestBodies()).toHaveLength(1);
+});
+
+it('shows exact occurrence confirmation before a slow broader Tools refresh and preserves that success if the refresh fails',async()=>{
+ await mount();await edit('What worked?','Synthetic immediate confirmed learning');let reject!:(e:Error)=>void;runtime.refresh.mockImplementationOnce(()=>new Promise<void>((_resolve,failed)=>{reject=failed}));
+ await act(async()=>{button('Save event results').props.onClick()});
+ try{expect(text()).toContain('Results saved. Debrief saved. Canonical readback confirmed');expect(button('Save event results').props.disabled).toBe(false);expect(text()).toContain('Updating the other shared views');}
+ finally{await act(async()=>reject(Error('Synthetic broad refresh unavailable')));}
+ expect(text()).toContain('Results saved. Debrief saved.');expect(text()).toContain('Results persisted, but the shared view could not refresh');expect(requestBodies()).toHaveLength(1);expect(field('What worked?').props.value).toBe('Synthetic immediate confirmed learning');
 });
