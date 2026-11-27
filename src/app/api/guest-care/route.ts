@@ -1,3 +1,4 @@
+import {readCurrentHouseFields} from '@/server/operational-read-projections';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {CONDUCT_CATEGORY,currentConduct,type CaseTransition} from "@/domain/guest-case-lifecycle";
 import {withActionTiming} from "@/server/action-timing";
@@ -10,7 +11,7 @@ import type {GuestCase} from "@/domain/types";
 import {isGuestConductOffense,type GuestConductAction,type GuestConductLevel} from "@/domain/guest-conduct";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {actOnGuestCase,actOnGuestConductCase,createGuestCase,createGuestConductCase,GuestCaseFollowUpPending,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
-import {getSharedDocument,sessionUser} from "@/server/house-store";
+import {sessionUser} from "@/server/house-store";
 import {readCanonicalData} from '@/server/canonical-data';
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import {noShowCurrentAssessment,noShowSourceFromToday} from '@/domain/no-show-current';
@@ -24,7 +25,7 @@ const any=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileFo
 export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{const [cases,requirements]=await Promise.all([listGuestCases(),listAllRequirements({propertyId:PROPERTY_ID})]);
   // Conduct and unrelated care retain their existing read path. Arrival-source
   // evidence is needed only when this saved case population contains no-shows.
-  const [house,today]=cases.some(row=>row.category==="No-show")?await Promise.all([getSharedDocument("house").catch(()=>null),readCanonicalData<CloudbedsTodaySnapshot>("pms-today",PROPERTY_ID).catch(()=>null)]):[null,null];
+  const [house,today]=cases.some(row=>row.category==="No-show")?await Promise.all([readCurrentHouseFields([]).catch(()=>null),readCanonicalData<CloudbedsTodaySnapshot>("pms-today",PROPERTY_ID).catch(()=>null)]):[null,null];
   const operatingDate=(house?.state as {operatingDate?:string}|undefined)?.operatingDate||null,context={operatingDate,source:noShowSourceFromToday(today?{...today.data,sync:today.sync}:null,operatingDate)};return Response.json({ok:true,cases,queue:cases.map(row=>({sourceRef:row.id,...guestCareQueueTreatment(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id),context),...(row.category==="No-show"?{arrivalAssessment:noShowCurrentAssessment(row,context)}:{})})),conductCapabilities:{report:hasPermission(access.profile,"GUEST_CONDUCT_REPORT"),evidence:hasPermission(access.profile,"GUEST_CONDUCT_EVIDENCE_ADD"),level1:hasPermission(access.profile,"GUEST_CONDUCT_LEVEL1_ACTION"),finalWarning:hasPermission(access.profile,"GUEST_CONDUCT_FINAL_WARNING"),classify:hasPermission(access.profile,"GUEST_CONDUCT_CLASSIFY"),removal:hasPermission(access.profile,"GUEST_CONDUCT_REMOVAL_OUTCOME"),blacklistReview:hasPermission(access.profile,"GUEST_CONDUCT_BLACKLIST_REVIEW")}},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
 
 async function postUntimed(request:Request){

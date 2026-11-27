@@ -1,3 +1,4 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {CalendarEvent,EventPlan,RosterPerson} from '@/domain/tools';
 import type {Requirement} from '@/domain/requirement';
@@ -9,7 +10,7 @@ import {projectEventReadinessRequirement} from '@/server/event-readiness-three-s
 
 const s=vi.hoisted(()=>({userId:'auth-B',people:[] as RosterPerson[],users:[] as StoredUser[],source:null as Requirement|null,control:null as RequirementLifecycleControl|null,permissions:['SHIFT_EXECUTION'],actions:[] as Array<{id:string;action:unknown;actor:unknown}>}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'isolated-session'})})}));
-vi.mock('@/server/house-store',()=>({sessionUser:async()=>s.users.find(user=>user.id===s.userId)||null,listAllUsers:async()=>s.users,getSharedDocument:async()=>({state:{people:s.people}})}));
+vi.mock('@/server/house-store',()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async()=>({state:{people:s.people}}))(),fields),sessionUser:async()=>s.users.find(user=>user.id===s.userId)||null,listAllUsers:async()=>s.users,getSharedDocument:async()=>({state:{people:s.people}})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>({}),userHasPermissionResolved:async()=>true,permissionDenied:()=>Response.json({error:'denied'},{status:403})}));
 vi.mock('@/config/access/permissions',()=>({hasPermission:(_:unknown,permission:string)=>s.permissions.includes(permission)}));
 vi.mock('@/server/requirement-engine',()=>({getRequirementDetail:async()=>s.source?applyRequirementLifecycle(s.source,s.control):null}));

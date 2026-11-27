@@ -1,3 +1,4 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {afterAll,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
@@ -7,7 +8,7 @@ const f=vi.hoisted(()=>({db:null as PGlite|null,docs:{} as Record<string,any>,ro
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>({permissions:f.allowed?'ALL':['HOUSEKEEPING_VIEW'],properties:['8335835769864192']}),permissionDenied:()=>Response.json({error:'denied'},{status:403})}));
 vi.mock('@/server/house-store',()=>({
- storageMode:()=> 'sqlite',
+ readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async(scope:string)=>structuredClone(f.docs[scope]||null))(scope),fields),storageMode:()=> 'sqlite',
  sessionUser:async()=>({id:'synthetic-cleaner',displayName:'Synthetic Cleaner',userCode:'98'}),
  getSharedDocument:async(scope:string)=>structuredClone(f.docs[scope]||null),
  getSharedDocumentsRaw:async(scopes:string[])=>new Map(scopes.filter(s=>f.docs[s]).map(s=>[s,structuredClone(f.docs[s])])),

@@ -1,3 +1,4 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {AccessProfile,Permission} from '@/config/access/permissions';
 import type {MaintenanceStatus} from '@/domain/tools';
@@ -10,7 +11,7 @@ const fixture=vi.hoisted(()=>({
 }));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/house-store',()=>({
- sessionUser:async()=>fixture.actor,
+ readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async()=>structuredClone(fixture.document))(),fields),sessionUser:async()=>fixture.actor,
  getSharedDocument:async()=>structuredClone(fixture.document),
  listAllUsers:async()=>[],
  saveSharedDocument:async(_scope:string,state:Record<string,unknown>,revision:number)=>{

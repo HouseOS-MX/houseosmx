@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {toolsWriteBody} from '@/domain/tools-write';
 import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
+import {ProviderPollGate} from '@/lib/provider-polling';
 import type {ToolsState} from '@/domain/tools';
 import type {SharedCommitOptions,SharedSyncState} from '@/lib/use-shared-state';
 
@@ -18,7 +19,44 @@ export function useScopedTools(identity:string,empty:ToolsState){
  },[empty]);
  useEffect(()=>{
   active.current=true;let cancelled=false;const controller=new AbortController();
-  const refresh=async()=>{if(busy.current||cancelled)return;try{const response=await fetch('/api/shared/tools',{cache:'no-store',signal:controller.signal});const body=await response.json();if(!response.ok)throw new Error(body.error||'Scoped work source unavailable.');if(!cancelled&&!(Number.isSafeInteger(body.revision)&&body.revision<revision.current))accept(body);}catch(error){if(!cancelled)setSync({status:'OFFLINE',revision:revision.current,message:error instanceof Error?error.message:'Scoped work source unavailable.'});}};
+  const gate=new ProviderPollGate();
+  const refresh=async()=>{
+   if(busy.current||cancelled||!gate.tryStart())return;
+   const authority=getClientSecuritySnapshot();
+   const current=()=>!cancelled&&isClientSecurityCurrent(authority)&&!busy.current;
+   let denied=false;
+   const read=async(path:string)=>{
+    const response=await fetch(path,{cache:'no-store',signal:controller.signal});
+    denied=response.status===401||response.status===403;
+    const body=await response.json();
+    if(!response.ok)throw new Error(body.error||'Scoped work source unavailable.');
+    if(body.scope!=='tools'||!Number.isSafeInteger(body.revision)||body.revision<1)throw new Error('Canonical Tools source is unavailable.');
+    return body;
+   };
+   try{
+    if(revision.current){
+     const metadata=await read('/api/shared/tools?metadata=1');
+     if(!current())return;
+     if(metadata.revision<revision.current){gate.succeeded();return;}
+     if(metadata.revision===revision.current){
+      setSync(previous=>({status:'SYNCED',revision:revision.current,updatedAt:metadata.updatedAt||previous.updatedAt,updatedBy:metadata.updatedBy||previous.updatedBy}));
+      gate.succeeded();return;
+     }
+    }
+    const body=await read('/api/shared/tools');
+    if(current()&&body.revision>=revision.current)accept(body);
+    gate.succeeded();
+   }catch(error){
+    if(!current())return;
+    if(denied){
+     saved.current=empty;revision.current=0;setState(empty);
+     setSync({status:'RESTRICTED',revision:0,message:'Access denied. Retained scoped work was cleared.'});
+    }else{
+     gate.providerFailed();
+     setSync(s=>({...s,status:'OFFLINE',message:error instanceof Error?error.message:'Scoped work source unavailable.'}));
+    }
+   }finally{gate.finished();}
+  };
   saved.current=empty;revision.current=0;setState(empty);setSync({status:'LOADING',revision:0});void refresh();
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},10000);
   return()=>{cancelled=true;active.current=false;controller.abort();clearInterval(timer);};
