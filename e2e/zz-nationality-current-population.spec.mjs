@@ -31,9 +31,22 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
   if(viewport.width===1280)await page.screenshot({path:test.info().outputPath('nationality-report.png')});
   await page.goto('/operations/overview');
   const makeup=page.locator('section.card').filter({has:page.getByRole('heading',{name:'House makeup · countries represented',exact:true})});
-  await expect(makeup).toContainText('88 / 98 guests represented · 2 countries · 10 unresolved');
-  await expect(makeup).toContainText('50 guests');await expect(makeup).toContainText('38 guests');
-  await page.reload();await expect(makeup).toContainText('88 / 98 guests represented · 2 countries · 10 unresolved');
+  const checkOverview=async()=>{
+   await expect(makeup).toContainText('88 / 98 guests represented · 2 countries · 10 unresolved');
+   // Country numbers/freshness are immediate; geometry intentionally waits for
+   // the viewport or exploration. Never use SVG tooltip text as the data gate.
+   await expect(makeup.locator('[data-country-count]')).toHaveText(['50','38']);
+   await expect(makeup.getByRole('button',{name:'United States: 50 guests',exact:true})).toBeAttached();
+   await expect(makeup.getByRole('button',{name:'United Kingdom: 38 guests',exact:true})).toBeAttached();
+   await expect(makeup.locator('[data-world-guest-map]')).toHaveAttribute('data-source-state','CURRENT');
+   await expect(makeup).toContainText(/Current guest context.*03 Oct.*17:00/);
+  };
+  await checkOverview();
+  await makeup.getByRole('button',{name:'United Kingdom: 38 guests',exact:true}).focus();
+  await page.keyboard.press('Enter');
+  await expect(makeup.locator('svg [data-map-country="GB"]')).toHaveAttribute('aria-pressed','true');
+  await expect(makeup).toContainText('38 guests');
+  await page.reload();await checkOverview();
   if(viewport.width===1280){await makeup.scrollIntoViewIfNeeded();await page.screenshot({path:test.info().outputPath('nationality-overview.png')});}
  });
 }
