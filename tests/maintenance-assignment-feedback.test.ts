@@ -8,9 +8,18 @@ vi.mock('@/components/PageHeader',()=>({PageHeader:()=>null}));
 vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({sync:{status:'SYNCED'},refreshMaintenanceSteps:vi.fn(),saveMaintenanceStep:vi.fn(),state:{people:[{id:'person',name:'Synthetic',active:true}],maintenanceTickets:[{id:'ticket',title:'Synthetic',status:'DIAGNOSING',severity:'NORMAL',assignedPersonId:'person',requiredOutcome:'Repair',assignmentDue:'Today',evidence:[]}]},assignMaintenanceTicket:mocks.assign})}));
 let renderer:ReactTestRenderer;
-beforeEach(async()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);mocks.assign.mockReset();await act(async()=>{renderer=create(createElement(MaintenancePage))});});
+beforeEach(async()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);mocks.profile.permissions=['MAINTENANCE_ASSIGN'];vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,roles:[{personId:'person',role:'Front Desk Lead',state:'LINKED',customPermissions:true}]})));mocks.assign.mockReset();await act(async()=>{renderer=create(createElement(MaintenancePage))});});
 afterEach(async()=>{await act(async()=>renderer.unmount());vi.unstubAllGlobals()});
 const action=()=>renderer.root.findAllByType('button').find(x=>x.props.onClick&&['Update assignment','Saving…'].includes(x.children.join('')))!;
+it('uses the existing assignment-only role-label authority without granting user administration',()=>{
+ expect(mocks.profile.permissions).not.toContain('USER_VIEW');expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/people/role-labels',expect.objectContaining({cache:'no-store'}));
+ expect(renderer.root.findAllByType('option').find(option=>option.props.value==='person')?.children.join('')).toContain('Front Desk Lead (custom permissions)');
+});
+it.each([{permissions:[]},{permissions:['USER_VIEW']}])('matches the server label-read boundary for %j',async({permissions})=>{
+ await act(async()=>renderer.unmount());vi.mocked(fetch).mockClear();mocks.profile.permissions=permissions;
+ await act(async()=>{renderer=create(createElement(MaintenancePage))});
+ expect(vi.mocked(fetch).mock.calls.length).toBe(permissions.length?1:0);
+});
 it.each([{ok:true},{ok:false,error:'Revision conflict; retry explicitly'},{ok:false,error:'Provider unavailable'}])('shows canonical assignment outcome %j',async result=>{
  let finish!:(value:typeof result)=>void;mocks.assign.mockReturnValue(new Promise(resolve=>{finish=resolve}));
  let pending!:Promise<void>;await act(async()=>{pending=action().props.onClick()});
