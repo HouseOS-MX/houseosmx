@@ -11,7 +11,7 @@ import {authorizeDataAccess} from './data-access';
 import {humanAttributionOf} from '@/domain/human-attribution';
 import {eventResultsSaveIssues,type EventResultsSaveIssue} from '@/domain/event-results-feedback';
 import {eventSaveRequestId} from '@/domain/event-save-intent';
-import {commitEventSave,eventSaveBinding,eventSaveHash,replayEventSave} from './event-save-receipt';
+import {commitEventSave,eventSaveBinding,eventSaveHash,rejectEventSave,replayEventSave} from './event-save-receipt';
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 const fail=(status:number,error:string,validationIssues?:EventResultsSaveIssue[])=>Response.json({ok:false,error,saveState:'REJECTED',...(validationIssues?.length?{validationIssues}:{})},{status,headers:{'cache-control':'no-store'}});
 const actualFields=new Set(['actual','actualVerification','actualSource','actualActor','actualRecordedAt','explanation','humanAttribution']);
@@ -66,7 +66,7 @@ export async function saveEventResults(eventId:string,input:unknown,user:StoredU
   if(requestId){const replay=await replayEventSave(eventSaveBinding(user,eventId,plan,doc!,requestId,input));if(replay)return replay;}
   if(event.briefArchive||event.status==='ARCHIVED'||plan.status==='ARCHIVED')return fail(409,'Archived occurrences cannot be edited. Nothing was saved.');
   if(!sameEventResults(eventResultsSnapshot(plan),body.expectedResults)){
-   if(requestId){const fenced=await commitEventSave({user,eventId,planId:plan.id,kind:'RESULTS',requestId,intentHash,state:state as ToolsState,revision:doc!.revision,rejected:true});if(!fenced.ok)continue;}
+   if(requestId){await rejectEventSave({user,eventId,planId:plan.id,kind:'RESULTS',requestId,intentHash,state:state as ToolsState,revision:doc!.revision});}
    return fail(409,'These occurrence results changed while you were editing. Your entries were not saved; review the newer results before retrying.');
   }
   const invalid=validateResults(body.results,plan);if(invalid)return fail(400,invalid,eventResultsSaveIssues(body.results as EventResultsSnapshot,plan));

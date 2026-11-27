@@ -209,24 +209,24 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
 }
 
 export default function EventCommandPage(){
- const {profile}=useAccessSession();
- const params=useParams<{id:string}>(),[data,setData]=useState<Payload|null>(null),[error,setError]=useState("");
+ const {profile,user}=useAccessSession(),identity=clientSecurityIdentity(user,profile);
+ const params=useParams<{id:string}>(),[data,setData]=useState<(Payload&{identity:string})|null>(null),[error,setError]=useState("");
  useEffect(()=>{
   const id=params.id,controller=new AbortController();let active=true;setData(null);setError('');
   void fetch(`/api/events/${encodeURIComponent(id)}/command`,{cache:'no-store',signal:controller.signal}).then(async response=>{
    const json=await response.json();if(!active)return;
    if(!response.ok||!json.ok||!Number.isSafeInteger(json.revision))throw Error(json.error||'Event Command canonical revision unavailable');
    if(json.event?.id!==id||json.plan&&json.plan.eventId!==id)throw Error('The response does not match the selected occurrence. Reopen the selected date.');
-   setData(json);setError('');
+   setData({...json,identity});setError('');
   }).catch(err=>{if(active)setError(err instanceof Error?err.message:'Event Command unavailable')});
   return()=>{active=false;controller.abort()};
- },[params.id]);
- const selected=data?.event.id===params.id&&(!data.plan||data.plan.eventId===params.id)?data:null;
+ },[params.id,identity]);
+ const selected=data?.identity===identity&&data.event.id===params.id&&(!data.plan||data.plan.eventId===params.id)?data:null;
  const event=selected?.event,plan=selected?.plan;
  useTeamExperienceScreen('BRIEF',Boolean(event&&plan),Boolean(error)||Boolean(event&&!plan));
  // Results and execution requests can finish out of order. Older receipts must
  // never replace a newer canonical occurrence on screen.
- const acceptSaved=(saved:EventPlan,revision:number)=>setData(current=>current?.event.id===params.id&&saved.eventId===params.id&&current.plan?.id===saved.id&&Number.isSafeInteger(revision)&&revision>=current.revision?{...current,plan:saved,revision}:current);
+ const acceptSaved=(saved:EventPlan,revision:number)=>setData(current=>current?.identity===identity&&current.event.id===params.id&&saved.eventId===params.id&&current.plan?.id===saved.id&&Number.isSafeInteger(revision)&&revision>=current.revision?{...current,plan:saved,revision}:current);
  return <div className="page"><PageHeader eyebrow="Operations · Event Command" title={event?.title||"Event Command"} right={event?<>{event.date} · {event.start}–{event.end}<br/>{event.location}</>:"READING PUBLISHED EVENT STATE"}/>{error&&<section className="card"><p className="policy">{error}</p></section>}{event&&data&&<div className="grid">
   <section className="card"><div className="cardhead"><h3>Event instance</h3><span>{event.status.replaceAll("_"," ")}</span></div><div className="rows"><div className="row"><div><b>Owner</b><p>{event.owner||"Not assigned"}</p></div></div><div className="row"><div><b>Guest promise</b><p>{event.promise||"No guest-facing promise recorded."}</p></div></div><div className="row"><div><b>Plan</b><p>{plan?`${plan.status.replaceAll("_"," ")} · ${plan.intention||"No intention recorded"}`:"No Event Plan linked to this event instance."}</p></div>{canAccessProductionPath(profile,'/tools/events')&&<Link className="btn" href={"/tools/events?event="+encodeURIComponent(event.id)}>Open Event Builder</Link>}</div></div></section>
   <section className="card"><div className="cardhead"><h3>Requirement state</h3><span>{data.requirementCounts?`${data.requirementCounts.open} OPEN`:"UNAVAILABLE"}</span></div><div className="consequence-grid"><div className="consequence"><span>Critical</span><b>{data.requirementCounts?.critical??"Unknown"}</b></div><div className="consequence"><span>High</span><b>{data.requirementCounts?.high??"Unknown"}</b></div><div className="consequence"><span>Waiting verification</span><b>{data.requirementCounts?.waitingVerification??"Unknown"}</b></div></div>{data.requirementsState==="UNAVAILABLE"&&<p role="status">Requirements source unavailable. Current readiness is unconfirmed; the saved event plan below is still available.</p>}<p className="policy">This Command does not invent event-readiness criteria. Requirements appear only from source truth and published Standards.</p></section>

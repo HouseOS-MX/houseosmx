@@ -5,7 +5,7 @@ import type {EventDebrief,ToolsState} from '@/domain/tools';
 import {appendAuditLedger} from '@/server/audit-ledger';
 import {getSharedDocument,saveSharedDocument,type StoredUser} from '@/server/house-store';
 import {eventSaveRequestId} from '@/domain/event-save-intent';
-import {commitEventSave,eventSaveBinding,eventSaveHash,replayEventSave} from './event-save-receipt';
+import {commitEventSave,eventSaveBinding,eventSaveHash,rejectEventSave,replayEventSave} from './event-save-receipt';
 
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
 const textFields=['worked','improve','surprised','nextChange','improvementOwner','standardRevision'] as const;
@@ -33,7 +33,7 @@ export async function saveEventDebrief(eventId:string,input:unknown,user:StoredU
   if(!canEditEventDebrief(profile,user,event,plan,people,propertyId))return response(403,'Only the assigned Event Lead or an authorized Event editor may save this debrief.');
   if(requestId){const replay=await replayEventSave(eventSaveBinding(user,eventId,plan,doc!,requestId,input));if(replay)return replay;}
   if(JSON.stringify(plan)!==JSON.stringify(body.expectedPlan)){
-   if(requestId){const fenced=await commitEventSave({user,eventId,planId:plan.id,kind:'DEBRIEF',requestId,intentHash,state:state as ToolsState,revision:doc!.revision,rejected:true});if(!fenced.ok)continue;}
+   if(requestId){await rejectEventSave({user,eventId,planId:plan.id,kind:'DEBRIEF',requestId,intentHash,state:state as ToolsState,revision:doc!.revision});}
    return response(409,'This event changed while you were editing. Reload and review before saving; nothing was overwritten.');
   }
   const {humanAttribution:_,...debrief}=body.debrief; // server-owned, never accepted from the client
