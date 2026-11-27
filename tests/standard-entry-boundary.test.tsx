@@ -1,0 +1,13 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+const never=new Promise<never>(()=>{});
+vi.mock('@/components/StandardWorkspaceEntry',()=>({default:()=>{throw never}}));
+vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
+import ToolsLayout from '@/app/tools/layout';
+import EventEntryLayout from '@/app/operations/events/layout';
+import HousekeepingLayout from '@/app/operations/housekeeping/layout';
+let view:ReactTestRenderer|undefined;
+beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Code announcement must not perform a read')}))});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+it.each([['Tools',ToolsLayout],['Brief',EventEntryLayout],['Cleaning',HousekeepingLayout]] as const)('%s page remains usable when its non-owning code announcement is held',async(_name,Layout)=>{await act(async()=>{view=create(<Layout><button>Existing authorized action</button><input defaultValue='Retained draft'/></Layout>)});expect(view!.root.findByType('button').children).toEqual(['Existing authorized action']);expect(view!.root.findByType('input').props.defaultValue).toBe('Retained draft');expect(fetch).not.toHaveBeenCalled()});
