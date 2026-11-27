@@ -1,3 +1,4 @@
+import {teamExperience} from '@/lib/team-experience';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
@@ -64,3 +65,11 @@ it.each(['person','account','permissions','surface','context'])('does not apply 
  await act(async()=>tree!.update(<StaffPhotoEditor personId={mode==='person'?'other-person':'synthetic-person'} name="Current Person" surface={mode==='surface'?'SCHEDULE':'PEOPLE'} context={mode==='context'?'other-context':undefined}/>));
  await act(async()=>finish(Response.json({ok:true,revision:9,version:newVersion})));expect(output()).not.toContain('Photo saved.');expect(output()).not.toContain('selected-photo.png');expect(posts()).toHaveLength(1);
 });
+
+let timingFrames:Array<()=>void>=[];
+const enableTiming=()=>{teamExperience.reset();teamExperience.configure(true,'SYNTHETIC_MOBILE');timingFrames=[];vi.stubGlobal('document',{visibilityState:'visible'});vi.stubGlobal('requestAnimationFrame',(f:()=>void)=>{timingFrames.push(f);return timingFrames.length});};
+const paintTiming=async()=>act(async()=>{timingFrames.splice(0).forEach(f=>f());timingFrames.splice(0).forEach(f=>f())});
+afterEach(()=>teamExperience.reset());
+
+it('times the original photo save through exact-version recovery and never counts an ordinary hasPhoto remount as reopen proof',async()=>{enableTiming();await mount();await select();vi.mocked(fetch).mockResolvedValueOnce(Response.json({ok:true,revision:9,version:newVersion})).mockResolvedValueOnce(Response.json({error:'Read unavailable'},{status:503}));await click('Change photo');await paintTiming();expect(teamExperience.snapshot().samples).toMatchObject([{flow:'PHOTO',metric:'SAVE',outcome:'UNCONFIRMED'}]);vi.mocked(fetch).mockResolvedValueOnce(Response.json(snapshot(newVersion,10)));await click('Check whether it saved');await paintTiming();expect(teamExperience.snapshot().samples).toMatchObject([{outcome:'CONFIRMED',confirmation:'AFTER_CHECKING'}]);expect(posts()).toHaveLength(1);await act(async()=>tree!.unmount());tree=undefined;await mount();await paintTiming();expect(teamExperience.snapshot().samples).toHaveLength(1)});
+it('keeps a photo upload without its original receipt unconfirmed despite a newer populated photo',async()=>{enableTiming();await mount();await select();vi.mocked(fetch).mockRejectedValueOnce(new TypeError('lost reply'));await click('Change photo');await paintTiming();vi.mocked(fetch).mockResolvedValueOnce(Response.json(snapshot(newVersion,99)));await click('Check whether it saved');await paintTiming();expect(teamExperience.snapshot().samples).toMatchObject([{outcome:'UNCONFIRMED'}]);expect(posts()).toHaveLength(1);expect(output()).toContain('No save receipt')});

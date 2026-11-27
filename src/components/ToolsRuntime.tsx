@@ -1,6 +1,7 @@
 "use client";
 import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activity-recurrence-command';
 
+import {useScheduleExperience} from '@/lib/use-schedule-experience';
 import {createContext,useContext,useMemo,useRef,useState} from "react";
 import {recreateCalendarBrief as recreateBrief,savedRecreation,type RecreationInput} from '@/domain/calendar-recreation';
 import {useAccessSession} from "@/components/AccessGate";
@@ -114,6 +115,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const {user}=useAccessSession();
   const scheduleSaving=useRef(false);
   const [scheduleSave,setScheduleSave]=useState<ScheduleSaveFeedback>({phase:'IDLE',message:''});
+  const startScheduleExperience=useScheduleExperience(scheduleSave);
   const scheduleRecovery=useRef<ReturnType<typeof createScheduleSaveRecovery>|null>(null);if(!scheduleRecovery.current)scheduleRecovery.current=createScheduleSaveRecovery();
   const scheduleRevision=useRef(sync.revision);scheduleRevision.current=Math.max(scheduleRevision.current,sync.revision);
   const maintenanceSaving=useRef(false);
@@ -135,7 +137,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const scheduleRequest=async(body:Record<string,unknown>)=>{
     if(scheduleSaving.current)throw Error('A Schedule change is already saving.');
     if(sync.status!=='SYNCED'||!acceptCanonical)throw Error('Canonical Schedule is unavailable. Refresh before editing.');
-    scheduleSaving.current=true;const authority=getClientSecuritySnapshot();
+    scheduleSaving.current=true;startScheduleExperience();const authority=getClientSecuritySnapshot();
     try{await scheduleRecovery.current!.save({body,before:state,revision:sync.revision,latestRevision:()=>scheduleRevision.current,isCurrent:()=>authority.phase==='VERIFIED'&&isClientSecurityCurrent(authority),accept:acceptCanonical,feedback:setScheduleSave});}
     finally{scheduleSaving.current=false;}
   };

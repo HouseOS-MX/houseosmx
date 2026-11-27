@@ -4,13 +4,16 @@ import {useAccessSession} from './AccessGate';
 import {STAFF_PHOTO_MAX_BYTES,photoReference,photoVersion,type StaffIdentitySurface} from '@/domain/staff-identity';
 import {StaffAvatar,canShowStaffPhoto,announceStaffPhotoSaved} from './StaffAvatar';
 import styles from './StaffIdentity.module.css';
+import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
+import type {ExperienceToken} from '@/lib/team-experience';
 
 type Snapshot={revision:number;version?:string|null;hasPhoto:boolean;cleanupPending:boolean;uploadPending?:boolean};
 type Receipt={revision:number;version:string};
 type Attempt={scope:string;receipt:Receipt|null};
 const matchesReceipt=(fresh:Snapshot,receipt:Receipt)=>fresh.hasPhoto&&fresh.version===receipt.version&&fresh.revision>=receipt.revision&&!(fresh.uploadPending??fresh.cleanupPending);
 
-export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved}:{personId:string;name:string;surface?:StaffIdentitySurface;context?:string;onSaved?:(snapshot:Snapshot)=>void}){
+export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved,onReady}:{personId:string;name:string;surface?:StaffIdentitySurface;context?:string;onSaved?:(snapshot:Snapshot)=>void;onReady?:(ready:boolean,unavailable:boolean)=>void}){
+ const timing=useTeamExperienceAction('PHOTO'),timingToken=useRef<ExperienceToken|null>(null),shown=useRef({message:'',error:''});
  const {profile,user,verification}=useAccessSession(),inputId=useId(),inputRef=useRef<HTMLInputElement>(null);
  const authorized=Boolean(user&&canShowStaffPhoto(profile,surface)),canEdit=authorized&&verification==='AUTHENTICATED',scope=`${user?.id}:${personId}:${surface}:${context??''}:${JSON.stringify(profile)}`;
  const identityRef=useRef(scope),editableRef=useRef(canEdit),operationRef=useRef(0),busyRef=useRef<string|null>(null),resetScopeRef=useRef<string|null>(null),attemptRef=useRef<Attempt|null>(null),draftRef=useRef<{scope:string;file:File}|null>(null);
@@ -21,6 +24,9 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
  const [busyScope,setBusyScope]=useState<string|null>(null),[checkingScope,setCheckingScope]=useState<string|null>(null),[reviewScope,setReviewScope]=useState<string|null>(null),[feedback,setFeedback]=useState<{scope:string;message:string;error:string}|null>(null);
  const snapshot=loaded?.scope===scope?loaded.value:null,file=draft?.scope===scope?draft.file:null,attempt=pending?.scope===scope?pending:null,busy=busyScope===scope,needsReview=reviewScope===scope;
  const message=feedback?.scope===scope?feedback.message:'',error=feedback?.scope===scope?feedback.error:'';
+ shown.current={message,error};
+ const report=(outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED')=>timing.visible(timingToken.current,outcome,()=>outcome==='CONFIRMED'?shown.current.message.startsWith('Photo saved.'):Boolean(shown.current.error));
+ useEffect(()=>{onReady?.(Boolean(canEdit&&snapshot&&!needsReview),!canEdit||needsReview);},[onReady,canEdit,snapshot,needsReview]);
  const current=(startedScope:string,operation:number)=>identityRef.current===startedScope&&editableRef.current&&operationRef.current===operation;
  const read=async()=>{
   const response=await fetch(`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,metadata:'1',...(context?{context}:{})})}`,{cache:'no-store'}),data=await response.json();
@@ -30,7 +36,7 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
  };
  useEffect(()=>{
   const operation=++operationRef.current;busyRef.current=null;setBusyScope(null);setCheckingScope(null);
-  if(resetScopeRef.current!==scope){resetScopeRef.current=scope;setLoaded(null);chooseFile(null);setAttempt(null);setFeedback(null);setReviewScope(null);if(inputRef.current)inputRef.current.value='';}
+  if(resetScopeRef.current!==scope){resetScopeRef.current=scope;timingToken.current=null;setLoaded(null);chooseFile(null);setAttempt(null);setFeedback(null);setReviewScope(null);if(inputRef.current)inputRef.current.value='';}
   if(canEdit)void read().then(value=>{if(current(scope,operation))setLoaded({scope,value});}).catch(()=>{if(current(scope,operation)){setReviewScope(scope);setFeedback({scope,message:'',error:'Photo details are unavailable. Refresh before editing.'});}});
   return()=>{operationRef.current++;};
  },[scope,canEdit]);
@@ -38,10 +44,11 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
  const confirm=(fresh:Snapshot)=>{
   chooseFile(null);if(inputRef.current)inputRef.current.value='';setAttempt(null);setReviewScope(null);setLoaded({scope,value:fresh});
   onSaved?.(fresh);announceStaffPhotoSaved(personId,fresh.revision,`${user?.id}:${JSON.stringify(profile)}`);
-  setFeedback({scope,message:'Photo saved. Confirmed from the saved profile.',error:''});
+  setFeedback({scope,message:'Photo saved. Confirmed from the saved profile.',error:''});report('CONFIRMED');
  };
  const change=async()=>{
   if(identityRef.current!==scope||!editableRef.current||busyRef.current===scope||attemptRef.current?.scope===scope||draftRef.current?.scope!==scope||draftRef.current.file!==file||!canUpload||!snapshot||!file)return;
+  timingToken.current=timing.begin();
   const startedScope=scope,operation=++operationRef.current;busyRef.current=scope;setBusyScope(scope);setCheckingScope(null);setFeedback({scope,message:'Saving photo…',error:''});
   let sent=false,rejected=false,receipt:Receipt|null=null;
   try{
@@ -60,7 +67,7 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
    confirm(fresh);
   }catch(e){if(current(startedScope,operation)){
    setAttempt(sent&&!rejected?{scope,receipt}:null);setReviewScope(sent?scope:null);
-   setFeedback({scope,message:sent&&!rejected?'Save outcome unconfirmed. Your selected file is retained; check whether it saved before doing anything else.':'',error:e instanceof Error?e.message:'Photo save is unconfirmed.'});
+   setFeedback({scope,message:sent&&!rejected?'Save outcome unconfirmed. Your selected file is retained; check whether it saved before doing anything else.':'',error:e instanceof Error?e.message:'Photo save is unconfirmed.'});report(sent&&!rejected?'UNCONFIRMED':'FAILED');
   }}finally{if(current(startedScope,operation)){busyRef.current=null;setBusyScope(null);}}
  };
  const check=async()=>{
@@ -70,9 +77,9 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
    const fresh=await read();if(!current(startedScope,operation))return;
    if(attempt?.receipt&&matchesReceipt(fresh,attempt.receipt)){confirm(fresh);return;}
    setLoaded({scope,value:fresh});
-   if(attempt){setReviewScope(scope);setFeedback({scope,message:'Saved photo details checked. Your selected file is retained.',error:attempt.receipt?'Photo save is unconfirmed. The current photo does not match this attempt’s exact saved version. No upload was repeated.':'No save receipt was observed. The current profile cannot establish whether this upload saved. Do not upload it again.'});}
+   if(attempt){setReviewScope(scope);setFeedback({scope,message:'Saved photo details checked. Your selected file is retained.',error:attempt.receipt?'Photo save is unconfirmed. The current photo does not match this attempt’s exact saved version. No upload was repeated.':'No save receipt was observed. The current profile cannot establish whether this upload saved. Do not upload it again.'});report('UNCONFIRMED');}
    else{setReviewScope(null);setFeedback(null);}
-  }catch(e){if(current(startedScope,operation)){setReviewScope(scope);setFeedback({scope,message:attempt?'Your selected file is retained; no upload was repeated.':'',error:e instanceof Error?e.message:'Photo details are unavailable.'});}}
+  }catch(e){if(current(startedScope,operation)){setReviewScope(scope);setFeedback({scope,message:attempt?'Your selected file is retained; no upload was repeated.':'',error:e instanceof Error?e.message:'Photo details are unavailable.'});if(attempt)report('UNCONFIRMED');}}
   finally{if(current(startedScope,operation)){busyRef.current=null;setBusyScope(null);setCheckingScope(null);}}
  };
  if(!authorized)return null;
