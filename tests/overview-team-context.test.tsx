@@ -4,7 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {CoverageShift,StaffCoverage} from '@/domain/staff-overview';
 const access=vi.hoisted(()=>({profile:{permissions:'ALL',properties:['8335835769864192']} as any,verification:'AUTHENTICATED'}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({...access,user:{id:'fixture-user',role:'Owner'}})}));
-vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name,nameSuffix}:any)=><span data-fixture-identity>{name}{nameSuffix}</span>}));
+vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name,nameSuffix,context}:any)=><span data-fixture-identity={context?'published':'standing'}>{name}{nameSuffix}</span>}));
 vi.mock('@/components/StandingResponsibilities',()=>({StandingResponsibilities:({render}:any)=>render({oversight:null,house:<span>Standing House</span>,night:<span>Standing Night</span>,feedback:null})}));
 import {HouseCoverage} from '@/components/HouseCoverage';
 import {HouseProgrammingPanel} from '@/components/HouseTodayPanels';
@@ -12,10 +12,11 @@ const date='2026-11-24';
 const row=(id:string,patch:Partial<CoverageShift>={}):CoverageShift=>({id,personId:'person-a',person:'Fixture host',function:'Bar',position:'Bar support · Tuesday early',templateSlotId:'bar-support',date,start:'17:00',end:'18:00',active:false,...patch});
 const split=()=>[row('early'),row('late',{position:'Bar volunteer coverage',templateSlotId:'bar-volunteer',start:'19:00',end:'00:00',endDate:'2026-11-25',support:true})];
 function render(rows=split(),patch:Partial<StaffCoverage>={},props:Partial<React.ComponentProps<typeof HouseCoverage>>={}){return renderToStaticMarkup(<HouseCoverage operatingDate={date} assignments={[]} projection={{scope:'PROPERTY',shifts:rows,...patch}} scheduleStatus="PUBLISHED" currentSource {...props}/>);}
-const identities=(html:string)=>html.match(/data-fixture-identity/g)?.length??0;
+const identities=(html:string)=>html.match(/data-fixture-identity="published"/g)?.length??0;
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T00:30:00Z'));access.profile={permissions:'ALL',properties:['8335835769864192']};access.verification='AUTHENTICATED';});
 afterEach(()=>vi.useRealTimers());
 describe('split coverage presentation without assignment changes',()=>{
+ it('counts only published-shift identities while retaining the separate regular Maintenance contact',()=>{const html=render();expect(identities(html)).toBe(1);expect(html.match(/data-fixture-identity="standing"/g)).toHaveLength(1);expect(html).toContain('Samuel');expect(html).toContain('Schedule not set');});
  it('shows one identity while preserving both source IDs, the gap, Apoyo and midnight end date',()=>{const rows=split(),before=structuredClone(rows),html=render(rows);expect(identities(html)).toBe(1);expect(html).toContain('data-coverage-shift="early"');expect(html).toContain('data-coverage-shift="late"');expect(html).toContain('17:00–18:00');expect(html).toContain('19:00–00:00');expect(html).not.toContain('17:00–00:00');expect(html).toContain('ends 2026-11-25');expect(html).toContain('Apoyo');expect(html).toContain('Bar support · Tuesday early');expect(html).toContain('Bar volunteer coverage');expect(html).toContain('Ended');expect(html).toContain('Next scheduled');expect(rows).toEqual(before);});
  it.each([['2026-11-24T23:30:00Z',1,'Next scheduled'],['2026-11-25T00:30:00Z',0,'Next scheduled'],['2026-11-25T01:30:00Z',1,'Ended']])('retains per-segment scheduling at %s rather than treating the gap as attendance',(at,active,other)=>{vi.setSystemTime(new Date(at));const html=render();expect(identities(html)).toBe(1);expect(html.match(/aria-label="Scheduled now"/g)?.length??0).toBe(active);expect(html).toContain(other);});
  it.each([{personId:'person-b'},{function:'Front Desk'},{position:''},{date:'2026-11-25'},{personId:null},{personId:'not a valid ID'},{date:undefined},{start:'',end:''}])('does not combine distinct or unestablished context %j',patch=>{const rows=split();rows[1]={...rows[1],...patch};expect(identities(render(rows))).toBe(2);});
