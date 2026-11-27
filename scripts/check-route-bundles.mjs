@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -19,6 +19,12 @@ const baselines = {
 const build = resolve(process.argv[2] || '.next');
 const { pages } = JSON.parse(readFileSync(resolve(build, 'app-build-manifest.json'), 'utf8'));
 const compressedSizes = new Map();
+const summary = [
+  '### Initial JavaScript on everyday screens',
+  '',
+  '| Screen | Gzip bytes | Change from #535 | Limit | Result |',
+  '| --- | ---: | ---: | ---: | --- |',
+];
 let exceeded = false;
 
 for (const [route, baseline] of Object.entries(baselines)) {
@@ -39,7 +45,11 @@ for (const [route, baseline] of Object.entries(baselines)) {
   }
   const limit = Math.ceil(baseline * 1.05);
   const status = bytes > limit ? 'OVER BUDGET' : 'PASS';
+  summary.push(`| ${route} | ${bytes} | ${bytes - baseline} | ${limit} | ${status} |`);
   console.log(`${status} ${route} — initial JS ${bytes} gzip bytes; baseline ${baseline}, limit ${limit}`);
   if (bytes > limit) exceeded = true;
+}
+if (process.env.GITHUB_STEP_SUMMARY) {
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n');
 }
 if (exceeded) process.exitCode = 1;
