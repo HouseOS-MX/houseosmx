@@ -20,10 +20,20 @@ test('current responsibility roster persists edits, publishes only the selected 
  const saved=await readRow();expect(saved).toMatchObject({date:missing.date,start:'07:00',end:'14:00',location:'Apapacho',status:'DRAFT'});
  await page.getByRole('button',{name:'Adjust '+missing.position+' '+missing.date+' times',exact:true}).click();
  const end=page.getByLabel(missing.position+' '+missing.date+' end',{exact:true});await end.fill('13:30');
+ const receiptResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/schedule'&&response.request().method()==='PATCH');
+ const verifiedShift=page.waitForResponse(response=>{
+  const url=new URL(response.url());
+  return url.pathname==='/api/schedule'&&url.searchParams.get('assignment')===saved.id&&response.request().method()==='GET';
+ });
  await measureBrowserStep('Shift end-time edit to saved feedback',async()=>{
   await page.getByRole('heading',{name:'House schedule',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Occurrence times saved.'})).toBeVisible();
  });
+ const [receipt,proof]=await Promise.all([receiptResponse,verifiedShift].map(async pending=>(await pending).json()));
+ expect(receipt.shiftMutation).toMatchObject({id:saved.id,completeOneShift:true,revision:proof.revision});
+ expect(proof).toMatchObject({scope:'tools:assignment',complete:true,hours:{weekId:receipt.shiftMutation.hours.weekId,key:receipt.shiftMutation.hours.key,value:{end:'13:30'}}});
+ expect(proof.state.scheduleAssignments).toHaveLength(1);
+ expect(proof.state.scheduleAssignments[0]).toMatchObject({id:saved.id,start:'07:00',end:'13:30'});
  await expect.poll(async()=>(await readRow()).end).toBe('13:30');await page.reload();await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();
  await expect(page.getByRole('button',{name:'Adjust '+missing.position+' '+missing.date+' times',exact:true})).toHaveText('07:00–13:30');
  await page.getByRole('button',{name:'Share with team',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Schedule shared with team.'})).toBeVisible();
