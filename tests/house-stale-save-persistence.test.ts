@@ -60,7 +60,7 @@ it('rejects an authorized clearly stale opt-in save without broad House, current
 });
 it('preserves legacy stale current snapshots and status for older clients',async()=>{
  const before=read(),response=await put(body(before.revision-1),false),receipt=await response.json();
- expect(response.status).toBe(409);expect(receipt.current.revision).toBe(before.revision);expect(receipt.current.state.auditTrail).toEqual((before.state as any).auditTrail);expect(metadata).not.toHaveBeenCalled();expect(broad).toHaveBeenCalledWith('house');
+ expect(response.status).toBe(409);expect(receipt.current.revision).toBe(before.revision);expect(receipt.current.state.auditTrail).toEqual((before.state as any).auditTrail);expect(metadata).toHaveBeenCalledOnce();expect(broad).toHaveBeenCalledWith('house');
 });
 it('saves a legitimate current intent, preserves all history and actor attribution, and reopens for a second authorized reader',async()=>{
  const before=read(),response=await put(body()),receipt=await response.json();expect(response.status).toBe(200);expect(receipt.revision).toBe(before.revision+1);
