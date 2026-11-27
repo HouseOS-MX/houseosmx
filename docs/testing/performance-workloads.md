@@ -5,19 +5,27 @@ These tests run in the existing `npm test` CI step through Vitest's normal
 provider refresh, workflow permission or application timeout is added.
 For a short local run: `npx vitest run tests/performance`.
 
-For Control's combined GitHub summary, set `HOUSEOS_PERF_RESULTS` to a fresh
-runner-local `.jsonl` file during `npm test`. Each workload appends one complete
-line per fixed flow/connection, with no task/person/source identifiers or text.
-The same object is printed after `HOUSEOS_WORKLOAD` in ordinary Vitest stdout.
-The integration summary can use these columns alongside its route-byte table:
-`flow`, `connection`, `phase`, `medianModelMs`, `slowCaseModelMs`,
-`maxRequestBytes`, `maxResponseBytes`, `maxRequests`, `maxReads`, `maxWrites`,
-`maxPending`. `repeats` states the sample count. Keep the SIMULATED basis visible.
-Use a fresh file for each run and reject duplicate flow/connection keys rather
-than combining different heads or counting repeated runs as new coverage. The
-CI owner should require all six flow keys after A/B/C integration; this D packet
-emits CLEANING/PHOTO/MAINTENANCE only. No D workflow/summary step competes with
-Control's existing post-build integration.
+The existing CI test step now creates a fresh runner-temporary JSONL file and
+passes it to `npm test` through `HOUSEOS_PERF_RESULTS`. Each workload appends one
+complete line per fixed flow/connection. The next step runs
+`node scripts/summarize-performance-workloads.mjs "$HOUSEOS_PERF_RESULTS"` even
+after a failed test step. It validates exactly six pairs: CLEANING, PHOTO and
+MAINTENANCE × constrained and slower profiles, three repeats each, with OPEN,
+SAVE and REOPEN phases. Missing/duplicate pairs, extra fields, invalid metrics,
+wrong connection parameters or mismatched measurement bases fail the step.
+
+The script prints and appends a fixed-field Markdown table to GitHub's run
+summary. Only known labels and validated numbers are rendered; raw input text,
+record/staff/source identifiers and paths are never copied. A failure summary
+says NOT VALIDATED and exits nonzero; it does not erase the original test failure.
+Local usage accepts an optional summary file as the second argument, otherwise
+it uses `GITHUB_STEP_SUMMARY` when present. Each input must belong to one fresh
+run, never combined heads or previously retained samples.
+
+This modeled set covers only Cleaning, Photos and Maintenance. A/B/C's Brief,
+Schedule and Staff Overview gates and Control's real compiled-browser evidence
+may use different methods; their results stay separate rather than being forced
+into these six pairs. Control's post-build route JavaScript guard is unchanged.
 
 ## One protocol for the six flow owners
 
