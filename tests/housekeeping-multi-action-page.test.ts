@@ -24,7 +24,7 @@ beforeEach(()=>{
  mock.work={};mock.revision=10;mock.audit.mockClear();pending={};
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),requestAnimationFrame:vi.fn(callback=>callback(performance.now()))});
- request=vi.fn((url:string,init?:RequestInit)=>url.endsWith("/operations")?Promise.resolve(Response.json(source)):new Promise<Response>(resolve=>{const body=JSON.parse(String(init!.body));pending[body.workId]={action:body.action,resolve}}));vi.stubGlobal("fetch",request);
+ request=vi.fn((url:string,init?:RequestInit)=>url.split('?')[0].endsWith("/operations")?Promise.resolve(Response.json(source)):new Promise<Response>(resolve=>{const body=JSON.parse(String(init!.body));pending[body.workId]={action:body.action,resolve}}));vi.stubGlobal("fetch",request);
 });
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 

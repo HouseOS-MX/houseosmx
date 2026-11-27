@@ -280,7 +280,7 @@ export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocu
 }
 /** Read-only field projection. Partial documents must never enter a save or rollover path. */
 export async function readSharedDocumentFields(scope:string,fields:readonly string[],options?:{overviewProjection?:boolean}):Promise<SharedDocument|null>{
- if(!fields.length||fields.some(field=>!/^\w+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document projection.');
+ if(!fields.length||fields.some(field=>!/^[\w-]+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document projection.');
  if(options?.overviewProjection&&(!['house','tools'].includes(scope)||fields.some(field=>field.includes('.'))))throw new Error('Invalid Overview document scope.');
  if(!remoteConfig())return sqlite.readSharedDocumentFields(scope,fields);
  if(options?.overviewProjection){

@@ -46,7 +46,7 @@ export default function HousekeepingPage(){
     setServerWork({});setServerRevisions({});setItemActions({});pendingActions.current.clear();
     const load=()=>{
       if(pending)return;pending=true;
-      return fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
+      return fetch("/api/integrations/cloudbeds/operations?view=housekeeping",{cache:"no-store"})
       .then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds housekeeping queue unavailable");
         if(!housekeepingWorkDateAllowed(j.date,state.operatingDate,j.prelaunchCalendarAdmission===true)||!Number.isFinite(Date.parse(j.asOf))||!Array.isArray(j.turnover)||!Array.isArray(j.arrivalReadiness)||!j.counts||!Number.isFinite(j.counts.turnoverItems))throw new Error("Current Housekeeping source is incomplete. Work availability is unknown.");
         if(j.sourceFreshness!=="LIVE"||j.housekeepingAvailable!==true)throw new Error("Current Housekeeping source is stale or incomplete. Work availability is unknown.");
