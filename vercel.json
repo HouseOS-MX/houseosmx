@@ -285,6 +285,7 @@
       "fix/c-event-results-bar-source-20261125": false,
       "fix/control-team-experience-20261127": false,
       "perf/control-speed-consistency-20261127": false,
+      "ui/compact-house-coverage-20261127": false,
       "perf/c-shared-read-egress-20261127": false
     }
   },
