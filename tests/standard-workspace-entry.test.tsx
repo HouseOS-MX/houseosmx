@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const fixture=vi.hoisted(()=>({path:'/tools/events',mounts:0,code:null as React.ComponentType<any>|null,primes:vi.fn(),loads:vi.fn()}));
 vi.mock('@/components/StandardHouseRuntime',()=>({default:function Workspace({children}:{children:React.ReactNode}){const[draft,setDraft]=React.useState('');React.useEffect(()=>{fixture.mounts++},[]);return <><input aria-label='Provider state' value={draft} onChange={e=>setDraft(e.target.value)}/>{children}</>}}));
-vi.mock('@/components/standard-house-runtime-loader',()=>({getStandardHouseRuntime:()=>fixture.code,primeStandardHouseRuntime:(component:React.ComponentType<any>)=>{fixture.code=component;fixture.primes(component)},loadStandardHouseRuntime:()=>{fixture.loads();return Promise.resolve({default:fixture.code})}}));
+vi.mock('@/components/standard-house-runtime-loader',()=>({getStandardHouseRuntime:()=>fixture.code,primeStandardHouseRuntime:(component:React.ComponentType<any>)=>{fixture.code=component;fixture.primes(component)},loadStandardHouseRuntime:()=>{if(!fixture.code)fixture.loads();return Promise.resolve({default:fixture.code})}}));
 vi.mock('next/navigation',()=>({usePathname:()=>fixture.path}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-owner',role:'Owner',displayName:'Synthetic Owner'},profile:{permissions:'ALL',properties:'ALL'},verification:'AUTHENTICATED',logout:vi.fn()})}));

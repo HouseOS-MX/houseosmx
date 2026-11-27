@@ -11,10 +11,10 @@ import {isStaffOverviewPath,STAFF_OVERVIEW_PROPERTY} from '@/domain/staff-overvi
 import {apapacho} from '@/config/properties/apapacho';
 
 import {SIDEBAR_ID,SidebarToggle,sidebarFrameClassName,useSidebarCollapse} from './SidebarCollapse';
-import {getStandardHouseRuntime,loadStandardHouseRuntime} from './standard-house-runtime-loader';
+import {loadStandardHouseRuntime} from './standard-house-runtime-loader';
 
 function StandardWorkspace({children}:{children:ReactNode}){
- const [Workspace,setWorkspace]=useState(()=>getStandardHouseRuntime()),[failed,setFailed]=useState(false);
+ const [Workspace,setWorkspace]=useState<Awaited<ReturnType<typeof loadStandardHouseRuntime>>['default']|null>(null),[failed,setFailed]=useState(false);
  useEffect(()=>{if(Workspace)return;let active=true;void loadStandardHouseRuntime().then(module=>{if(active)setWorkspace(()=>module.default)},()=>{if(active)setFailed(true)});return()=>{active=false}},[Workspace]);
  return Workspace?<Workspace>{children}</Workspace>:failed
   ?<p role="alert">The operational workspace could not load. Check your connection and reopen this page.</p>
