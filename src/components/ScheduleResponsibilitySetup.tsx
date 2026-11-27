@@ -1,11 +1,13 @@
 "use client";
 
-import {useState} from "react";
+import {useState,useEffect,useRef} from "react";
 import {useToolsRuntime} from "./ToolsRuntime";
 import {earliestResponsibilityWeek, isUnconfiguredBarResponsibility, latestResponsibilities, pendingBarResponsibilities, type ResponsibilityInput, type ScheduleResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
 import {monday,weekStartForDate} from "@/domain/schedule-roster";
 import type {ToolFunction} from "@/domain/tools";
 import {previewRecurringStaffing} from '@/domain/schedule-recurring-staffing';
+
+import {ScheduleSaveError} from '@/lib/schedule-save-recovery';
 
 const days = [[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[0,"Sun"]] as const;
 export function ScheduleResponsibilitySetup({department, weekStart, today, canManage, canOneDay, canEditOneDay, canRemoveOneDay, writable, onSaved, developmentAmendments=false, canApplyRecurring=false}: {
@@ -17,6 +19,8 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
   const runtime = useToolsRuntime();
   const [open,setOpen] = useState(false), [form,setForm] = useState<ResponsibilityInput|null>(null);
   const [saving,setSaving] = useState(false), [error,setError] = useState("");
+  const pendingCompletion=useRef<{kind:'FORM'|'STAFFING';week:string;message:string}|null>(null);
+  useEffect(()=>{if(runtime.scheduleSave?.phase!=='CONFIRMED'||!pendingCompletion.current)return;const saved=pendingCompletion.current;pendingCompletion.current=null;setError('');if(saved.kind==='FORM'){setForm(null);setOpen(false)}else setStaffingPreview(null);onSaved(saved.week,saved.message)},[runtime.scheduleSave?.phase,onSaved]);
   const [staffingPreview,setStaffingPreview]=useState<ReturnType<typeof previewRecurringStaffing>|null>(null);
   const pendingIds = new Set(pendingBarResponsibilities(runtime.state).map(row => row.responsibilityId));
   const definitions = latestResponsibilities(runtime.state).filter(row => row.slot.department === department &&
@@ -40,12 +44,12 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
       else await runtime.saveResponsibilityDefinition(form);
       const message = `${form.name} ${form.active ? "saved" : "deactivated"} · ${form.oneDay ? "for" : "from"} ${form.effectiveFrom}.`;
       onSaved(weekStartForDate(form.effectiveFrom), message); setForm(null); setOpen(false);
-    } catch (failure) {setError(failure instanceof Error ? failure.message : "Not saved. Please retry.");}
+     } catch (failure) {if(failure instanceof ScheduleSaveError&&failure.uncertain)pendingCompletion.current={kind:'FORM',week:weekStartForDate(form.effectiveFrom),message:form.name+' saved and confirmed after checking.'};setError(failure instanceof Error ? failure.message : "Not saved. Please retry.");}
     finally {setSaving(false);}
   };
   const ready = writable && !saving;
   const reviewStaffing=(id:string)=>{setError('');try{setStaffingPreview(previewRecurringStaffing(runtime.state,weekStart,id));}catch(e){setStaffingPreview(null);setError(e instanceof Error?e.message:'Repeating staffing is unavailable.');}};
-  const applyStaffing=async()=>{if(!staffingPreview||!ready)return;setSaving(true);setError('');try{await runtime.applyRecurringStaffing(staffingPreview.command);setStaffingPreview(null);onSaved(weekStart,'Repeating staffing saved for the selected week · existing assignments and publication preserved.');}catch(e){setError(e instanceof Error?e.message:'Not saved. Review the selected week before retrying.');}finally{setSaving(false);}};
+  const applyStaffing=async()=>{if(!staffingPreview||!ready)return;setSaving(true);setError('');try{await runtime.applyRecurringStaffing(staffingPreview.command);setStaffingPreview(null);onSaved(weekStart,'Repeating staffing saved for the selected week · existing assignments and publication preserved.');}catch(e){if(e instanceof ScheduleSaveError&&e.uncertain)pendingCompletion.current={kind:'STAFFING',week:weekStart,message:'Repeating staffing confirmed after checking; publication unchanged.'};setError(e instanceof Error?e.message:'Not saved. Review the selected week before retrying.');}finally{setSaving(false);}};
   if (!canManage && !canOneDay && !canEditOneDay) return null;
   return <section className="responsibility-setup" aria-label="Responsibility setup">
     <div className="responsibility-setup-actions">
@@ -55,7 +59,7 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
     </div>
     {canApplyRecurring&&definitions.filter(row=>row.active&&!row.oneDay&&row.recurringPersonId).map(row=><div key={'repeat-'+row.id}><p><b>{row.slot.name}</b> · Repeating person: {runtime.state.people.find(p=>p.id===row.recurringPersonId)?.name??'Unavailable'}. Saved pattern; people are assigned only when you apply a selected week.</p><button className="btn" disabled={!ready} onClick={()=>reviewStaffing(row.responsibilityId)}>Review repeating staffing · {row.slot.name}</button></div>)}
     {staffingPreview&&<section aria-label="Selected-week repeating staffing preview"><h3>Apply to selected week · {staffingPreview.command.week}</h3><p>{staffingPreview.person.name} · {staffingPreview.additions} shifts to add · {staffingPreview.rows.length-staffingPreview.additions} existing shifts kept. Dated hours stay unchanged. This does not publish the week, assign other weeks or prove attendance.</p><ul>{staffingPreview.rows.map(row=><li key={row.id}>{row.date} · {row.start}–{row.end} · {row.person}</li>)}</ul><button className="btn primary" disabled={!ready} onClick={()=>void applyStaffing()}>Apply to this week</button><button className="btn" disabled={!ready} onClick={()=>setStaffingPreview(null)}>Cancel application</button></section>}
-    {!form&&error&&<p role="alert">Not saved · {error}</p>}
+    {!form&&error&&<p role="alert">{runtime.scheduleSave?.phase==='UNCONFIRMED'?'Save unconfirmed':'Not saved'} · {error}</p>}
     {!form && canManage && pending.length > 0 && <div className="responsibility-setup-list" aria-label="Responsibilities awaiting hours">
       {pending.map(row => <div key={row.id}><span><b>{row.slot.name}</b> · Hours not set · Not scheduled</span>
         <button className="btn" disabled={!ready} onClick={() => edit(row)}>Set days and hours · {row.slot.name}</button>
@@ -85,7 +89,7 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
       {!form.oneDay&&department==='Management'&&<label>Repeating person<select aria-label="Repeating Management person" value={form.recurringPersonId??''} disabled={!ready||!form.active||!canApplyRecurring} onChange={event=>setForm({...form,recurringPersonId:event.target.value||undefined})}><option value="">No repeating person</option>{runtime.state.people.filter(p=>p.active&&p.functions.includes('Management')).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><small>Saved with this effective date. Review and apply one week to create its planned shifts; no automatic publication or background assignments.</small></label>}
       {!form.responsibilityId && !form.oneDay && department === "Management" && developmentAmendments && <p>DEVELOPMENT · A new Management position may begin this Monday. Existing positions, shifts and publication history stay unchanged. Past planned shifts retain their actual recording time.</p>}
       <p>{form.dailyHours ? `Reusable Housekeeping position from ${form.effectiveFrom}. Set hours separately for each date. Blank days are not scheduled; hours and assignments do not repeat into future weeks.` : form.oneDay ? "This date only. It does not change recurring responsibilities." : `Choose a Monday on or after ${minimum}. Earlier and already scheduled weeks stay unchanged.`}</p>
-      {error && <p role="alert">Not saved · {error}</p>}
+      {error && <p role="alert">{runtime.scheduleSave?.phase==='UNCONFIRMED'?'Save unconfirmed':'Not saved'} · {error}</p>}
       <button className="btn primary" type="submit" disabled={!ready}>{saving ? "Saving…" : "Save"}</button>
       {form.oneDay && form.responsibilityId && canRemoveOneDay && form.active && <button className="btn" type="button" disabled={!ready} onClick={() => setForm({...form,active:false})}>Deactivate this day</button>}
       <button className="btn" type="button" disabled={saving} onClick={() => {setForm(null);setOpen(false);setError("");}}>Cancel</button>
