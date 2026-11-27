@@ -105,7 +105,7 @@ export default function EventBuilder(){
   }
   const loadDraft=(next:EventPlan)=>{loadedDraft.current={eventId,planId:occurrence?.id,draft:next};setDraft(next)};
   const firstConfirmedSave=loadedDraft.current.eventId===eventId&&!loadedDraft.current.planId&&Boolean(occurrence&&basePlan?.id===occurrence.id);
-  setBasePlan(occurrence);if(!standalone&&!firstConfirmedSave){setSaveNotice('');setSaveError('');}
+  setBasePlan(occurrence);if(!standalone&&!firstConfirmedSave&&loadedDraft.current.eventId!==eventId){setSaveNotice('');setSaveError('');}
   const standard=effectiveStandard?.activityDefinition;
   if(isActivity&&standard){
    const retained=preserveStandardForm.current;if(retained?.id===effectiveStandard?.id){setDraft(retained.draft);setBasics(retained.basics);preserveStandardForm.current=null;return;}

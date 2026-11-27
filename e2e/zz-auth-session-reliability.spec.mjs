@@ -41,7 +41,9 @@ test('provider outage preserves the Event draft, fails closed and separates real
   }
   await page.route('**/api/auth/status',()=>{});await focus(page);await expect(warning).toBeVisible({timeout:15_000});expect(await page.getByPlaceholder('Why are we doing this?').inputValue()).toBe(draft);
   await page.unroute('**/api/auth/status');await page.getByRole('button',{name:'Retry verification',exact:true}).click();await expect(intention).toHaveValue(draft);
-  await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('status')).toContainText('Event plan saved');await page.reload();await expect(intention).toHaveValue(draft);
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Event plan saved to shared state.'})).toBeVisible();
+  const saved=await page.request.get('/api/shared/tools');expect(saved.ok()).toBe(true);expect((await saved.json()).state.eventPlans.find(row=>row.eventId==='B3-E2E-EVENT')?.intention).toBe(draft);
+  await page.reload();await expect(intention).toHaveValue(draft);
   // No unsaved edit from one immutable Auth identity may reach another user.
   await intention.fill('Owner-only unsaved draft');await page.getByRole('button',{name:'Logout',exact:true}).click();await signIn(page,'99','4826');await expect(intention).toHaveValue(draft);
   await page.getByRole('button',{name:'Logout',exact:true}).click();await signIn(page);
