@@ -1,4 +1,5 @@
 import {scheduleFixture,completeSchedule} from './schedule-fixture.mjs';
+import {measureBrowserStep} from './measure-browser-step.mjs';
 import {test,expect} from "@playwright/test";
 
 const owner={userCode:"01",pin:"2468"};
@@ -18,7 +19,11 @@ test('current responsibility roster persists edits, publishes only the selected 
  const readRow=async()=>(await shared(page)).state.scheduleAssignments.find(row=>row.date===missing.date&&row.personId===missing.personId&&row.position===missing.position);
  const saved=await readRow();expect(saved).toMatchObject({date:missing.date,start:'07:00',end:'14:00',location:'Apapacho',status:'DRAFT'});
  await page.getByRole('button',{name:'Adjust '+missing.position+' '+missing.date+' times',exact:true}).click();
- const end=page.getByLabel(missing.position+' '+missing.date+' end',{exact:true});await end.fill('13:30');await page.getByRole('heading',{name:'House schedule',exact:true}).click();
+ const end=page.getByLabel(missing.position+' '+missing.date+' end',{exact:true});await end.fill('13:30');
+ await measureBrowserStep('Shift end-time edit to saved feedback',async()=>{
+  await page.getByRole('heading',{name:'House schedule',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Occurrence times saved.'})).toBeVisible();
+ });
  await expect.poll(async()=>(await readRow()).end).toBe('13:30');await page.reload();await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();
  await expect(page.getByRole('button',{name:'Adjust '+missing.position+' '+missing.date+' times',exact:true})).toHaveText('07:00–13:30');
  await page.getByRole('button',{name:'Share with team',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Schedule shared with team.'})).toBeVisible();
