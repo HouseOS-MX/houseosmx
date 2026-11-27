@@ -45,6 +45,7 @@ beforeEach(()=>{
   const current=mocks.runtime.state.standards.find((row:StandardTemplateDefinition)=>row.id===standard.id);
   expect(current).toEqual(expected);
   mocks.runtime.state={...mocks.runtime.state,standards:current?mocks.runtime.state.standards.map((row:StandardTemplateDefinition)=>row.id===standard.id?standard:row):[...mocks.runtime.state.standards,standard]};
+  return mocks.runtime.state.standards.find((row:StandardTemplateDefinition)=>row.id===standard.id);
  })};
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
@@ -77,7 +78,7 @@ describe('Field A reuses governed Activity builder',()=>{
   await act(async()=>button('Publish standard v1').props.onClick());await refresh(EventBuilder);
   expect(mocks.runtime.state.standards).toHaveLength(1);expect(mocks.runtime.state.standards[0]).toMatchObject({id:first.id,status:'PUBLISHED',version:1});
   const back=link('RETURN TO HOUSE CALENDAR').props.href;expect(back).toContain('date=2026-10-09');expect(back).toContain('standard='+first.id);
-  expect(text()).toContain('published. Return to House Calendar');expect(mocks.runtime.saveStandardConfirmed).toHaveBeenCalledTimes(4);
+  expect(text()).toContain('published. Canonical saved values confirmed.');expect(text()).toContain('RETURN TO HOUSE CALENDAR');expect(mocks.runtime.saveStandardConfirmed).toHaveBeenCalledTimes(4);
   expect(mocks.runtime.state.calendarEvents).toHaveLength(0);expect(mocks.runtime.state.eventPlans).toHaveLength(0);
  });
  it('never edits an existing same-title Standard automatically',async()=>{const prior={...baseStandard(),title:'New Field Activity Activity Standard',activityDefinition:{...baseStandard().activityDefinition!,activityKey:'new-field-activity'}};mocks.runtime.state.standards=[prior];const first=await author();expect(first.id).not.toBe(prior.id);expect(first.version).toBe(1);expect(mocks.runtime.state.standards[0]).toEqual(prior);});
