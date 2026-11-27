@@ -22,6 +22,7 @@ import {GET,PUT} from '@/app/api/shared/[scope]/route';
 
 let renderer:ReactTestRenderer|undefined,house:ReturnType<typeof useHouseRuntime>,probe:ReturnType<typeof useSharedState<any>>;
 let fullRevision:number,metadataRevision:number,requests:Array<{method:string;path:string;bodyBytes:number}>,putCount:number;
+let sourceCase=0,sourceUrl:string;
 const realDelay=setTimeout;
 const canonical=()=>({...structuredClone(seedRuntime),operatingDate:'2026-11-27',simulation:{...seedRuntime.simulation,playing:false},tasks:[],guestCases:[],auditTrail:Array.from({length:550},(_,i)=>({id:'history-'+i,time:'10:00',type:'HISTORY',actor:'Synthetic',record:'Retained '+i})),publishedRoster:{weekStart:'2026-11-23',publishedAt:'2026-11-27T16:00:00Z',assignments:[]}});
 const envelope=(revision=fullRevision)=>({scope:'house',revision,state:canonical(),updatedAt:'2026-11-27T16:00:00Z',updatedBy:'Synthetic'});
@@ -41,10 +42,10 @@ beforeEach(()=>{
  const storage=new Map<string,string>(),win=new EventTarget();Object.assign(win,{setInterval,clearInterval,localStorage:{getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)}});vi.stubGlobal('window',win);vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible'}));
  f.user={id:'synthetic-owner',userCode:'81',displayName:'Synthetic',role:'Owner',active:true,createdAt:'2026-01-01T00:00:00Z'};f.profile=masterAccessProfile;f.toolsSync={status:'LOADING'};f.tools={scheduleStatus:'PUBLISHED',schedulePublications:{},scheduleAssignments:[{id:'shift',status:'PUBLISHED',personId:'person',person:'Synthetic',function:'Cleaning',position:'Five',date:'2026-11-27',start:'11:00',end:'19:00',location:'House'}]};
  establishClientSecurity(f.user,f.profile);fullRevision=9;metadataRevision=9;requests=[];putCount=0;
- vi.stubEnv('SUPABASE_URL','https://database.synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_SYNTHETIC');vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
+ sourceUrl=`https://database-${++sourceCase}.synthetic.invalid`;vi.stubEnv('SUPABASE_URL',sourceUrl);vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_SYNTHETIC');vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
  vi.stubGlobal('fetch',vi.fn(async(input:string,init:RequestInit={})=>{
   if(input.startsWith('/api/shared/')){const request=new Request('https://isolated.invalid'+input,init),ctx={params:Promise.resolve({scope:'house'})};if(init.method==='PUT'){putCount++;expect(request.headers.get(HOUSE_STALE_SAVE_HEADER)).toBe(HOUSE_STALE_SAVE_CAPABILITY);return PUT(request,ctx)}return GET(request,ctx)}
-  const url=new URL(input);if(url.origin!=='https://database.synthetic.invalid'||init.method&&init.method!=='GET')throw Error('Only isolated saved-source GET transport is permitted');
+  const url=new URL(input);if(url.origin!==sourceUrl||init.method&&init.method!=='GET')throw Error('Only isolated saved-source GET transport is permitted');
   let value:unknown;
   if(url.pathname.endsWith('/houseos_get_operational_house'))value=envelope();
   else if(url.pathname.endsWith('/houseos_users'))value=[{id:f.user?.id,user_code:'81',display_name:'Synthetic',role:'Owner',active:true,created_at:'2026-01-01T00:00:00Z'}];

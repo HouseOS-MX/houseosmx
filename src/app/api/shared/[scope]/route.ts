@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
 import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
 import {applyHouseDelta} from '@/domain/house-write';
 import {HOUSE_STALE_SAVE_HEADER,HOUSE_STALE_SAVE_CAPABILITY} from '@/domain/house-stale-save';
+import {readSharedHouseResponse} from '@/server/house-shared-readback';
+import {houseConflictDiagnostic} from '@/server/house-shared-conflict';
 import {sharedDocumentResponse} from '@/server/shared-document-response';
 import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
 import type {ToolsState} from '@/domain/tools';
@@ -76,7 +78,7 @@ export async function GET(request:Request,{params}:{params:Promise<{scope:string
   const fields=scope==='tools'?scopedToolsReadFields(access.profile):scope==='house'?houseReadFields(access.profile):null;
   const document=fields
    ?scope==='house'?await readCurrentHouseFields(fields):await readToolsFields(fields)
-   :await getSharedDocument(scope);
+   :scope==='house'?(await readSharedHouseResponse()).document:await getSharedDocument(scope);
   return sharedDocumentResponse(scope,{...projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...readScope});
  }catch(error){return providerUnavailableResponse(error);}
 }
@@ -96,17 +98,23 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   if(body.houseDelta!==undefined&&(!houseDelta||Object.keys(body).sort().join(',')!=='expectedRevision,houseDelta'))return Response.json({error:'Invalid House write envelope.'},{status:400});
   if(body.toolsDelta!==undefined&&(!delta||Object.keys(body).sort().join(',')!=='expectedRevision,toolsDelta'))return Response.json({error:'Invalid Tools write envelope.'},{status:400});
   if(!Number.isSafeInteger(body.expectedRevision)||(!command&&!delta&&!houseDelta&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
-  // Opt-in rejection only. Authorization above is unchanged; metadata retains
-  // the existing full operating-day barrier when genuine rollover is needed.
-  // A matching metadata revision is NOT admission: the full read and final CAS
-  // below still catch changes racing this inexpensive precheck.
-  if(scope==='house'&&request.headers.get(HOUSE_STALE_SAVE_HEADER)===HOUSE_STALE_SAVE_CAPABILITY){
+  // All clients receive a fresh authorized precheck. Old clients retain their
+  // complete projected current snapshot; new clients negotiate rejection proof
+  // only. Response snapshots can reuse an exactly revalidated source version.
+  // Valid writes still obtain the original full before-image and final CAS.
+  if(scope==='house'){
     const metadata=await getSharedDocumentMetadata('house');
     if(metadata&&metadata.revision>Number(body.expectedRevision)){
-      return Response.json({error:'Shared state changed on another device.',conflict:'HOUSE_METADATA_V1',expectedRevision:body.expectedRevision,currentMetadata:metadata},{status:409,headers:{'cache-control':'no-store'}});
+      if(request.headers.get(HOUSE_STALE_SAVE_HEADER)===HOUSE_STALE_SAVE_CAPABILITY){
+        houseConflictDiagnostic(request,body,'REVISION_PRECHECK','METADATA_ONLY');
+        return Response.json({error:'Shared state changed on another device.',conflict:'HOUSE_METADATA_V1',expectedRevision:body.expectedRevision,currentMetadata:metadata},{status:409,headers:{'cache-control':'no-store'}});
+      }
+      const readback=await readSharedHouseResponse(metadata);
+      houseConflictDiagnostic(request,body,'REVISION_PRECHECK',readback.readSource);
+      return sharedDocumentResponse(scope,{error:'Shared state changed on another device.',current:projectedDocument(scope,readback.document,access.profile,{id:access.user.id,personId:access.personId,userCode:access.user.userCode})},409);
     }
   }
-  const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
+  const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision){if(scope==='house')houseConflictDiagnostic(request,body,'READ_RACE','CANONICAL');return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);}
   if(delta){
     try{body.state=applyToolsDelta(project('tools',current?.state,access.profile,{id:access.user.id,userCode:access.user.userCode}),body.toolsDelta);}
     catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid Tools changes.'},{status:400})}
@@ -132,7 +140,7 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   let nextState:unknown=body.state;if(scope==="tools"){const authCodes=(await listAllUsers()).map(user=>user.userCode);nextState=preserveCanonicalPeopleIdentity(current?.state,body.state,{reservedUserCodes:authCodes});}
   if(scope==="guest-moments"&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Guest Moment observations, plans, spend authority and final dispositions are server-owned. Use /api/guest-moments so privacy, approvals, Requirements and history cannot be bypassed."},{status:409});
   if(frontDeskLateCheckoutScope.test(scope)&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Late-checkout approval, reversion and departure contact are server-owned. Use /api/front-desk/late-checkout so Cloudbeds truth, authority, Approval history and turnover release controls cannot be bypassed."},{status:409});
-  const guestBypass=guestCaseMutationBypass(scope,current?.state,nextState);if(guestBypass)return Response.json({error:guestBypass},{status:409});
+  const guestBypass=guestCaseMutationBypass(scope,current?.state,nextState);if(guestBypass){houseConflictDiagnostic(request,body,'PROTECTED_GUEST_CASE','CANONICAL');return Response.json({error:guestBypass},{status:409});}
   const transitionBypass=housekeepingTransitionBypass(scope,current?.state,nextState);if(transitionBypass)return Response.json({error:transitionBypass},{status:409});
   let changed=changedTopLevelKeys(current?.state,nextState),ignored:string[]=[];if(scope==="house"){const merged=mergeAuthorizedHouseState(current?.state,body.state,access.profile);nextState=merged.state;
     const prior=(record(current?.state)?.tasks||[]) as Array<Record<string,unknown>>;
@@ -144,7 +152,7 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
       const performers=Array.isArray(previous?.performedByUserIds)?previous.performedByUserIds:[];
       return {...row,performedByUserIds:[...new Set([...performers,access.user!.id])],...(row.status==="SUBMITTED"?{submittedByUserId:access.user!.id}:{})};
     });changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
-  if(!changed.length)return sharedDocumentResponse(scope,{...projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...(recurrenceResult?{recurrenceResult}:{})});const identity=await identityAuditFields(access.user);const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
+  if(!changed.length)return sharedDocumentResponse(scope,{...projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...(recurrenceResult?{recurrenceResult}:{})});const identity=await identityAuditFields(access.user);const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok){if(scope==='house')houseConflictDiagnostic(request,body,'CAS_RACE','CANONICAL');return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);}
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,...identity,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   if(scope==="tools"&&(changed.includes("calendarEvents")||changed.includes("eventPlans")||changed.includes("standards")))after(async()=>{try{await syncEventReadinessThreeSIfActivated()}catch(error){console.error("Event Readiness Three-S background sync failed",error)}});
   return sharedDocumentResponse(scope,{...projectedDocument(scope,result.document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),ignoredFields:ignored,auditWarning,...(recurrenceResult?{recurrenceResult}:{})});
