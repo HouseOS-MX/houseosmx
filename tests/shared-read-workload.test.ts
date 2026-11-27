@@ -14,7 +14,11 @@ import {GET} from '@/app/api/shared/[scope]/route';
 import {useScopedTools} from '@/lib/use-scoped-tools';
 import type {ToolsState} from '@/domain/tools';
 const person={id:'person',name:'Synthetic',authUserId:'auth',userCode:'21',active:true,primaryFunction:'Cleaning',functions:['Cleaning'],staffType:'EMPLOYEE',phone:''};
-const tools={people:[person],scheduleAssignments:[{id:'shift',personId:'person',person:'Synthetic',function:'Cleaning',date:'2026-11-27',start:'11:00',end:'19:00',status:'PUBLISHED'}],scheduleStatus:'PUBLISHED',schedulePublications:{},scheduleTemplateWeeks:[],scheduleResponsibilityDefinitions:[],trainingProgress:[],trainingPrograms:[],calendarEvents:[],eventPlans:[{id:'plan',notes:'x'.repeat(4_865_094)}],standards:[],checklists:[],maintenanceTickets:[]};
+// Source widths follow the observed collection sizes without copying live data.
+// Other staff rows must still stay outside this actor's authorized projection.
+const people=[person,...Array.from({length:64},(_,i)=>({...person,id:'person-'+i,authUserId:'auth-'+i,userCode:String(i+22),name:'Synthetic '+i,notes:'x'.repeat(500)}))];
+const shifts=[{id:'shift',personId:'person',person:'Synthetic',function:'Cleaning',date:'2026-11-27',start:'11:00',end:'19:00',status:'PUBLISHED'},...Array.from({length:299},(_,i)=>({id:'other-shift-'+i,personId:'person-'+i%64,person:'Synthetic '+i%64,function:'Cleaning',date:'2026-11-27',start:'11:00',end:'19:00',status:'PUBLISHED',notes:'x'.repeat(800)}))];
+const tools={people,scheduleAssignments:shifts,scheduleStatus:'PUBLISHED',schedulePublications:{},scheduleTemplateWeeks:[{id:'synthetic-week',propertyId:'8335835769864192',slots:[],notes:'x'.repeat(35_046)}],scheduleResponsibilityDefinitions:[],trainingProgress:[],trainingPrograms:[],calendarEvents:[{id:'event',type:'ACTIVITY',notes:'x'.repeat(146_509)}],eventPlans:[{id:'plan',notes:'x'.repeat(4_865_094)}],standards:[{id:'synthetic-standard',version:1,criteria:['x'.repeat(631_908)]}],checklists:[],maintenanceTickets:[]};
 const house={operatingDate:'2026-11-27',publishedRoster:null,rooms:{},roomControls:{},eventControls:{},exceptions:[],tasks:[],eventItems:[],eventPreflight:{},cashRequests:[],cashSources:{},payments:[],guestCases:Array.from({length:500},(_,i)=>({id:'case-'+i,category:'Other',status:'OPEN',detail:'x'.repeat(2500)})),auditTrail:[{id:'history',record:'x'.repeat(9_538_704)}],handovers:[],standardAudits:[],developmentTaskArchive:['x'.repeat(32_735_503)]};
 let entries:Array<{path:string;scope:string|null;full:boolean;bytes:number}>,delayMs=0,renderer:ReactTestRenderer|undefined;
 const stable=(v:any):any=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
@@ -28,7 +32,7 @@ beforeEach(()=>{
   const url=new URL(input);if(url.origin!=='https://database.synthetic.invalid'||init?.method&&init.method!=='GET')throw Error('Isolated read-only benchmark forbids provider/operational writes');
   if(delayMs)await new Promise(resolve=>setTimeout(resolve,delayMs));
   const scope=url.searchParams.get('scope')?.slice(3)||null,select=url.searchParams.get('select');let payload:unknown;
-  if(url.pathname.endsWith('/houseos_users'))payload=[{id:'auth',user_code:'21',display_name:'Synthetic',role:'Cleaning',active:true,created_at:'2026-01-01T00:00:00Z'}];
+  if(url.pathname.endsWith('/houseos_users'))payload=people.map(row=>({id:row.authUserId,user_code:row.userCode,display_name:row.name,role:'Cleaning',active:true,created_at:'2026-01-01T00:00:00Z'}));
   else if(url.pathname.endsWith('/houseos_get_operational_house')){const {developmentTaskArchive:_,...state}=house;payload={scope:'house',revision:9,state,updatedAt:'2026-11-27T16:00:00Z',updatedBy:'Synthetic'};}
   else if(url.pathname.endsWith('/houseos_shared_documents')){
    const state=(scope==='house'?house:tools) as Record<string,unknown>;
@@ -59,7 +63,7 @@ it('compares identical authorized identity, Schedule, House and Guest Care reads
   result.push({transportDelayMs:delay,samples});
  }
  if(process.env.EGRESS_WORKLOAD_OUT)writeFileSync(process.env.EGRESS_WORKLOAD_OUT,JSON.stringify({basis:'Actual route/person/Guest Care functions and managed-store serialization, synthetic populated state; not billed bytes or Production latency',result},null,2));
-});
+},20000);
 it('compares actual scoped staff runtime five-minute unchanged polling against the same authorized route and source',async()=>{
  vi.useRealTimers();
  vi.useFakeTimers({toFake:['Date','setInterval','clearInterval','setTimeout','clearTimeout']});vi.setSystemTime(new Date('2026-11-27T17:00:00Z'));
