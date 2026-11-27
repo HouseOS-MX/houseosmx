@@ -41,7 +41,7 @@ async function saveConfirmation(user:StoredUser,profile:AccessProfile,id:string,
  let receipt;
  if(requestId!==null||intentHash!==null){
   if(!eventSaveRequestId(requestId)||!intentHash||!/^[0-9a-f]{64}$/.test(intentHash))return Response.json({error:'Invalid confirmation reference.'},{status:400});
-  try{receipt=await readEventSaveReceipt({user,propertyId:PROPERTY_ID,eventId:id,plan,revision:document.revision,requestId,intentHash});}
+  try{receipt=await readEventSaveReceipt({user,propertyId:PROPERTY_ID,eventId:id,eventDate:event.date,plan,revision:document.revision,requestId,intentHash});}
   catch{return unavailable();}
  }
  return Response.json({ok:true,revision:document.revision,event:{id:event.id,date:event.date,status:event.status,briefArchive:Boolean(event.briefArchive)},plan,receipt},{headers:{'cache-control':'no-store'}});
