@@ -30,7 +30,12 @@ const nullableNumber=(value:string)=>value.trim()===""?undefined:Number(value);
 const activityKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 const cloneWork=(rows:ActivityStandardDefinition["departmentWork"])=>(rows||[]).map((row,index)=>{const id=row.id||`activity-work-${index}`;return{...row,id,sourceActionId:row.sourceActionId||id,status:"OPEN" as const}});
 
+import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
+import {useTeamExperienceScreen} from '@/lib/use-team-experience-screen';
+import type {ExperienceToken} from '@/lib/team-experience';
+
 export default function EventBuilder(){
+ const timing=useTeamExperienceAction('BRIEF'),timingToken=useRef<ExperienceToken|null>(null),timingKind=useRef<'SAVE'|'REOPEN'>('SAVE'),restoredForTiming=useRef(false),visibleTiming=useRef({notice:'',error:'',pending:false});
  const query=useSearchParams(),router=useRouter();
  const standalone=query.get("create")==="activity-standard";
  const sourceEventId=standalone?query.get("sourceEvent")||"":"";
@@ -81,6 +86,9 @@ export default function EventBuilder(){
  const definition=effectiveStandard?.activityDefinition;
  const sourceSeed=useMemo(()=>{if(!sourceEventId)return null;try{return{definition:planningDefinitionFromBrief(state,sourceEventId),error:''}}catch(error){return{definition:null,error:error instanceof Error?error.message:'Source brief is unavailable.'}}},[sourceEventId,state.calendarEvents,state.eventPlans]);
  const [loadedSourceId,setLoadedSourceId]=useState('');
+ useTeamExperienceScreen('BRIEF',interactive&&sync.status==='SYNCED'&&Boolean(event||standalone&&(!sourceEventId||sourceSeed?.definition&&loadedSourceId===sourceEventId)),Boolean(sourceSeed?.error));
+ visibleTiming.current={notice:saveNotice,error:saveError,pending:Boolean(pendingSave)};
+ const reportTiming=(outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED'|'UNAVAILABLE')=>timing.visible(timingToken.current,outcome,()=>outcome==='CONFIRMED'?Boolean(visibleTiming.current.notice&&!visibleTiming.current.error&&!visibleTiming.current.pending):Boolean(visibleTiming.current.error||visibleTiming.current.pending||visibleTiming.current.notice));
  const [sourceBaseline,setSourceBaseline]=useState<{event:CalendarEvent;plan:EventPlan}|undefined>();
  useEffect(()=>{
   if(!sourceSeed?.definition||effectiveStandard||authoredStandardId||loadedSourceId===sourceEventId)return;
@@ -115,10 +123,10 @@ export default function EventBuilder(){
  },[eventId,existing?.id,effectiveStandard?.id,standalone,identity]);
 
  useEffect(()=>{
-  setRecoveryReady('');pendingRef.current=null;setPendingSave(null);setCanReviewOriginal(false);setRecoveryWarning('');setRecoveryInvalid(false);
+  timingToken.current=null;timingKind.current='SAVE';restoredForTiming.current=false;setRecoveryReady('');pendingRef.current=null;setPendingSave(null);setCanReviewOriginal(false);setRecoveryWarning('');setRecoveryInvalid(false);
   if(draftIdentity.current!==identity){draftIdentity.current=identity;setSaveError('');setSaveNotice('');setDraft(existing||empty(standalone?'':eventId));setBasePlan(existing);setBaseStandard(effectiveStandard??undefined);setBasics({title:event?.title||'',start:event?.start||'',end:event?.end||'',location:event?.location||'',owner:event?.owner||'',expectedAttendance:event?.expectedAttendance,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice});setSourceBaseline(undefined);setLoadedSourceId('');preserveStandardForm.current=null;}
   let stored:string|null=null;if(recoveryKey)try{stored=window.sessionStorage.getItem(recoveryKey)}catch{setRecoveryWarning('Browser recovery storage is unavailable. Keep this tab open until your save is confirmed.');}
-  if(stored)try{const recovered=builderRecovery(JSON.parse(stored),identity,context);if(!recovered)throw Error('invalid recovery');setDraft(recovered.draft);setBasics(recovered.basics);setBasePlan(recovered.basePlan);setBaseStandard(recovered.baseStandard);if(recovered.sourceBaseline)setSourceBaseline(recovered.sourceBaseline);pendingRef.current=recovered.pending??null;setPendingSave(recovered.pending??null);setRecoveryWarning(recovered.pending?'Recovered your original unconfirmed save and fields. Check the saved record before another save.':'Recovered your Builder fields and original baseline. Review before saving.');}catch{setRecoveryInvalid(true);setRecoveryWarning('The retained Builder reference is malformed. A replacement save is blocked; this is not evidence that the original saved.');}
+  if(stored)try{const recovered=builderRecovery(JSON.parse(stored),identity,context);if(!recovered)throw Error('invalid recovery');setDraft(recovered.draft);setBasics(recovered.basics);setBasePlan(recovered.basePlan);setBaseStandard(recovered.baseStandard);if(recovered.sourceBaseline)setSourceBaseline(recovered.sourceBaseline);pendingRef.current=recovered.pending??null;setPendingSave(recovered.pending??null);restoredForTiming.current=Boolean(recovered.pending);setRecoveryWarning(recovered.pending?'Recovered your original unconfirmed save and fields. Check the saved record before another save.':'Recovered your Builder fields and original baseline. Review before saving.');}catch{setRecoveryInvalid(true);setRecoveryWarning('The retained Builder reference is malformed. A replacement save is blocked; this is not evidence that the original saved.');}
   setRecoveryReady(recoveryKey);
  },[recoveryKey]);
  useEffect(()=>{
@@ -126,7 +134,7 @@ export default function EventBuilder(){
   try{const recovery:BuilderRecovery={version:1,identity,context,draft,basics,basePlan,baseStandard,sourceBaseline,...(pendingSave?{pending:pendingSave}:{})};window.sessionStorage.setItem(recoveryKey,JSON.stringify(recovery));}catch{setRecoveryWarning('This tab retains your fields, but browser recovery storage is unavailable. Keep it open until confirmed.');}
  },[recoveryReady,recoveryKey,recoveryInvalid,draft,basics,basePlan,baseStandard,sourceBaseline,pendingSave]);
  const retainOriginal=(pending:BuilderPendingSave|null)=>{
-  pendingRef.current=pending;setPendingSave(pending);setCanReviewOriginal(false);
+  pendingRef.current=pending;setPendingSave(pending);if(!pending)restoredForTiming.current=false;setCanReviewOriginal(false);
   if(recoveryKey)try{window.sessionStorage.setItem(recoveryKey,JSON.stringify({version:1,identity,context,draft:currentDraft.current,basics:currentBasics.current,basePlan,baseStandard,sourceBaseline,...(pending?{pending}:{})}));}catch{setRecoveryWarning('This tab retains the original save; browser recovery is unavailable. Keep it open.');}
  };
  const preparedFor=(original:BuilderPendingSave)=>(command:PreparedSharedWrite)=>{const safe=builderOriginalCommand(command,original);retainOriginal({...original,prepared:true,...(safe?{command:safe}:{})});};
@@ -141,7 +149,7 @@ export default function EventBuilder(){
    if(standalone){setAuthoredStandardId(standard.id);const nextQuery=new URLSearchParams(query.toString());nextQuery.set('standard',standard.id);router.replace('/tools/events?'+nextQuery,{scroll:false});}
    setSaveNotice(`Activity Standard v${standard.version} ${standard.status==='PUBLISHED'?'published':standard.status==='IN_REVIEW'?'sent to review':'saved as a draft'}. Canonical saved values confirmed.${newer?' Newer planning edits remain unsaved.':''}`);
   }
-  retainOriginal(null);setSaveError('');
+  retainOriginal(null);setSaveError('');reportTiming('CONFIRMED');
  };
  const inspectOriginal=async(original:BuilderPendingSave)=>{
   const saved=await readToolsConfirmed();if(identityRef.current!==identity||contextRef.current!==context)throw Error('Access or selection changed. The earlier saved response was not applied.');
@@ -151,12 +159,14 @@ export default function EventBuilder(){
   setSaveError('Checking whether it saved. No matching saved record is confirmed. Your original fields and command remain; nothing was resubmitted.');return saved.revision;
  };
  const recoverOriginal=async(retry=false)=>{
-  const original=pendingRef.current;if(saveFlight.current||!original)return;saveFlight.current=true;setSaving(true);setCheckingBuilder(true);setSaveError('');
+  const original=pendingRef.current;if(saveFlight.current||!original)return;
+  if(retry){if(timingKind.current==='REOPEN'){reportTiming('UNAVAILABLE');timingToken.current=null;}restoredForTiming.current=false;}else if(!timingToken.current&&restoredForTiming.current){timingToken.current=timing.begin('REOPEN');timingKind.current='REOPEN';}
+  saveFlight.current=true;setSaving(true);setCheckingBuilder(true);setSaveError('');
   try{
-   const revision=await inspectOriginal(original);if(revision===null||!retry||!original.command||revision!==original.command.expectedRevision)return;
+   const revision=await inspectOriginal(original);if(revision!==null)reportTiming('UNCONFIRMED');if(revision===null||!retry||!original.command||revision!==original.command.expectedRevision)return;
    await fetch('/api/shared/tools',{method:'PUT',headers:{'content-type':'application/json'},body:original.command.body});
    await inspectOriginal(original);
-  }catch(error){if(identityRef.current===identity&&contextRef.current===context)setSaveError(`Checking whether it saved. ${error instanceof Error?error.message:'Saved record is unavailable.'} Your fields remain; no automatic write retry.`);}finally{saveFlight.current=false;setSaving(false);setCheckingBuilder(false)}
+  }catch(error){if(identityRef.current===identity&&contextRef.current===context)setSaveError(`Checking whether it saved. ${error instanceof Error?error.message:'Saved record is unavailable.'} Your fields remain; no automatic write retry.`);if(identityRef.current===identity&&contextRef.current===context)reportTiming('UNCONFIRMED');}finally{saveFlight.current=false;setSaving(false);setCheckingBuilder(false)}
  };
  const endOriginalCheck=async()=>{
   const original=pendingRef.current;if(saveFlight.current||!original?.command)return;saveFlight.current=true;setSaving(true);setCheckingBuilder(true);
@@ -165,7 +175,7 @@ export default function EventBuilder(){
     const current=saved.state.standards.filter(row=>row.id===original.record.id);if(current.length>1)throw Error('The original Standard identity is not unique.');
     if(current.length===1){setBaseStandard(original.record as StandardTemplateDefinition);preserveStandardForm.current={id:original.record.id,draft:currentDraft.current,basics:currentBasics.current};if(standalone){setAuthoredStandardId(original.record.id);const nextQuery=new URLSearchParams(query.toString());nextQuery.set('standard',original.record.id);router.replace('/tools/events?'+nextQuery,{scroll:false});}}
    }
-   retainOriginal(null);setSaveNotice('Original save check ended: that command cannot commit later. Your draft and original editing baseline are retained. Review any newer saved plan before another deliberate save. No new fields were submitted.');setSaveError('');}
+   retainOriginal(null);setSaveNotice('Original save check ended: that command cannot commit later. Your draft and original editing baseline are retained. Review any newer saved plan before another deliberate save. No new fields were submitted.');setSaveError('');reportTiming('UNCONFIRMED');}
   catch(error){if(identityRef.current===identity&&contextRef.current===context)setSaveError(error instanceof Error?error.message:'The original outcome remains unconfirmed.');}finally{saveFlight.current=false;setSaving(false);setCheckingBuilder(false)}
  };
 
@@ -175,7 +185,7 @@ export default function EventBuilder(){
   setEventId(id);router.replace("/tools/events?event="+encodeURIComponent(id),{scroll:false});
  };
  const saveOccurrence=async(next=draft,publishOccurrence=false)=>{
-  if(saveFlight.current||pendingRef.current||recoveryInvalid||standalone)return false;saveFlight.current=true;setSaving(true);setSaveError('');setSaveNotice('');
+  if(saveFlight.current||pendingRef.current||recoveryInvalid||standalone)return false;timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;setSaving(true);setSaveError('');setSaveNotice('');
   try{
    const error=executionPlanError(next,basePlan);if(error)throw Error(error);
    const original:BuilderPendingSave={kind:'PLAN',record:structuredClone(next),event:structuredClone(event),publish:publishOccurrence,formDraft:structuredClone(draft),formBasics:structuredClone(basics)};retainOriginal(original);
@@ -183,14 +193,14 @@ export default function EventBuilder(){
    if(identityRef.current!==identity||contextRef.current!==context)return false;
    if(!sameBuilderRecord(next,saved))throw Error('Canonical response did not confirm these Event plan fields.');
    finishOriginal(original,saved);return true;
-  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original command and fields remain; do not create a replacement.'} ${error instanceof Error?error.message:'Save confirmation is unavailable.'}`);}return false;}
+  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original command and fields remain; do not create a replacement.'} ${error instanceof Error?error.message:'Save confirmation is unavailable.'}`);reportTiming(rejected?'FAILED':'UNCONFIRMED');}return false;}
   finally{saveFlight.current=false;setSaving(false)}
  };
  const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next,true))generateMarketingForEvent(next.eventId)};
  const makeDefinition=():ActivityStandardDefinition=>({sourceEvent:effectiveStandard?.activityDefinition?.sourceEvent||sourceSeed?.definition?.sourceEvent,activityKey:effectiveStandard?.activityDefinition?.activityKey||activityKey(event?.title||basics.title||"activity"),title:basics.title||event?.title||"Activity",start:basics.start||"TBD",end:basics.end||"TBD",location:basics.location||event?.location||"",owner:basics.owner||event?.owner||"Activities",expectedAttendance:basics.expectedAttendance,capacity:basics.capacity,ticketPrice:basics.ticketPrice,intention:draft.intention,guestPromise:draft.guestPromise,...activityBriefFields(draft),successMeasures:activityPlanningMeasures(draft),dependencies:[...draft.dependencies],contingencies:[...draft.contingencies],contentCapture:[...draft.contentCapture],closeConditions:[...draft.closeConditions],departmentWork:(draft.departmentWork||[]).map(row=>({...row,sourceActionId:row.sourceActionId||row.id,status:"OPEN"})),notes:draft.notes});
  const persistActivityStandard=async(status:ToolStatus,expected=baseStandard??workingStandard)=>{
   if(!isActivity||saveFlight.current||pendingRef.current||recoveryInvalid||!canAuthorStandard||(status==="PUBLISHED"&&!canPublishStandard))return false;
-  saveFlight.current=true;
+  timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;
   setSaving(true);setSaveError("");setSaveNotice("");
   try{
    if(standalone&&!basics.title.trim())throw new Error("Enter an Activity title before saving the Standard.");
@@ -204,7 +214,7 @@ export default function EventBuilder(){
    if(!saved||!sameBuilderRecord(standard,saved))throw Error('The Activity Standard response did not confirm the original fields.');
    finishOriginal(original,saved);
    return true;
-  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original Standard ID and fields remain; no replacement will be created.'} ${error instanceof Error?error.message:'Activity Standard confirmation is unavailable.'}`);}return false;}finally{saveFlight.current=false;setSaving(false)}
+  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original Standard ID and fields remain; no replacement will be created.'} ${error instanceof Error?error.message:'Activity Standard confirmation is unavailable.'}`);reportTiming(rejected?'FAILED':'UNCONFIRMED');}return false;}finally{saveFlight.current=false;setSaving(false)}
  };
  const createActivityStandard=()=>{
   if(!isActivity)return;
