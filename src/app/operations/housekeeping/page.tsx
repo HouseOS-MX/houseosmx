@@ -11,18 +11,21 @@ import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {workAfterCleaningClearance} from '@/domain/cleaning-obstruction';
 import {CleaningObstructionControl,type ObstructionDraft} from '@/components/CleaningObstructionControl';
+import {checkCleaningSave,type CleaningSaveReceipt} from '@/lib/housekeeping-confirmation';
+import {getClientSecuritySnapshot,isClientSecurityCurrent,subscribeClientSecurity} from '@/lib/client-security-context';
 
 const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤90 MIN":risk==="ATTENTION"?"≤3 H":risk==="ON_TRACK"?">3 H · ON TRACK":"NO ARRIVAL DEADLINE";
 const riskOrder={OVERDUE:0,CRITICAL:1,AT_RISK:2,ATTENTION:3,ON_TRACK:4,NO_DEADLINE:5} as const;
 
 type RoomGroup={key:string;floor:number|null;roomNumber:number|null;roomName:string;items:CloudbedsWorkItem[];sameDay:number};
 type Stage="cleaning"|"inspection";
-type ItemAction={action:"START"|"SUBMIT";busy:boolean;optimistic?:CloudbedsWorkState;error?:string;notice?:string;committed?:boolean};
+type ItemAction={action:"START"|"SUBMIT";busy:boolean;optimistic?:CloudbedsWorkState;error?:string;notice?:string;committed?:boolean;unconfirmed?:boolean;checking?:boolean;receipt?:CleaningSaveReceipt};
 const groupKey=(item:CloudbedsWorkItem)=>item.houseRoomId||`${item.floor??"x"}-${item.houseRoomNumber??item.roomID??item.id}`;
 const roomName=(item:CloudbedsWorkItem)=>item.houseRoomName||item.roomName||"Unmapped room";
 
 export default function HousekeepingPage(){
   const {state,addAudit}=useHouseRuntime();
+  const renderedSecurity=getClientSecuritySnapshot();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [error,setError]=useState("");
   const [obstructionDrafts,setObstructionDrafts]=useState<Record<string,ObstructionDraft>>({});
@@ -30,6 +33,8 @@ export default function HousekeepingPage(){
   useEffect(()=>{setLocallyBlocked(current=>new Set([...current].filter(id=>!state.cleaningObstructions?.some(row=>row.unitId===id&&row.status==='CLEARED'&&!state.cleaningObstructions?.some(active=>active.unitId===id&&active.status==='OPEN')))));},[state.cleaningObstructions]);
   const [itemActions,setItemActions]=useState<Record<string,ItemAction>>({});
   const pendingActions=useRef(new Set<string>());
+  const unconfirmedActions=useRef(new Set<string>());
+  useEffect(()=>{const stop=subscribeClientSecurity(()=>{setServerWork({});setServerRevisions({});setItemActions({});pendingActions.current.clear();unconfirmedActions.current.clear();});return()=>{stop();};},[]);
   const actionDate=useRef(state.operatingDate);actionDate.current=queue?.date||state.operatingDate;
   const [mobileStage,setMobileStage]=useState<Stage>("cleaning");
   const [serverWork,setServerWork]=useState<Record<string,CloudbedsWorkState>>({});
@@ -43,7 +48,7 @@ export default function HousekeepingPage(){
   useEffect(()=>{
     let active=true,pending=false;
     setQueue(null);
-    setServerWork({});setServerRevisions({});setItemActions({});pendingActions.current.clear();
+    setServerWork({});setServerRevisions({});setItemActions({});pendingActions.current.clear();unconfirmedActions.current.clear();
     const load=()=>{
       if(pending)return;pending=true;
       return fetch("/api/integrations/cloudbeds/operations?view=housekeeping",{cache:"no-store"})
@@ -97,47 +102,67 @@ export default function HousekeepingPage(){
   const quantity=(value:number)=>sourceKnown?value:"N/A";
   const jumpTo=(stage:Stage)=>{setMobileStage(stage);window.setTimeout(()=>document.getElementById(stage==="cleaning"?"hk-cleaning":"hk-inspection")?.scrollIntoView({behavior:"smooth",block:"start"}),20)};
   const canonicalAction=async(item:CloudbedsWorkItem,action:"START"|"SUBMIT")=>{
-    if(pendingActions.current.has(item.id))return;
-    const date=sharedDate,started=performance.now();let committed=false;
+    if(!isClientSecurityCurrent(renderedSecurity))return;
+    const date=sharedDate,pendingKey=`${date}:${item.id}`;
+    if(pendingActions.current.has(pendingKey)||unconfirmedActions.current.has(pendingKey))return;
+    const security=getClientSecuritySnapshot(),current=()=>date===actionDate.current&&isClientSecurityCurrent(security),started=performance.now();let committed=false,sent=false,rejected=false,receipt:CleaningSaveReceipt|undefined;
     try{
       if(turnoverGovernanceIssue(queue,item))throw new Error("Governed Requirement linkage is incomplete. Management reconciliation is required before this action.");
       if(!sourceKnown)throw new Error("Current turnover source is unavailable. Refresh before acting.");
       if(item.workReleased===false)throw new Error(`${workTitle(item)} has not been released by confirmed Cloudbeds departure.`);
       if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
       const previous=canonicalWork[item.id]??defaultCloudbedsWorkState();
-      pendingActions.current.add(item.id);
+      pendingActions.current.add(pendingKey);
       setItemActions(current=>({...current,[item.id]:{action,busy:true,optimistic:{...previous,status:action==="START"?"IN_PROGRESS":"SUBMITTED",rejectionReason:undefined,verifier:undefined,acceptance:undefined}}}));
       window.requestAnimationFrame?.(()=>console.info(JSON.stringify({event:"housekeeping_action_client",action,phase:"visual_pending",durationMs:Number((performance.now()-started).toFixed(1))})));
-      const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:item.id,action})});
+      sent=true;const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:item.id,action})});
       const body=await response.json().catch(()=>null);
-      if(date!==actionDate.current)return;
+      if(!current())return;
       const hasState=body?.workState&&["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"].includes(body.workState.status)&&Array.isArray(body.workState.evidence);
       committed=Boolean(hasState&&(body?.committed===true||(response.ok&&body?.ok)));
+      rejected=!response.ok&&Boolean(body)&&response.status<500&&body.committed!=='UNKNOWN'&&!committed;
+      if(committed&&Number.isSafeInteger(body.workRevision)&&body.workRevision>=0)receipt={revision:body.workRevision,state:normalizeCloudbedsWorkState(body.workState)};
       if(committed){
         setServerWork(current=>({...current,[item.id]:normalizeCloudbedsWorkState(body.workState)}));
         if(Number.isFinite(body.workRevision))setServerRevisions(current=>({...current,[item.id]:body.workRevision}));
       }
-      if(!response.ok||!body?.ok||!hasState)throw new Error(body?.error||"Save confirmation unavailable. Refresh this turnover and retry.");
+      if(!response.ok||!body?.ok||!hasState||!receipt)throw new Error(body?.error||"Save confirmation unavailable. Check saved work; do not repeat the action.");
       const notice=action==="START"?"cleaning started · Requirement acknowledged and action clock started":"submitted for independent Front Desk verification · Requirement remains open until verified";
       setItemActions(current=>({...current,[item.id]:{action,busy:false,notice,committed:true}}));
       addAudit("CLOUDBEDS_WORK",`Housekeeping ${action==="START"?"started":"submitted"} turnover through canonical Requirement · ${workTitle(item)}`);
       console.info(JSON.stringify({event:"housekeeping_action_client",action,phase:"confirmed",durationMs:Number((performance.now()-started).toFixed(1))}));
     }catch(err){
-      if(date===actionDate.current)setItemActions(current=>({...current,[item.id]:{action,busy:false,committed,error:err instanceof Error?err.message:"Housekeeping action failed."}}));
-    }finally{pendingActions.current.delete(item.id)}
+      const unconfirmed=sent&&!committed&&!rejected;
+      if(unconfirmed&&current())unconfirmedActions.current.add(pendingKey);
+      if(current())setItemActions(rows=>({...rows,[item.id]:{action,busy:false,committed,receipt,unconfirmed,error:committed?'Cleaning state saved; Requirement confirmation remains incomplete. Check saved work without repeating this action.':unconfirmed?'Checking whether it saved. No confirmation was received; do not repeat this action.':err instanceof Error?err.message:"Housekeeping action failed."}}));
+    }finally{pendingActions.current.delete(pendingKey)}
+  };
+
+  const checkConfirmation=async(item:CloudbedsWorkItem)=>{
+    if(!isClientSecurityCurrent(renderedSecurity))return;
+    const feedback=itemActions[item.id],date=sharedDate,key=`${date}:${item.id}`;
+    if(!feedback||pendingActions.current.has(key))return;
+    const security=getClientSecuritySnapshot(),current=()=>date===actionDate.current&&isClientSecurityCurrent(security);
+    pendingActions.current.add(key);setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:true,checking:true}}));
+    try{
+      const result=await checkCleaningSave(date,item.id,feedback.receipt);if(!current())return;
+      if(result.state){setServerWork(rows=>({...rows,[item.id]:result.state!}));setServerRevisions(rows=>({...rows,[item.id]:result.revision}));}
+      setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:false,checking:false,unconfirmed:!feedback.committed,notice:result.receiptMatches?'Saved cleaning state confirmed from the canonical record.':undefined,error:feedback.committed?'The original cleaning state was saved. Requirement confirmation remains incomplete; no physical action was repeated.':'The current record was checked, but no receipt identifies this attempt. Its save outcome remains unconfirmed; no action was repeated.'}}));
+    }catch(error){if(current())setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:false,checking:false,error:error instanceof Error?error.message:'Saved work confirmation is unavailable. No action was repeated.'}}));}
+    finally{pendingActions.current.delete(key);}
   };
 
   const card=(item:CloudbedsWorkItem,mode:"route"|"inspection")=>{
     const s=work[item.id]??defaultCloudbedsWorkState();
     const risk=workRisk(item,s.status);
     const arrivalText=item.priority==="SAME_DAY_ARRIVAL"?(item.etaKnown&&item.nextArrivalTime?`NEXT ARRIVAL · ${item.nextArrivalTime}`:`NEXT ARRIVAL · ETA UNKNOWN · OPERATING DEADLINE ${item.arrivalDeadline||"14:00"}`):null;
-    const feedback=itemActions[item.id],busy=Boolean(feedback?.busy);
+    const feedback=itemActions[item.id],busy=Boolean(feedback?.busy),actionBlocked=busy||Boolean(feedback?.unconfirmed);
     const obstruction=state.cleaningObstructions?.find(row=>row.unitId===item.roomID&&row.status==='OPEN')||state.cleaningObstructions?.filter(row=>row.unitId===item.roomID).sort((a,b)=>Date.parse(b.reportedAt)-Date.parse(a.reportedAt))[0];
     const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID))||obstruction?.status==='OPEN'||locallyBlocked.has(item.roomID||item.id);
     const releaseHold=item.workReleased===false||item.roomOccupied===true;
     const linkageIssue=turnoverGovernanceIssue(queue,item);
     const statusLabel=s.status==="IN_PROGRESS"?"CLEANING":s.status.replaceAll("_"," ");
-    const stateLabel=linkageIssue||queue?.physicalBlocks?.status==='UNAVAILABLE'?"READINESS UNKNOWN":item.roomOccupied?"OCCUPIED · NOT RELEASED":blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):`${statusLabel}${busy?" · SAVING":feedback?.error?" · ERROR":feedback?.notice?" · SAVED":""}`;
+    const stateLabel=linkageIssue||queue?.physicalBlocks?.status==='UNAVAILABLE'?"READINESS UNKNOWN":item.roomOccupied?"OCCUPIED · NOT RELEASED":blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):`${statusLabel}${busy?feedback?.checking?" · CHECKING SAVED WORK":" · SAVING":feedback?.error?" · ERROR":feedback?.notice?" · SAVED":""}`;
     return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id} data-work-id={item.id} aria-busy={busy}>
       <div className="hk-head311"><div><b>{workTitle(item)}</b><small className="hk-location311">{workLocation(item)}</small></div><span className="hk-item-state311">{stateLabel}</span></div>
       {arrivalText&&<div className={`hk-arrival311 ${risk.toLowerCase().replaceAll("_","-")}`}><b>{arrivalText}</b><span>{riskLabel(risk)}</span></div>}
@@ -149,16 +174,17 @@ export default function HousekeepingPage(){
       {!releaseHold&&blocked&&!obstruction&&<p className="hk-rejection311"><strong>Front Desk control:</strong> {queue?.physicalBlocks?.status==='UNAVAILABLE'?'Current physical controls are unavailable; no release is established.':'A standing physical hold must be reconciled before turnover work or READY release.'}</p>}
       {state.cleaningObstructions&&<CleaningObstructionControl workId={item.id} date={sharedDate} issue={obstruction} enabled={!busy&&!linkageIssue&&['OPEN','IN_PROGRESS','REJECTED'].includes(s.status)} draft={obstructionDrafts[item.id]||{reason:'GUEST_BELONGINGS',note:''}} onDraft={draft=>setObstructionDrafts(current=>({...current,[item.id]:draft}))} onBlocked={()=>setLocallyBlocked(current=>new Set([...current,item.roomID||item.id]))}/>}
       {!releaseHold&&!blocked&&s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
-      {feedback?.error&&<p className="hk-rejection311" role="alert"><strong>{workTitle(item)} · {feedback.action==="START"?"Start":"Submit"} {feedback.committed?"confirmation incomplete":"failed"}:</strong> {feedback.error}</p>}
+      {feedback?.checking&&<p className="policy" role="status">Checking saved work… No physical action is being repeated.</p>}
+      {feedback?.error&&<p className="hk-rejection311" role="alert"><strong>{workTitle(item)} · {feedback.action==="START"?"Start":"Submit"} {feedback.committed?"confirmation incomplete":feedback.unconfirmed?"save unconfirmed":"failed"}:</strong> {feedback.error}</p>}
       {feedback?.notice&&<p className="policy" role="status">{workTitle(item)} · {feedback.notice}</p>}
       <div className="hk-actions311">
         {releaseHold?<span className="btn hk-awaiting311">{item.releaseState==="LATE_CHECKOUT_HOLD"?"Waiting for confirmed departure":"Front Desk departure reconciliation required"}</span>:linkageIssue?<span className="btn hk-awaiting311">Governed Requirement reconciliation required</span>:blocked?<span className="btn hk-awaiting311">Front Desk reconciliation required</span>:<>
-          {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void canonicalAction(item,"START")}>Start</button>}
-          {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void canonicalAction(item,"SUBMIT")}>{busy?(feedback?.action==="START"?"Starting…":"Submitting…"):"Submit for verification"}</button>}
-          {feedback?.committed&&feedback.error&&<button type="button" className="btn" disabled={busy} onClick={()=>void canonicalAction(item,feedback.action)}>Retry confirmation</button>}
+          {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={actionBlocked} onClick={()=>void canonicalAction(item,"START")}>Start</button>}
+          {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={actionBlocked} onClick={()=>void canonicalAction(item,"SUBMIT")}>{busy&&!feedback?.checking?(feedback?.action==="START"?"Starting…":"Submitting…"):"Submit for verification"}</button>}
           {s.status==="SUBMITTED"&&<span className="btn hk-awaiting311">Waiting for Front Desk verification</span>}
           {s.status==="VERIFIED"&&<span className="btn hk-ready-btn311">✓ Verified ready</span>}
         </>}
+        {(feedback?.committed||feedback?.unconfirmed)&&feedback.error&&<button type="button" className="btn" disabled={busy} onClick={()=>void checkConfirmation(item)}>Check saved work</button>}
       </div>
     </div>;
   };
