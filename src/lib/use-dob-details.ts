@@ -3,12 +3,11 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import type {DobDetailResponse} from '@/components/BirthdayCoverageBridge';
 import {frontDeskDobCoverage} from '@/domain/front-desk-dob-coverage';
 import {chooseDobCoverage} from '@/lib/overview-guest-intelligence-client';
-import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 
 export const DOB_DETAIL_TIMEOUT_MS=15000;
 const OPTIONAL_TIMEOUT_MS=6000;
 const PROPERTY_ID='8335835769864192';
-type Reference={dobCoverage?:CurrentDobCoverage};
+type Reference={dobCoverage?:{populationAsOf:string|null;dobEvidenceAsOf:string|null;dobAttemptAsOf?:string|null}};
 type State={scope:string;detail:DobDetailResponse|null;loading:boolean;error:string|null;denied:boolean};
 type Flight={controller:AbortController;scope:string;sequence:number};
 type Options={open:boolean;enabled:boolean;scope:string;date:string;referenceCoverage?:Reference;onDetail?:(detail:DobDetailResponse)=>void};
