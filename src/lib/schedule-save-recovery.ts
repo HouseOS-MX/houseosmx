@@ -5,6 +5,8 @@ import {applyScheduleChanges,scheduleChanges,type ScheduleChange} from '@/domain
 import {cleanScheduleWeek} from '@/domain/schedule-week-reset';
 import {applyRecurringStaffing} from '@/domain/schedule-recurring-staffing';
 import {templateEqual} from '@/domain/schedule-templates';
+import {weekStartForDate} from '@/domain/schedule-roster';
+import {publishScheduleWeek} from '@/domain/schedule-commands';
 export type ScheduleSavePhase='IDLE'|'SAVING'|'CHECKING'|'CONFIRMED'|'UNCONFIRMED'|'REJECTED';
 export type ScheduleSaveFeedback={phase:ScheduleSavePhase;message:string;recovered?:boolean};
 export class ScheduleSaveError extends Error{constructor(message:string,readonly uncertain:boolean){super(message);this.name='ScheduleSaveError'}}
@@ -17,6 +19,14 @@ const equal=(a:unknown,b:unknown)=>templateEqual(withoutAttribution(a),withoutAt
 function currentValue(state:ToolsState,change:ScheduleChange){if(!Object.prototype.hasOwnProperty.call(state,change.key))return {valid:false,value:null};const value=state[change.key];if(change.key==='scheduleStatus')return {valid:true,value};if(change.key==='schedulePublications')return {valid:!!value&&typeof value==='object',value:object(value)[change.id]??null};if(!Array.isArray(value))return {valid:false,value:null};const matches=value.filter(row=>object(row).id===change.id);return {valid:matches.length<2,value:matches[0]??null};}
 /** Expected source stays in the current authorized runtime only, never diagnostics/storage. */
 export function scheduleSavedMatcher(before:ToolsState,body:Record<string,unknown>):((state:ToolsState,receipt:Record<string,unknown>|null)=>boolean){
+ if(body.mode==='PUBLISH'){
+  const week=String(body.week),expected=publishScheduleWeek(before,week,'PUBLISHED','Expected publisher',body.openCoverage as import('@/domain/schedule-open-coverage').ScheduleOpenCoverage|undefined),intended=expected.scheduleAssignments.filter(row=>weekStartForDate(row.date)===week);
+  const definition=expected.scheduleTemplateWeeks?.filter(row=>row.weekStart===week);
+  return state=>{
+   const publication=state.schedulePublications?.[week],actual=state.scheduleAssignments?.filter(row=>weekStartForDate(row.date)===week);
+   return intended.length>0&&actual?.length===intended.length&&intended.every(row=>actual.filter(value=>value.id===row.id&&equal(value,row)).length===1)&&publication?.weekStart===week&&publication.status==='PUBLISHED'&&typeof publication.publishedBy==='string'&&!!publication.publishedBy&&typeof publication.publishedAt==='string'&&Number.isFinite(Date.parse(publication.publishedAt))&&equal(publication.openCoverage,body.openCoverage)&&equal(state.scheduleTemplateWeeks?.filter(row=>row.weekStart===week),definition);
+  };
+ }
  if(body.mode==='ACTIVITY_TIME')return (state,receipt)=>{
   if(receipt?.confirmed!==true)return false;const c=object(body.correction),events=state.calendarEvents?.filter(row=>row.id===c.eventId),assignments=state.scheduleAssignments?.filter(row=>row.id===receipt.assignmentId),event=events?.[0],row=assignments?.[0];
   return events?.length===1&&assignments?.length===1&&receipt.eventId===c.eventId&&!!event&&!!row&&event.start===c.start&&event.end===c.end&&event.type==='ACTIVITY'&&row.function==='Activities'&&row.position===event.title&&row.activityId===event.id&&row.date===event.date&&row.personId===c.personId&&row.start===c.start&&row.end===c.end;

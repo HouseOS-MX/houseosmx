@@ -30,7 +30,7 @@ export interface ScheduleAssignment extends HumanAttributed{
   templateWeekId?:string; templateSlotId?:string; templateSeat?:number;
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; endDate?:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
-export interface SchedulePublication extends HumanAttributed{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
+export interface SchedulePublication extends HumanAttributed{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;openCoverage?:import('./schedule-open-coverage').ScheduleOpenCoverage;}
 export type SpecialDateKind="HOLIDAY"|"CULTURAL"|"LOCAL_EVENT"|"DEMAND_PERIOD";
 export type DemandLevel="ELEVATED"|"HIGH"|"PEAK";
 export type EventBriefArchiveReason="DUPLICATE_CREATED_BY_MISTAKE"|"CANCELLED"|"SUPERSEDED"|"OTHER";

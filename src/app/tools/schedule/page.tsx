@@ -21,6 +21,7 @@ import type {CalendarEvent,ScheduleAssignment} from "@/domain/tools";
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 
 import {ScheduleSaveError,scheduleFeedbackLabel} from '@/lib/schedule-save-recovery';
+import {requiredOpenCoverage,type ScheduleOpenCoverage} from '@/domain/schedule-open-coverage';
 
 const dayLabel=(date:string)=>new Intl.DateTimeFormat("en",{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));
 const departmentLabel=(department:string)=>department==="Cleaning"?"Housekeeping":department;
@@ -54,6 +55,9 @@ function ManagedSchedulePage(){
  const runBusy=useRef(false),pendingUi=useRef<{success:string;close:boolean}|null>(null);
  const schedulePhase=runtime.scheduleSave?.phase,scheduleUnknown=schedulePhase==='UNCONFIRMED';
  const [clearPreview,setClearPreview]=useState<{preview:ReturnType<typeof clearWeekPreview>;expected:ReturnType<typeof scheduleWeekSnapshot>}|null>(null);
+ const [publicationReview,setPublicationReview]=useState<{week:string;expectedWeek:ReturnType<typeof scheduleWeekSnapshot>;openCoverage:ScheduleOpenCoverage;count:number}|null>(null),[acceptOpen,setAcceptOpen]=useState(false);
+ const reviewHeading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{if(publicationReview)reviewHeading.current?.focus();},[publicationReview]);
  const [activityContext,setActivityContext]=useState<{week:string;events:CalendarEvent[];revision?:number;developmentAmendments?:boolean;error?:string}|null>(null);
  useEffect(()=>{const controller=new AbortController();let active=true;void(async()=>{try{const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store',signal:controller.signal}),body=await response.json();if(!response.ok||!Array.isArray(body.events))throw Error(body.error||'Dated Activity context is unavailable.');if(active)setActivityContext({week:weekStart,events:body.events,revision:body.revision,developmentAmendments:body.developmentAmendments===true});}catch(error){if(active)setActivityContext({week:weekStart,events:[],error:error instanceof Error?error.message:'Dated Activity context is unavailable.'});}})();return()=>{active=false;controller.abort();};},[weekStart,sync.revision]);
  const activityState={...state,calendarEvents:activityContext?.week===weekStart?activityContext.events:[]},contextAvailable=activityContext?.week===weekStart&&!activityContext.error;
@@ -76,12 +80,13 @@ function ManagedSchedulePage(){
  const previousWeekRows=assignmentsForDepartment(state.scheduleAssignments.filter(row=>row.date>=addScheduleDays(weekStart,-7)&&row.date<weekStart),department);
  const copyable=copiedScheduleAssignments(previousWeekRows,7).filter(row=>row.date>=propertyToday()&&responsibilityForAssignment(snapshot,row));
  const validation=validateScheduleWeek(state.scheduleAssignments,state.people,weekStart,historical?[]:scheduleCoverageForWeek({scheduleTemplateWeeks:[snapshot]},weekStart));
+ const visibleOpenCoverage=requiredOpenCoverage(propertyScope?validation.issues:validateScheduleWeek(state.scheduleAssignments,state.people,weekStart,historical?[]:scheduleCoverageForWeek({scheduleTemplateWeeks:[snapshot]},weekStart).filter(rule=>propertyScope||departments.includes(rule.department))).issues);
  const clock=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
  const part=(key:string)=>clock.find(row=>row.type===key)?.value??"";
  const today=part("year")+"-"+part("month")+"-"+part("day"),minute=Number(part("hour"))*60+Number(part("minute"));
  const protectedDate=(date:string)=>historical||date<today&&!developmentAmendments;
  const protectedRow=(row:ScheduleAssignment)=>protectedDate(row.date)||row.status==='ARCHIVED';
- const finishEditor=(success:string,close:boolean)=>{setNotice(success);setFailure('');if(close){setPersonEdit(null);setRowEdit(null);}};
+ const finishEditor=(success:string,close:boolean)=>{setNotice(success);setFailure('');if(close){setPersonEdit(null);setRowEdit(null);setPublicationReview(null);setAcceptOpen(false);}};
  const run=async(action:()=>Promise<void>,success:string,close=true,errorHeading='Not saved')=>{
   if(runBusy.current||scheduleUnknown)return false;runBusy.current=true;pendingUi.current={success,close};setBusy(true);setFailure('');setNotice('');setFailureHeading(errorHeading);
   try{await action();finishEditor(success,close);pendingUi.current=null;return true;}
@@ -89,7 +94,7 @@ function ManagedSchedulePage(){
   finally{runBusy.current=false;setBusy(false);}
  };
  const checkSaved=async()=>{if(runBusy.current)return;runBusy.current=true;setBusy(true);try{await runtime.checkScheduleSave();const ui=pendingUi.current;finishEditor(ui?.success??'Saved schedule confirmed after checking.',ui?.close??false);pendingUi.current=null;}catch(error){setFailureHeading('Save unconfirmed');setFailure(error instanceof Error?error.message:'The saved result is not confirmed.');}finally{runBusy.current=false;setBusy(false)}};
- const changeWeek=(next:string)=>{setWeekStart(next);setPersonEdit(null);setTimeEdit(null);setRowEdit(null);setClearPreview(null);setShowCoverage(false);setFailure("");setNotice("");};
+ const changeWeek=(next:string)=>{setWeekStart(next);setPersonEdit(null);setTimeEdit(null);setRowEdit(null);setClearPreview(null);setPublicationReview(null);setAcceptOpen(false);setShowCoverage(false);setFailure("");setNotice("");};
  const assign=(slot:ScheduleTemplateSlot,date:string,personId:string,rowId?:string)=>run(()=>runtime.assignResponsibility(weekStart,slot.id,date,personId,rowId),"Assigned · saved to the shared schedule.");
  const remove=(row:ScheduleAssignment)=>run(()=>runtime.removeScheduleAssignment(row.id),"Assignment removed · shared schedule updated.");
  const saveRow=(row:ScheduleAssignment,patch:Partial<ScheduleAssignment>)=>run(async()=>{
@@ -115,8 +120,10 @@ function ManagedSchedulePage(){
   </div><div className="schedule-actions">
    {weekStart>=monday()&&propertyScope&&allowed('SHIFT_CREATE')&&allowed('SHIFT_EDIT')&&<button className="btn" disabled={!writable} onClick={()=>void run(()=>runtime.startScheduleWeek(weekStart),'New Schedule saved · clean draft with no copied people.')}>New Schedule</button>}
     {weekStart>=monday()&&propertyScope&&allowed('SHIFT_CREATE')&&canEdit&&canRemove&&<><button className="btn danger" disabled={!writable||department!=='ALL'} onClick={()=>setClearPreview({preview:clearWeekPreview(state,weekStart),expected:scheduleWeekSnapshot(state,weekStart)})}>Clear This Week</button>{department!=='ALL'&&<small>Select All House to review this property-wide staffing reset. It does not clear only the department tab.</small>}</>}
-   {allowed("SCHEDULE_PUBLISH")&&!published&&<button className="btn primary" disabled={!writable} onClick={()=>{setShowCoverage(true);if(!validation.blockers.length)void run(()=>runtime.setScheduleWeekStatus(weekStart,"PUBLISHED",user.displayName),"Schedule shared with team.");}}>Share with team</button>}
+   {propertyScope&&allowed("SCHEDULE_PUBLISH")&&!published&&<button className="btn primary" disabled={!writable} onClick={()=>{setShowCoverage(true);setAcceptOpen(false);if(!validation.blockers.length)void run(()=>runtime.setScheduleWeekStatus(weekStart,"PUBLISHED",user.displayName),"Schedule shared with team.");else if(validation.blockers.every(issue=>issue.kind==='COVERAGE'))setPublicationReview({week:weekStart,expectedWeek:scheduleWeekSnapshot(state,weekStart),openCoverage:{version:1,issues:requiredOpenCoverage(validation.issues)},count:state.scheduleAssignments.filter(row=>weekStartForDate(row.date)===weekStart).length});}}>Share with team</button>}
   </div></section>
+   {publicationReview&&<section className="card" aria-label="Publication confirmation"><h2 ref={reviewHeading} tabIndex={-1}>Publish with required Open coverage</h2><p>{dayLabel(publicationReview.week)} – {dayLabel(addScheduleDays(publicationReview.week,6))} · {publicationReview.count} confirmed shifts to share.</p><p>These required intervals remain Open and unassigned. Publishing does not fill them or confirm attendance. Times are Mexico City time.</p><ul>{publicationReview.openCoverage.issues.map(message=><li key={message}><b>Open · required · unassigned</b> — {message}</li>)}</ul><label><input type="checkbox" checked={acceptOpen} disabled={!writable} onChange={event=>setAcceptOpen(event.target.checked)}/>I reviewed the confirmed shifts and will publish with this required coverage still Open.</label><div className="actions"><button className="btn primary" disabled={!writable||!acceptOpen} onClick={()=>void run(()=>runtime.setScheduleWeekStatus(publicationReview.week,'PUBLISHED',user.displayName,publicationReview),'Confirmed shifts shared with team. Required Open coverage remains visible.')}>Publish confirmed shifts with Open coverage</button><button className="btn" disabled={busy||scheduleUnknown} onClick={()=>{setPublicationReview(null);setAcceptOpen(false);}}>Cancel</button></div></section>}
+   {published&&visibleOpenCoverage.length>0&&<section className="card" aria-label="Published Open coverage"><h2>Open coverage · required and unassigned</h2><p>The confirmed shifts are shared. These intervals remain Open; no person or attendance is implied. Mexico City time.</p><ul>{visibleOpenCoverage.map(message=><li key={message}><b>Open</b> — {message}</li>)}</ul></section>}
    {historical?<p>Historical schedules are protected. Weekly reset controls are unavailable.</p>:developmentAmendments?<p>DEVELOPMENT · Authorized editors may amend past planned shifts. Changes retain the actual actor and recording time; planned staffing is not proof of attendance. Archived rows and historical deletion remain protected.</p>:<p>Past dates are read only, including earlier days in this week. Assignments from {today} onward can be edited with existing authority. Earlier-day corrections require an approved amendment process.</p>}
    {clearPreview&&<section className="card" role="dialog" aria-modal="true" aria-label="Clear This Week confirmation"><h2>Clear This Week</h2>
     <p>{clearPreview.preview.property} · {clearPreview.preview.from} – {clearPreview.preview.to}</p>
