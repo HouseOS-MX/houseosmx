@@ -293,7 +293,8 @@
       "fix/c-house-stale-roster-20261127": false,
       "ui/a-business-plan-style-20261127": false,
       "feat/b-event-brief-notes-20261127": false,
-      "fix/a-staff-dob-cake-20261128": false
+      "fix/a-staff-dob-cake-20261128": false,
+      "fix/madrilena-bottle-price-20261130": false
     }
   },
   "crons": [

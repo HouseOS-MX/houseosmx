@@ -2,7 +2,13 @@ import type {HumanActorAttribution} from './human-attribution';
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 
 export type BarCountUnit='BOX'|'BOTTLE';
-export type BarUnitConfirmation={unit:BarCountUnit;confirmedAt:string;actor:HumanActorAttribution;rawPresentationName:string|null;rawPresentationUnit:string|null;pricePerUnitConfirmed:boolean};
+export type BarBottleQuote={amount:number;currency:'MXN';evidence:string};
+export type BarUnitConfirmation={unit:BarCountUnit;confirmedAt:string;actor:HumanActorAttribution;rawPresentationName:string|null;rawPresentationUnit:string|null;pricePerUnitConfirmed:boolean;bottleQuote?:BarBottleQuote};
+export const madrilenaSupply={uuid:'0b40af88-3bcd-4a40-8895-bd54553cf893',supplyId:'IN-1793224742914'} as const;
+export const validBarBottleQuote=(value:unknown):value is BarBottleQuote=>{
+ const q=value as BarBottleQuote|undefined;
+ return Boolean(q&&q.currency==='MXN'&&typeof q.amount==='number'&&Number.isFinite(q.amount)&&q.amount>0&&q.amount<=1_000_000&&Math.abs(q.amount*100-Math.round(q.amount*100))<0.000001&&typeof q.evidence==='string'&&q.evidence.trim().length>0&&q.evidence.length<=1000);
+};
 /** Exact existing identities confirmed by the Owner. No category/name inference
  * or replacement supplier entity; existing source conversions stay unchanged. */
 export const barUnitConfirmationTargets:Record<string,{supplyId:string;unit:BarCountUnit}>={
@@ -25,9 +31,14 @@ export const barUnitConfirmationTargets:Record<string,{supplyId:string;unit:BarC
  // Owner confirmed one 1L bottle; Parrot retains its original 1000 mL conversion.
  '0b40af88-3bcd-4a40-8895-bd54553cf893':{supplyId:'IN-1793224742914',unit:'BOTTLE'},
 };
-type Source={uuid:string;supplyId?:string|null;presentationName:string|null;presentationUnit:string|null};
+type Source={uuid:string;supplyId?:string|null;presentationName:string|null;presentationUnit:string|null;recipeUnit?:string|null;presentationToRecipeMultiplier?:number|null};
 export const barUnitLabel=(unit:BarCountUnit)=>unit==='BOX'?'boxes':'bottles';
 export function barConfirmedUnit(item:Source,threshold?:BarInventoryThreshold){
  const target=barUnitConfirmationTargets[item.uuid],confirmation=threshold?.unitConfirmation;
  return target&&target.supplyId===item.supplyId&&threshold?.supplyId===item.supplyId&&confirmation?.unit===target.unit&&confirmation.actor?.actorUserId&&Number.isFinite(Date.parse(confirmation.confirmedAt))&&confirmation.rawPresentationName===item.presentationName&&confirmation.rawPresentationUnit===item.presentationUnit?confirmation:null;
+}
+/** A House OS quote never replaces the retained provider price or a frozen order. */
+export function barConfirmedBottleQuote(item:Source,threshold?:BarInventoryThreshold){
+ const c=barConfirmedUnit(item,threshold);
+ return item.uuid===madrilenaSupply.uuid&&item.supplyId===madrilenaSupply.supplyId&&item.recipeUnit==='MILLILITER'&&item.presentationToRecipeMultiplier===1000&&c?.unit==='BOTTLE'&&validBarBottleQuote(c.bottleQuote)?c.bottleQuote:null;
 }
