@@ -13,6 +13,7 @@ import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import {maintenanceCanSubmit} from '@/domain/maintenance-assignment';
 import {isMaintenanceContributor,maintenanceStepsComplete} from '@/domain/maintenance-steps';
 import {scheduleCoverageForWeek,schedulePropertyId,templateEqual,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
+import {matchesOpenCoverage,unacknowledgedScheduleBlockers,type ScheduleOpenCoverage} from '@/domain/schedule-open-coverage';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
@@ -25,7 +26,7 @@ function personScheduleIdentity(value:unknown){
 }
 
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
-export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string,developmentAmendments=false):string|null{
+export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string,developmentAmendments=false,reviewedPublication?:{week:string;openCoverage?:ScheduleOpenCoverage}):string|null{
  const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
@@ -152,6 +153,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  const profileNamePropagationOnly=profileMetadataOnly&&scheduleRows.length===previousSchedule.length
   &&scheduleRows.every((row,index)=>{const previous=previousSchedule[index];return previous?.id===row.id&&(equal(previous,row)||canonicalNamePropagation(row,previous));});
  for(const [week,value] of Object.entries(object(next.schedulePublications))){
+  const prior=object(object(old.schedulePublications)[week]),submitted=object(value);
+  if(submitted.status==='PUBLISHED'&&!templateEqual(prior.openCoverage,submitted.openCoverage)&&!(reviewedPublication?.week===week&&templateEqual(reviewedPublication.openCoverage,submitted.openCoverage)))return 'Open coverage acknowledgement requires the reviewed Schedule publication command.';
   if(object(value).status==="PUBLISHED"&&!equal(object(old.schedulePublications)[week],value)){
    if(weekStartForDate(week)!==week||object(value).weekStart!==undefined&&object(value).weekStart!==week)return "Invalid schedule publication week.";
    publishedWeeks.add(week);
@@ -168,7 +171,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  for(const week of publishedWeeks){
   // Assignment integrity/permissions above still apply. Already shared weeks are not released again.
   if((week>=monday()||developmentAmendments)&&object(object(old.schedulePublications)[week]).status==="PUBLISHED"&&equal(object(old.schedulePublications)[week],object(next.schedulePublications)[week]))continue;
-  const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;
+  const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));
+  const acknowledgement=reviewedPublication?.week===week&&matchesOpenCoverage(reviewedPublication.openCoverage,validation.issues)&&templateEqual(object(object(next.schedulePublications)[week]).openCoverage,reviewedPublication.openCoverage)?reviewedPublication.openCoverage:undefined;
+  const blockers=unacknowledgedScheduleBlockers(validation.issues,acknowledgement);if(blockers.length)return `Schedule integrity: ${blockers.map(issue=>issue.message).join("; ")}`;
   if((next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined)?.some(snapshot=>snapshot.propertyId===propertyId&&snapshot.weekStart===week&&!snapshot.published))return "Published schedule must freeze its template snapshot.";
  }
  return null;

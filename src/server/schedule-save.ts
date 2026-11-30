@@ -4,7 +4,7 @@ import {hasPermission} from '@/config/access/permissions';
 import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {applyScheduleChanges,scheduleWriteKeys} from '@/domain/schedule-write';
 import {cleanScheduleWeek,scheduleWeekSnapshot,propertyToday} from '@/domain/schedule-week-reset';
-import {schedulePropertyId,templateEqual} from '@/domain/schedule-templates';
+import {scheduleCoverageForWeek,schedulePropertyId,templateEqual} from '@/domain/schedule-templates';
 import {authorizeDataAccess} from './data-access';
 import {getSharedDocument,saveSharedDocument} from './house-store';
 import {prepareScopedToolsWrite,projectToolsState,scheduleReadPermissions,toolsActorScope} from './scoped-tools-access';
@@ -12,9 +12,11 @@ import {sharedToolsDenial} from './shared-tools-authorization';
 import {appendAuditLedger} from './audit-ledger';
 import {developmentScheduleAmendments} from './schedule-development-amendments';
 import {operatingScheduleCutover} from '@/config/operations/schedule-responsibilities';
-import {monday,scheduleDuration} from '@/domain/schedule-roster';
+import {monday,scheduleDuration,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {randomUUID} from 'node:crypto';
 import {applyRecurringStaffing,recurringStaffingDefinition} from '@/domain/schedule-recurring-staffing';
+import {publishScheduleWeek} from '@/domain/schedule-commands';
+import {matchesOpenCoverage} from '@/domain/schedule-open-coverage';
 const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
@@ -28,7 +30,7 @@ function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
 }
 /** Canonical Schedule merge and existing guards run before attribution; unrelated history stays byte-for-byte intact. */
 export async function saveSchedule(input:unknown){
- const body=record(input);if(!body||!['EDIT','NEW','CLEAR','APPLY_RECURRING'].includes(String(body.mode))||Object.keys(body).some(k=>!(body.mode==='APPLY_RECURRING'?['mode','week','responsibilityId','expectedDefinition','expectedWeek']:['mode','changes','week','expectedWeek']).includes(k)))return fail(400,'Invalid Schedule command.');
+ const body=record(input);if(!body||!['EDIT','NEW','CLEAR','APPLY_RECURRING','PUBLISH'].includes(String(body.mode))||Object.keys(body).some(k=>!(body.mode==='APPLY_RECURRING'?['mode','week','responsibilityId','expectedDefinition','expectedWeek']:body.mode==='PUBLISH'?['mode','week','expectedWeek','openCoverage']:['mode','changes','week','expectedWeek']).includes(k)))return fail(400,'Invalid Schedule command.');
  for(let attempt=0;attempt<3;attempt++){
   const access=await authorizeDataAccess(scheduleReadPermissions);if('response' in access)return access.response;
   const {user,profile}=access,doc=await getSharedDocument('tools');if(!record(doc?.state))return fail(503,'Canonical Schedule is unavailable. Nothing was saved.');
@@ -40,6 +42,15 @@ export async function saveSchedule(input:unknown){
     for(const change of Array.isArray(body.changes)?body.changes:[]){const c=record(change);if(c?.key!=='scheduleAssignments')continue;const prior=state.scheduleAssignments.find(r=>r.id===c.id),proposed=record(c.next);if(prior&&!scope.schedule(prior as unknown as Record<string,unknown>)||proposed&&!scope.schedule(proposed))return fail(403,'Schedule write is outside the authorized department/property scope.');}
     const requested=applyScheduleChanges(projection,body.changes),delta=Object.fromEntries(scheduleWriteKeys.filter(key=>!templateEqual(projection[key],requested[key])).map(key=>[key,requested[key]]));
     const merged=prepareScopedToolsWrite(state,hasPermission(profile,'TOOLS')?{...state,...delta}:delta,profile,user);if(merged.denial)return fail(403,merged.denial);next=merged.state as unknown as ToolsState;
+   }else if(body.mode==='PUBLISH'){
+    if(typeof body.week!=='string'||weekStartForDate(body.week)!==body.week||body.week<monday()||!record(body.expectedWeek))return fail(400,'Review a current or future whole week before publishing.');
+    if(!toolsActorScope(state,profile,user).propertySchedule||!hasPermission(profile,'SCHEDULE_PUBLISH'))return fail(403,'Existing property Schedule and SCHEDULE_PUBLISH authority required.');
+    if(!templateEqual(scheduleWeekSnapshot(state,body.week),body.expectedWeek))return fail(409,'This week changed after review. Reopen the publication confirmation; nothing was saved.');
+    if(state.schedulePublications?.[body.week]?.status==='PUBLISHED')return fail(409,'This week is already shared. Reopen its saved publication.');
+    if(!state.scheduleAssignments.some(row=>weekStartForDate(row.date)===body.week))return fail(400,'There are no assignments to publish.');
+    const validation=validateScheduleWeek(state.scheduleAssignments,state.people,body.week,scheduleCoverageForWeek(state,body.week));
+    if(body.openCoverage!==undefined&&!matchesOpenCoverage(body.openCoverage,validation.issues))return fail(409,'Required Open coverage changed. Review the week again; nothing was saved.');
+    next=publishScheduleWeek(state,body.week,'PUBLISHED',user.displayName,body.openCoverage as import('@/domain/schedule-open-coverage').ScheduleOpenCoverage|undefined);
    }else if(body.mode==='APPLY_RECURRING'){
     if(typeof body.week!=='string'||typeof body.responsibilityId!=='string'||!record(body.expectedDefinition)||body.expectedWeek===undefined)return fail(400,'Review one selected week and its saved repeating assignment.');
     if(!toolsActorScope(state,profile,user).propertySchedule||!hasPermission(profile,'SHIFT_EDIT')||!hasPermission(profile,'SHIFT_CREATE')||!hasPermission(profile,'SHIFT_ASSIGN'))return fail(403,'Existing property Schedule, SHIFT_EDIT, SHIFT_CREATE and SHIFT_ASSIGN authority required.');
@@ -81,7 +92,7 @@ export async function saveSchedule(input:unknown){
   const needsHistoricalException=currentManagementAdditions.length>0||historicalDailyHours.length>0||changedRows.some(row=>[row,state.scheduleAssignments.find(prior=>prior.id===row.id)].some(value=>value&&past(value.date)));
   const developmentAmendments=['EDIT','APPLY_RECURRING'].includes(String(body.mode))&&needsHistoricalException&&await developmentScheduleAmendments();
   if(needsHistoricalException&&!developmentAmendments)return fail(403,'Historical assignments and daily hours are protected. Nothing was saved.');
-  const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined,developmentAmendments);if(denial)return fail(403,denial);
+  const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined,developmentAmendments,body.mode==='PUBLISH'?{week:body.week as string,openCoverage:next.schedulePublications?.[body.week as string]?.openCoverage}:undefined);if(denial)return fail(403,denial);
   if(templateEqual(state,next))return Response.json({ok:true,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
   const single=oneShiftChange(body);let onePhysicalEffect=false;
   const preserve=(before:unknown,submitted:unknown,attributed:unknown)=>{const out=preserveSchedule(before,submitted,attributed);onePhysicalEffect=!!single&&onlyShiftEffect(before,out,single);return out;};
