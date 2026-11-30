@@ -73,3 +73,30 @@ it('rejects stale revisions and denied authority without changing attribution or
 it('cannot report preservation success when independent canonical history readback has drifted',async()=>{
  f.readbackDrift=true;expect((await confirm()).status).toBe(503);expect(stateOf(raw.getSharedDocument(scope)).published!.thresholds[0].unitConfirmation?.actor.actorUserId).toBe(userId);
 });
+const quote=(patch:Record<string,unknown>={})=>POST(new Request(`http://localhost/api/bar/inventory-standard?propertyId=${property}`,{method:'POST',body:JSON.stringify({action:'CONFIRM_PRICE',expectedRevision:2,supplyUuid:uuid,bottleQuote:{amount:64.05,currency:'MXN',evidence:'Synthetic supplier quote: one 1L bottle'},...patch})}));
+it('saves a separate quote through real authenticated attribution/CAS without changing source, draft, history or other supplies',async()=>{
+ expect((await confirm()).status).toBe(200);const before=raw.getSharedDocument(scope)!,old=stateOf(before),order=raw.getSharedDocument('bar-order:2026-12-01'),source=structuredClone(f.snapshot);
+ const response=await quote();expect(response.status).toBe(200);const saved=raw.getSharedDocument(scope)!,next=stateOf(saved);
+ expect(saved.revision).toBe(before.revision+1);expect(next.history).toEqual([old.published,...old.history]);expect(next.draft).toEqual(old.draft);expect(next.published!.thresholds[1]).toEqual(old.published!.thresholds[1]);
+ expect(next.published!.thresholds[0]).toMatchObject({...old.published!.thresholds[0],unitConfirmation:{unit:'BOTTLE',pricePerUnitConfirmed:false,bottleQuote:{amount:64.05,currency:'MXN',evidence:'Synthetic supplier quote: one 1L bottle'},actor:{actorUserId:userId,actorPersonId:'synthetic-bound-person'}}});
+ expect(raw.getSharedDocument('bar-order:2026-12-01')).toEqual(order);expect(f.snapshot).toEqual(source);expect(fetch).not.toHaveBeenCalled();
+ const original=raw.getSharedDocument(scope);expect((await quote({expectedRevision:3})).status).toBe(200);expect(raw.getSharedDocument(scope)).toEqual(original);
+ expect((await confirm(3)).status).toBe(200);expect(raw.getSharedDocument(scope)).toEqual(original);
+});
+it.each([0,-1,64.051,Infinity,1_000_001,'64.05'])('rejects invalid quoted amount %s without any write',async amount=>{
+ expect((await confirm()).status).toBe(200);const before=raw.getSharedDocument(scope);expect((await quote({bottleQuote:{amount,currency:'MXN',evidence:'Synthetic quote'}})).status).toBe(400);expect(raw.getSharedDocument(scope)).toEqual(before);
+});
+it('requires quote evidence, MXN, exact supply identity and original one-litre conversion',async()=>{
+ expect((await confirm()).status).toBe(200);const before=raw.getSharedDocument(scope);
+ for(const patch of [{bottleQuote:{amount:64.05,currency:'USD',evidence:'Synthetic'}},{bottleQuote:{amount:64.05,currency:'MXN',evidence:''}},{supplyUuid:'68946f30-c548-40f8-b9b4-e7f740730be4'}])expect((await quote(patch)).status).toBe(400);
+ f.snapshot.items[0].presentationToRecipeMultiplier=750;expect((await quote()).status).toBe(409);f.snapshot.items[0].presentationToRecipeMultiplier=1000;
+ f.snapshot.items[0].supplyId='different';expect((await quote()).status).toBe(409);expect(raw.getSharedDocument(scope)).toEqual(before);
+});
+it('does not save a quote before unit confirmation, for a read-only user, after revision drift, or after a competing CAS',async()=>{
+ expect((await quote({expectedRevision:1})).status).toBe(409);expect((await confirm()).status).toBe(200);const before=raw.getSharedDocument(scope)!;
+ f.readOnly=true;expect((await quote()).status).toBe(403);f.readOnly=false;expect((await quote({expectedRevision:1})).status).toBe(409);expect(raw.getSharedDocument(scope)).toEqual(before);
+ f.interleave=true;expect((await quote()).status).toBe(409);expect(raw.getSharedDocument(scope)!.state).toEqual(before.state);
+});
+it('retains an uncertain quote after independent history readback fails without fabricating success',async()=>{
+ expect((await confirm()).status).toBe(200);f.readbackDrift=true;expect((await quote()).status).toBe(503);expect(stateOf(raw.getSharedDocument(scope)).published!.thresholds[0].unitConfirmation?.bottleQuote?.amount).toBe(64.05);
+});

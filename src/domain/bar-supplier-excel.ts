@@ -33,6 +33,7 @@ export async function supplierOrderWorkbook(order:BarOrder,key:string){
  status.getCell(1).font={name:'Calibri',size:11,bold:true};
  mergeRow(`Inventory · ${sourceTime(order.sourceAsOf)} · ${order.sourceFreshness==='STALE'?'LAST CONFIRMED':'Confirmed at source time'} · ${order.calculationBasis==='PARROT_STOCK_TO_PAR'?'Parrot stock to full PAR gap; prior recorded orders separate, delivery not inferred.':'Physical stock check required where count date is missing.'}`,32);
  mergeRow(`MXN · Estimated costs, not actual spend.${!group.supplier.uuid?' Supplier identity not retained; verify before placing.':''}`,24);
+ if(group.lines.some(line=>line.priceBasis==='HOUSE_OS_BOTTLE_QUOTE'))mergeRow('Madrileña · Confirmed House OS bottle quote; original Parrot price unchanged. Estimated cost only.',28);
  sheet.addRow([]).height=7;
  const header=sheet.addRow(['Product','Quantity','Unit','Unit price MXN','Estimated line total MXN']);header.height=32;
  header.eachCell(cell=>{cell.font={name:'Calibri',size:11,bold:true,color:{argb:'FFF6F3EA'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF171715'}};});

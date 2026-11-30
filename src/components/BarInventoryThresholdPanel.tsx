@@ -7,7 +7,7 @@ import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {barInventoryThresholdMap,evaluateBarInventoryStatus,type BarInventoryOperationalStatus} from "@/domain/bar-inventory-standard";
 import type {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
 import styles from "./BarInventoryThresholdPanel.module.css";
-import {barConfirmedUnit,barUnitConfirmationTargets,barUnitLabel,type BarCountUnit} from '@/domain/bar-count-units';
+import {barConfirmedUnit,barConfirmedBottleQuote,madrilenaSupply,barUnitConfirmationTargets,barUnitLabel,type BarCountUnit} from '@/domain/bar-count-units';
 
 type InventoryItem={uuid:string;supplyId:string|null;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null};
 type Props={items:InventoryItem[];standard:ReturnType<typeof useBarInventoryStandard>};
@@ -28,6 +28,8 @@ export function BarInventoryThresholdPanel({items,standard}:Props){
   const [edits,setEdits]=useState<Record<string,Edit>>({});
   const [notice,setNotice]=useState("");
   const [priceConfirmed,setPriceConfirmed]=useState<Record<string,boolean>>({});
+  const [bottleQuote,setBottleQuote]=useState(''),[quoteEvidence,setQuoteEvidence]=useState('');
+  useEffect(()=>{setBottleQuote('');setQuoteEvidence('');},[scope]);
   useEffect(()=>{setExpanded(false);setUnlockedFor(null);setEdits({});setNotice('');},[scope]);
   useEffect(()=>{if(!mayUnlock)setUnlockedFor(null);},[mayUnlock]);
   const savedMap=useMemo(()=>barInventoryThresholdMap(state.published),[state.published]);
@@ -47,7 +49,13 @@ export function BarInventoryThresholdPanel({items,standard}:Props){
   const confirm=async(item:InventoryItem,unit:BarCountUnit)=>{
     const costConfirmed=priceConfirmed[item.uuid]??savedMap.get(item.uuid)?.unitConfirmation?.pricePerUnitConfirmed??false;
     const result=await standard.confirmUnit(item.uuid,unit,costConfirmed);
-    setNotice(result.ok?`${item.name}: ${barUnitLabel(unit)} saved and confirmed. Raw Parrot values are unchanged.${costConfirmed?'':' Price unit remains unconfirmed; its cost estimate is unavailable.'}`:`${item.name}: unit save unconfirmed. ${result.error}`);
+    setNotice(result.ok?`${item.name}: ${barUnitLabel(unit)} saved and confirmed. Raw Parrot values are unchanged.${barConfirmedBottleQuote(item,savedMap.get(item.uuid))?' The House OS bottle quote remains separate.':costConfirmed?'':' Price unit remains unconfirmed; its cost estimate is unavailable.'}`:`${item.name}: unit save unconfirmed. ${result.error}`);
+  };
+  const saveQuote=async(item:InventoryItem)=>{
+    if(busy||!bottleQuote.trim()||!quoteEvidence.trim())return;
+    const result=await standard.confirmBottleQuote(item.uuid,Number(bottleQuote),quoteEvidence);
+    setNotice(result.ok?`${item.name}: House OS bottle quote saved. Parrot price, counts, MIN/PAR and recorded orders are unchanged.`:`${item.name}: quote save unconfirmed. ${result.error}`);
+    if(result.ok){setBottleQuote('');setQuoteEvidence('');}
   };
 
   return <section className={`card ${styles.panel}`} aria-label="MIN and PAR thresholds"><details open={expanded} onToggle={event=>{if(event.target!==event.currentTarget)return;setExpanded(event.currentTarget.open);if(!event.currentTarget.open)setUnlockedFor(null);}}>
@@ -65,8 +73,8 @@ export function BarInventoryThresholdPanel({items,standard}:Props){
       <td><b>{qty.format(item.currentCountPresentation)}</b><small>{barConfirmedUnit(item,saved)?barUnitLabel(barConfirmedUnit(item,saved)!.unit):unitFor(item)}</small></td>
       <td><b>{saved?`${qty.format(saved.minimum)} / ${qty.format(saved.ideal)}`:"— / —"}</b><small>{barConfirmedUnit(item,saved)?barUnitLabel(barConfirmedUnit(item,saved)!.unit):saved?saved.unitLabel:"not configured"}</small></td>
       {unlocked&&<td><div className={styles.thresholdInputs}><label>MIN<input aria-label={`${item.name} MIN`} disabled={busy} type="number" min="0" step="any" value={edit.minimum} onChange={event=>setEdit(item.uuid,edit,{minimum:event.target.value})}/></label><label>PAR<input aria-label={`${item.name} PAR`} disabled={busy} type="number" min="0" step="any" value={edit.ideal} onChange={event=>setEdit(item.uuid,edit,{ideal:event.target.value})}/></label></div></td>}
-      <td><span className={`${styles.state} ${stateClass(status)}`}>{labels[status]}</span></td>
-      {permissions.edit&&<td>{unlocked&&<button className="btn" disabled={busy} onClick={()=>save(item)}>SAVE</button>}{barUnitConfirmationTargets[item.uuid]?.supplyId===item.supplyId&&saved&&<details><summary>Confirm {barUnitLabel(barUnitConfirmationTargets[item.uuid].unit)}</summary><p>Confirms stock, MIN/PAR and purchasing units for this exact supply. No volume or contents-per-box conversion. Raw source numbers and prices are retained.</p><label><input type="checkbox" aria-label={`${item.name} price is per confirmed unit`} disabled={busy} checked={priceConfirmed[item.uuid]??saved.unitConfirmation?.pricePerUnitConfirmed??false} onChange={event=>setPriceConfirmed(current=>({...current,[item.uuid]:event.target.checked}))}/>I have verified that the existing Parrot price is per {barUnitConfirmationTargets[item.uuid].unit==='BOX'?'box':'bottle'}. Leave unchecked if unknown.</label><button className="btn" disabled={busy} onClick={()=>confirm(item,barUnitConfirmationTargets[item.uuid].unit)}>Save unit confirmation</button>{saved.unitConfirmation&&<small>{saved.unitConfirmation.actor.actorName} · {saved.unitConfirmation.confirmedAt}</small>}</details>}</td>}
+      <td><span className={`${styles.state} ${stateClass(status)}`}>{labels[status]}</span>{barConfirmedBottleQuote(item,saved)&&<small>House OS quote: MXN {barConfirmedBottleQuote(item,saved)!.amount.toFixed(2)} / bottle · {barConfirmedBottleQuote(item,saved)!.evidence}</small>}</td>
+      {permissions.edit&&<td>{unlocked&&<button className="btn" disabled={busy} onClick={()=>save(item)}>SAVE</button>}{barUnitConfirmationTargets[item.uuid]?.supplyId===item.supplyId&&saved&&<details><summary>Confirm {barUnitLabel(barUnitConfirmationTargets[item.uuid].unit)}</summary><p>Confirms stock, MIN/PAR and purchasing units for this exact supply. No volume or contents-per-box conversion. Raw source numbers and prices are retained.</p><label><input type="checkbox" aria-label={`${item.name} price is per confirmed unit`} disabled={busy} checked={priceConfirmed[item.uuid]??saved.unitConfirmation?.pricePerUnitConfirmed??false} onChange={event=>setPriceConfirmed(current=>({...current,[item.uuid]:event.target.checked}))}/>I have verified that the existing Parrot price is per {barUnitConfirmationTargets[item.uuid].unit==='BOX'?'box':'bottle'}. Leave unchecked if unknown.</label><button className="btn" disabled={busy} onClick={()=>confirm(item,barUnitConfirmationTargets[item.uuid].unit)}>Save unit confirmation</button>{saved.unitConfirmation&&<small>{saved.unitConfirmation.actor.actorName} · {saved.unitConfirmation.confirmedAt}</small>}</details>}{item.uuid===madrilenaSupply.uuid&&item.supplyId===madrilenaSupply.supplyId&&barConfirmedUnit(item,saved)&&<details><summary>Record Madrileña bottle quote</summary><p>House OS purchasing estimate per one-litre bottle. Keeps the original Parrot price and recorded orders unchanged.</p><label>MXN per bottle<input aria-label="Madrileña MXN per bottle" type="number" min="0.01" max="1000000" step="0.01" disabled={busy} value={bottleQuote} onChange={e=>setBottleQuote(e.target.value)}/></label><label>Quote evidence<input aria-label="Madrileña quote evidence" maxLength={1000} disabled={busy} value={quoteEvidence} onChange={e=>setQuoteEvidence(e.target.value)}/></label><button className="btn" disabled={busy||!bottleQuote.trim()||!quoteEvidence.trim()} onClick={()=>void saveQuote(item)}>Save bottle quote</button></details>}</td>}
     </tr>})}{visible.length===0&&<tr><td colSpan={4+Number(unlocked)+Number(permissions.edit)} className={styles.empty}>No supplies match this search.</td></tr>}</tbody></table></div>
     <div className={styles.footer}><span>Sync: {sync.status.replaceAll("_"," ")}</span><span>On-hand quantity · Parrot | MIN/PAR · House OS</span></div>
   </details></section>;

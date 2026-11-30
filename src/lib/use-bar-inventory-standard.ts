@@ -47,8 +47,8 @@ export function useBarInventoryStandard(propertyId?:string){
       const message=error instanceof Error?error.message:"Inventory standard save failed.";
       if(currentGeneration!==generation.current)return {ok:false,error:message};
       saving.current=false;
-      await refresh();setSync(current=>({...current,message:`${action==='CONFIRM_UNIT'?'Unit save is unconfirmed; review saved state':'Changes were not saved'}: ${message}`}));return {ok:false,error:message};
+      await refresh();setSync(current=>({...current,message:`${action==='CONFIRM_UNIT'||action==='CONFIRM_PRICE'?'Confirmation save is unconfirmed; review saved state':'Changes were not saved'}: ${message}`}));return {ok:false,error:message};
     }finally{if(currentGeneration===generation.current)saving.current=false;}
   },[endpoint,accept,refresh]);
-  return {state,sync,permissions,propertyId:propertyId??'',saveThreshold:(input:BarInventoryThresholdInput):Promise<Result>=>permissions.thresholdEdit?change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}):Promise.resolve({ok:false,error:'Only an authenticated Owner can change MIN/PAR thresholds.'}),confirmUnit:(supplyUuid:string,unit:BarCountUnit,pricePerUnitConfirmed:boolean)=>change('CONFIRM_UNIT',{supplyUuid,unit,pricePerUnitConfirmed})};
+  return {state,sync,permissions,propertyId:propertyId??'',saveThreshold:(input:BarInventoryThresholdInput):Promise<Result>=>permissions.thresholdEdit?change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}):Promise.resolve({ok:false,error:'Only an authenticated Owner can change MIN/PAR thresholds.'}),confirmUnit:(supplyUuid:string,unit:BarCountUnit,pricePerUnitConfirmed:boolean)=>change('CONFIRM_UNIT',{supplyUuid,unit,pricePerUnitConfirmed}),confirmBottleQuote:(supplyUuid:string,amount:number,evidence:string)=>change('CONFIRM_PRICE',{supplyUuid,bottleQuote:{amount,currency:'MXN',evidence}})};
 }
