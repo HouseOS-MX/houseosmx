@@ -18,6 +18,7 @@ import {scheduleChanges} from '@/domain/schedule-write';
 import {publishScheduleWeek} from '@/domain/schedule-commands';
 import {openCoverageFixture,fixtureAcknowledgement,openWeek} from './fixtures/schedule-open-coverage';
 import {readAuditLedger} from '@/server/audit-ledger';
+import {templateSlotAssignment} from '@/domain/schedule-templates';
 const property='8335835769864192',permissions=['SCHEDULE_PROPERTY_VIEW','SHIFT_EDIT','SHIFT_CREATE','SHIFT_ASSIGN','SCHEDULE_PUBLISH'] as const;
 let manager:StoredUser,staff:StoredUser,initial:ToolsState;
 const read=async()=>{const doc=await store.getSharedDocument('tools');return {...doc!,state:doc!.state as ToolsState};};
@@ -44,6 +45,13 @@ it('saves all 97 through the real authenticated route and SQLite CAS, with truth
  await signIn(staff);for(let n=0;n<2;n++){const response=await sharedRead(new Request('https://isolated.invalid/'),{params:Promise.resolve({scope:'tools'})});expect(response.status).toBe(200);const saved=(await response.json()).state as ToolsState;expect(saved.scheduleAssignments).toHaveLength(97);expect(saved.scheduleAssignments.every(row=>row.status==='PUBLISHED')).toBe(true);expect(fixtureAcknowledgement(saved)).toEqual(body.openCoverage);expect(saved.schedulePublications![openWeek].openCoverage).toEqual(body.openCoverage);}
 });
 it('requires explicit exact Open acknowledgement, never silently waives required coverage',async()=>{const before=await read(),body=command(before.state);delete (body as Partial<typeof body>).openCoverage;expect((await send(body)).status).toBe(400);expect(await read()).toEqual(before);});
+it('keeps ordinary fully covered publication available without an Open exception',async()=>{
+ const before=await read(),snapshot=before.state.scheduleTemplateWeeks!.find(row=>row.weekStart===openWeek)!;
+ const missing={...templateSlotAssignment(before.state,snapshot.id,'FD-VOLUNTEER-PM','2026-12-06',0,before.state.people[0].id),id:'synthetic-confirmed-sunday'};
+ await replace({...before.state,scheduleAssignments:[...before.state.scheduleAssignments,missing]});const current=await read();expect(fixtureAcknowledgement(current.state).issues).toEqual([]);
+ const response=await send({mode:'PUBLISH',week:openWeek,expectedWeek:scheduleWeekSnapshot(current.state,openWeek)});expect(response.status).toBe(200);
+ const saved=await read();expect(saved.state.scheduleAssignments).toHaveLength(98);expect(saved.state.scheduleAssignments.every(row=>row.status==='PUBLISHED')).toBe(true);expect(saved.state.schedulePublications![openWeek].openCoverage).toBeUndefined();
+});
 it.each(['issues','version','extra'] as const)('rejects malformed or incomplete %s acknowledgement',async kind=>{const before=await read(),body=command(before.state);const proof=body.openCoverage as unknown as Record<string,unknown>;if(kind==='issues')proof.issues=[];if(kind==='version')proof.version=2;if(kind==='extra')proof.acceptAll=true;expect((await send(body)).status).toBe(409);expect(await read()).toEqual(before);});
 it('cannot bypass acknowledgement authority with generic EDIT publication metadata',async()=>{const before=await read(),next=publishScheduleWeek(before.state,openWeek,'PUBLISHED','Forged',fixtureAcknowledgement(before.state));expect((await send({mode:'EDIT',changes:scheduleChanges(before.state,next)})).status).toBe(403);expect(await read()).toEqual(before);});
 it('rejects a newly inserted or changed shift after review before publishing any rows',async()=>{const before=await read(),body=command(before.state);await replace({...before.state,scheduleAssignments:[...before.state.scheduleAssignments,{...before.state.scheduleAssignments[0],id:'intervening-shift'}]});const current=await read();expect((await send(body)).status).toBe(409);expect(await read()).toEqual(current);});
