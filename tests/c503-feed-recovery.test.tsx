@@ -15,6 +15,7 @@ vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},toggle:vi.fn(),status:'SYNCED',message:''})}));
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import HousekeepingPage from '@/app/operations/housekeeping/page';
+import {TurnoverTrainingNotice} from '@/components/TurnoverTrainingNotice';
 let view:ReactTestRenderer|undefined;
 const queue={ok:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
@@ -43,7 +44,7 @@ describe('C503 operator feed failure and recovery',()=>{
   m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
   m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
  });
- it('a delayed older success cannot hide a newer failed Front Desk refresh',async()=>{
+ it('a delayed older success cannot hide a newer failed explicit Front Desk control reread',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});
   let release!:(value:Response)=>void;
   vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
@@ -52,8 +53,7 @@ describe('C503 operator feed failure and recovery',()=>{
   const heldReads=operationsReads();
   vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
   await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(operationsReads()).toBe(heldReads);
-  const retry=view!.root.findAllByType('button').find(button=>button.children.join('')==='Retry');expect(retry).toBeDefined();
-  await act(async()=>retry!.props.onClick());expect(operationsReads()).toBe(heldReads+1);expect(output()).toContain('Readiness unavailable');
+  await act(async()=>view!.root.findByType(TurnoverTrainingNotice).props.onConfirmedChange());expect(operationsReads()).toBe(heldReads+1);expect(output()).toContain('Readiness unavailable');
   await act(async()=>release(Response.json(queue)));
   expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
  });
