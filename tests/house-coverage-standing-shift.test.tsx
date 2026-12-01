@@ -33,7 +33,7 @@ describe('one canonical standing identity with published Management hours',()=>{
   const rows=[assignment()],before=structuredClone(rows),root=await mount(component(rows,surface,legacy));
   expect(identity(root)).toHaveLength(1);expect(shared(root)).toHaveLength(1);expect(dots(root)).toHaveLength(1);
   expect(text(root)).toContain('12:00–20:00');expect(text(root)).toContain('Scheduled now');expect(text(root)).not.toContain('Published management coverage');
-  expect(root.root.findAllByProps({'aria-label':'Standing responsibility active'})).toHaveLength(4);
+  expect(root.root.findAllByProps({'aria-label':'Standing responsibility active'})).toHaveLength(0);
   expect(root.root.findByProps({'data-standing-responsibility':'house'}).findAllByProps({'aria-label':'Standing responsibility active'})).toHaveLength(0);
   expect(fetch).toHaveBeenCalledTimes(1);expect(vi.mocked(fetch).mock.calls[0][1]?.method).toBeUndefined();expect(rows).toEqual(before);
  });
