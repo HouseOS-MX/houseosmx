@@ -11,3 +11,9 @@
 .room-unit.at-risk{background:var(--color-warning-surface);border-color:var(--color-warning-border)}
 .room-unit.blocked,.room-unit.bed-bug-containment{background:var(--color-danger-surface);border-color:var(--color-danger-border)}
 .room-unit.special-hold{background:var(--color-special-surface);border-color:var(--color-special-border)}
+
+/* The training handoff reuses the established inspection colour and keeps text labels. */
+.room-readiness-label{font:10px/1.4 var(--mono);margin:7px 0;overflow-wrap:anywhere}
+.bed-dot.inspect{background:var(--color-info-surface);border-color:var(--color-info-border);color:var(--color-info-ink)}
+.room-control a.bed-dot{min-width:28px;min-height:28px}
+@media(pointer:coarse){.room-control a.bed-dot{min-width:44px;min-height:44px}}

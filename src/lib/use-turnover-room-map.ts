@@ -1,0 +1,17 @@
+'use client';
+import { useAccessSession } from '@/components/AccessGate';
+import { hasPermission, hasPropertyAccess } from '@/config/access/permissions';
+import { clientSecurityIdentity } from './client-security-context';
+import { useOverviewSource } from './use-overview-source';
+import { useTurnoverTrainingClock } from './use-turnover-training-clock';
+import { displayRoomMap } from '@/domain/overview-room-map';
+import { displayCanonicalMapUnit, type TurnoverRoomMapSnapshot } from '@/domain/turnover-unit-map';
+import { TURNOVER_TRAINING_PROPERTY } from '@/domain/turnover-training';
+export function useTurnoverRoomMap() {
+    const { profile, user, verification } = useAccessSession(), now = useTurnoverTrainingClock();
+    const enabled = verification === 'AUTHENTICATED' && Boolean(profile && hasPropertyAccess(profile, TURNOVER_TRAINING_PROPERTY) && (['HOUSE_MAP_VIEW', 'LIVING_HOUSE_VIEW', 'FRONT_DESK_VIEW'] as const).some(permission => hasPermission(profile, permission)));
+    const source = useOverviewSource<TurnoverRoomMapSnapshot>({ key: 'canonical-turnover-room-map', url: '/api/housekeeping/room-map', refreshMs: 60000, enabled, accessScope: clientSecurityIdentity(user, profile) });
+    const value = enabled && source.value?.propertyId === TURNOVER_TRAINING_PROPERTY ? source.value : undefined;
+    const section = value ? { state: source.state, asOf: value.asOf, data: value.rooms } : undefined;
+    return { source, rows: displayRoomMap(section, now), units: value?.units.map(unit => displayCanonicalMapUnit(unit, now, value.asOf)) || [] };
+}

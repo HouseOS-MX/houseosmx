@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import type {AccessProfile} from "@/config/access/permissions";
 import type {Requirement} from "@/domain/requirement";
 import type {RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
-import {cloudbedsRequirementSourceRef,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {TURNOVER_ACCEPTANCE_CRITERIA} from "@/domain/turnover-acceptance";
 import {activeRequirement} from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
@@ -181,4 +181,33 @@ describe("canonical Housekeeping action route and CAS",()=>{
  });
  it("Cleaning permission cannot release READY",async()=>{mock.work.A={status:"SUBMITTED",evidence:[],updatedBy:"Other"};mock.profile!.permissions=["CLEANING_START","CLEANING_SUBMIT"];expect((await post("A","VERIFY",{acceptanceCriteria})).status).toBe(403);expect(mock.save).not.toHaveBeenCalled()});
  it("keeps unresolved Maintenance defects blocking verification",async()=>{mock.work.A={status:"SUBMITTED",evidence:[],updatedBy:"Other"};mock.tools.maintenanceTickets=[{id:"synthetic-defect",sourceWorkId:"A",status:"OPEN",defectImpact:"BLOCKING"}];expect((await post("A","VERIFY",{acceptanceCriteria})).status).toBe(409);expect(mock.save).not.toHaveBeenCalled()});
+});
+
+
+describe('training actual authorized action route',()=>{
+ function training(clock='13:30'){
+  vi.setSystemTime(new Date('2026-12-01T'+clock+':00-06:00'));
+  const target:CloudbedsWorkItem={...item('training'),houseRoomId:'room-2',mappingConfidence:'EXACT_LABEL' as const,roomOccupied:false,roomBlocked:false,readinessReason:'DEPARTURE' as const,releaseState:'RELEASED' as const};
+  mock.queue={...mock.queue,date:'2026-12-01',asOf:new Date().toISOString(),turnover:[target],turnoverTraining:{propertyId:'8335835769864192',enabled:true,available:true,revision:0}};
+  mock.rows=[requirement(target)];mock.house.operatingDate='2026-12-01';mock.today={sync:{scope:'canonical:8335835769864192:pms-today',revision:20}};
+  return target;
+ }
+ const act=(target:CloudbedsWorkItem,action='VERIFY',extra={})=>post(target.id,action,{date:'2026-12-01',acceptanceCriteria,...extra});
+ it('saves a real direct OPEN inspection with all source/policy fences and no invented submission',async()=>{
+  const target=training();mock.work['other']=normalizeCloudbedsWorkRecord({other:{status:'OPEN',evidence:['Preserved']}}).other;const originalOther=structuredClone(mock.work.other);
+  const response=await act(target);expect(response.status).toBe(200);const body=await response.json();expect(body.workState.status).toBe('VERIFIED');expect(body.workState.verifier).toBe(mock.user!.displayName);
+  expect(body.workState.acceptance.criteria).toHaveLength(12);expect(body.workState.updatedAt).toBe(new Date().toISOString());expect(mock.work.other).toEqual(originalOther);
+  const writes=mock.physicalCommit.mock.calls[0][0];expect(writes.filter((w:any)=>w.assertOnly).map((w:any)=>[w.scope,w.expectedRevision])).toEqual([['house',10],['canonical:8335835769864192:pms-today',20],['tools',10],['requirement-lifecycle-v1',10],['turnover-training-apapacho-v1',0]]);
+  expect(mock.save).not.toHaveBeenCalled();expect(mock.lifecycle).not.toHaveBeenCalled();expect(mock.events).toHaveBeenCalledTimes(1);expect(body.workState.evidence).toEqual([]);
+ });
+ it.each(['13:29','10:59'])('denies premature direct inspection at%s',async clock=>{const target=training(clock);expect((await act(target)).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled()});
+ it.each(['occupied','late','hold','maintenance','permission','property','source','disabled','missing-criteria'] as const)('preserves %s guard',async kind=>{
+  const target=training();if(kind==='occupied')target.roomOccupied=true;if(kind==='late'){target.workReleased=false;target.releaseState='LATE_CHECKOUT_HOLD'}
+  if(kind==='hold')mock.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};
+  if(kind==='maintenance')mock.tools.maintenanceTickets=[{sourceWorkId:target.id,defectImpact:'BLOCKING',status:'OPEN'}];
+  if(kind==='permission')mock.profile!.permissions=['FRONT_DESK_VIEW'];if(kind==='property')mock.profile!.properties=['another'];if(kind==='source')mock.today=null;if(kind==='disabled')mock.queue.turnoverTraining!.enabled=false;
+  const response=await act(target,'VERIFY',kind==='missing-criteria'?{acceptanceCriteria:acceptanceCriteria.slice(1)}:{});expect(response.status).toBe(kind==='permission'||kind==='property'?403:kind==='missing-criteria'?400:409);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).not.toHaveBeenCalled();
+ });
+ it('records failed inspection and does not auto-verify or submit on the next clock',async()=>{const target=training();expect((await act(target,'REJECT',{reason:'Surface still dirty'})).status).toBe(200);expect(mock.work[target.id]).toMatchObject({status:'REJECTED',rejectionReason:'Surface still dirty',verifier:mock.user!.displayName});expect(mock.work[target.id].acceptance).toBeUndefined();expect(mock.physicalCommit).toHaveBeenCalledTimes(1)});
+ it.each(['conflict','unknown'] as const)('does not replay a%s physical transaction',async kind=>{const target=training();mock.physicalConflict=kind==='conflict';mock.physicalUncertain=kind==='unknown';expect((await act(target)).status).toBe(kind==='conflict'?409:503);expect(mock.physicalCommit).toHaveBeenCalledTimes(1);expect(mock.work[target.id]).toBeUndefined()});
 });
