@@ -73,10 +73,10 @@
 .lead .singleStanding b{font-size:18px}
 .singleStanding>div{display:grid;gap:6px;min-width:0}.singleStanding b{font-size:14px}.singleStanding button{justify-self:start}
 .singleStanding :global(select){max-width:100%}.singleStanding :global(label){overflow-wrap:anywhere}
-.nightStanding{display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:8px;align-content:start}
+.nightStanding{display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:8px;align-content:start;font-size:12px;line-height:1.35}
 .nightStanding>div,.nightStanding b:has(>span),.nightStanding b>span{display:contents}
-.nightStanding b{grid-column:1/-1;font-size:14px}
-.nightStanding b>span>span:not([role="img"]){grid-column:2;grid-row:1;font-size:14px}
+.nightStanding b{grid-column:1/-1;font:inherit;font-weight:400}
+.nightStanding b>span>span:not([role="img"]){grid-column:2;grid-row:1;font-size:inherit;font-weight:400}
 .nightStanding b>span>button,.nightStanding b>span>:global([role="img"]){grid-column:1;grid-row:1/3;align-self:start}
 .nightStanding>div>small{grid-column:1/-1;grid-row:3}
 .nightStanding .nightNote{grid-column:1/-1;grid-row:2;margin:0}
@@ -97,7 +97,7 @@
  .lead .singleStanding b>span>span:not([role="img"]){grid-column:2;grid-row:2}
  .lead .singleStanding b>span>button,.lead .singleStanding b>span>:global([role="img"]){grid-column:1;grid-row:1/4;align-self:center}
 }
-@media(max-width:520px){.standingGrid{grid-template-columns:minmax(0,1fr)}.weekList li{grid-template-columns:minmax(0,1fr)}.shift{font-size:13px}.departmentRow{grid-template-columns:minmax(0,1fr);gap:6px}}
+@media(max-width:520px){.standingGrid{grid-template-columns:minmax(0,1fr)}.weekList li{grid-template-columns:minmax(0,1fr)}.shift,.nightStanding{font-size:13px}.departmentRow{grid-template-columns:minmax(0,1fr);gap:6px}}
 @media(max-width:360px){.departmentRows{--person-columns:1}}
 
 @supports(grid-template-columns:subgrid){

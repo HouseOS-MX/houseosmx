@@ -15,6 +15,8 @@ function fixture(rows=[row('HOSTEL',100),row('BAR',50,{barPurchaseId:'synthetic-
 const model=(s:IncomeStatementSource,business:''|'HOSTEL'|'BAR'='')=>incomeStatement(s,business,now());
 const render=(s:IncomeStatementSource,business:''|'HOSTEL'|'BAR'='')=>renderToStaticMarkup(<IncomeStatement source={s} business={business} actorId="synthetic-owner"/>);
 const partial=(s:IncomeStatementSource,business:''|'HOSTEL'|'BAR'='')=>render(s,business).match(/<table aria-label="Partial recorded result">([\s\S]*?)<\/table>/)![1];
+const main=(s:IncomeStatementSource,business:''|'HOSTEL'|'BAR'='')=>render(s,business).match(/<table aria-label="Recorded result">([\s\S]*?)<\/table>/)![1];
+const mainCells=(s:IncomeStatementSource,business:''|'HOSTEL'|'BAR'='')=>[...main(s,business).matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m=>m[1]);
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(at);vi.stubGlobal('React',React);});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 
@@ -76,4 +78,32 @@ it('does not silently choose a shorter window and discloses exact scope-specific
  const fetch=vi.fn(()=>{throw Error('Unexpected source read or write');});vi.stubGlobal('fetch',fetch);const s=fixture();s.incomeEvidence!.days[0].hostel.amount=null;const html=partial(s);
  expect(html).toContain('Missing income dates: 2026-11-01');expect(html).toContain('Missing income dates: None');expect(html).toContain('2026-11-01 → 2026-11-26');expect(html).toContain(at);expect(partial(s,'BAR')).toContain('No partial-result margin');
  expect(render(s)).toContain('not complete profit, net income or an estimate');expect(fetch).not.toHaveBeenCalled();
+});
+
+it('places each scope’s canonical known-input amount in the main row only where dated income is missing, leaving the complete Bar column normal',()=>{
+ const s=fixture(),before=JSON.stringify(s);s.incomeEvidence!.days[0].hostel.amount=null;
+ const cells=mainCells(s),models=(['HOSTEL','BAR',''] as const).map(b=>model(s,b));
+ expect(models.map(m=>m.recordedResult)).toEqual([null,470,null]);expect(models.map(m=>m.partialRecorded.amount)).toEqual([2400,470,2850]);
+ for(const [i,amount]of ['2,400.00','470.00','2,850.00'].entries())expect(cells[i]).toContain(amount);
+ expect(cells[0]).toContain('<strong>Partial</strong>');expect(cells[2]).toContain('<strong>Partial</strong>');expect(cells[1]).not.toContain('Partial');
+ for(const i of [0,2]){expect(cells[i]).toContain('Income missing: 2026-11-01');expect(cells[i]).toContain('Includes all recorded P&amp;L costs for 2026-11-01 → 2026-11-26');expect(cells[i]).not.toMatch(/[0-9]+\.[0-9]+%/);}
+ for(const b of ['HOSTEL','BAR'] as const){const cell=mainCells(s,b)[0],m=model(s,b);expect(cell).toContain(new Intl.NumberFormat('en-US',{minimumFractionDigits:2}).format(m.recordedResult??m.partialRecorded.amount!));expect(cell.includes('<strong>Partial</strong>')).toBe(b==='HOSTEL');}
+ expect(s.summary.rows).toEqual(JSON.parse(before).summary.rows);
+});
+it('keeps Consolidated on matching dates rather than adding independent Hostel and Bar partial results',()=>{
+ const s=fixture();s.incomeEvidence!.days[0].hostel.amount=null;s.incomeEvidence!.days[1].bar.amount=null;
+ const h=model(s,'HOSTEL'),b=model(s,'BAR'),g=model(s),cells=mainCells(s);
+ expect(h.partialRecorded.amount!+b.partialRecorded.amount!).not.toBe(g.partialRecorded.amount);
+ expect(cells[2]).toContain('2,730.00');expect(cells[2]).toContain('2026-11-01, 2026-11-02');expect(cells[2]).not.toMatch(/[0-9]+\.[0-9]+%/);
+});
+it('renders a supported zero partial amount as zero and preserves a truly unknown amount as unavailable',()=>{
+ const s=fixture([]);for(const d of s.incomeEvidence!.days){d.hostel.amount=null;d.bar.amount=null;}const d=s.incomeEvidence!.days[0];d.hostel.amount=0;d.bar.amount=0;s.summary.income.days[0].amount=0;
+ expect(mainCells(s)[2]).toContain('0.00');expect(mainCells(s)[2]).toContain('<strong>Partial</strong>');
+ d.bar.amount=null;expect(mainCells(s)[2]).toContain('Unavailable');expect(mainCells(s)[2]).not.toContain('<strong>Partial</strong>');
+});
+it.each(['permission','reconciliation','unclassified'] as const)('does not promote a missing-income partial past the %s restriction',reason=>{
+ const s=fixture(reason==='unclassified'?[row('PNL',100),row('WAIT',70,{treatment:'UNCLASSIFIED'})]:undefined);s.incomeEvidence!.days[0].hostel.amount=null;
+ if(reason==='permission')s.incomeAllowed=false;if(reason==='reconciliation')s.summary.pnlCosts++;
+ if(reason==='unclassified')expect(model(s).partialRecorded.amount).not.toBeNull();
+ expect(mainCells(s)[2]).toContain('Unavailable');expect(mainCells(s)[2]).not.toContain('<strong>Partial</strong>');
 });
