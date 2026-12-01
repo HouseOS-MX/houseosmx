@@ -10,12 +10,12 @@ import {BusinessPlanSummary} from '@/components/BusinessPlanCard';
 const source=()=>withBusinessPlanReview(structuredClone(imported) as BusinessPlanSnapshot);
 it('shows the complete dated live-board reading separately from unchanged workbook and business evidence',()=>{
  const snapshot=source(),before=JSON.stringify(snapshot),progress=reviewedPlannerProgress(snapshot)!;
- expect(progress.coverage).toEqual({expected:57,observed:57,complete:true});expect(progress.counts).toEqual({completed:27,overdue:2,undated:28,otherOpen:0});
- expect(progress.observedAt).toBe('2026-11-23T13:45:53.541Z');expect(progress.completedItems).toHaveLength(27);expect(progress.overdueItems.map(item=>item.finish)).toEqual(['2026-11-06','2026-11-20']);
+ expect(progress.coverage).toEqual({expected:57,observed:57,complete:true});expect(progress.counts).toEqual({completed:31,overdue:5,undated:21,otherOpen:0});
+ expect(progress.observedAt).toBe('2026-12-01T14:32:06.171Z');expect(progress.completedItems).toHaveLength(31);expect(progress.overdueItems.map(item=>item.finish)).toEqual(['2026-11-06','2026-11-20','2026-11-30','2026-11-30','2026-11-30']);
  const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate="2026-11-22"/>);
- expect(html).toContain('Planner-reported delivery');expect(html).toContain('Completed');expect(html).toContain('Overdue');expect(html).toContain('Finish date missing');expect(html).toContain('Manual snapshot');expect(html).toContain('23 Nov 2026, 07:45');
+ expect(html).toContain('Planner-reported delivery');expect(html).toContain('Completed');expect(html).toContain('Overdue');expect(html).toContain('Finish date missing');expect(html).toContain('Manual snapshot');expect(html).toContain('1 Dec 2026, 08:32');
  expect(html).toContain('Room revenue YoY');expect(html).toContain('not collections, profit or attributable plan benefit');expect(html).not.toContain('data-plan-schedule="ON_TRACK"');expect(html).not.toContain('role="progressbar"');
- expect(JSON.stringify(snapshot)).toBe(before);expect(snapshot.tasks.every(task=>task.status==='Not Started')).toBe(true);expect(snapshot.sources).toEqual(imported.sources);
+ expect(JSON.stringify(snapshot)).toBe(before);expect(snapshot.tasks.every(task=>task.status==='Not Started')).toBe(true);expect(snapshot.sources).toEqual(imported.sources);expect(snapshot.review!.outcomes!.reviewedAt).toBe('2026-11-21T23:14:00Z');
 });
 it('keeps distinct Planner items with repeated titles and does not merge 57 items into the workbook’s 52 tasks',()=>{
  const progress=reviewedPlannerProgress(source())!;
@@ -23,10 +23,18 @@ it('keeps distinct Planner items with repeated titles and does not merge 57 item
  expect(source().tasks).toHaveLength(52);expect(progress.coverage.observed).toBe(57);
 });
 it('reports current task zeros and missing Planner dates without inventing overdue dates from the roadmap',()=>{
- const snapshot=source(),review=businessPlanReview(snapshot,'2026-11-22'),progress=review.plannerProgress!;
+ const snapshot=source(),fixture=snapshot.review!.plannerProgress!;fixture.currentTasks.forEach(task=>{task.finish=null;task.title=task.title.replace(/ Add Tanya$/,'')});fixture.overdueItems=fixture.overdueItems.slice(0,2);fixture.counts.overdue=2;fixture.counts.undated=24;const review=businessPlanReview(snapshot,'2026-11-22'),progress=review.plannerProgress!;
  expect(progress.currentTasks).toHaveLength(3);expect(progress.currentTasks.every(task=>task.percentComplete===0&&task.finish===null)).toBe(true);
  expect(review.period?.end).toBe('2026-11-28');expect(progress.overdueItems.some(item=>progress.currentTasks.some(task=>task.title===item.title))).toBe(false);
  const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate="2026-11-22"/>);expect(html.match(/Planner reports 0% complete/g)).toHaveLength(3);expect(html).toContain('Roadmap due 28 Nov 2026');expect(html).toContain('Finish date not recorded in Planner');
+});
+it('retains the reported overdue dates and renamed task without pretending it is an exact workbook-title match',()=>{
+ const snapshot=source(),progress=reviewedPlannerProgress(snapshot)!;
+ expect(progress.currentTasks.every(task=>task.percentComplete===0&&task.finish==='2026-11-30')).toBe(true);
+ expect(progress.currentTasks[1].title).toBe('Cover areas such as room readiness, maintenance, communication, bar, cash, supplies or guest conduct according to actual evidence. Add Tanya');
+ expect(progress.currentTasks.every(task=>progress.overdueItems.some(item=>item.title===task.title&&item.finish===task.finish))).toBe(true);
+ const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate="2026-11-22"/>);
+ expect(html.match(/Planner reports 0% complete/g)).toHaveLength(2);expect(html.match(/Planner reports 0% complete · Finish 30 Nov 2026/g)).toHaveLength(2);expect(html).toContain('Add Tanya');expect(html).not.toContain('Finish date not recorded in Planner');
 });
 it.each(['partial','missing-row','bad-total','negative','missing-completion','bad-date'])('withholds an invalid %s reading rather than displaying trustworthy-looking zeros',scenario=>{
  const snapshot=source(),progress=snapshot.review!.plannerProgress!;
@@ -35,9 +43,9 @@ it.each(['partial','missing-row','bad-total','negative','missing-completion','ba
 });
 it('retains the original observation clock across roadmap rollover and performs no reads or writes',()=>{
  const snapshot=source(),before=JSON.stringify(snapshot);const request=vi.fn(()=>{throw Error('No new network reads')});vi.stubGlobal('fetch',request);
- try{for(const date of ['2026-11-22','2026-11-29']){const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate={date}/>);expect(html).toContain('2026-11-23T13:45:53.541Z');expect(html).toContain('Manual snapshot');expect(html).not.toContain('CURRENT Planner');}expect(request).not.toHaveBeenCalled();expect(JSON.stringify(snapshot)).toBe(before);}finally{vi.unstubAllGlobals()}
+ try{for(const date of ['2026-11-22','2026-11-29','2026-12-01']){const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate={date}/>);expect(html).toContain('2026-12-01T14:32:06.171Z');expect(html).toContain('Manual snapshot');expect(html).not.toContain('CURRENT Planner');}expect(request).not.toHaveBeenCalled();expect(JSON.stringify(snapshot)).toBe(before);}finally{vi.unstubAllGlobals()}
 });
 it('isolates returned review objects without mutating the original private Planner reading',()=>{
  const first=source();first.review!.plannerProgress!.counts.completed=0;first.review!.plannerProgress!.completedItems.splice(0);
- const next=source();expect(reviewedPlannerProgress(next)?.counts.completed).toBe(27);expect(next.review!.plannerProgress!.completedItems).toHaveLength(27);
+ const next=source();expect(reviewedPlannerProgress(next)?.counts.completed).toBe(31);expect(next.review!.plannerProgress!.completedItems).toHaveLength(31);
 });
