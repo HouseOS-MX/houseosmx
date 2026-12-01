@@ -16,7 +16,7 @@ vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{}
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import HousekeepingPage from '@/app/operations/housekeeping/page';
 let view:ReactTestRenderer|undefined;
-const queue={ok:true,date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
+const queue={ok:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(queue.asOf));
@@ -33,7 +33,7 @@ describe('C503 operator feed failure and recovery',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move physical reconciliation');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
  });
- it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
+ it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
   m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
   expect(view!.root.findAllByProps({role:'alert'}).filter(node=>node.children.some(child=>typeof child==='string'&&child.includes('Previous readiness is not current')))).toHaveLength(1);
@@ -48,8 +48,12 @@ describe('C503 operator feed failure and recovery',()=>{
   let release!:(value:Response)=>void;
   vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
   await act(async()=>{for(const refresh of m.callbacks)refresh();});
+  const operationsReads=()=>vi.mocked(fetch).mock.calls.filter(([url])=>String(url).split('?')[0].endsWith('/operations')).length;
+  const heldReads=operationsReads();
   vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
-  await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Readiness unavailable');
+  await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(operationsReads()).toBe(heldReads);
+  const retry=view!.root.findAllByType('button').find(button=>button.children.join('')==='Retry');expect(retry).toBeDefined();
+  await act(async()=>retry!.props.onClick());expect(operationsReads()).toBe(heldReads+1);expect(output()).toContain('Readiness unavailable');
   await act(async()=>release(Response.json(queue)));
   expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
  });
