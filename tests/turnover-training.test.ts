@@ -73,6 +73,7 @@ describe('shared room map training handoff',()=>{
  const mapped={...item,roomID:'syn-2',roomName:'2 - bed 1',houseRoomId:'room-2',houseRoomNumber:2};
  const unit={roomID:'syn-2',roomName:'2 - bed 1',roomOccupied:false,roomBlocked:false,roomCondition:'dirty'};
  const rows=(clock='13:29',state:CloudbedsWorkState=open,units=[unit],blocked=new Set<string>(),controls={})=>overviewRoomMap({housekeeping:units},[mapped],{[mapped.id]:state},controls,blocked,{verifiedOnly:true,training:context(clock),now:at(clock).getTime()});
+ it.each(['OPEN','IN_PROGRESS','SUBMITTED'] as const)('all nonfailed pending%s map displays follow the training window while saved state stays real',status=>{const state={...open,status};expect(rows('13:29',state).find(row=>row.room.id==='room-2')?.readiness).toBe('TURNOVER_DUE');expect(rows('13:30',state).find(row=>row.room.id==='room-2')?.readiness).toBe('INSPECTION_DUE');expect(state.status).toBe(status)});
  it('updates the same aggregate at13:30 without a new read, fake submission or clock change',()=>{
   const before=rows(),section={state:'CURRENT',asOf:context('13:29').asOf,data:before};
   expect(before.find(row=>row.room.id==='room-2')?.readiness).toBe('TURNOVER_DUE');
@@ -105,3 +106,5 @@ describe('shared room map training handoff',()=>{
   expect(row.readiness).not.toBe('INSPECTION_DUE');expect(row.readiness).not.toBe('READY');
  });
 });
+
+it('a real earlier submission still follows the training display window without changing its stored status',()=>{const submitted={status:'SUBMITTED' as const,evidence:[],updatedBy:'Actual cleaner'};expect(trainingTurnoverLabel(item,submitted,context('13:29'),at('13:29'))).toBe('TURNOVER');expect(trainingTurnoverLabel(item,submitted,context(),at('13:30'))).toBe('AWAITING_INSPECTION');expect(submitted.status).toBe('SUBMITTED')});

@@ -19,7 +19,7 @@ export type CanonicalMapUnit = {
     label: string;
     training?: {
         context: TurnoverTrainingContext;
-        state: 'OPEN' | 'IN_PROGRESS';
+        state: 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED';
     };
 };
 export type TurnoverRoomMapSnapshot = {
@@ -75,5 +75,9 @@ export function displayCanonicalMapUnit(unit: CanonicalMapUnit, now: number, asO
     if (!unit.training)
         return unit;
     const phase = turnoverTrainingPhase(unit.training.context, new Date(now));
-    return phase === 'INSPECTION' ? { ...unit, status: 'INSPECTION_DUE', label: 'Awaiting inspection' } : phase === 'TURNOVER' ? { ...unit, status: 'TURNOVER_DUE', label: 'Turnover · inspection opens 13:30' } : { ...unit, status: 'TURNOVER_DUE', label: 'Turnover' };
+    if (phase === 'INSPECTION') return { ...unit, status: 'INSPECTION_DUE', label: 'Awaiting inspection' };
+    if (phase === 'TURNOVER') return { ...unit, status: 'TURNOVER_DUE', label: 'Turnover · inspection opens 13:30' };
+    // The scheduled overlay ends with its dated cohort; retain genuine normal work.
+    return unit.training.state === 'SUBMITTED' ? { ...unit, status: 'INSPECTION_DUE', label: 'Awaiting inspection' } :
+        unit.training.state === 'IN_PROGRESS' ? { ...unit, status: 'CLEANING', label: 'Cleaning' } : { ...unit, status: 'TURNOVER_DUE', label: 'Turnover' };
 }

@@ -49,7 +49,7 @@ export async function readTurnoverRoomMap(): Promise<TurnoverRoomMapSnapshot> {
         const mapping = mapCloudbedsUnit(unit.roomID, unit.roomName), item = queue.turnover.find(row => row.roomID === unit.roomID && row.kind === 'TURNOVER'), state = item ? states[item.id] : undefined;
         const isBlocked = blocked.has(unit.roomID), unknown = unconfirmed.has(unit.roomID) || Boolean(item && unavailable.has(item.id));
         const display = turnoverUnitReadiness(unit, item, state, source, isBlocked, unknown);
-        const training = context && item && state && ['OPEN', 'IN_PROGRESS'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' } : undefined;
+        const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
         return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
     });
     return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units };

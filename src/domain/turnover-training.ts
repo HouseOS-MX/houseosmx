@@ -65,7 +65,7 @@ export function trainingInspectionAllowed(item: CloudbedsWorkItem, state: Cloudb
 }
 /** Display only: no submitted state, actor or acceptance record is manufactured. */
 export function trainingTurnoverLabel(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at = new Date(), blocked = false) {
-    if (!trainingCheckoutBed(item, context, at, blocked) || !['OPEN', 'IN_PROGRESS'].includes(state.status))
+    if (!trainingCheckoutBed(item, context, at, blocked) || !['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status))
         return null;
     const phase = turnoverTrainingPhase(context, at);
     return phase === 'INSPECTION' ? 'AWAITING_INSPECTION' as const : phase === 'TURNOVER' ? 'TURNOVER' as const : null;
