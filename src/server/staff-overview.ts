@@ -48,6 +48,7 @@ import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {assessBirthdaySource} from '@/domain/birthday-source';
 import {canonicalBirthdayProjection} from './overview-retained-guests';
 import {coverageSchedule} from '@/domain/house-coverage';
+import {publishedActivityBriefOwner} from '@/domain/activity-brief-owner';
 import {measureActionPhase} from './action-timing';
 import type {OperationalOverviewSection} from '@/lib/overview-operational-response';
 
@@ -62,7 +63,10 @@ function picture(today:CloudbedsTodaySnapshot,current=false,period:'TODAY'|'YEST
 
 
 function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,tools:Partial<ToolsState>|undefined,house:Partial<RuntimeState>|undefined,profile:AccessProfile,user:StoredUser,houseSurface:boolean,operatingDate:string,calendarDate:string){
- const programming=access.programming&&tools?tools.calendarEvents?.filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===operatingDate).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'}))||[]:null;
+ const programming=access.programming&&tools?tools.calendarEvents?.filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===operatingDate).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>{
+  const activityBrief=publishedActivityBriefOwner(e,profile,user,tools.people===undefined?[]:tools.people);
+  return{id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN',...activityBrief?{activityBrief}:{}};
+ })||[]:null;
  const scopedTools=tools?(houseSurface?projectToolsState(tools,profile,user):tools) as Partial<ToolsState>:undefined;
  const actorScope=tools?toolsActorScope(tools,profile,user):null;
  const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',...coverageSchedule(scopedTools,calendarDate)}:null;
