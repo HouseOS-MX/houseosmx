@@ -1,0 +1,8 @@
+.group{border-top:1px solid var(--line,#ddd);padding:12px 0;min-width:0;overflow-wrap:anywhere}
+.group>summary{cursor:pointer;font-size:13px;font-weight:600;line-height:1.5;padding:4px 0}
+.group>summary span,.qualification{font-size:12px;font-weight:400;color:var(--ink2,#555)}
+.group>summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.qualification{line-height:1.5;margin:8px 0}
+.record{border-top:1px solid var(--line,#ddd);padding:12px 0;min-width:0;overflow-wrap:anywhere}
+.record textarea{box-sizing:border-box;max-width:100%;width:100%}
+.record p{line-height:1.5}
