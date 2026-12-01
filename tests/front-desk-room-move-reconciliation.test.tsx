@@ -29,3 +29,21 @@ it('shows an uncertain result, locks repetition and requires explicit canonical 
  expect(output(view!.toJSON())).toContain('uncertain');expect(view!.root.findAllByType('button').find(n=>output(n)==='Reconcile for Cleaning')!.props.disabled).toBe(true);expect(f.request).toHaveBeenCalledTimes(1);
 });
 it.each([null,[],['GUEST_VIEW'],['HOUSEKEEPING_VIEW']])('does not offer physical reconciliation to unauthorized profiles %j',async permissions=>{f.profile=permissions===null?null:{...f.profile,permissions};await render();expect(view!.toJSON()).toBeNull();expect(f.request).not.toHaveBeenCalled();});
+
+it('offers one bed disclosure with independently targeted original records, no bulk action or toggle write',async()=>{
+ const first={...f.state.guestCases[0],location:'Room 25 · Bed 3'},second={...first,id:'FD-AUTO-MOVE-SECOND-123-3-2026-11-11',reservationID:'SECOND',status:'WAITING_OPS'};
+ f.state.guestCases=[first,second];const before=JSON.stringify(f.state);await render();
+ expect(view!.root.findAllByType('details')).toHaveLength(1);expect(output(view!.root.findByType('summary'))).toBe('Room 25 · Bed 3 · 2 move records');
+ const records=view!.root.findAll(n=>Boolean(n.props['data-room-move-case']));expect(records).toHaveLength(2);expect(output(records[0])).toContain('2026-11-10');expect(output(records[1])).toContain('WAITING OPS');
+ expect(f.request).not.toHaveBeenCalled();expect(JSON.stringify(f.state)).toBe(before);
+ const target=records[1];await act(async()=>{target.findByType('textarea').props.onChange({target:{value:'Second exact physical record checked'}});target.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}});});
+ expect(records[0].findAllByType('button').find(n=>output(n)==='Reconcile for Cleaning')!.props.disabled).toBe(true);
+ f.request.mockImplementationOnce(async(_url,init)=>{const body=JSON.parse(init.body);return Response.json({ok:true,auditId:'synthetic',reconciliation:{caseId:body.caseId,workId:body.workId}});});
+ await act(async()=>{await target.findAllByType('button').find(n=>output(n)==='Reconcile for Cleaning')!.props.onClick();});
+ expect(f.request).toHaveBeenCalledOnce();const command=JSON.parse(f.request.mock.calls[0][1].body);expect(command.caseId).toBe(second.id);expect(command.workId).toBe(workId);expect(command.expectedHouseRevision).toBe(10);expect(command.expectedWorkRevision).toBe(2);expect(command.note).toBe('Second exact physical record checked');expect(first.status).toBe('OPEN');
+});
+it('keeps unbound and malformed source records separate with no invented physical action',async()=>{
+ const first={...f.state.guestCases[0],location:'Room 25 · Bed 3'},unbound={...first,id:'manual-room-move',reservationID:'OTHER'},missing={...first,id:'FD-AUTO-MOVE-SECOND-123-4-2026-11-10',reservationID:'SECOND',blockedUnitIds:['123-4'],location:'Room 25 · Bed 4'};
+ f.state.guestCases=[first,unbound,missing];await render();expect(view!.root.findAllByType('details')).toHaveLength(3);
+ const records=view!.root.findAll(n=>Boolean(n.props['data-room-move-case']));expect(records[1].findAllByType('button')).toHaveLength(0);expect(output(records[1])).toContain('Source identity unverified');expect(output(records[2])).toContain('Current turnover binding unavailable');expect(records[2].findAllByType('button')).toHaveLength(0);expect(f.request).not.toHaveBeenCalled();
+});

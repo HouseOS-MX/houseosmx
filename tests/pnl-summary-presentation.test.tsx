@@ -48,21 +48,19 @@ it.each(['','HOSTEL','BAR'] as const)('keeps %s business amounts, matching-date 
  expect(main).toContain('Read-only original entry');expect(html).toContain('Recorded-total reconciliation &amp; presentation mapping');
 });
 
-it.each(['missing source','unclassified treatment','reconciliation mismatch','denied income'] as const)('keeps %s blocking the recorded result, without manufacturing a percentage',reason=>{
+it.each(['unclassified treatment','reconciliation mismatch','denied income'] as const)('keeps %s blocking the recorded result, without manufacturing a percentage',reason=>{
  const source=fixture();
- if(reason==='missing source')source.incomeEvidence!.days[0].bar.amount=null;
  if(reason==='unclassified treatment')source.summary=summarizeExpenses([...source.summary.rows,row('Office Supplies',20,{treatment:'UNCLASSIFIED'})],'2026-10','MXN',source.summary.income.days);
  if(reason==='reconciliation mismatch')source.summary.rows[0].expenseDate='2026-09-30';
  if(reason==='denied income')source.incomeAllowed=false;
  const html=render(source);expect(result(html)).toContain('Unavailable');expect(result(html)).toContain('matching period revenue required');
  expect(result(html)).not.toMatch(/[0-9]+\.[0-9]+%/);
- if(reason==='missing source')expect(html.slice(0,html.indexOf('<table'))).toContain('role="status"');
 });
 
 it('preserves zero versus unavailable, negative results and the existing percent denominator',()=>{
  const source=fixture([row('Office Supplies',100)]);for(const d of source.incomeEvidence!.days){d.hostel.amount=0;d.bar.amount=0;}source.summary=summarizeExpenses(source.summary.rows,'2026-10','MXN',source.summary.income.days.map(d=>({...d,amount:0})));
  const html=render(source);expect(summary(html)).toContain('>0.00</td>');expect(result(html)).toContain('(100.00)');expect(result(html)).toContain('matching period revenue required');
- source.incomeEvidence!.days[0].bar.amount=null;expect(result(render(source))).toContain('Unavailable');
+ source.incomeEvidence!.days[0].bar.amount=null;expect(result(render(source))).toContain('(100.00)');expect(result(render(source))).toContain('Partial');expect(result(render(source))).not.toMatch(/[0-9]+\.[0-9]+%/);
 });
 
 it('does not display converted revenue, result or percentages for a non-MXN view',()=>{
@@ -104,7 +102,7 @@ it('retains an unmapped saved leaf visibly with pending qualification instead of
 const tableCells=(html:string,table:string,label:string)=>{
  const body=html.match(new RegExp(`<table aria-label="${table}">([\\s\\S]*?)<\\/table>`))![1];
  const selected=[...body.matchAll(/<tr[\s\S]*?<\/tr>/g)].map(m=>m[0]).find(r=>r.includes(`>${label}<`))!;
- return [...selected.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m=>m[1].split('<small>')[0].replace(/<[^>]*>/g,''));
+ return [...selected.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m=>m[1].split(/<small(?:\s[^>]*)?>/)[0].replace(/<[^>]*>/g,''));
 };
 const number=(n:number|null,expense=false)=>n===null?'Unavailable':`${n<0||expense&&n!==0?'(':''}${new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Math.abs(n))}${n<0||expense&&n!==0?')':''}`;
 
@@ -122,7 +120,7 @@ it('retains independent source coverage without summing unequal observed busines
  const source=fixture();source.incomeEvidence!.days[0].bar.amount=null;const html=render(source),models=(['HOSTEL','BAR',''] as const).map(scope=>incomeStatement(source,scope,new Date(at)));
  expect(tableCells(html,'Recorded income','Net revenue · reported sources')).toEqual(models.map(m=>number(m.revenue??m.observedRevenue)));
  expect(models.map(m=>m.revenue??m.observedRevenue)).toEqual([31000,15000,45000]);
- expect(tableCells(html,'Recorded result','Recorded result · provisional')).toEqual(models.map(m=>number(m.recordedResult)));
+ expect(tableCells(html,'Recorded result','Recorded result · provisional')).toEqual(models.map(m=>number(m.recordedResult??m.partialRecorded.amount)));
  expect(summary(html)).toContain('incomplete subtotals may not add across columns');expect(summary(html).match(/Observed subtotal<\/small>/g)).toHaveLength(2);
  expect(summary(html)).toContain('31/31 source dates');expect(summary(html)).toContain('30/31 source dates');
 });
