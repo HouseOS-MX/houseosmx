@@ -27,6 +27,8 @@ import {commitRoomMoveDocuments,type RoomMoveWrite} from '@/server/house-store';
 import {canReadHousekeepingWork} from '@/server/housekeeping-read-access';
 import {canonicalHousekeepingActionDateAllowed} from '@/domain/housekeeping-day-view';
 import {sourceAge,LIVE_REFRESH_MS} from '@/server/live-source-policy';
+import {trainingContextForQueue,trainingInspectionAllowed,type TurnoverTrainingContext} from '@/domain/turnover-training';
+import {TURNOVER_TRAINING_SCOPE} from '@/server/turnover-training';
 import {readHousekeepingWorkRecords} from '@/server/housekeeping-work-readback';
 
 export const runtime="nodejs";
@@ -49,7 +51,7 @@ export async function GET(request:Request){
 }
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 
-async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],initialDocument?:SharedDocument|null,physicalAssertions?:RoomMoveWrite[]){
+async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],initialDocument?:SharedDocument|null,physicalAssertions?:RoomMoveWrite[],training?:{item:CloudbedsWorkItem;context:TurnoverTrainingContext}){
  const scope=cloudbedsWorkScope(date),workId=item.id;
  for(let attempt=0;attempt<3;attempt++){
   const currentDoc=attempt===0&&initialDocument!==undefined?initialDocument:await measureActionPhase("work_read",()=>getSharedDocument(scope)),record=normalizeCloudbedsWorkRecord(currentDoc?.state),stored=record[workId]??{status:"OPEN",evidence:[]};
@@ -61,7 +63,7 @@ async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,
    if(attempt===0&&initialDocument!==undefined){initialDocument=undefined;attempt--;continue;}
    return{previous:current,next:current,revision:currentDoc?.revision||0};
   }
-  const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria);
+  const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria,training);
   if(physicalAssertions){
    let saved;try{saved=await commitRoomMoveDocuments([{scope,state:{...record,[workId]:next},expectedRevision:currentDoc?.revision||0},...physicalAssertions],actorName);}catch{throw Object.assign(Error('Physical-work save outcome is uncertain. Review saved work before any explicit retry; this action was not replayed.'),{committedUnknown:true});}
    if(!saved.ok)throw Error('Physical source, reconciliation or work changed. Refresh and review; this action was not replayed.');
@@ -138,9 +140,14 @@ async function postUntimed(request:Request){
   }catch(error){return Response.json({error:error instanceof Error?error.message:"Requirement action could not be recorded."},{status:503})}
  }
  let transition:{previous:CloudbedsWorkState;next:CloudbedsWorkState;revision:number};
- const physicalAssertions=bridged&&today?[{scope:'house',expectedRevision:houseDoc!.revision,assertOnly:true},{scope:today.sync.scope,expectedRevision:today.sync.revision,assertOnly:true},{scope:'tools',expectedRevision:toolsDoc?.revision||0,assertOnly:true},{scope:REQUIREMENT_LIFECYCLE_SCOPE,expectedRevision:lifecycleDocument?.revision||0,assertOnly:true}]:undefined;
- if(bridged&&!physicalAssertions)return Response.json({error:'Current physical source backing is unavailable.'},{status:409});
- try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria,workDocument,physicalAssertions)}catch(error){const uncertain=Boolean((error as {committedUnknown?:boolean})?.committedUnknown);return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed.",...(uncertain?{committed:'UNKNOWN'}:{})},{status:uncertain?503:409})}
+ const trainingContext=trainingContextForQueue(queue);
+ const storedWork=normalizeCloudbedsWorkRecord(workDocument?.state)[workId]??{status:'OPEN' as const,evidence:[]};
+ const roomHolds=houseDoc?.state as {operatingDate?:string;rooms?:Record<string,string>;roomControls?:Record<string,{status?:string}>}|undefined;
+ const trainingHouseHold=Boolean(item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(value=>roomHolds?.rooms?.[item.houseRoomId!]===value||roomHolds?.roomControls?.[item.houseRoomId!]?.status===value));
+ const trainingInspection=Boolean(houseDoc&&toolsDoc&&today&&roomHolds?.operatingDate===date&&Array.isArray(guestCases)&&Array.isArray(tools.maintenanceTickets)&&!trainingHouseHold&&(action==='VERIFY'||action==='REJECT')&&trainingContext&&trainingInspectionAllowed(item,effectiveCloudbedsWorkState(item,storedWork),trainingContext,new Date(),Boolean(item.roomID&&blocked.has(item.roomID))));
+ const physicalAssertions=(bridged||trainingInspection)&&today?[{scope:'house',expectedRevision:houseDoc!.revision,assertOnly:true},{scope:today.sync.scope,expectedRevision:today.sync.revision,assertOnly:true},{scope:'tools',expectedRevision:toolsDoc?.revision||0,assertOnly:true},{scope:REQUIREMENT_LIFECYCLE_SCOPE,expectedRevision:lifecycleDocument?.revision||0,assertOnly:true}]:undefined;
+ if((bridged||trainingInspection)&&!physicalAssertions)return Response.json({error:'Current physical source backing is unavailable.'},{status:409});
+ try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria,workDocument,physicalAssertions?[...physicalAssertions,...(trainingInspection?[{scope:TURNOVER_TRAINING_SCOPE,expectedRevision:trainingContext!.revision,assertOnly:true}]:[])]:undefined,trainingInspection?{item,context:trainingContext!}:undefined)}catch(error){const uncertain=Boolean((error as {committedUnknown?:boolean})?.committedUnknown);return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed.",...(uncertain?{committed:'UNKNOWN'}:{})},{status:uncertain?503:409})}
  try{
   // Complete the existing engine's projection for this turnover before success.
   // Reread after CAS so a later action on this item is never intentionally projected from the earlier state.

@@ -20,6 +20,7 @@ import {HouseGuestSignals} from './HouseGuestExperiencePulse';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {apapacho} from '@/config/properties/apapacho';
+import {useTurnoverTrainingClock} from '@/lib/use-turnover-training-clock';
 import {displayRoomMap,roomMapConfirmationValid} from '@/domain/overview-room-map';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {retainOverviewDisplay,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
@@ -99,6 +100,7 @@ export function OperationalAttention({data}:{data:StaffOverview|undefined}){
 /** Shared presentation; only House Overview supplies authorized financial data. */
 export function OverviewOperationalSurface({data,source,weather,heroFinancial,financialPulses,businessPlan,todayFinancial,yesterdayFinancial,onViewCountryGaps,countrySection,onOpenDobDetails,tomorrowGuestIntel,surface='house'}:{data:StaffOverview|undefined;source:OverviewSourceResult<StaffOverview>&{loading?:boolean;refresh?:()=>void};weather:OverviewSourceResult<TodayForecast>;heroFinancial?:ReactNode;financialPulses?:ReactNode;businessPlan?:ReactNode;todayFinancial?:ReactNode;yesterdayFinancial?:ReactNode;onViewCountryGaps?:()=>void;countrySection?:StaffOverview['countries'];onOpenDobDetails?:()=>void;tomorrowGuestIntel?:LookAheadGuestIntel|null;surface?:'house'|'staff'}){
  const [briefDate,setBriefDate]=useState<string|null>(null);
+ const trainingNow=useTurnoverTrainingClock();
  const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffSection<unknown>|undefined)=>section?.state!=='RESTRICTED';
  const pending=(key:keyof Omit<StaffOverview,'pendingSections'>)=>source.latestAttempt!=='FAILED'&&(!data||Boolean(data.pendingSections?.includes(key)));
  const condition=data?.condition.data,context=data?.context.data,summary=data?.priorities.data,controls=condition?.controls;
@@ -112,7 +114,7 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  const date=data?.operatingDateConfirmed?data.operatingDate:'Operating date unavailable';
  const mapSource=data?.propertyId==='8335835769864192'?data.map:undefined;
  const mapSection=mapSource&&['CURRENT','LAST_CONFIRMED'].includes(mapSource.state)&&!roomMapConfirmationValid(mapSource,Date.now())?{...mapSource,state:'UNAVAILABLE' as const}:mapSource;
- const rows=displayRoomMap(mapSection,Date.now()),roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
+ const rows=displayRoomMap(mapSection,trainingNow),roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
  const coverageProgramming=data&&access.programming?{propertyId:data.propertyId,date:data.operatingDateConfirmed?data.operatingDate:'',pending:pending('programming'),section:data.programming?{...data.programming,state:source.latestAttempt==='FAILED'&&data.programming.state==='CURRENT'?'LAST_CONFIRMED' as const:data.programming.state}:undefined}:undefined;
  // Operational and financial readers settle independently; never gate ready sources on a slow sibling.
  return <>

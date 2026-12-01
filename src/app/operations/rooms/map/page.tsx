@@ -1,15 +1,28 @@
 "use client";
-import {commissioningUnconfirmedUnitIds} from "@/domain/commissioning-room-move";
-import Link from "next/link";
-import {useEffect,useMemo,useState} from "react";
-import {PageHeader} from "@/components/Primitives";
-import {apapacho} from "@/config/properties/apapacho";
-import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
-import {useHouseRuntime} from "@/components/HouseRuntime";
-import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
-import {physicalOccupancyState,physicalUnitAxes} from "@/domain/room-physical-state";
+import Link from 'next/link';
+import {PageHeader} from '@/components/Primitives';
+import {apapacho} from '@/config/properties/apapacho';
+import {useTurnoverRoomMap} from '@/lib/use-turnover-room-map';
+import type {RoomMapStatus} from '@/domain/overview-room-map';
 
-type Unit={roomID:string;roomName:string;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean;occupancyState?:"OCCUPIED"|"VACANT"|"INCOMPLETE"};
-type Pms={ok:true;counts:{housekeepingAvailable:boolean};housekeeping:Unit[]};
-const roomNumber=(id:string)=>id.replace("room-","").padStart(2,"0");
-export default function HouseMapPage(){const {state}=useHouseRuntime();const [pms,setPms]=useState<Pms|null>(null),[failed,setFailed]=useState(false);useEffect(()=>{let active=true;const load=()=>fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async response=>{const json=await response.json();if(!response.ok||!json.ok)throw new Error();if(active){setPms(json);setFailed(false)}}).catch(()=>{if(active){setPms(null);setFailed(true)}});load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)}},[]);const blocked=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);const unconfirmed=commissioningUnconfirmedUnitIds(state.guestCases);const byFloor=[1,2,3].map(floor=>({floor,rooms:apapacho.rooms.filter(room=>room.floor===floor)}));return <div className="page"><PageHeader eyebrow="Operations · Physical House" title="Clickable House Map" right={<>room → bed → exact operating state<br/>Cloudbeds physical units · no guessed mapping</>}/>{failed&&<section className="card"><p className="policy">Cloudbeds housekeeping truth is unavailable. Room navigation remains available; live bed/unit state remains N/A.</p></section>}<div className="grid">{byFloor.map(group=><section className="card" key={group.floor}><div className="cardhead"><h3>Floor {group.floor}</h3><span>{group.rooms.length} ROOMS</span></div><div className="room-control">{group.rooms.map(room=>{const units=(pms?.housekeeping||[]).filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).houseRoomId===room.id).sort((a,b)=>(mapCloudbedsUnit(a.roomID,a.roomName).bedNumber||999)-(mapCloudbedsUnit(b.roomID,b.roomName).bedNumber||999));const roomBlocked=units.some(unit=>unit.roomBlocked||blocked.has(unit.roomID));const incomplete=units.some(unit=>physicalOccupancyState(unit)==="INCOMPLETE");const dirty=units.some(unit=>physicalOccupancyState(unit)==="VACANT"&&unit.roomCondition==="dirty");const occupied=units.filter(unit=>physicalOccupancyState(unit)==="OCCUPIED").length;const cls=roomBlocked||incomplete?"blocked":dirty?"dirty":occupied?"occupied":"ready";return <div className={`room-unit ${cls}`} key={room.id}><Link href={`/operations/rooms/${room.id}`} style={{textDecoration:"none",color:"inherit",display:"block"}} aria-label={`Open Room ${roomNumber(room.id)} ${room.name}`}><div className="rhead"><b>{roomNumber(room.id)}</b><span>{pms?.counts.housekeepingAvailable?(roomBlocked?"BLOCKED":incomplete?"INCOMPLETE":dirty?"DIRTY":occupied?"OCCUPIED":units.some(u=>unconfirmed.has(u.roomID))?"UNCONFIRMED":"READY"):"N/A"}</span></div><div className="rname">{room.name}</div><div className="room-foot"><span>{room.kind}</span><span>{units.length?`${units.length} UNIT${units.length===1?"":"S"}`:"N/A"}</span></div></Link>{room.kind==="DORM"&&<div className="bed-dots" style={{marginTop:8}}>{units.length?units.map((unit,index)=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName),bed=mapping.bedNumber||index+1,unitBlocked=unit.roomBlocked||blocked.has(unit.roomID),occupancy=physicalOccupancyState(unit),unitClass=unitBlocked||occupancy==="INCOMPLETE"?"risk":occupancy==="OCCUPIED"?"stay":unit.roomCondition==="dirty"?"turn":unconfirmed.has(unit.roomID)?"risk":"ready";return <Link key={unit.roomID} className={`bed-dot ${unitClass}`} href={`/operations/rooms/${room.id}?bed=${bed}`} title={`${unit.roomName} · ${physicalUnitAxes(unit,unitBlocked,unconfirmed.has(unit.roomID))}`} style={{textDecoration:"none"}}>{bed}</Link>}):<span className="bed-dot">N/A</span>}</div>}</div>})}</div></section>)}<section className="card"><div className="rule"><strong>PHYSICAL NAVIGATION RULE</strong><br/><br/>Room tiles navigate to the logical room. Bed dots navigate to the exact mapped physical unit. If Cloudbeds does not resolve a bed mapping, House OS leaves it unresolved instead of creating a synthetic bed identity.</div><div className="actions"><Link className="btn" href="/operations/rooms">Living House</Link><Link className="btn" href="/operations/housekeeping">Housekeeping</Link></div></section></div></div>}
+const roomNumber=(id:string)=>id.replace('room-','').padStart(2,'0');
+const unitClass=(status:RoomMapStatus)=>status==='READY'?'ready':status==='OCCUPIED'?'stay':status==='INSPECTION_DUE'?'inspect':['TURNOVER_DUE','CLEANING'].includes(status)?'turn':'risk';
+export default function HouseMapPage(){
+ const {source,rows,units}=useTurnoverRoomMap();
+ const byFloor=[1,2,3].map(floor=>({floor,rooms:apapacho.rooms.filter(room=>room.floor===floor)}));
+ return <div className="page"><PageHeader eyebrow="Operations · Physical House" title="Clickable House Map" right={<>room → bed → exact operating state<br/>Physical occupancy + authorized inspection truth</>}/>
+  {source.state!=='CURRENT'&&<section className="card"><p className="policy">Current readiness is not confirmed. Navigation remains available; unavailable or expired evidence never supplies Ready.</p></section>}
+  <div className="grid">{byFloor.map(group=><section className="card" key={group.floor}><div className="cardhead"><h3>Floor {group.floor}</h3><span>{group.rooms.length} ROOMS</span></div><div className="room-control">{group.rooms.map(room=>{
+   const row=rows.find(value=>value.room.id===room.id),status=row?.status||'UNKNOWN';
+   const beds=units.filter(unit=>unit.roomId===room.id).sort((a,b)=>(a.bedNumber||999)-(b.bedNumber||999));
+   return <div className={'room-unit '+status.toLowerCase().replaceAll('_','-')} key={room.id}>
+    <Link href={'/operations/rooms/'+room.id} style={{textDecoration:'none',color:'inherit',display:'block'}} aria-label={'Open Room '+roomNumber(room.id)+' '+room.name}>
+     <div className="rhead"><b>{roomNumber(room.id)}</b><span>{status.replaceAll('_',' ')}</span></div><div className="rname">{room.name}</div>
+     <p className="room-readiness-label">{row?.readinessLabel||'Readiness unavailable'}</p><div className="room-foot"><span>{room.kind}</span><span>{beds.length?beds.length+' UNITS':'N/A'}</span></div>
+    </Link>
+    {room.kind==='DORM'&&<div className="bed-dots" style={{marginTop:8}}>{beds.length?beds.map(unit=>unit.bedNumber?<Link key={unit.unitId} className={'bed-dot '+unitClass(unit.status)} href={'/operations/rooms/'+room.id+'?bed='+unit.bedNumber} title={'Bed '+unit.bedNumber+' · '+unit.label} aria-label={'Bed '+unit.bedNumber+' · '+unit.label}>{unit.bedNumber}</Link>:<span key={unit.unitId} className="bed-dot risk" title="Exact bed mapping unavailable">?</span>):<span className="bed-dot">N/A</span>}</div>}
+   </div>;
+  })}</div></section>)}
+  <section className="card"><div className="rule"><strong>PHYSICAL NAVIGATION RULE</strong><p>Room tiles navigate to the logical room. Bed dots navigate to the exact mapped physical unit. Occupancy and holds take precedence. Blue indicates Awaiting inspection; only a real authorized inspection can make a turnover Ready.</p></div><div className="actions"><Link className="btn" href="/operations/rooms">Living House</Link><Link className="btn" href="/operations/housekeeping">Housekeeping</Link></div></section></div>
+ </div>;
+}
