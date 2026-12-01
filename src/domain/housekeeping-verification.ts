@@ -1,5 +1,7 @@
 import type {CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {createTurnoverAcceptanceRecord,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
+import {trainingInspectionAllowed, type TurnoverTrainingContext} from './turnover-training';
+import type {CloudbedsWorkItem} from './cloudbeds-work';
 
 export type TurnoverVerificationAction="VERIFY"|"REJECT";
 
@@ -18,11 +20,13 @@ export function applyTurnoverVerification(
  reason?:string,
  at=new Date().toISOString(),
  acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],
+ training?:{item:CloudbedsWorkItem;context:TurnoverTrainingContext},
 ):CloudbedsWorkState{
- if(current.status!=="SUBMITTED")throw new Error(`Turnover cannot be ${action==="VERIFY"?"verified":"rejected"} from ${current.status.replaceAll("_"," ")}. It must be SUBMITTED by Cleaning first.`);
+ const trainingInspection=Boolean(training&&trainingInspectionAllowed(training.item,current,training.context,new Date(at)));
+ if(current.status!=="SUBMITTED"&&!trainingInspection)throw new Error(`Turnover cannot be ${action==="VERIFY"?"verified":"rejected"} from ${current.status.replaceAll("_"," ")}. It must be SUBMITTED by Cleaning first, or eligible for the scheduled training inspection.`);
  const verifier=actorName.trim();if(!verifier)throw new Error("Verifier identity is required.");
  if(action==="VERIFY"){
-  if(sameActor(current.updatedBy,verifier))throw new Error("Independent verification required. The person who submitted this turnover cannot release it VERIFIED READY.");
+  if((current.status==='SUBMITTED'||current.status==='IN_PROGRESS')&&sameActor(current.updatedBy,verifier))throw new Error("Independent verification required. The person who submitted or started this turnover cannot release it VERIFIED READY.");
   const acceptance=createTurnoverAcceptanceRecord(acceptanceCriteria,verifier,at);
   return{...current,status:"VERIFIED",verifier,acceptance,rejectionReason:undefined,updatedAt:at,updatedBy:verifier};
  }

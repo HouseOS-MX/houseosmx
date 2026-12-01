@@ -1,9 +1,12 @@
+import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import {workAfterCleaningClearance,cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import type {AccessProfile} from '@/config/access/permissions';
 import {getSharedDocument,type StoredUser} from './house-store';
 import {LIVE_REFRESH_MS} from './live-source-policy';
 import {readCanonicalDataMany,type CanonicalResult} from './canonical-data';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
+import {readTurnoverTrainingPolicy} from './turnover-training';
+import {TURNOVER_TRAINING_START_DATE,trainingContextForQueue,trainingTurnoverLabel} from '@/domain/turnover-training';
 import {buildCloudbedsOperationsQueue} from './cloudbeds-operations';
 import {getCloudbedsRoomMoveLedger} from './room-move-store';
 import {roomMovesForOperatingDate} from '@/domain/room-move';
@@ -175,9 +178,11 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const [[workRead,lateCheckout,ledger],toolsDocument]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead]));
  const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate,birthdayDate);
  const workDocument=workRead?.document??null;
- const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
+ const trainingPolicy=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?await readTurnoverTrainingPolicy():undefined;
+ const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{trainingPolicy,lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined);
+ if(trainingPolicy?.enabled&&trainingPolicy.available)for(const item of queue?.turnover||[])if(item.roomID&&(activeBlockingTurnoverDefects(tools?.maintenanceTickets||[],item.id).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house?.rooms?.[item.houseRoomId!]===hold||house?.roomControls?.[item.houseRoomId!]?.status===hold)))blocked.add(item.roomID);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
   return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
@@ -199,12 +204,12 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
  const unconfirmed=commissioningUnconfirmedUnitIds(house?.guestCases||[],queue?.turnover||[],trustedWork,operatingDate);
  const commissioningHistoryBeds=[...unconfirmed].filter(id=>!blocked.has(id)).length;
- const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(today&&queue&&workRead&&house),verifiedOnly:true,unconfirmedUnitIds:unconfirmed}):null;
+ const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:new Set(queue?.turnoverGovernance?.issues.map(issue=>issue.workId)||[])}):null;
  const activeExceptions=(house?.exceptions||[]).filter(i=>exceptionAffectsHouseState(i,operatingDate)&&['HIGH','CRITICAL'].includes(i.severity));
  const maintenance=(tools?.maintenanceTickets||[]).filter(i=>!['VERIFIED','CLOSED'].includes(i.status)&&['CRITICAL','URGENT'].includes(i.severity));
  const preflight=Object.values(house?.eventPreflight||{}),turnovers=(queue?.turnover||[]).filter(i=>i.kind==='TURNOVER');
  const atRiskTurnovers=turnovers.filter(i=>Boolean(i.roomID&&blocked.has(i.roomID))||trustedWork[i.id]?.status!=='VERIFIED'&&['OVERDUE','CRITICAL','AT_RISK'].includes(workRisk(i,trustedWork[i.id]?.status||'OPEN'))).length;
- const inspectionDue=turnovers.filter(i=>trustedWork[i.id]?.status==='SUBMITTED').length;
+ const inspectionDue=turnovers.filter(i=>trustedWork[i.id]?.status==='SUBMITTED'&&trainingTurnoverLabel(i,trustedWork[i.id],trainingContextForQueue(queue),new Date(),Boolean(i.roomID&&blocked.has(i.roomID)))!=='TURNOVER'||trainingTurnoverLabel(i,trustedWork[i.id]||{status:'OPEN',evidence:[]},trainingContextForQueue(queue),new Date(),Boolean(i.roomID&&blocked.has(i.roomID)))==='AWAITING_INSPECTION').length;
  const controls={pmsStatus:availablePms?'LIVE' as const:'FAILED' as const,exceptions:{active:activeExceptions.length,critical:activeExceptions.filter(i=>i.severity==='CRITICAL').length},maintenance:{active:maintenance.length,critical:maintenance.filter(i=>i.severity==='CRITICAL').length},event:{recorded:preflight.length,required:15,atRisk:preflight.filter(s=>s==='AT_RISK').length,blockers:preflight.filter(s=>s==='BLOCKER').length},turnover:{total:turnovers.length,atRisk:atRiskTurnovers,inspectionDue},blockedBeds:blocked.size,...(commissioningHistoryBeds?{commissioningHistoryBeds}:{})};
  const measurement=measureHouseControl(controls),failed=measurement.checks.filter(c=>c.level==='FAILED').length,watch=measurement.checks.filter(c=>c.level==='WATCH').length;
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
