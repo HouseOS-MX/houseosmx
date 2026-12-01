@@ -296,7 +296,8 @@
       "fix/a-staff-dob-cake-20261128": false,
       "fix/madrilena-bottle-price-20261130": false,
       "feat/a-schedule-open-coverage-20261130": false,
-      "ui/a-house-on-call-indicator-20261130": false
+      "ui/a-house-on-call-indicator-20261130": false,
+      "ui/a-coverage-brief-lead-20261201": false
     }
   },
   "crons": [

@@ -27,7 +27,7 @@ export function staffContextSourceState(states:StaffSourceState[]):StaffSourceSt
  return 'INCOMPLETE';
 }
 export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits:number|null;guests:number|null;arrivals:number|null;departures:number|null;metrics?:OverviewOperatingMetric[]};
-export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string};
+export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string;activityBrief?:{source:'PUBLISHED_DATED_BRIEF';propertyId:string;eventId:string;date:string;status:'PUBLISHED';owner:string;personId?:string}};
 export type CoverageShift={id:string;personId:string|null;person:string;function:string;position:string;date?:string;start:string;end:string;endDate?:string;templateSlotId?:string;support?:boolean;active:boolean};
 export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';scheduleStatus?:string;shifts:CoverageShift[];weekShifts?:CoverageShift[];cleaningPositions?:Array<{id:string;name:string}>};
 export type StaffOverview={

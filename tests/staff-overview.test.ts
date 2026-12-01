@@ -91,6 +91,7 @@ describe('Staff approved anonymous Signal response',()=>{
  it('Staff-only viewer has the same complete operational information as Owner House, with detail actions still governed',async()=>{
   const m=allFourSignalFixture();mocks.model=m;const owner=profileFor('Owner'),viewer={...profileFor('Volunteer'),permissions:['STAFF_OVERVIEW_VIEW'] as AccessProfile['permissions']},house=await loadStaffOverview(owner,userFor('Owner'),{surface:'house'}),staff=await loadStaffOverview(viewer,userFor('Volunteer'));
   for(const key of ['condition','context','programming','tomorrow','coverage','countries','map','rooftop','today','yesterday','turnoverProgress','categoryOccupancy','priorities'] as const)expect(staff[key]).toEqual(house[key]);
+  expect(house.programming.data?.[0].activityBrief).toEqual({source:'PUBLISHED_DATED_BRIEF',propertyId:staffProperty,eventId:'published-activity',date:staffDate,status:'PUBLISHED',owner:'Synthetic Lead'});
   const expected=projectGuestSignals(m,true);expected.items=expected.items?.map(({href,...item})=>item);expect(staff.experience.data?.signals).toEqual(expected);expect(staff.experience.data?.reputation).toEqual(house.experience.data?.reputation);expect(canAccessProductionPath(viewer,'/operations/signals')).toBe(false);expect(canAccessProductionPath(viewer,'/operations/money')).toBe(false);
  });
  it.each(positions)('%s sees every operational card and all four concerns without gaining action permissions',async role=>{
@@ -134,6 +135,17 @@ describe('Staff approved anonymous Signal response',()=>{
   expect(body.experience.data.signals).toBeNull();expect(JSON.stringify(body)).not.toContain(SIGNAL_PRIVATE);
  });
  it('Staff admission reads operational Signals without granting management detail access',async()=>{const p={...profileFor('Reception'),permissions:['STAFF_OVERVIEW_VIEW'] as AccessProfile['permissions']};const v=await loadStaffOverview(p,userFor('Reception'));expect(readStaffGuestSignals).toHaveBeenCalledWith(false);expect(getThreeSOverview).not.toHaveBeenCalled();expect(v.experience.data?.signals?.items?.every(s=>!s.href)).toBe(true)});
+});
+describe('canonical brief owner in the existing Overview projection',()=>{
+ it('reuses one existing Tools field read, retaining original clock and all Calendar values without loading plans/results',async()=>{
+  const value=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'}),activity=value.programming.data?.find(row=>row.id==='published-activity');
+  expect(activity).toMatchObject({title:'Synthetic Karaoke',start:'20:00',end:'23:00',owner:'Synthetic Lead',activityBrief:{source:'PUBLISHED_DATED_BRIEF',propertyId:staffProperty,eventId:'published-activity',date:staffDate,status:'PUBLISHED',owner:'Synthetic Lead'}});expect(value.programming.asOf).toBe(staffInstant);
+  const reads=mocks.fieldReads.filter(row=>row.scope==='tools');expect(reads).toHaveLength(1);expect(reads[0].fields).not.toContain('eventPlans');expect(reads[0].fields).not.toContain('eventResults');expect(fetch).not.toHaveBeenCalled();
+ });
+ it('uses the existing explicit assigned-lead access without granting any permissions or changing owner text',async()=>{
+  const tools=structuredClone(mocks.docs.get('tools')) as import('@/domain/tools').ToolsState;tools.calendarEvents[0].eventLeadPersonId='PERSON-synthetic';mocks.docs.set('tools',tools);const viewer={...profileFor('Volunteer'),permissions:['STAFF_OVERVIEW_VIEW'] as AccessProfile['permissions']},before=structuredClone(viewer),value=await loadStaffOverview(viewer,userFor('Volunteer'));
+  expect(value.programming.data?.[0].activityBrief?.owner).toBe('Synthetic Lead');expect(viewer).toEqual(before);expect(tools.calendarEvents[0].owner).toBe('Synthetic Lead');
+ });
 });
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals()});
 describe('Staff Overview authority and source projection',()=>{
