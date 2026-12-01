@@ -18,7 +18,7 @@ export type TurnoverTrainingContext = TurnoverTrainingPolicy & {
     housekeepingAvailable?: boolean;
 };
 export function trainingContextForQueue(queue: CloudbedsWorkQueue | null | undefined): TurnoverTrainingContext | null {
-    return queue?.turnoverTraining ? { ...queue.turnoverTraining, date: queue.date, asOf: queue.asOf,
+    return queue?.turnoverTraining && queue.property?.id === queue.turnoverTraining.propertyId ? { ...queue.turnoverTraining, date: queue.date, asOf: queue.asOf,
         sourceFreshness: queue.sourceFreshness, housekeepingAvailable: queue.housekeepingAvailable } : null;
 }
 export function turnoverTrainingClock(at: Date) {

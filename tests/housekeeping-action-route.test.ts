@@ -188,7 +188,7 @@ describe('training actual authorized action route',()=>{
  function training(clock='13:30'){
   vi.setSystemTime(new Date('2026-12-01T'+clock+':00-06:00'));
   const target:CloudbedsWorkItem={...item('training'),houseRoomId:'room-2',mappingConfidence:'EXACT_LABEL' as const,roomOccupied:false,roomBlocked:false,readinessReason:'DEPARTURE' as const,releaseState:'RELEASED' as const};
-  mock.queue={...mock.queue,date:'2026-12-01',asOf:new Date().toISOString(),turnover:[target],turnoverTraining:{propertyId:'8335835769864192',enabled:true,available:true,revision:0}};
+  mock.queue={...mock.queue,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-12-01',asOf:new Date().toISOString(),turnover:[target],turnoverTraining:{propertyId:'8335835769864192',enabled:true,available:true,revision:0}};
   mock.rows=[requirement(target)];mock.house.operatingDate='2026-12-01';mock.today={sync:{scope:'canonical:8335835769864192:pms-today',revision:20}};
   return target;
  }
@@ -201,11 +201,11 @@ describe('training actual authorized action route',()=>{
   expect(mock.save).not.toHaveBeenCalled();expect(mock.lifecycle).not.toHaveBeenCalled();expect(mock.events).toHaveBeenCalledTimes(1);expect(body.workState.evidence).toEqual([]);
  });
  it.each(['13:29','10:59'])('denies premature direct inspection at%s',async clock=>{const target=training(clock);expect((await act(target)).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled()});
- it.each(['occupied','late','hold','maintenance','permission','property','source','disabled','missing-criteria'] as const)('preserves %s guard',async kind=>{
+ it.each(['occupied','late','hold','maintenance','permission','property','source','source-property','missing-property','disabled','missing-criteria'] as const)('preserves %s guard',async kind=>{
   const target=training();if(kind==='occupied')target.roomOccupied=true;if(kind==='late'){target.workReleased=false;target.releaseState='LATE_CHECKOUT_HOLD'}
   if(kind==='hold')mock.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};
   if(kind==='maintenance')mock.tools.maintenanceTickets=[{sourceWorkId:target.id,defectImpact:'BLOCKING',status:'OPEN'}];
-  if(kind==='permission')mock.profile!.permissions=['FRONT_DESK_VIEW'];if(kind==='property')mock.profile!.properties=['another'];if(kind==='source')mock.today=null;if(kind==='disabled')mock.queue.turnoverTraining!.enabled=false;
+  if(kind==='permission')mock.profile!.permissions=['FRONT_DESK_VIEW'];if(kind==='property')mock.profile!.properties=['another'];if(kind==='source')mock.today=null;if(kind==='source-property')mock.queue.property={id:'wrong-property',name:'Wrong source'};if(kind==='missing-property')delete mock.queue.property;if(kind==='disabled')mock.queue.turnoverTraining!.enabled=false;
   const response=await act(target,'VERIFY',kind==='missing-criteria'?{acceptanceCriteria:acceptanceCriteria.slice(1)}:{});expect(response.status).toBe(kind==='permission'||kind==='property'?403:kind==='missing-criteria'?400:409);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).not.toHaveBeenCalled();
  });
  it('records failed inspection and does not auto-verify or submit on the next clock',async()=>{const target=training();expect((await act(target,'REJECT',{reason:'Surface still dirty'})).status).toBe(200);expect(mock.work[target.id]).toMatchObject({status:'REJECTED',rejectionReason:'Surface still dirty',verifier:mock.user!.displayName});expect(mock.work[target.id].acceptance).toBeUndefined();expect(mock.physicalCommit).toHaveBeenCalledTimes(1)});
