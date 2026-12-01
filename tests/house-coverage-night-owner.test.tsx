@@ -34,7 +34,7 @@ describe('canonical Night identity and independent Activity ownership',()=>{
   expect(nightHtml.match(/surface=COVERAGE/g)).toHaveLength(1);
   expect(nightHtml.match(/data-coverage-shift=/g)).toHaveLength(2);
   expect(nightHtml).toContain('Nov 30–Dec 1 · 20:00–05:00');expect(nightHtml).toContain('Dec 1–2 · 20:00–05:00');
-  expect(nightHtml).toContain('Ended');expect(nightHtml).toContain('Next scheduled');
+  expect(nightHtml).toContain('Ended today');expect(nightHtml).toContain('Starts tonight');
   expect(nightHtml.indexOf('data-coverage-shift="ended"')).toBeLessThan(nightHtml.indexOf('data-coverage-shift="next"'));
   expect(nightHtml).not.toContain('On call 24/7');expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
  });
