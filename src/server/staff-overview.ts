@@ -64,7 +64,7 @@ function picture(today:CloudbedsTodaySnapshot,current=false,period:'TODAY'|'YEST
 
 function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,tools:Partial<ToolsState>|undefined,house:Partial<RuntimeState>|undefined,profile:AccessProfile,user:StoredUser,houseSurface:boolean,operatingDate:string,calendarDate:string){
  const programming=access.programming&&tools?tools.calendarEvents?.filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===operatingDate).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>{
-  const activityBrief=publishedActivityBriefOwner(e,profile,user,tools.people===undefined?[]:tools.people);
+  const activityBrief=publishedActivityBriefOwner(e,profile,user,tools.people===undefined?[]:tools.people,houseSurface?'house':'staff');
   return{id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN',...activityBrief?{activityBrief}:{}};
  })||[]:null;
  const scopedTools=tools?(houseSurface?projectToolsState(tools,profile,user):tools) as Partial<ToolsState>:undefined;

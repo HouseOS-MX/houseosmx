@@ -90,11 +90,7 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mock
 describe('Staff approved anonymous Signal response',()=>{
  it('Staff-only viewer has the same complete operational information as Owner House, with detail actions still governed',async()=>{
   const m=allFourSignalFixture();mocks.model=m;const owner=profileFor('Owner'),viewer={...profileFor('Volunteer'),permissions:['STAFF_OVERVIEW_VIEW'] as AccessProfile['permissions']},house=await loadStaffOverview(owner,userFor('Owner'),{surface:'house'}),staff=await loadStaffOverview(viewer,userFor('Volunteer'));
-  for(const key of ['condition','context','tomorrow','coverage','countries','map','rooftop','today','yesterday','turnoverProgress','categoryOccupancy','priorities'] as const)expect(staff[key]).toEqual(house[key]);
-  // The operational Calendar values remain identical. Only a reader who can
-  // actually open the dated brief receives its new authority annotation.
-  expect(staff.programming).toEqual({...house.programming,data:house.programming.data?.map(({activityBrief,...row})=>row)??null});
-  expect(staff.programming.data?.every(row=>row.activityBrief===undefined)).toBe(true);
+  for(const key of ['condition','context','programming','tomorrow','coverage','countries','map','rooftop','today','yesterday','turnoverProgress','categoryOccupancy','priorities'] as const)expect(staff[key]).toEqual(house[key]);
   expect(house.programming.data?.[0].activityBrief).toEqual({source:'PUBLISHED_DATED_BRIEF',propertyId:staffProperty,eventId:'published-activity',date:staffDate,status:'PUBLISHED',owner:'Synthetic Lead'});
   const expected=projectGuestSignals(m,true);expected.items=expected.items?.map(({href,...item})=>item);expect(staff.experience.data?.signals).toEqual(expected);expect(staff.experience.data?.reputation).toEqual(house.experience.data?.reputation);expect(canAccessProductionPath(viewer,'/operations/signals')).toBe(false);expect(canAccessProductionPath(viewer,'/operations/money')).toBe(false);
  });
