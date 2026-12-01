@@ -11,7 +11,10 @@ type Snapshot = {scope: string; queue: CloudbedsWorkQueue | null; error: string;
 
 export function currentInspectionQueue(queue: CloudbedsWorkQueue | null, date: string, now: number) {
   const age = now - Date.parse(queue?.asOf || '');
+  const physical=queue?.physicalBlocks;
+  const physicalKnown=!physical || physical.status==='CURRENT'&&Array.isArray(physical.unitIds)&&physical.unitIds.every(id=>typeof id==='string'&&Boolean(id));
   return Boolean(queue && queue.property?.id === '8335835769864192' && date === operatingDateFor(new Date(now)) &&
+    physicalKnown &&
     canonicalHousekeepingActionDateAllowed(queue.date,new Date(now)) &&
     (!queue.turnoverTraining || queue.turnoverTraining.available === true &&
       typeof queue.turnoverTraining.enabled === 'boolean' && Number.isSafeInteger(queue.turnoverTraining.revision) &&
@@ -68,6 +71,9 @@ export function useFrontDeskInspectionSource(date: string, authorityScope: strin
         if (previous?.turnoverTraining && (!body.turnoverTraining ||
           !Number.isSafeInteger(body.turnoverTraining.revision) || body.turnoverTraining.revision < previous.turnoverTraining.revision)) {
           throw new Error('The saved training control could not be reconfirmed. Inspection actions are paused.');
+        }
+        if(previous?.physicalBlocks&&!body.physicalBlocks){
+          throw new Error('Current physical hold controls are unavailable. Inspection actions are paused.');
         }
         apply({scope, queue: body, error: '', restricted: false});
       } catch (error) {

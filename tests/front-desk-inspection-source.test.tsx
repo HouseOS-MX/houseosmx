@@ -35,6 +35,15 @@ it('cannot lose or downgrade a previously confirmed control revision',async()=>{
  vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue({turnoverTraining:{...policy,enabled:true,revision:1}})));await act(async()=>{await result.refresh();});expect(result.error).toContain('control');expect(result.queue?.turnoverTraining?.revision).toBe(2);
  vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue()));await act(async()=>{await result.refresh();});expect(result.error).toContain('control');expect(result.queue?.turnoverTraining?.revision).toBe(2);
 });
+it('retains the last safe layout without current authority when physical hold controls become unavailable',async()=>{
+ expect(currentInspectionQueue(queue({physicalBlocks:{status:'UNAVAILABLE',unitIds:null}}),date,now)).toBe(false);
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue({physicalBlocks:{status:'CURRENT',unitIds:[]}})));await act(async()=>{await result.refresh();});const original=result.queue;
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue({physicalBlocks:{status:'UNAVAILABLE',unitIds:null}})));await act(async()=>{await result.refresh();});expect(result.queue).toBe(original);expect(result.error).not.toBe('');
+});
+it('cannot lose established physical-control coverage while presenting a successful current queue',async()=>{
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue({physicalBlocks:{status:'CURRENT',unitIds:[]}})));await act(async()=>{await result.refresh();});const original=result.queue;
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue()));await act(async()=>{await result.refresh();});expect(result.queue).toBe(original);expect(result.error).not.toBe('');
+});
 it('retains an older successful snapshot as unconfirmed rather than accepting a source downgrade',async()=>{
  await act(async()=>{await result.refresh();});vi.mocked(fetch).mockResolvedValueOnce(Response.json(queue({asOf:new Date(now-60000).toISOString()})));
  await act(async()=>{await result.refresh();});expect(result.queue?.asOf).toBe(new Date(now).toISOString());expect(result.error).toContain('older');
