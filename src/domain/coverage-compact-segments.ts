@@ -17,6 +17,9 @@ function role(row:CoverageShift){
  if(date){for(const suffix of [date,monthDay(date),monthDay(date,true)]){if(value.toLowerCase().endsWith(' · '+suffix.toLowerCase())){value=value.slice(0,-suffix.length-3).trim();break;}}}
  const escaped=row.function.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
  value=value.replace(new RegExp('^'+escaped+'\\b[\\s·:–-]*','i'),'').replace(/\b(?:coverage|shift)\b/gi,'').replace(/\s+/g,' ').replace(/^[\s·:–-]+|[\s·:–-]+$/g,'');
+ // The split Bar summary already identifies the department/person. These
+ // volunteer captions are not additional responsibilities; source detail stays.
+ if(row.function==='Bar'&&/^volunteer(?: late)?$/i.test(value))return '';
  return value?value[0].toUpperCase()+value.slice(1):'';
 }
 /** Display-only compaction of an already authorized, identity-bound group. */
@@ -25,8 +28,18 @@ export function compactCoverageSegments(rows:readonly CoverageShift[],date:strin
   const range=row.date?scheduleInterval({...row,date:row.date}):null;
   if(!range)return{row,role:row.position,label:row.start&&row.end?`${row.start}–${row.end}`:'Hours not set',status:showStatus?coverageShiftStatus(row,date,now):null};
   const endDate=new Date(Math.floor(range.end/1440)*86400000).toISOString().slice(0,10),days=day(endDate)-day(row.date!);
-  const dated=row.function==='Night'||row.date!==date;
-  return{row,role:role(row),label:`${dated?dates(row.date!,endDate,date)+' · ':''}${row.start}–${row.end}${!dated&&days>0?` (+${days}d)`:''}`,status:showStatus?coverageShiftStatus(row,date,now):null};
+  let status:string|null=showStatus?coverageShiftStatus(row,date,now):null;
+  let dated=row.function==='Night'||row.date!==date;
+  // Only a current, confirmed overnight interval can use relative wording.
+  // Retained/other-day coverage keeps explicit dates instead of implying now.
+  if(row.function==='Night'&&days===1&&status){
+   if(endDate===date&&status==='Ended'){dated=false;status='Ended today';}
+   else if(endDate===date&&status==='Scheduled now'){dated=false;status='Scheduled now · from yesterday';}
+   else if(row.date===date&&status==='Next scheduled'){dated=false;status=Number(row.start.slice(0,2))>=18?'Starts tonight':'Starts today';}
+   else if(row.date===date&&status==='Scheduled now'){dated=false;status='Scheduled now · overnight';}
+  }
+  const detailLabel=`${dates(row.date!,endDate,date)} · ${row.start}–${row.end}`;
+  return{row,role:role(row),label:`${dated?dates(row.date!,endDate,date)+' · ':''}${row.start}–${row.end}${!dated&&days>1?' · until '+monthDay(endDate,true):''}`,detailLabel,status};
  });
  const sameDate=rows.every(row=>row.date===rows[0]?.date),sharedStatus=sameDate&&segments[0]?.status&&segments.every(s=>s.status===segments[0].status)?segments[0].status:null;
  const sharedRole=segments[0]?.role&&segments.every(s=>s.role===segments[0].role)?segments[0].role:null;
