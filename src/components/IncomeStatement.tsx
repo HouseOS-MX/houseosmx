@@ -42,6 +42,9 @@ export function IncomeStatement({source,business,actorId}:{source:IncomeStatemen
   {key:'',label:'Consolidated',model},
  ];
  type Model=typeof model;
+ // Only expose the existing known-input result for missing dated income.
+ // Other recorded-result restrictions still block the main result row.
+ const mainPartial=(scope:Model)=>scope.recordedResult===null&&scope.partialRecorded.missingDates.length>0&&scope.partialRecorded.blocked===null&&scope.partialRecorded.unclassified.count===0&&scope.partialRecorded.amount!==null?scope.partialRecorded:null;
  const summaryCells=(value:(scope:Model)=>number|null,expense=false,observed=false)=>columns.map(column=>{
   const amount=value(column.model);
   return <td key={column.key}>{format(amount,expense)}{!business&&column.key===''&&<small>{pct(amount)}</small>}{observed&&column.model.revenue===null&&amount!==null&&<small>Observed subtotal</small>}</td>;
@@ -79,7 +82,10 @@ export function IncomeStatement({source,business,actorId}:{source:IncomeStatemen
    </tbody></table></div>
    <h3 className={styles.sectionTitle}>Recorded result</h3>
    <div className={`${summaryClass} ${styles.resultTable}`} role="region" aria-label="Recorded result table · scroll to compare businesses" tabIndex={0}><table aria-label="Recorded result">{summaryHead()}<tbody>
-    {summaryRow('summary-result',model.accountingClosed?'Recorded result · Accounting closed':'Recorded result · provisional',scope=>scope.recordedResult,model.recordedResult===null?model.blocked:'Revenue less recorded P&L costs for the same dates. Unentered costs and Accounting adjustments can change this result; this is not net income.',false,true)}
+    <tr className={styles.total}><th scope="row">{model.accountingClosed?'Recorded result · Accounting closed':'Recorded result · provisional'}<small>{model.recordedResult===null?model.blocked:'Revenue less recorded P&L costs for the same dates. Unentered costs and Accounting adjustments can change this result; this is not net income.'}</small></th>{columns.map(column=>{
+     const partial=mainPartial(column.model);
+     return <td key={column.key}>{format(column.model.recordedResult??partial?.amount??null)}{partial&&<><small className={styles.partialWarning}><strong>Partial</strong> · Income missing: {partial.missingDates.join(', ')}.</small><small className={styles.resultBasis}>Includes all recorded P&amp;L costs for {column.model.dates[0]} → {column.model.dates.at(-1)}. Not net income.</small></>}{!business&&column.key===''&&<small>{pct(column.model.recordedResult)}</small>}</td>;
+    })}{business&&<td>{pct(model.recordedResult)}</td>}</tr>
    </tbody></table></div>
    <h3 className={styles.sectionTitle}>Partial recorded result</h3>
    <p className={styles.note}>Known accepted income less recorded P&amp;L costs for the selected period. Missing income days are excluded, never estimated; all recorded P&amp;L costs in this window remain included. This is not complete profit, net income or an estimate. Unrecorded costs remain unknown.</p>
