@@ -1,0 +1,52 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import type {GuestCase} from '@/domain/types';
+import {routineRoomMoveTurnover,roomMoveDisplayGroups} from '@/domain/room-move-presentation';
+import {GuestCareSummaryRows} from '@/components/GuestCareSummaryRows';
+
+export const move=(reservation='A',unit='100-1',day='2026-12-01',patch:Partial<GuestCase>={}):GuestCase=>({id:`FD-AUTO-MOVE-${reservation}-${unit}-${day}`,reservationID:reservation,category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',guest:'Synthetic guest '+reservation,time:day+'T15:00:00Z',severity:'medium',detail:'Cloudbeds assignment moved from Room 02 Bed 1 to Room 04 Bed 2. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.',guestOwner:'Reception',opsOwner:'Cleaning',status:'OPEN',roomId:'room-2',location:'Room 02 · Bed 1',blockedUnitIds:[unit],followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN',...patch});
+const text=(n:any):string=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
+let view:ReactTestRenderer|undefined;
+beforeEach(()=>vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true));
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();});
+
+it('counts cases rather than beds and leaves every original row reachable without changing records',async()=>{
+ const rows=[move(),move('B'),move('C','100-2','2026-11-25',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
+ expect(view!.root.findAllByType('details')).toHaveLength(1);
+ expect(text(view!.root.findByType('summary'))).toContain('3 routine room-move turnover cases');
+ expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(3);
+ expect(text(view!.toJSON())).toContain('not a count of beds awaiting inspection');expect(JSON.stringify(rows)).toBe(before);
+});
+it.each([
+ {category:'Complaint'},{detail:'Guest requests quiet room after the move'},{detail:'Guest was promised a refund'},
+ {status:'RECOVERY_IN_PROGRESS'},{severity:'high'},{containment:true},{guestOutcome:'RECOVERED'},
+ {operationalOutcome:'RESTORED'},{followUpStatus:'DUE'},{followUpNote:'Call guest'},
+ {followUpDue:'2026-12-01'},{lifecycleVersion:1},{lifecycleHistory:[{}]},{followUpHistory:[{}]},
+ {humanAttribution:{createdBy:'human'}},{guestOwner:'Manager'},{opsOwner:'Front Desk'},
+ {roomMovePhysicalReconciliations:[{}]},{roomMoveHoldClearances:[{}]},{commissioningDisposition:{}},
+ {blockedUnitIds:['100-1','100-2']},{reservationID:'OTHER'},{id:'manual-move'},
+ {guestOutcome:undefined},{conductResolution:{}},{operationalOutcomeBy:'human'},{guestOutcomeBy:'human'},
+ ] as Partial<GuestCase>[])('keeps guest-facing, human or uncertain classification individually visible: %j',patch=>{
+ expect(routineRoomMoveTurnover(move('A','100-1','2026-12-01',patch))).toBe(false);
+});
+it('does not hide individually important cases beyond the former seven-row limit',async()=>{
+ const rows=[...Array.from({length:9},(_,i)=>move('C'+i,'100-1','2026-12-01',{detail:'Complaint '+i})),move()];
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
+ const individual=view!.root.findAll(n=>Boolean(n.props['data-guest-case'])&&!n.parent?.props['data-routine-room-moves']);
+ expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(10);
+ expect(text(view!.toJSON())).toContain('Complaint 8');expect(individual.length).toBeGreaterThanOrEqual(9);
+});
+it('groups identical source bed identities across dated moves, preserving order and distinct records',()=>{
+ const rows=[move(),move('B','100-1','2026-11-29',{status:'WAITING_OPS'}),move('C','100-2','2026-12-01',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
+ const groups=roomMoveDisplayGroups(rows);expect(groups).toHaveLength(2);expect(groups[0].exactBed).toBe(true);expect(groups[0].rows.map(r=>r.id)).toEqual(rows.slice(0,2).map(r=>r.id));expect(groups[1].label).toBe('Room 02 · Bed 2');expect(JSON.stringify(rows)).toBe(before);
+});
+it.each([
+ {location:'Room 02 · Bed 2'}, {roomId:'room-3'}, {location:undefined}, {id:'FD-AUTO-MOVE-ambiguous'},
+ ] as Partial<GuestCase>[])('keeps conflicting or missing bed identity separate: %j',patch=>{
+ const groups=roomMoveDisplayGroups([move(),move('B','100-1','2026-12-01',patch)]);expect(groups).toHaveLength(2);expect(groups[1].exactBed).toBe(false);expect(groups[0].key).not.toBe(groups[1].key);
+});
+it('never merges equal bed labels with different source unit identifiers',()=>{
+ const groups=roomMoveDisplayGroups([move(),move('B','200-1')]);expect(groups).toHaveLength(2);expect(groups[0].key).not.toBe(groups[1].key);
+});
