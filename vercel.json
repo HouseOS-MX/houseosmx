@@ -300,7 +300,8 @@
       "ui/a-coverage-brief-lead-20261201": false,
       "ui/a-coverage-shift-summary-20261201": false,
       "feat/c-turnover-training-20261201": false,
-      "ui/a-coverage-row-style-20261201": false
+      "ui/a-coverage-row-style-20261201": false,
+      "fix/c-inspection-readiness-20261201": false
     }
   },
   "crons": [

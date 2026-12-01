@@ -1,0 +1,121 @@
+'use client';
+
+import {useEffect, useRef, useState} from 'react';
+import {normalizeCloudbedsWorkState, type CloudbedsWorkState} from '@/domain/cloudbeds-work';
+import {missingTurnoverAcceptanceCriteria, type TurnoverAcceptanceCriterionId} from '@/domain/turnover-acceptance';
+import {checkCleaningSave, type CleaningSaveReceipt} from './housekeeping-confirmation';
+import {getClientSecuritySnapshot, isClientSecurityCurrent, rejectCurrentAuthorization} from './client-security-context';
+
+type Phase = 'SAVING' | 'CHECKING' | 'CONFIRMED' | 'FAILED' | 'UNCONFIRMED';
+export type InspectionFeedback = {
+  id: string; title: string; phase: Phase; message: string;
+  receipt?: CleaningSaveReceipt; requirementConfirmed?: boolean;
+  intent?: string;
+};
+
+/** Local feedback and exact saved-only recovery. No automatic inspection replay. */
+export function useFrontDeskInspectionAction(date: string, authorityScope: string) {
+  const scope=JSON.stringify([authorityScope,date]);
+  const [feedback, updateFeedback] = useState<InspectionFeedback | null>(null);
+  const [feedbacks, updateFeedbacks] = useState<Record<string, InspectionFeedback>>({});
+  const latest = useRef(feedbacks); latest.current = feedbacks;
+  const setFeedback = (next: InspectionFeedback) => {
+    updateFeedback(next);
+    updateFeedbacks(rows => ({...rows, [next.id]: next}));
+  };
+  const [confirmed, setConfirmed] = useState<Record<string, CloudbedsWorkState>>({});
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const epoch = useRef(0);
+  const activeScope = useRef(scope); activeScope.current = scope;
+  const busy = useRef(false);
+  const unresolved = useRef(new Set<string>());
+  const completed = useRef(new Set<string>());
+  useEffect(() => {
+    updateFeedback(null); updateFeedbacks({}); setConfirmed({}); setRevisions({});
+    busy.current = false; unresolved.current = new Set();
+    completed.current = new Set();
+    return () => { epoch.current++; };
+  }, [scope]);
+
+  const save = async (id: string, title: string, action: 'VERIFY' | 'REJECT', reason?: string,
+    acceptanceCriteria?: readonly TurnoverAcceptanceCriterionId[], baseline?: string) => {
+    const intent=JSON.stringify([id,action,baseline||'initial',reason||'',acceptanceCriteria||[]]);
+    if (busy.current || unresolved.current.has(id) || completed.current.has(intent)) return false;
+    const security = getClientSecuritySnapshot();
+    if (security.phase !== 'VERIFIED') return false;
+    const generation = epoch.current;
+    const current = () => activeScope.current === scope && epoch.current === generation && isClientSecurityCurrent(security);
+    busy.current = true;
+    setFeedback({id, title, intent, phase: 'SAVING', message: 'Saving inspection…'});
+    let receipt: CleaningSaveReceipt | undefined;
+    let requirementConfirmed = false, sent = false, rejected = false;
+    try {
+      sent = true;
+      const response = await fetch('/api/housekeeping/work', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({date, workId: id, action, reason, acceptanceCriteria}),
+        signal: AbortSignal.timeout(25_000),
+      });
+      const body = await response.json().catch(() => null);
+      if (!current()) return false;
+      if (response.status === 401 || response.status === 403) {
+        rejectCurrentAuthorization(security);
+        return false;
+      }
+      const state = normalizeCloudbedsWorkState(body?.workState);
+      const validState = body?.workState && Array.isArray(body.workState.evidence) &&
+        state.status === (action === 'VERIFY' ? 'VERIFIED' : 'REJECTED') &&
+        (action !== 'VERIFY' || Boolean(state.verifier && state.acceptance && !missingTurnoverAcceptanceCriteria(state.acceptance.criteria).length)) &&
+        (action !== 'REJECT' || state.rejectionReason === reason);
+      const committed = validState && (body?.committed === true || response.ok && body?.ok === true);
+      if (committed && Number.isSafeInteger(body.workRevision) && body.workRevision >= 1) {
+        receipt = {revision: body.workRevision, state};
+      }
+      rejected = !response.ok && response.status < 500 && Boolean(body) && !committed && body.committed !== 'UNKNOWN';
+      requirementConfirmed = Boolean(response.ok && body?.ok === true && receipt);
+      if (!receipt) throw new Error(body?.error || 'No save confirmation was received.');
+      setFeedback({id, title, intent, phase: 'CHECKING', message: 'Checking the saved inspection…', receipt, requirementConfirmed});
+      const result = await checkCleaningSave(date, id, receipt);
+      if (!current()) return false;
+      if (!result.receiptMatches || !result.state) throw new Error('The saved record does not match this inspection receipt.');
+      setConfirmed(rows => ({...rows, [id]: result.state!}));
+      setRevisions(rows => ({...rows, [id]: result.revision}));
+      if (!requirementConfirmed) throw new Error('Inspection state was saved; Requirement confirmation remains incomplete.');
+      completed.current.add(intent);
+      setFeedback({id, title, intent, phase: 'CONFIRMED', message: action === 'VERIFY' ? 'Saved and confirmed · Verified ready.' : 'Saved and confirmed · Needs rework.', receipt, requirementConfirmed});
+      return true;
+    } catch (error) {
+      if (!current()) return false;
+      const uncertain = sent && !rejected;
+      if (uncertain) unresolved.current.add(id);
+      setFeedback({id, title, intent, phase: uncertain ? 'UNCONFIRMED' : 'FAILED', receipt, requirementConfirmed,
+        message: uncertain ? `${receipt ? 'Inspection state was saved.' : 'Save outcome unconfirmed.'} Check saved inspection; do not repeat it. ${error instanceof Error ? error.message : ''}` : error instanceof Error ? error.message : 'Inspection was not saved.'});
+      return false;
+    } finally { if (current()) busy.current = false; }
+  };
+
+  const check = async (id?: string) => {
+    const original = latest.current[id || feedback?.id || ''];
+    if (!original || busy.current) return;
+    const security = getClientSecuritySnapshot();
+    if (security.phase !== 'VERIFIED') return;
+    const generation = epoch.current;
+    const current = () => activeScope.current === scope && epoch.current === generation && isClientSecurityCurrent(security);
+    busy.current = true;
+    setFeedback({...original, phase: 'CHECKING', message: 'Checking saved inspection without repeating it…'});
+    try {
+      const result = await checkCleaningSave(date, original.id, original.receipt);
+      if (!current()) return;
+      if (result.state) {
+        setConfirmed(rows => ({...rows, [original.id]: result.state!}));
+        setRevisions(rows => ({...rows, [original.id]: result.revision}));
+      }
+      const proven = result.receiptMatches && original.requirementConfirmed;
+      if (proven) {unresolved.current.delete(original.id);if(original.intent)completed.current.add(original.intent);}
+      setFeedback({...original, phase: proven ? 'CONFIRMED' : 'UNCONFIRMED', message: proven ? 'Saved inspection confirmed from the matching canonical record.' : result.receiptMatches ? 'Saved inspection state confirmed; Requirement confirmation remains incomplete. No inspection was repeated.' : `Current saved state: ${result.state?.status || 'not recorded'}. No receipt proves this original attempt. No inspection was repeated.`});
+    } catch (error) {
+      if (current()) setFeedback({...original, phase: 'UNCONFIRMED', message: error instanceof Error ? error.message : 'Saved inspection is unavailable. No action was repeated.'});
+    } finally { if (current()) busy.current = false; }
+  };
+  return {feedback, feedbacks, confirmed, revisions, save, check, blocked: (id: string) => busy.current || unresolved.current.has(id)};
+}

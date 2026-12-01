@@ -1,11 +1,19 @@
 import {cloudbedsWorkScope,normalizeCloudbedsWorkState,type CloudbedsWorkState} from '@/domain/cloudbeds-work';
+import {ClientSecurityChangedError,getClientSecuritySnapshot,isClientSecurityCurrent,rejectCurrentAuthorization,SourceAuthorizationError} from './client-security-context';
 
 export type CleaningSaveReceipt={revision:number;state:CloudbedsWorkState};
 /** Existing saved-only GETs. This never repeats START/SUBMIT or reconciles work.
  * A newer whole-document revision permits one bounded current-record read. */
 export async function checkCleaningSave(date:string,id:string,receipt?:CleaningSaveReceipt){
  const scope=cloudbedsWorkScope(date),validRevision=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0;
- const read=async(url:string)=>{const response=await fetch(url,{cache:'no-store'}),body=await response.json().catch(()=>null);return {response,body};};
+ const security=getClientSecuritySnapshot();
+ const read=async(url:string)=>{
+  if(!isClientSecurityCurrent(security))throw new ClientSecurityChangedError();
+  const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(25000)}),body=await response.json().catch(()=>null);
+  if(!isClientSecurityCurrent(security))throw new ClientSecurityChangedError();
+  if(response.status===401||response.status===403){rejectCurrentAuthorization(security);throw new SourceAuthorizationError(response.status,'Saved work confirmation unavailable: access is no longer authorized.');}
+  return {response,body};
+ };
  let revision:number=receipt?.revision??-1;
  if(revision<0){
   const {response,body}=await read(`/api/shared/${scope}?metadata=1`);
