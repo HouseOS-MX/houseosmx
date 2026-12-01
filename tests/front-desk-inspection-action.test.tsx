@@ -63,3 +63,10 @@ it('does not discard another unresolved bed when proceeding to the next bed',asy
 it('ignores a late result after account/property change',async()=>{
  let finish!:(r:Response)=>void;vi.mocked(fetch).mockImplementationOnce(()=>new Promise(r=>{finish=r;}));let done!:Promise<boolean>;await act(async()=>{done=result.save('A','Bed A','VERIFY',undefined,criteria);});await act(async()=>root.update(<Probe scope="B"/>));await act(async()=>{finish(Response.json({ok:true,committed:true,workRevision:4,workState:saved}));await done;});expect(result.confirmed).toEqual({});expect(result.feedback).toBeNull();expect(fetch).toHaveBeenCalledTimes(1);
 });
+it('retains uncertainty without a stuck busy lock when same-account verification changes mid-save',async()=>{
+ let finish!:(r:Response)=>void;vi.mocked(fetch).mockImplementationOnce(()=>new Promise(r=>{finish=r;}));let done!:Promise<boolean>;
+ await act(async()=>{done=result.save('A','Bed A','VERIFY',undefined,criteria);});security.generation++;
+ await act(async()=>{finish(Response.json({ok:true,committed:true,workRevision:4,workState:saved}));await done;});
+ expect(result.confirmed).toEqual({});expect(result.feedback?.phase).toBe('UNCONFIRMED');expect(result.blocked('A')).toBe(true);expect(result.blocked('B')).toBe(false);
+ await act(async()=>{await result.save('A','Bed A','VERIFY',undefined,criteria);});expect(fetch).toHaveBeenCalledTimes(1);
+});

@@ -28,6 +28,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
   const epoch = useRef(0);
   const activeScope = useRef(scope); activeScope.current = scope;
   const busy = useRef(false);
+  const operation = useRef(0);
   const unresolved = useRef(new Set<string>());
   const completed = useRef(new Set<string>());
   useEffect(() => {
@@ -45,10 +46,16 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
     if (security.phase !== 'VERIFIED') return false;
     const generation = epoch.current;
     const current = () => activeScope.current === scope && epoch.current === generation && isClientSecurityCurrent(security);
+    const token=++operation.current;
     busy.current = true;
     setFeedback({id, title, intent, phase: 'SAVING', message: 'Saving inspection…'});
     let receipt: CleaningSaveReceipt | undefined;
     let requirementConfirmed = false, sent = false, rejected = false;
+    const retainUncertainty=()=>{
+      if(activeScope.current!==scope||epoch.current!==generation||getClientSecuritySnapshot().identity!==security.identity)return;
+      unresolved.current.add(id);
+      setFeedback({id,title,intent,phase:'UNCONFIRMED',receipt,requirementConfirmed,message:'Access verification changed during this save. Check the saved inspection under your verified access; do not repeat it.'});
+    };
     try {
       sent = true;
       const response = await fetch('/api/housekeeping/work', {
@@ -57,7 +64,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
         signal: AbortSignal.timeout(25_000),
       });
       const body = await response.json().catch(() => null);
-      if (!current()) return false;
+      if (!current()) {retainUncertainty();return false;}
       if (response.status === 401 || response.status === 403) {
         rejectCurrentAuthorization(security);
         return false;
@@ -76,7 +83,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       if (!receipt) throw new Error(body?.error || 'No save confirmation was received.');
       setFeedback({id, title, intent, phase: 'CHECKING', message: 'Checking the saved inspection…', receipt, requirementConfirmed});
       const result = await checkCleaningSave(date, id, receipt);
-      if (!current()) return false;
+      if (!current()) {retainUncertainty();return false;}
       if (!result.receiptMatches || !result.state) throw new Error('The saved record does not match this inspection receipt.');
       setConfirmed(rows => ({...rows, [id]: result.state!}));
       setRevisions(rows => ({...rows, [id]: result.revision}));
@@ -85,13 +92,13 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       setFeedback({id, title, intent, phase: 'CONFIRMED', message: action === 'VERIFY' ? 'Saved and confirmed · Verified ready.' : 'Saved and confirmed · Needs rework.', receipt, requirementConfirmed});
       return true;
     } catch (error) {
-      if (!current()) return false;
+      if (!current()) {retainUncertainty();return false;}
       const uncertain = sent && !rejected;
       if (uncertain) unresolved.current.add(id);
       setFeedback({id, title, intent, phase: uncertain ? 'UNCONFIRMED' : 'FAILED', receipt, requirementConfirmed,
         message: uncertain ? `${receipt ? 'Inspection state was saved.' : 'Save outcome unconfirmed.'} Check saved inspection; do not repeat it. ${error instanceof Error ? error.message : ''}` : error instanceof Error ? error.message : 'Inspection was not saved.'});
       return false;
-    } finally { if (current()) busy.current = false; }
+    } finally { if(operation.current===token&&activeScope.current===scope&&epoch.current===generation)busy.current=false; }
   };
 
   const check = async (id?: string) => {
@@ -101,6 +108,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
     if (security.phase !== 'VERIFIED') return;
     const generation = epoch.current;
     const current = () => activeScope.current === scope && epoch.current === generation && isClientSecurityCurrent(security);
+    const token=++operation.current;
     busy.current = true;
     setFeedback({...original, phase: 'CHECKING', message: 'Checking saved inspection without repeating it…'});
     try {
@@ -115,7 +123,12 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       setFeedback({...original, phase: proven ? 'CONFIRMED' : 'UNCONFIRMED', message: proven ? 'Saved inspection confirmed from the matching canonical record.' : result.receiptMatches ? 'Saved inspection state confirmed; Requirement confirmation remains incomplete. No inspection was repeated.' : `Current saved state: ${result.state?.status || 'not recorded'}. No receipt proves this original attempt. No inspection was repeated.`});
     } catch (error) {
       if (current()) setFeedback({...original, phase: 'UNCONFIRMED', message: error instanceof Error ? error.message : 'Saved inspection is unavailable. No action was repeated.'});
-    } finally { if (current()) busy.current = false; }
+    } finally {
+      if(operation.current===token&&activeScope.current===scope&&epoch.current===generation){
+        busy.current=false;
+        if(!isClientSecurityCurrent(security)&&getClientSecuritySnapshot().identity===security.identity)setFeedback({...original,phase:'UNCONFIRMED',message:'Access verification changed while checking. The saved inspection remains unconfirmed; no action was repeated.'});
+      }
+    }
   };
   return {feedback, feedbacks, confirmed, revisions, save, check, blocked: (id: string) => busy.current || unresolved.current.has(id)};
 }

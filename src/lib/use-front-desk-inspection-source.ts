@@ -13,7 +13,9 @@ export function currentInspectionQueue(queue: CloudbedsWorkQueue | null, date: s
   const age = now - Date.parse(queue?.asOf || '');
   return Boolean(queue && queue.property?.id === '8335835769864192' && date === operatingDateFor(new Date(now)) &&
     canonicalHousekeepingActionDateAllowed(queue.date,new Date(now)) &&
-    (!queue.turnoverTraining || queue.turnoverTraining.available && queue.turnoverTraining.propertyId === queue.property.id) &&
+    (!queue.turnoverTraining || queue.turnoverTraining.available === true &&
+      typeof queue.turnoverTraining.enabled === 'boolean' && Number.isSafeInteger(queue.turnoverTraining.revision) &&
+      queue.turnoverTraining.revision >= 0 && queue.turnoverTraining.propertyId === queue.property.id) &&
     queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true &&
     Number.isFinite(age) && age >= 0 && age <= MAX_SOURCE_AGE);
 }
