@@ -19,4 +19,4 @@
 .photoDialog:not([open]){display:none}
 @media(max-width:600px){.avatar,.avatar img{width:32px;height:32px}.avatar{flex-basis:32px}.editor{gap:10px}}
 
-.identity .standingActive[role="img"][aria-label]{display:inline-block;width:6px;min-width:6px;max-width:6px;height:6px;min-height:6px;max-height:6px;flex:0 0 6px;margin-left:6px;border-radius:50%;background:var(--green);vertical-align:middle}
+.identity .name .onCallDot[role="img"][aria-label]{display:inline-block;width:6px;min-width:6px;max-width:6px;height:6px;min-height:6px;max-height:6px;flex:0 0 6px;margin-left:6px;border-radius:50%;background:var(--green);vertical-align:middle}
