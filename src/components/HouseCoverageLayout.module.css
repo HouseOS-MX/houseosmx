@@ -32,6 +32,7 @@
 .shiftGroup>span>span:not([role="img"]){grid-column:2;grid-row:1;min-width:0}
 .shiftGroup>span>button,.shiftGroup>span>:global([role="img"]){grid-column:1;grid-row:1/4;align-self:start}
 .shiftSegments{grid-column:2;display:grid;gap:5px;min-width:0}
+.compactGroup .shiftSegments{gap:4px}.compactGroup .shiftSegments>small{font:8px/1.5 var(--mono);color:var(--muted)}
 .sections .shiftSegments .shift{display:block;margin:0;padding:0}
 .sections .shiftSegments .shift small{max-width:none;text-align:left}
 .sections .shiftSegments .shiftPosition{display:block;font:8px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}

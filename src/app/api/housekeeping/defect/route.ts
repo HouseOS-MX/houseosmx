@@ -1,7 +1,9 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
-import {hasPermission} from "@/config/access/permissions";
+import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
+import {trainingContextForQueue,trainingInspectionAllowed} from '@/domain/turnover-training';
+import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {normalizeCloudbedsWorkRecord,cloudbedsWorkScope,workLocation,workTitle} from "@/domain/cloudbeds-work";
 import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
@@ -33,7 +35,7 @@ async function saveTicket(ticket:MaintenanceTicket){
 async function postHandler(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Authentication required."},{status:401});
  const profile=await resolvedAccessProfileForUser(user);
- if(!profile||(!hasPermission(profile,"BED_READY_REJECT")&&!hasPermission(profile,"MAINTENANCE_CREATE")))return Response.json({error:"Turnover defect reporting requires Front Desk verification or Maintenance creation authority."},{status:403});
+ if(!profile||!hasPropertyAccess(profile,process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192")||(!hasPermission(profile,"BED_READY_REJECT")&&!hasPermission(profile,"MAINTENANCE_CREATE")))return Response.json({error:"Turnover defect reporting requires Front Desk verification or Maintenance creation authority."},{status:403});
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Defect body is required."},{status:400});
  const row=body as Record<string,unknown>;
  const date=typeof row.date==="string"?row.date.trim():"";
@@ -46,7 +48,7 @@ async function postHandler(request:Request){
  const [queue,requirements,workDoc]=await Promise.all([getCloudbedsOperationsQueue(),getRequirementQueue(),getSharedDocument(cloudbedsWorkScope(date))]);
  if(queue.date!==date)return Response.json({error:`Defect is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  const item=queue.turnover.find(candidate=>candidate.id===workId&&candidate.kind==="TURNOVER");if(!item)return Response.json({error:"Active turnover not found."},{status:404});
- const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId];if(!work||work.status!=="SUBMITTED")return Response.json({error:"A turnover defect may be recorded at the Front Desk verification gate only while the bed is SUBMITTED."},{status:409});
+ const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId]??{status:'OPEN' as const,evidence:[]};if(work.status!=="SUBMITTED"&&!trainingInspectionAllowed(item,effectiveCloudbedsWorkState(item,work),trainingContextForQueue(queue)))return Response.json({error:"A turnover defect may be recorded at the Front Desk verification gate only while the bed is SUBMITTED."},{status:409});
  const turnoverRequirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId);if(!turnoverRequirement)return Response.json({error:"Canonical turnover Requirement is unavailable."},{status:409});
  const now=new Date().toISOString();
  const ticket:MaintenanceTicket={

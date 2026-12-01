@@ -33,7 +33,9 @@ const mexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"A
 
 type ArrivalUnit={stay:CloudbedsStay;unit:CloudbedsAssignedUnit;arrivalTime:string|null;deadline:string;etaKnown:boolean};
 type TurnoverRelease={released:boolean;state:TurnoverReleaseState;lateCheckout?:LateCheckoutRecord|null};
-type BuildOptions={lateCheckoutState?:unknown;nowMinute?:number;roomMoves?:RoomMoveEvent[];sourceConfirmation?:{at:string;current:boolean};at?:Date};
+import {readTurnoverTrainingPolicy} from './turnover-training';
+import {TURNOVER_TRAINING_START_DATE,type TurnoverTrainingPolicy} from '@/domain/turnover-training';
+type BuildOptions={trainingPolicy?:TurnoverTrainingPolicy;lateCheckoutState?:unknown;nowMinute?:number;roomMoves?:RoomMoveEvent[];sourceConfirmation?:{at:string;current:boolean};at?:Date};
 
 export type CloudbedsOperationsQueue=CloudbedsWorkQueue&{
   source:"cloudbeds";
@@ -268,7 +270,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const roomMoveTurnovers=departureTurnovers.filter(x=>x.readinessReason==="ROOM_MOVE").length;
 
   return{
-    ok:true,source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,housekeepingAvailable:snapshot.counts.housekeepingAvailable,
+    ok:true,...(options.trainingPolicy?{turnoverTraining:options.trainingPolicy}:{}),source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,housekeepingAvailable:snapshot.counts.housekeepingAvailable,
     counts:{departures:snapshot.counts.departures,arrivals:snapshot.counts.arrivals,turnoverItems:mappedTurnovers,arrivalReadinessItems:arrivalReadiness.length,sameDayTurnarounds,unassignedDepartures,unassignedArrivals,mappedTurnovers,unmappedTurnovers,vacantDirtyGenerated,lateCheckoutHolds,departureConfirmationRequired,roomMoves:roomMoves.length,roomMoveTurnovers},
     turnover:turnover.map(item=>({...item,sourceObservedAt:snapshot.asOf})),arrivalReadiness:arrivalReadiness.map(item=>({...item,sourceObservedAt:snapshot.asOf})),
     policy:{
@@ -284,8 +286,9 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
 
 export async function getCloudbedsOperationsContext(force=false){
   const snapshot=await getCanonicalCloudbedsToday(force);
+  const trainingPolicy=snapshot.data.date>=TURNOVER_TRAINING_START_DATE?await readTurnoverTrainingPolicy():undefined;
   const [lateCheckout,roomMoveState]=await Promise.all([getSharedDocument(lateCheckoutScope(snapshot.data.date)),liveSourceRefreshAllowed('CLOUDBEDS',snapshot.data.property.id)?reconcileCloudbedsRoomMoves(snapshot.data):getCloudbedsRoomMoveLedger().then(ledger=>({moves:roomMovesForOperatingDate(ledger,snapshot.data.date)}))]);
-  const queue:CloudbedsOperationsQueue={...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves,sourceConfirmation:{at:snapshot.sync.syncedAt,current:snapshot.sync.freshness==='LIVE'}}),sourceFreshness:snapshot.sync.freshness};
+  const queue:CloudbedsOperationsQueue={...buildCloudbedsOperationsQueue(snapshot.data,{trainingPolicy,lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves,sourceConfirmation:{at:snapshot.sync.syncedAt,current:snapshot.sync.freshness==='LIVE'}}),sourceFreshness:snapshot.sync.freshness};
   return {queue,today:snapshot};
 }
 export async function getCloudbedsOperationsQueue(force=false):Promise<CloudbedsOperationsQueue>{return (await getCloudbedsOperationsContext(force)).queue;}

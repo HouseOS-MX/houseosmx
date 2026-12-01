@@ -33,8 +33,8 @@ describe('canonical Night identity and independent Activity ownership',()=>{
   expect(nightHtml.match(/Staff photo for Efrain/g)).toHaveLength(1);
   expect(nightHtml.match(/surface=COVERAGE/g)).toHaveLength(1);
   expect(nightHtml.match(/data-coverage-shift=/g)).toHaveLength(2);
-  expect(nightHtml).toContain('2026-11-30 · 20:00–05:00');expect(nightHtml).toContain('2026-12-01 · 20:00–05:00 · ends 2026-12-02');
-  expect(nightHtml).toContain('Ended');expect(nightHtml).toContain('Next scheduled');
+  expect(nightHtml).toContain('Nov 30–Dec 1 · 20:00–05:00');expect(nightHtml).toContain('Dec 1–2 · 20:00–05:00');
+  expect(nightHtml).toContain('Ended today');expect(nightHtml).toContain('Starts tonight');
   expect(nightHtml.indexOf('data-coverage-shift="ended"')).toBeLessThan(nightHtml.indexOf('data-coverage-shift="next"'));
   expect(nightHtml).not.toContain('On call 24/7');expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
  });
