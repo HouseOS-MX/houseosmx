@@ -44,6 +44,21 @@ describe('C503 operator feed failure and recovery',()=>{
   m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
   m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
  });
+ it('does not lend retained inspection evidence to physical reconciliation, and recovers the original note without a write',async()=>{
+  m.permissions='ALL';const id='FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17';
+  m.state.guestCases=[{id,reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',guest:'Synthetic Guest',time:'2026-10-17T19:35:00Z',severity:'medium',detail:'Original unresolved physical move',guestOwner:'Reception',opsOwner:'Cleaning',status:'OPEN',roomId:'room-25',location:'Room 25 · Bed 3',blockedUnitIds:['123-3'],guestOutcome:'UNKNOWN'}];
+  const original=JSON.stringify(m.state.guestCases),source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25',mappingConfidence:'EXACT_LABEL',roomOccupied:false,roomBlocked:false}]};
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic unavailable current source'},{status:503}):Response.json(source):Response.json({ok:false},{status:503})));
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  const save=()=>view!.root.findAllByType('button').find(button=>button.children.join('')==='Reconcile for Cleaning');
+  const note=()=>view!.root.findByProps({'aria-label':`Physical reconciliation note ${id}`});
+  await act(async()=>{note().props.onChange({target:{value:'Original exact bed physically checked'}});view!.root.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}});});expect(save()?.props.disabled).toBe(false);
+  m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});
+  expect(save()===undefined||save()!.props.disabled===true).toBe(true);expect(output()).toContain('Current turnover binding unavailable');
+  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});
+  expect(note().props.value).toBe('Original exact bed physically checked');expect(view!.root.findByProps({type:'checkbox'}).props.checked).toBe(true);expect(save()?.props.disabled).toBe(false);
+  expect(JSON.stringify(m.state.guestCases)).toBe(original);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+ });
  it('a delayed older success cannot hide a newer failed explicit Front Desk control reread',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});
   let release!:(value:Response)=>void;
