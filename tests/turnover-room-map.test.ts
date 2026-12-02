@@ -31,3 +31,11 @@ it('missing current Requirement proof qualifies the saved result without creatin
  vi.setSystemTime(new Date('2026-12-01T19:31:00Z'));m.requirements=[];m.work={'synthetic-work':{status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',at)}};
  const data=await(await GET()).json();expect(data.units[0].status).toBe('UNKNOWN');expect(data.units[0].training).toBeUndefined();expect(data.rooms[1].readinessLabel).not.toContain('awaiting inspection');expect(m.work['synthetic-work'].status).toBe('VERIFIED');
 });
+it('keeps individual verified beds alongside occupied and held beds after repeated reads without a room-wide Ready claim',async()=>{
+ vi.setSystemTime(new Date('2026-12-01T19:31:00Z'));m.requirements[0].status='VERIFIED';
+ m.work={'synthetic-work':{status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',at)}};
+ m.today.data.housekeeping.push({...m.today.data.housekeeping[0],roomID:'occupied-neighbour',roomName:'2 - bed 2',roomOccupied:true}, {...m.today.data.housekeeping[0],roomID:'held-neighbour',roomName:'2 - bed 3',roomBlocked:true});
+ const before=JSON.stringify(m.work);
+ for(let i=0;i<3;i++){const data=await(await GET()).json();expect(data.units.map((u:any)=>u.status)).toEqual(['READY','OCCUPIED','BLOCKED']);expect(data.rooms[1].status).toBe('BLOCKED');expect(data.rooms[1].readiness).not.toBe('READY');expect(data.units[0].training).toBeUndefined();}
+ expect(JSON.stringify(m.work)).toBe(before);
+});
