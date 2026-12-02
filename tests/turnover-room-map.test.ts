@@ -39,3 +39,17 @@ it('keeps individual verified beds alongside occupied and held beds after repeat
  for(let i=0;i<3;i++){const data=await(await GET()).json();expect(data.units.map((u:any)=>u.status)).toEqual(['READY','OCCUPIED','BLOCKED']);expect(data.rooms[1].status).toBe('BLOCKED');expect(data.rooms[1].readiness).not.toBe('READY');expect(data.units[0].training).toBeUndefined();}
  expect(JSON.stringify(m.work)).toBe(before);
 });
+it('recognizes only a recent genuine work/Requirement gap and recovers at the same work revision',async()=>{
+ vi.setSystemTime(new Date('2026-12-01T19:31:00Z'));const stamp=new Date().toISOString();
+ m.work={'synthetic-work':{status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',stamp)}};
+ const before=JSON.stringify(m.work),pending=await(await GET()).json();
+ expect(pending.verificationPending).toBe(true);expect(pending.units[0].status).toBe('UNKNOWN');expect(pending.units[0].training).toBeUndefined();
+ m.requirements[0].status='VERIFIED';const complete=await(await GET()).json();
+ expect(complete.workRevision).toBe(pending.workRevision);expect(complete.verificationPending).toBeUndefined();expect(complete.units[0].status).toBe('READY');expect(complete.asOf).toBe(pending.asOf);expect(JSON.stringify(m.work)).toBe(before);
+});
+it.each(['old','missing-link','held','occupied','expired-source','missing-house'] as const)('does not retry the map for %s evidence',async kind=>{
+ vi.setSystemTime(new Date('2026-12-01T19:31:00Z'));const stamp=new Date(Date.now()-(kind==='old'?30001:0)).toISOString();
+ m.work={'synthetic-work':{status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',stamp)}};
+ if(kind==='missing-link')m.requirements=[];if(kind==='held')m.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};if(kind==='occupied')m.queue.turnover[0].roomOccupied=true;if(kind==='expired-source')m.queue.asOf='2026-12-01T19:20:00Z';if(kind==='missing-house')m.house=null;
+ const data=await(await GET()).json();expect(data.verificationPending).toBeUndefined();expect(data.units[0].status).not.toBe('READY');
+});
