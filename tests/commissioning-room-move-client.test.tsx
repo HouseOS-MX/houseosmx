@@ -4,6 +4,7 @@ import GuestCarePage from '@/app/operations/guest-care/page';
 import {guestCareQueueTreatment} from '@/domain/guest-care-queue';
 import {caseRow,historicalCase} from './helpers/commissioning-room-move-fixture';
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{role:'Reception'},profile:null})}));
 afterEach(()=>{vi.unstubAllGlobals();});
 it('finds the original OPEN case in explicitly labelled history after reload without offering false resolution',async()=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;

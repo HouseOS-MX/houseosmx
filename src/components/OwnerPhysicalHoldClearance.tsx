@@ -11,7 +11,7 @@ const endpoint='/api/housekeeping/room-move-reconciliation';
 export function OwnerPhysicalHoldClearance({standalone=false}:{standalone?:boolean}){
  const {user,profile}=useAccessSession(),[open,setOpen]=useState(false),[preview,setPreview]=useState<Preview|null>(null),[selected,setSelected]=useState<string[]>([]),[note,setNote]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[receipts,setReceipts]=useState<RoomMoveHoldClearance[]>([]),[locked,setLocked]=useState(false),[rejected,setRejected]=useState(false);
  const command=useRef<HoldClearanceCommand|null>(null);
- if(user?.role!=='Owner'||!profile||!hasPropertyAccess(profile,HOLD_CLEARANCE_PROPERTY)||!hasPermission(profile,'BED_DISCREPANCY_RECONCILE'))return null;
+ if(user?.role!=='Owner'||!profile||!hasPropertyAccess(profile,HOLD_CLEARANCE_PROPERTY)||!(['GUEST_VIEW','FRONT_DESK_VIEW','BED_DISCREPANCY_RECONCILE'] as const).every(permission=>hasPermission(profile,permission)))return null;
  const key=`houseos:physical-hold-clearance:${user.id}:${HOLD_CLEARANCE_PROPERTY}`;
  const result=(body:{ok?:boolean;auditId?:string;receipts?:RoomMoveHoldClearance[];error?:string},expected?:HoldClearanceCommand|null)=>{
   if(!body.ok||!body.auditId||!body.receipts?.length||body.receipts.some(r=>r.auditId!==body.auditId||r.actorId!==user.id)||expected&&JSON.stringify(body.receipts.map(r=>r.caseId).sort())!==JSON.stringify(expected.cases.map(r=>r.id).sort()))throw Error(body.error||'Saved receipts are incomplete. Check the original operation before another action.');

@@ -2,10 +2,12 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {masterAccessProfile} from '@/config/access/permissions';
+import GuestCarePage from '@/app/operations/guest-care/page';
 const auth=vi.hoisted(()=>({user:{id:'synthetic-owner',role:'Owner'},profile:null as any}));
 const house=vi.hoisted(()=>({state:{operatingDate:'2026-11-18',guestCases:[] as any[]},sync:{status:'SYNCED',revision:10}}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>auth}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>house}));
+vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
 import {OwnerPhysicalHoldClearance} from '@/components/OwnerPhysicalHoldClearance';
 import {FrontDeskRoomMoveReconciliation} from '@/components/FrontDeskRoomMoveReconciliation';
 let view:ReactTestRenderer,cache:Map<string,string>,fetcher:ReturnType<typeof vi.fn>,saved:any,mode:string;
@@ -25,19 +27,34 @@ it('keeps exact immutable command on uncertain retry and does not invent a new o
 it('known conflict requires explicit review and another deliberate selection, without an automatic retry',async()=>{await mount();await select();mode='conflict';await click('Clear selected physical holds');expect(text()).toContain('Canonical evidence changed');expect(fetcher.mock.calls.filter((c:any[])=>c[1]?.method==='POST')).toHaveLength(1);await click('Review current holds again');expect(button('Clear selected physical holds').props.disabled).toBe(true);expect(cache.size).toBe(0);});
 it('browser storage failure prevents submission rather than losing operation identity',async()=>{await mount();await select();window.sessionStorage.setItem=()=>{throw Error('Storage unavailable');};await click('Clear selected physical holds');expect(text()).toContain('Storage unavailable');expect(fetcher.mock.calls.filter((c:any[])=>c[1]?.method==='POST')).toHaveLength(0);});
 it('non-Owner and denied-property readers get no action or source read',async()=>{auth.user.role='Reception';await mount();expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();await act(async()=>view.unmount());auth.user.role='Owner';auth.profile={...masterAccessProfile,properties:['OTHER']};await mount();expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();});
-it('keeps the five saved receipts in a dashboard card after the final active hold disappears and the view reopens',async()=>{
+it('lets the Owner reopen all five receipts from Guest Care History after the last active hold disappears',async()=>{
  house.state.guestCases=preview.cases.map(c=>({...c,blockedUnitIds:[],roomMoveHoldClearances:[{operationId:'synthetic-saved-operation'}]}));
  cache.set('houseos:physical-hold-clearance:synthetic-owner:8335835769864192',JSON.stringify({operationId:'synthetic-saved-operation',cases:preview.cases}));
  saved={ok:true,auditId:'synthetic-audit',receipts:preview.cases.map(c=>({caseId:c.id,auditId:'synthetic-audit',actorId:'synthetic-owner',actorName:'Synthetic Owner',unitId:c.id,recordedAt:'2026-11-18T16:00:00Z'}))};
- await act(async()=>{view=create(<div className="fd-grid311"><FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/></div>);});
- expect(view.root.findAllByProps({className:'card'})).toHaveLength(1);await click('Review historical physical holds');await click('Check saved result');
- expect(text()).toContain('5 historical physical holds cleared and read back');expect(view.root.findAllByProps({className:'card'})).toHaveLength(1);expect(fetcher.mock.calls.every((c:any[])=>!c[1]?.method)).toBe(true);
+ Object.assign(window,{setInterval:vi.fn(),clearInterval:vi.fn()});
+ const requests=vi.fn(async(url:string,init?:RequestInit)=>url==='/api/guest-care'?Response.json({ok:true,cases:[],queue:[]}):fetcher(url,init));
+ vi.stubGlobal('fetch',requests);
+ await act(async()=>{view=create(<GuestCarePage/>);});
+ expect(button('Review historical physical holds')).toBeUndefined();
+ await click('History (0)');expect(button('Review historical physical holds')).toBeDefined();
+ expect(requests.mock.calls.map(([url])=>url)).toEqual(['/api/guest-care']);
+ await click('Review historical physical holds');await click('Check saved result');
+ expect(text()).toContain('5 historical physical holds cleared and read back');
+ for(const receipt of saved.receipts)expect(text()).toContain(receipt.unitId);
+ expect(requests.mock.calls.map(([url])=>url)).toEqual(['/api/guest-care','/api/housekeeping/room-move-reconciliation?operationId=synthetic-saved-operation']);
+ expect(requests.mock.calls.every(([,init])=>!init?.method)).toBe(true);
 });
-it('retains one existing card and its embedded Owner row when an active room-move case remains',async()=>{
+it('keeps historical moves and the Owner control off Front Desk even when a historical case remains open',async()=>{
  house.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-1-2026-11-10',reservationID:'SYNTHETIC',roomId:'room-1',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',status:'OPEN',severity:'medium',blockedUnitIds:['123-1']}];
- await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/>);});expect(view.root.findAllByProps({className:'card'})).toHaveLength(1);expect(view.root.findAllByType('section')).toHaveLength(1);expect(view.root.findAllByProps({className:'row'})).toHaveLength(1);expect(text()).toContain('Move history');expect(text()).not.toContain('Reconcile for Cleaning');await act(async()=>view.root.findAllByType('details').find(d=>d.props.onToggle)!.props.onToggle({currentTarget:{open:true}}));expect(text()).toContain('FD-AUTO-MOVE-SYNTHETIC-123-1-2026-11-10');expect(fetcher).not.toHaveBeenCalled();
+ const before=JSON.stringify(house.state.guestCases);
+ await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/>);});
+ expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();expect(JSON.stringify(house.state.guestCases)).toBe(before);
 });
-it.each(['Reception','denied-property','denied-permission'])('does not leave an empty standalone card for %s',async kind=>{
+it.each(['Reception','denied-property','denied-permission'])('does not offer Owner clearance in Guest Care history for %s',async kind=>{
  if(kind==='Reception')auth.user.role='Reception';else if(kind==='denied-property')auth.profile={...masterAccessProfile,properties:['OTHER']};else auth.profile={...masterAccessProfile,permissions:['FRONT_DESK_VIEW']};
- await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/>);});expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();
+ Object.assign(window,{setInterval:vi.fn(),clearInterval:vi.fn()});
+ fetcher.mockImplementationOnce(async()=>Response.json({ok:true,cases:[],queue:[]}));
+ await act(async()=>{view=create(<GuestCarePage/>);});await click('History (0)');
+ expect(button('Review historical physical holds')).toBeUndefined();
+ expect(fetcher.mock.calls.map(([url])=>url)).toEqual(['/api/guest-care']);
 });
