@@ -32,11 +32,16 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
 describe('C503 operator feed failure and recovery',()=>{
- it('mounts the explicit physical bridge control and never counts blocked historical VERIFIED work as READY',async()=>{
+ it('keeps blocked historical work out of READY without displaying a room-move list',async()=>{
   m.permissions='ALL';m.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',blockedUnitIds:['123-3'],roomId:'room-25'}];
   const source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25'}]};m.work={[source.turnover[0].id]:{status:'VERIFIED',evidence:[],updatedAt:'2026-10-17T18:00:00Z'}};
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move exceptions');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  expect(output()).not.toContain('Room-move exceptions');
+  expect(output()).not.toContain('Review historical physical holds');
+  expect(view!.root.findAllByProps({'data-routine-room-moves':true})).toHaveLength(0);
+  expect(output()).toContain('0 / 1 READY');
+  expect(output()).not.toContain('1 / 1 READY');
  });
  it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
