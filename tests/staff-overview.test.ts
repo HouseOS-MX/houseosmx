@@ -1,3 +1,4 @@
+import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
 import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
 import {retainOverviewDisplay} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
@@ -485,3 +486,19 @@ it.each(['house','staff'] as const)('uses the CDMX calendar day for %s staffing 
 });
 
 it.each(['house','staff'] as const)('%s read model rejects cached pre-clear submission while keeping canonical work/evidence unchanged',async surface=>{const records={['turnover-'+staffDate+'-cb-24-1']:{status:'SUBMITTED',evidence:[],updatedAt:new Date(Date.parse(staffInstant)-1000).toISOString()}};mocks.docs.set('housekeeping-'+staffDate,records);const house=mocks.docs.get('house') as any;house.guestCases.push({id:'SYN-CLEAR',status:'RESOLVED',roomId:'room-24',location:'Room 24 Bed 1',time:staffInstant,detail:'Synthetic',cleaningObstruction:{propertyId:staffProperty,unitId:'cb-24-1',workId:Object.keys(records)[0],requirementId:'SYN-REQ',operatingDate:staffDate,reason:'GUEST_BELONGINGS',version:3,history:[{action:'REPORT',at:staffInstant,actorName:'Synthetic'},{action:'CLEAR',at:staffInstant,actorName:'Synthetic',note:'Physical obstruction removed'}]}});const before=structuredClone(records);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(v.context.data?.awaitingVerification).toBe(0);expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(mocks.docs.get('housekeeping-'+staffDate)).toEqual(before);});
+
+describe('saved inspections are not manufactured as new training tasks',()=>{
+ it.each(['house','staff'] as const)('%s preserves canonical verified work across the 30s display boundary and duplicate history',async surface=>{
+  const date='2026-12-02',now=Date.parse(date+'T19:31:00Z');vi.setSystemTime(now);
+  const f=JSON.parse(JSON.stringify(staffSourceFixture()).replaceAll(staffDate,date).replaceAll('2026-10-29','2026-12-04'));
+  f.today.arrivals=[];f.today.inHouse=[];mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);
+  const id='turnover-'+date+'-cb-24-1',current={id:'canonical',propertyId:staffProperty,source:'CLOUDBEDS',sourceRef:id,status:'VERIFIED',policy:{standardId:'std-cloudbeds-turnover',standardVersion:1}},old={...current,id:'superseded',status:'SUPERSEDED'};
+  const saved={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedAt:date+'T19:30:00Z',acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',date+'T19:30:00Z')};mocks.docs.set('housekeeping-'+date,{[id]:saved});
+  for(const age of [0,30000,30001,60000,300000,300001])for(const oldFirst of [true,false]){
+   const at=new Date(now-age).toISOString();f.today.asOf=at;mocks.canonical.set('pms-today',{data:f.today,sync:{syncedAt:at,ageMs:age,freshness:'LIVE'}});
+   vi.mocked(getCurrentRequirementPopulation).mockResolvedValueOnce({current:[],retainedRequirements:oldFirst?[old,current]:[current,old],sourceEstablished:true} as any);
+   const before=JSON.stringify([...mocks.docs]),value=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface}),room=value.map.data!.find(r=>r.room.id==='room-24')!;
+   expect(room.readinessLabel).not.toContain('awaiting inspection');expect(room.readiness).toBe(age<=300000?'READY':'UNKNOWN');expect(value.map.asOf).toBe(at);expect(value.map.state).toBe(age<=30000?'CURRENT':'LAST_CONFIRMED');expect(JSON.stringify([...mocks.docs])).toBe(before);
+  }
+ });
+});

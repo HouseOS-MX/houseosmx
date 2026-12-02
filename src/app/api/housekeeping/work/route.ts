@@ -1,4 +1,5 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
+import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
 import {measureActionPhase,withHousekeepingActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -92,12 +93,13 @@ async function postUntimed(request:Request){
  const permission=actionPermission(action),profile=await resolvedAccessProfileForUser(user);
  if(!profile||!hasPermission(profile,permission)||!hasPropertyAccess(profile,PROPERTY_ID))return permissionDenied(permission);
  // Read canonical bindings without reconciling unrelated house work on every tap.
- const [operations,houseDoc,documents]=await Promise.all([
+ const [operations,houseDoc,toolsDoc,documents]=await Promise.all([
   measureActionPhase("cloudbeds_queue",getCloudbedsOperationsContext),
-  measureActionPhase("house_controls",()=>getSharedDocument("house")),
-  measureActionPhase("person_tools_work_lifecycle",()=>getSharedDocumentsRaw(["tools",cloudbedsWorkScope(date),REQUIREMENT_LIFECYCLE_SCOPE])),
+  measureActionPhase("house_controls",()=>readCurrentHouseFields(["operatingDate","guestCases","tasks","rooms","roomControls"])),
+  measureActionPhase("person_tools",()=>readToolsFields(["people","maintenanceTickets","standards","checklists","scheduleAssignments"])),
+  measureActionPhase("person_tools_work_lifecycle",()=>getSharedDocumentsRaw([cloudbedsWorkScope(date),REQUIREMENT_LIFECYCLE_SCOPE])),
  ]);
- const {queue,today}=operations,toolsDoc=documents.get("tools"),workDocument=documents.get(cloudbedsWorkScope(date))||null;
+ const {queue,today}=operations,workDocument=documents.get(cloudbedsWorkScope(date))||null;
  let lifecycleDocument=documents.get(REQUIREMENT_LIFECYCLE_SCOPE)||null;
  if(queue.sourceFreshness!=="LIVE"||queue.housekeepingAvailable!==true)return Response.json({error:"Current Cloudbeds Housekeeping source is unavailable. Refresh before acting."},{status:409});
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
