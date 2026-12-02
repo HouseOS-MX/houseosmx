@@ -12,7 +12,7 @@ import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activit
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
 type Metadata={scope:string;revision:number;updatedAt:string|null;updatedBy:string|null};
-type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
+type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;readOnlyMissingHousekeeping?:boolean;};
 export type PreparedSharedWrite={body:string;expectedRevision:number};
 export type SharedCommitOptions={optimistic?:boolean;conflictRecovery?:'DEFER_AUTOMATIC';recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void;onWritePrepared?:(command:PreparedSharedWrite)=>void};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
@@ -47,6 +47,8 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const optionsRef=useRef(options);optionsRef.current=options;
   const revisionRef=useRef(0);
   const hydratedRef=useRef(false);
+  const missingReadNeedsProof=useRef(false);
+  const missingReadRevisionFloor=useRef(0);
   const dirtyRef=useRef(false);
   const committingRef=useRef(false);
   const mutationRef=useRef(0);
@@ -72,6 +74,20 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const clearPending=()=>{try{window.localStorage.removeItem(pendingKey);}catch{}};
   const readPending=()=>{try{const raw=window.localStorage.getItem(pendingKey);return raw?optionsRef.current.normalize(JSON.parse(raw)):null;}catch{return null;}};
 
+  // Absence of today's command-state document is not a request to create it.
+  // This opt-in never establishes physical readiness or any write authority.
+  const readOnlyWorkState=(envelope:Envelope<T>,retained:T,pending:T|null,security:ReturnType<typeof getClientSecuritySnapshot>)=>{
+    if(!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope)||security.phase!=='VERIFIED'||!isClientSecurityCurrent(security))throw new ClientSecurityChangedError();
+    if(!envelope||envelope.scope!==scope||!Number.isSafeInteger(envelope.revision)||envelope.revision<0||!Object.prototype.hasOwnProperty.call(envelope,'state'))throw Error('Current Housekeeping work could not be established. No initialization was attempted.');
+    if(envelope.state!==null){
+      if(!envelope.state||typeof envelope.state!=='object'||Array.isArray(envelope.state)||envelope.revision<1||typeof envelope.updatedAt!=='string'||!Number.isFinite(Date.parse(envelope.updatedAt))||typeof envelope.updatedBy!=='string')throw Error('Current Housekeeping work proof is incomplete.');
+      return envelope.state;
+    }
+    const empty=(value:unknown)=>Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===0);
+    if(envelope.revision!==0||envelope.updatedAt!==null||envelope.updatedBy!==null||revisionRef.current!==0||!empty(seed)||!empty(retained)||pending!==null&&!empty(pending))throw Error('Missing Housekeeping work is unconfirmed. Retained work was not replaced or initialized.');
+    return optionsRef.current.normalize({});
+  };
+
   // A resolved HTTP rejection is not an offline edit. Discard that attempt,
   // restore authoritative state, and leave its failure visible without replaying it.
   const recoverRejectedWrite=async(error:RejectedSharedWrite)=>{
@@ -95,14 +111,23 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   useEffect(()=>{
     let cancelled=false;
     hydratedRef.current=false;
+    missingReadNeedsProof.current=optionsRef.current.readOnlyMissingHousekeeping===true;
+    if(optionsRef.current.readOnlyMissingHousekeeping){
+      missingReadRevisionFloor.current=0;revisionRef.current=0;canonicalRef.current=seed;
+      stateRef.current=seed;dirtyRef.current=false;setState(seed);setSync({status:'LOADING',revision:0});
+    }
     (async()=>{
       retireLegacyClientCache(legacyStorageKey,scope);
       let local=seed;
       try{const raw=window.localStorage.getItem(storageKey);if(raw)local=optionsRef.current.normalize(JSON.parse(raw));}catch{}
       const pending=readPending();
-      if(pending)clearPending();
+      if(pending&&!optionsRef.current.readOnlyMissingHousekeeping)clearPending();
       try{
-        const envelope=await sharedRead<T>(scope);
+        let envelope=await sharedRead<T>(scope);
+        if(optionsRef.current.readOnlyMissingHousekeeping){
+          const confirmed=readOnlyWorkState(envelope,local,pending,authority);
+          envelope={...envelope,state:confirmed};
+        }
         if(envelope.state!==null){
           const remote=optionsRef.current.normalize(envelope.state);
           canonicalRef.current=remote;
@@ -113,6 +138,9 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
           revisionRef.current=envelope.revision;
           deferredHouseRevision.current=null;
           lastRemoteRef.current=JSON.stringify(prepare(remote));
+          missingReadNeedsProof.current=false;
+          missingReadRevisionFloor.current=envelope.revision;
+          if(optionsRef.current.readOnlyMissingHousekeeping)clearPending();
           setSync({status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:pending?"A previous unsaved local change was discarded after canonical state recovered.":undefined});
         }else{
           const prepared=prepare(local);
@@ -278,13 +306,19 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       if(!active||document.visibilityState!=="visible"||!hydratedRef.current||dirtyRef.current||committingRef.current||deferredHouseRevision.current!==null||!pollGateRef.current.tryStart())return;
       const notice=queued.current;queued.current=undefined;
       const mutation=mutationRef.current;
+      const readAuthority=getClientSecuritySnapshot();
       const degraded=()=>setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Provider unavailable; showing last-known shared state. Freshness is not confirmed.",pendingOffline:false});
       try{
         const reset=notice?.fromRevision===null&&notice.revision!==revisionRef.current;
         const metadata=notice&&notice.revision>0?{scope,revision:notice.revision,updatedAt:null,updatedBy:null}:await sharedMetadata(scope);
         if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;
-        if(metadata.revision<revisionRef.current){pollGateRef.current.succeeded();return;}
-        if(metadata.revision===revisionRef.current&&!reset){
+        if(optionsRef.current.readOnlyMissingHousekeeping&&(!isClientSecurityCurrent(readAuthority)||readAuthority.phase!=='VERIFIED'||readAuthority.identity!==authority.identity||readAuthority.resetVersion!==authority.resetVersion||metadata.scope!==scope||!Number.isSafeInteger(metadata.revision)||metadata.revision<0||metadata.revision===0&&(metadata.updatedAt!==null||metadata.updatedBy!==null))){missingReadNeedsProof.current=true;degraded();return;}
+        if(optionsRef.current.readOnlyMissingHousekeeping){
+          if(metadata.revision<missingReadRevisionFloor.current){missingReadNeedsProof.current=true;degraded();return;}
+          missingReadRevisionFloor.current=Math.max(missingReadRevisionFloor.current,metadata.revision);
+        }
+        if(metadata.revision<revisionRef.current){if(optionsRef.current.readOnlyMissingHousekeeping){missingReadNeedsProof.current=true;degraded();}pollGateRef.current.succeeded();return;}
+        if(metadata.revision===revisionRef.current&&!reset&&!missingReadNeedsProof.current){
           setSync(current=>{const updatedAt=metadata.updatedAt||current.updatedAt,updatedBy=metadata.updatedBy||current.updatedBy;return current.status==="SYNCED"&&current.revision===metadata.revision&&current.updatedAt===updatedAt&&current.updatedBy===updatedBy?current:{status:"SYNCED",revision:metadata.revision,updatedBy,updatedAt,pendingOffline:false};});
           pollGateRef.current.succeeded();
           return;
@@ -306,6 +340,10 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         }else remote=await sharedRead<T>(scope);
         if(!active||mutation!==mutationRef.current)return;
         if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;
+        if(optionsRef.current.readOnlyMissingHousekeeping){
+          if(remote.revision<missingReadRevisionFloor.current){missingReadNeedsProof.current=true;degraded();return;}
+          remote={...remote,state:readOnlyWorkState(remote,stateRef.current,readPending(),readAuthority)};
+        }
         if(remote.state===null||remote.revision<revisionRef.current)return;
         const normalized=optionsRef.current.normalize(remote.state);
         const merged=optionsRef.current.mergeRemote&&optionsRef.current.mergeLocalOnHydrate
@@ -315,6 +353,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         revisionRef.current=remote.revision;
         lastRemoteRef.current=json;
         canonicalRef.current=merged;stateRef.current=merged;
+        missingReadNeedsProof.current=false;
         setState(merged);
         persistLocal(merged);
         setSync({status:"SYNCED",revision:remote.revision,updatedBy:remote.updatedBy||undefined,updatedAt:remote.updatedAt||undefined,pendingOffline:false});
