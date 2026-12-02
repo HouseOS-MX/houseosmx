@@ -13,7 +13,7 @@ export type GuestNationalitySummary={countries:GuestNationalityCount[];represent
 export type GuestCountriesRepresented=GuestNationalitySummary&{uniqueCountries:number;fromExplicitNationality:number;fromResidenceFallback:number};
 export type GuestNationalityDiagnostics={source:"getReservations"|"getGuestsByFilter"|"canonical-fallback"|"reservation-details-only";candidates:number;directNationalities:number;profileLookups:number;reservationLookups?:number;emptyProfiles?:number;lookupFailures:number;countryFallbacks?:number};
 export type GuestTruthCounts={KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMPLETE:number;total:number};
-export type GuestSignal={reservationID:string;guestID:string|null;guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string;birthdayToday:boolean;birthdayDate:string|null;birthdayInDays:number|null;balance:number|null;currency:string|null;stayCount:number|null;returning:boolean|null;lastStayDate:string|null;returningHistory?:{checkedAt:string;confirmedAt:string|null};nationalityCode:string|null;nationalityName:string|null};
+export type GuestSignal={reservationID:string;guestID:string|null;guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string;birthdayToday:boolean;birthdayDate:string|null;birthdayInDays:number|null;balance:number|null;currency:string|null;stayCount:number|null;returning:boolean|null;lastStayDate:string|null;returningHistory?:{checkedAt:string;confirmedAt:string|null;retained?:true};nationalityCode:string|null;nationalityName:string|null};
 export type GuestStay={reservationID:string;checkIn:string|null;checkOut:string|null;status:string};
 export type GuestStayHistory={ok:true;guestID:string;stayCount:number;returning:boolean;stays:GuestStay[];source:"CLOUDBEDS_PMS";asOf:string};
 export type CloudbedsGuestIntelligence={ok:true;date:string;asOf:string;source:"CLOUDBEDS_PMS"|"SYNTHETIC_PREVIEW";guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY";residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY";guestCountriesRepresented?:GuestCountriesRepresented;countryContextGaps?:CanonicalCountryContextGaps;countryContextEvidence?:GuestNationalityTruth[];guests:GuestSignal[];birthdays:GuestSignal[];upcomingBirthdays:GuestSignal[];birthdayHorizonDays:number;birthdayHorizonEnd:string;returningGuests:number|null;returningGuestsBasis?:"COMPLETED_PRIOR_GUEST_ID_STAYS";returningGuestsStatus:"LIVE"|"PARTIAL"|"UNAVAILABLE";historyEnriched:number;returningHistoryPropertyID?:string;arrivalOutstanding:number|null;currency:string|null;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;nationalityDiagnostics:GuestNationalityDiagnostics};
@@ -178,6 +178,17 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
     const key=(g:GuestSignal)=>JSON.stringify([g.guestID,g.reservationID,g.checkIn,g.checkOut,g.status]);
     const prior=new Map(retained.map(g=>[key(g),g]));
     const fresh=(at:string|null|undefined)=>Boolean(at&&Number.isFinite(Date.parse(at))&&Date.parse(at)<=Date.now()&&Date.now()-Date.parse(at)<HISTORY_CACHE_MS);
+    // Positive prior-stay evidence is distinct from fresh history coverage. It
+    // can remain visible only on the exact, still eligible current stay. A new
+    // successful history response below remains authoritative, including corrections.
+    const retainedPositive=(g:GuestSignal)=>{
+      const start=dateOnly(g.checkIn),end=dateOnly(g.checkOut),history=g.returningHistory;
+      const confirmed=Date.parse(history?.confirmedAt||''),checked=Date.parse(history?.checkedAt||''),snapshotAt=Date.parse(previous?.asOf||'');
+      return g.returning===true&&Boolean(g.guestID&&g.reservationID&&g.reservationID!=='unknown'&&start&&end&&validDate(start)&&validDate(end)&&end>=start&&start<=date&&end>=date)
+        &&(g.status==='checked_in'||(['confirmed','not_confirmed'].includes(g.status)&&start===date))
+        &&Number.isFinite(confirmed)&&Number.isFinite(checked)&&confirmed<=checked&&checked<=Date.now()
+        &&Number.isFinite(snapshotAt)&&confirmed<=snapshotAt&&snapshotAt<=Date.now();
+    };
     const reusable=(g:GuestSignal)=>fresh(g.returningHistory?.checkedAt)&&fresh(g.returningHistory?.confirmedAt);
     const apply=(g:GuestSignal,h:RetainedGuestHistory,checkedAt:string):GuestSignal=>{const summary=summarizeStayHistoryForCurrent(h.stays,g,date,h.complete);return{...g,...summary,returningHistory:{checkedAt,confirmedAt:committedRevenueGuestHistoryActive()&&!h.complete&&summary.returning!==true?null:h.asOf}};};
     guests=guests.map(g=>{
@@ -187,7 +198,8 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
       if(!old?.returningHistory)return g;
       const history=old.returningHistory;
       // A failed/unchecked history can carry retry order, never a fabricated negative.
-      return fresh(history.checkedAt)&&fresh(history.confirmedAt)?{...g,returning:old.returning,stayCount:old.stayCount,lastStayDate:old.lastStayDate,returningHistory:history}:{...g,returningHistory:history};
+      if(fresh(history.checkedAt)&&fresh(history.confirmedAt))return{...g,returning:old.returning,stayCount:old.stayCount,lastStayDate:old.lastStayDate,returningHistory:history};
+      return retainedPositive(old)?{...g,returning:true,stayCount:old.stayCount,lastStayDate:old.lastStayDate,returningHistory:{...history,retained:true}}:{...g,returningHistory:history};
     });
     const candidates=allIds.map(id=>({id,rows:guests.filter(g=>g.guestID===id)})).filter(item=>item.rows.some(g=>!reusable(g)));
     const attempted=(item:typeof candidates[number])=>Math.min(...item.rows.map(g=>{const at=Date.parse(g.returningHistory?.checkedAt||"");return Number.isFinite(at)&&at<=Date.now()?at:0}));
@@ -203,7 +215,8 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
       guests=guests.map(g=>{
         const result=g.guestID?map.get(g.guestID):undefined;if(!result)return g;
         if(result.status==="fulfilled")return result.value?apply(g,result.value,new Date().toISOString()):g;
-        return fresh(g.returningHistory?.confirmedAt)?g:{...g,returning:null,stayCount:null,lastStayDate:null,returningHistory:{checkedAt:new Date().toISOString(),confirmedAt:null}};
+        if(fresh(g.returningHistory?.confirmedAt))return g;
+        return retainedPositive(g)?{...g,returningHistory:{...g.returningHistory!,checkedAt:new Date().toISOString(),retained:true}}:{...g,returning:null,stayCount:null,lastStayDate:null,returningHistory:{checkedAt:new Date().toISOString(),confirmedAt:null}};
       });
     }
     historyEnriched=new Set(guests.filter(g=>g.guestID&&fresh(g.returningHistory?.confirmedAt)).map(g=>g.guestID)).size;

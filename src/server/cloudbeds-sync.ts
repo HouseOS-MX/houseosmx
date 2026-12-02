@@ -63,11 +63,11 @@ export async function getCanonicalCloudbedsGuests(force=false,historyPhase?:Gues
       const next=await prepared.enrich();
       if(!eligible())return false;
       historyPhase.coverage=next.returningGuestsStatus==='PARTIAL'?'PARTIAL':undefined;
-      if(JSON.stringify(next)===JSON.stringify(result.data))return next.returningGuestsStatus!=='UNAVAILABLE';
+      if(JSON.stringify(next)===JSON.stringify(result.data))return next.historyEnriched>0&&next.returningGuestsStatus!=='UNAVAILABLE';
       // Exact original revision fences every concurrent membership/date/stay
       // change. No read/retry may merge history into a newer population.
       const saved=await saveSharedDocument(result.sync.scope,{schemaVersion:1,domain:GUEST_DOMAIN,source:result.sync.source,propertyId:PROPERTY_ID,syncedAt:result.sync.syncedAt,serviceDate:result.sync.serviceDate,data:next,attempts:result.sync.attempts},result.sync.revision,'SYSTEM · canonical sync');
-      return saved.ok&&next.returningGuestsStatus!=='UNAVAILABLE';
+      return saved.ok&&next.historyEnriched>0&&next.returningGuestsStatus!=='UNAVAILABLE';
     };
   }
   return result;

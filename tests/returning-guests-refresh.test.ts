@@ -36,3 +36,15 @@ it('persists progressive history coverage in the canonical document and serves i
  expect(saved?.data.guests?.returningGuestsStatus).toBe(next.data.returningGuestsStatus);
  expect((await brief.readDailyBriefSnapshot('2026-10-30'))?.data.guests?.returningGuests).toEqual(saved?.data.guests?.returningGuests);
 });
+it('preserves original history provenance through saved canonical refresh and the compact daily projection',async()=>{
+ let api=await import('@/server/cloudbeds-sync');await api.getCanonicalCloudbedsGuests();
+ vi.setSystemTime(new Date('2026-10-30T23:16:26Z'));vi.resetModules();api=await import('@/server/cloudbeds-sync');
+ const confirmed=await api.getCanonicalCloudbedsGuests(),original=confirmed.data.guests.find(g=>g.returning===true)!.returningHistory!.confirmedAt;
+ vi.setSystemTime(new Date('2026-10-30T23:32:27Z'));vi.resetModules();const provider=fetch;
+ vi.stubGlobal('fetch',vi.fn(async(input:URL)=>new URL(String(input)).searchParams.has('guestID')?Response.json({success:false}):provider(input)));
+ api=await import('@/server/cloudbeds-sync');const retained=await api.getCanonicalCloudbedsGuests();
+ expect(retained.data.returningGuests).toBe(1);expect(retained.data.historyEnriched).toBe(0);expect(retained.data.returningGuestsStatus).toBe('PARTIAL');
+ const brief=await import('@/server/daily-house-brief-snapshot');const saved=await brief.seedDailyBriefSnapshot('2026-10-30');
+ expect(saved?.data.guests?.returningGuests?.[0].returningHistory).toMatchObject({confirmedAt:original,retained:true});
+ expect(saved?.data.guests?.returningGuestsStatus).toBe('PARTIAL');
+});
