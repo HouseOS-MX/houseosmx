@@ -41,7 +41,7 @@ import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {dobPopulationFromToday} from '@/server/cloudbeds-dob-population';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {turnoverProgressStats} from '@/domain/turnover-progress';
-import {incompleteTurnoverGovernance,degradedTurnoverGovernance} from '@/server/turnover-three-s';
+import {governedRequirement,incompleteTurnoverGovernance,degradedTurnoverGovernance} from '@/server/turnover-three-s';
 import {listRequirementsBySourceRefs,listAllRequirements} from '@/server/binding-store';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {accommodationOverviewMetrics} from '@/components/AccommodationPerformance';
@@ -197,15 +197,17 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const prioritiesSection=section(access.priorities,summary,asOf,'Current nonfinancial Requirement population');
  if(access.priorities)publishSection({...sectionTarget,key:'priorities',section:prioritiesSection});
  // A stale, unlinked or physically invalid verification must never become green READY.
- const trustedWork={...work};for(const item of queue?.turnover||[]){const state=effectiveCloudbedsWorkState(item,work[item.id]||{status:'OPEN',evidence:[]},Boolean(item.roomID&&blocked.has(item.roomID)));
-  const linked=linkedRequirements?.find(r=>r.propertyId===STAFF_OVERVIEW_PROPERTY&&r.source==='CLOUDBEDS'&&r.sourceRef===cloudbedsRequirementSourceRef(item));
-  trustedWork[item.id]=state.status==='VERIFIED'&&(!sourceCurrent||!state.acceptance||linked?.status!=='VERIFIED'||item.roomOccupied||item.roomBlocked||item.workReleased===false)?{status:'OPEN',evidence:[]}:state;
+ const trustedWork={...work},unconfirmedWorkIds=new Set(queue?.turnoverGovernance?.issues.map(issue=>issue.workId)||[]);for(const item of queue?.turnover||[]){const state=effectiveCloudbedsWorkState(item,work[item.id]||{status:'OPEN',evidence:[]},Boolean(item.roomID&&blocked.has(item.roomID)));
+  const linked=linkedRequirements?governedRequirement(item,linkedRequirements):null;
+  if(state.status==='VERIFIED'&&(!planningCurrent||!state.acceptance||linked?.status!=='VERIFIED'||item.roomOccupied||item.roomBlocked||item.workReleased===false))unconfirmedWorkIds.add(item.id);
+  trustedWork[item.id]=state;
  }
  // Physical occupancy is calendar-scoped; work remains on the exact House date above.
  const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
  const unconfirmed=commissioningUnconfirmedUnitIds(house?.guestCases||[],queue?.turnover||[],trustedWork,operatingDate);
+ for(const item of queue?.turnover||[])if(item.roomID&&unconfirmedWorkIds.has(item.id))unconfirmed.add(item.roomID);
  const commissioningHistoryBeds=[...unconfirmed].filter(id=>!blocked.has(id)).length;
- const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:new Set(queue?.turnoverGovernance?.issues.map(issue=>issue.workId)||[])}):null;
+ const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(planningCurrent&&today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:unconfirmedWorkIds}):null;
  const activeExceptions=(house?.exceptions||[]).filter(i=>exceptionAffectsHouseState(i,operatingDate)&&['HIGH','CRITICAL'].includes(i.severity));
  const maintenance=(tools?.maintenanceTickets||[]).filter(i=>!['VERIFIED','CLOSED'].includes(i.status)&&['CRITICAL','URGENT'].includes(i.severity));
  const preflight=Object.values(house?.eventPreflight||{}),turnovers=(queue?.turnover||[]).filter(i=>i.kind==='TURNOVER');

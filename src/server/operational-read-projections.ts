@@ -4,9 +4,9 @@ import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
 import {withRuntimeStateCollections} from '@/domain/runtime-state-compat';
 
 /** Read-only snapshots. Never pass a projected state to a save/rollover operation. */
-export async function readCurrentHouseFields(fields:readonly string[]):Promise<SharedDocument|null>{
+export async function readCurrentHouseFields(fields:readonly string[],options?:{overviewProjection?:boolean}):Promise<SharedDocument|null>{
  const keys=[...new Set(['operatingDate',...fields])];
- const projected=await readSharedDocumentFields('house',keys);
+ const projected=await readSharedDocumentFields('house',keys,options);
  if(!projected)return null;
  const date=(projected.state as {operatingDate?:unknown})?.operatingDate;
  if(date===operatingDateFor()){
