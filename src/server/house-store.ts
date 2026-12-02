@@ -296,6 +296,18 @@ export async function readSharedDocumentFields(scope:string,fields:readonly stri
  const row=(await remoteRequest<Array<Record<string,unknown>>>(`houseos_shared_documents?select=${encodeURIComponent(select)}&scope=eq.${encodeURIComponent(scope)}&limit=1`))[0];
  return row?{scope,revision:Number(row.revision),updatedAt:String(row.updated_at),updatedBy:String(row.updated_by),state:Object.fromEntries(fields.map((field,index)=>[field,row[`field${index}`]??null]))}:null;
 }
+/** Bounded read-only projection; partial documents must never be saved. */
+export async function readSharedDocumentFieldsMany(scopes:readonly string[],fields:readonly string[]):Promise<Map<string,SharedDocument>>{
+ const unique=[...new Set(scopes)];
+ if(!unique.length)return new Map();
+ if(unique.length>80||unique.some(scope=>!scope||scope.length>160)||!fields.length||fields.some(field=>!/^[\w-]+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document batch projection.');
+ if(!remoteConfig())return new Map(unique.flatMap(scope=>{const row=sqlite.readSharedDocumentFields(scope,fields);return row?[[scope,row] as const]:[]}));
+ const select=['scope','revision','updated_at',...fields.map((field,index)=>`field${index}:state_json->${field.split('.').join('->')}`)].join(',');
+ const encoded=unique.map(scope=>`"${scope.replaceAll('"','\\"')}"`).join(',');
+ const rows=await remoteRequest<Array<Record<string,unknown>>>(`houseos_shared_documents?select=${encodeURIComponent(select)}&scope=in.(${encodeURIComponent(encoded)})`),result=new Map<string,SharedDocument>();
+ for(const row of rows){const scope=String(row.scope);if(!unique.includes(scope)||result.has(scope)||!Number.isInteger(Number(row.revision))||Number(row.revision)<1)throw new Error('Document batch projection unavailable.');result.set(scope,{scope,revision:Number(row.revision),updatedAt:String(row.updated_at),updatedBy:'',state:Object.fromEntries(fields.map((field,index)=>[field,row[`field${index}`]??null]))});}
+ return result;
+}
 /** Use a date-only read on the normal path. Rollover always gets a full, fresh document. */
 export async function readCurrentHouseDayMetadata(){
  const projected=await readSharedDocumentFields("house",["operatingDate"]);
