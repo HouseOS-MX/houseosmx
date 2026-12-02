@@ -19,4 +19,11 @@ describe('One returning-history summary across authorized views',()=>{
  it('never uses an unidentified row or a name match to confirm returning status',()=>{expect(summarizeReturningGuests(source([guest(null,true),guest('a',null)],'LIVE'))).toMatchObject({count:null,unknown:2,guests:[]});});
  it('does not certify old retained false-zero snapshots under the repaired definition',()=>{const old=source([guest('a',false)],'LIVE');delete old.returningGuestsBasis;expect(summarizeReturningGuests(old)).toMatchObject({count:null,status:'UNAVAILABLE'});});
  it('keeps an authorized refresh/readback reproducible with the same source evidence',async()=>{const value=source([guest('a',true),guest('b',null)],'PARTIAL');const first=await views(value);for(const root of roots)act(()=>root.unmount());roots=[];const next=await views(JSON.parse(JSON.stringify(value)));expect(next).toEqual(first);});
+ it('keeps last-confirmed positives prominent with original evidence time and unknowns separate in both views',async()=>{
+  const confirmedAt='2026-10-30T21:00:00Z';
+  const value=source([{...guest('a',true),returningHistory:{checkedAt:'2026-10-30T23:11:25Z',confirmedAt,retained:true}},guest('b',null)],'PARTIAL');value.historyEnriched=0;
+  const texts=await views(value);
+  for(const text of texts){expect(text).toContain('Last confirmed prior-stay evidence');expect(text).toContain(confirmedAt);expect(text).toContain('history not current');expect(text).toContain('1 guest remains unknown');expect(text).toContain('RETURNING');}
+  expect(texts[1]).toContain('1+ CONFIRMED');expect(texts[1]).toContain('0 guest histories enriched');expect(summarizeReturningGuests(value)).toMatchObject({count:1,unknown:1,status:'PARTIAL'});
+ });
 });

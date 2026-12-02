@@ -8,10 +8,12 @@ export type PartialRecordedResult={
  unclassified:{count:number;amount:number|null};pendingAllocation:{count:number;amount:number|null};outsidePnl:{count:number;amount:number|null};
  confirmations:Array<{date:string;hostel:string|null;bar:string|null}>;blocked:string|null;
 };
-export type IncomeStatementSource={propertyId:string;period:string;currency:string;incomeAllowed:boolean;summary:ExpenseSummary;report?:Pick<MonthReport,'status'>&Partial<MonthReport>|null;reportOutdated?:boolean;incomeEvidence?:{days:Array<{date:string;hostel:Part;bar:Part}>;archiveReadFailed:boolean}|null};
+export type IncomeStatementSource={propertyId:string;period:string;currency:string;incomeAllowed:boolean;exportSnapshot?:string;canExport?:boolean;summary:ExpenseSummary;report?:Pick<MonthReport,'status'>&Partial<MonthReport>|null;reportOutdated?:boolean;incomeEvidence?:{days:Array<{date:string;hostel:Part;bar:Part}>;archiveReadFailed:boolean}|null};
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 const sum=(rows:Array<{amount:number}>)=>rows.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
 const stamp=(value:string|null)=>Date.parse(value??'');
+/** Shared display rule for the main screen and its saved Excel snapshot. */
+export const mainPartialRecordedResult=(scope:ReturnType<typeof incomeStatement>)=>scope.recordedResult===null&&scope.partialRecorded.missingDates.length>0&&scope.partialRecorded.blocked===null&&scope.partialRecorded.unclassified.count===0&&scope.partialRecorded.amount!==null?scope.partialRecorded:null;
 /** Ephemeral reporting projection. Input rows, recognition, versions and history
  * are never modified. Natural expense presentation is not a GAAP adjustment. */
 export function incomeStatement(source:IncomeStatementSource,business:ExpenseBusiness|''='',now=new Date(),through?:string){

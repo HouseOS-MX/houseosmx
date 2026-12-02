@@ -24,7 +24,7 @@ function returningGuestSummary(brief:PublishedDailyHouseBrief){
  const guests=(brief.data?.guests?.returningGuests??[]).filter(row=>(!row.checkIn||row.checkIn.slice(0,10)<=brief.date)&&(!row.checkOut||row.checkOut.slice(0,10)>=brief.date));
  if(!guests.length)return null;
  const prefix=`${guests.length} returning guest${guests.length===1?' is':'s are'} positively identified`;
- return{prefix,withNames:`${prefix}: ${guests.map(row=>briefHumanText(row.guestName)||'name unavailable').join(', ')}`};
+ return{prefix,withNames:`${prefix}: ${guests.map(row=>`${briefHumanText(row.guestName)||'name unavailable'}${row.returningHistory?.retained?` (prior-stay evidence last confirmed ${row.returningHistory.confirmedAt}; history not current)`:''}`).join(', ')}`};
 }
 
 /** Fill the old display omission from this edition's saved guests only.

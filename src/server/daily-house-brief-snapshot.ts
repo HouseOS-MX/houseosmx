@@ -17,7 +17,7 @@ const canonicalScope=(domain:string)=>`canonical:${PROPERTY_ID}:${domain}`;
 export type DailyBriefTurnover={
  ok:true;date:string;scheduledUnits:number;plannedUnits:number;releasedUnits:number;pendingDepartureUnits:number;extendedUnits:number;
 };
-export type DailyBriefReturningGuest=Pick<CloudbedsGuestIntelligence["guests"][number],"reservationID"|"guestID"|"guestName"|"checkIn"|"checkOut"|"stayCount"|"lastStayDate">;
+export type DailyBriefReturningGuest=Pick<CloudbedsGuestIntelligence["guests"][number],"reservationID"|"guestID"|"guestName"|"checkIn"|"checkOut"|"stayCount"|"lastStayDate"|"returningHistory">;
 export type DailyBriefGuestData={
  ok:true;date:string;birthdayHorizonDays:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];
  returningGuests?:DailyBriefReturningGuest[];returningGuestsStatus?:CloudbedsGuestIntelligence["returningGuestsStatus"];
@@ -80,7 +80,7 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
  const explicit=Math.min(countryRepresented,sourceGuestCountries?.fromExplicitNationality??0);
  const guestCountriesRepresented=sourceGuestCountries?{...sourceGuestCountries,representedGuests:countryRepresented,totalGuests:expectedGuests,unknownGuests:Math.max(0,expectedGuests-countryRepresented),uniqueCountries:sourceGuestCountries.countries.length,fromExplicitNationality:explicit,fromResidenceFallback:Math.min(Math.max(0,countryRepresented-explicit),sourceGuestCountries.fromResidenceFallback)}:undefined;
  const returningSummary=summarizeReturningGuests(guest);
- const returningGuests=returningSummary.guests.map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
+ const returningGuests=returningSummary.guests.map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate,...(row.returningHistory?{returningHistory:row.returningHistory}:{})})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
  return{
   ok:true,
   date:guest.date,
