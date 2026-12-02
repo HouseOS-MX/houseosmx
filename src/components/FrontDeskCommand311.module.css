@@ -11,3 +11,9 @@
  .verificationRow input[type=checkbox]{width:20px;height:20px}
  .verificationRow :global(.btn),.inspectionFeedback :global(.btn){min-height:44px}
 }
+
+.optionalContext{grid-column:1/-1;min-width:0}.optionalContext>summary{min-height:44px;display:list-item;cursor:pointer;font-size:13px;font-weight:600}.optionalContext[open]>summary{margin-bottom:14px}
+
+.inspectionDisclosure{border-bottom:1px solid var(--line);min-width:0}.inspectionDisclosure>summary{min-height:44px;padding:12px 4px;cursor:pointer;font-size:13px;line-height:1.4}.inspectionDisclosure>summary span{margin-left:10px;font-size:11px;color:var(--muted)}.inspectionDisclosure[open]>summary{border-bottom:1px solid var(--line)}@media(max-width:520px){.inspectionDisclosure>summary span{display:block;margin-left:18px}}
+
+.inspectionList{max-height:70vh;overflow:auto;overscroll-behavior:contain;scroll-padding-top:12px}.inspectionList:focus-visible{outline:2px solid var(--ink);outline-offset:3px}

@@ -1,3 +1,4 @@
+import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import { getCloudbedsOperationsContext } from './cloudbeds-operations';
 import { getSharedDocument, readSharedDocumentFields } from './house-store';
 import { listRequirementsBySourceRefs } from './binding-store';
@@ -30,7 +31,7 @@ export async function readTurnoverRoomMap(): Promise<TurnoverRoomMapSnapshot> {
     const current = Boolean(house && tools && Array.isArray(house.guestCases) && Array.isArray(tools.maintenanceTickets) && house.operatingDate === queue.date && queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true && Number.isFinite(age) && age >= 0 && age <= 300000);
     const governance = incompleteTurnoverGovernance(queue, requirements), unavailable = new Set(governance.issues.map(issue => issue.workId));
     const states = workAfterCleaningClearance(queue.turnover, normalizeCloudbedsWorkRecord(workDoc?.state), cleaningObstructionViews(house?.guestCases || []));
-    const blocked = openBedBlockUnitIds(house?.guestCases || [], { date: queue.date, asOf: queue.asOf, items: queue.turnover, work: states });
+    const blocked = openBedBlockUnitIds(house?.guestCases || [], roomMoveBlockContext(queue,states));
     const controls = { ...(house?.roomControls || {}) };
     for (const [id, status] of Object.entries(house?.rooms || {}))
         if (['BLOCKED', 'BED_BUG_CONTAINMENT', 'SPECIAL_HOLD', 'AT_RISK'].includes(status))

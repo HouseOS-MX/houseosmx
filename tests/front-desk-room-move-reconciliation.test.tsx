@@ -44,6 +44,10 @@ it('offers one bed disclosure with independently targeted original records, no b
 });
 it('keeps unbound and malformed source records separate with no invented physical action',async()=>{
  const first={...f.state.guestCases[0],location:'Room 25 · Bed 3'},unbound={...first,id:'manual-room-move',reservationID:'OTHER'},missing={...first,id:'FD-AUTO-MOVE-SECOND-123-4-2026-11-10',reservationID:'SECOND',blockedUnitIds:['123-4'],location:'Room 25 · Bed 4'};
- f.state.guestCases=[first,unbound,missing];await render();expect(view!.root.findAllByType('details')).toHaveLength(3);
- const records=view!.root.findAll(n=>Boolean(n.props['data-room-move-case']));expect(records[1].findAllByType('button')).toHaveLength(0);expect(output(records[1])).toContain('Source identity unverified');expect(output(records[2])).toContain('Current turnover binding unavailable');expect(records[2].findAllByType('button')).toHaveLength(0);expect(f.request).not.toHaveBeenCalled();
+ const before=JSON.stringify([first,unbound,missing]);f.state.guestCases=[first,unbound,missing];await render();expect(view!.root.findAllByType('details')).toHaveLength(2);
+ expect(view!.root.findAll(n=>Boolean(n.props['data-room-move-case']))).toHaveLength(1);
+ const history=view!.root.findByProps({'data-room-move-history':true});expect(history.findAll(n=>Boolean(n.props['data-room-move-history-case']))).toHaveLength(0);
+ await act(async()=>history.props.onToggle({currentTarget:{open:true}}));
+ const records=view!.root.findAll(n=>Boolean(n.props['data-room-move-history-case']));expect(records.map(n=>n.props['data-room-move-history-case'])).toEqual([unbound.id,missing.id]);
+ expect(records.every(n=>n.findAllByType('button').length===0)).toBe(true);expect(output(history)).toContain('unbound records');expect(JSON.stringify(f.state.guestCases)).toBe(before);expect(f.request).not.toHaveBeenCalled();
 });

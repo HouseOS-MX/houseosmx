@@ -4,6 +4,7 @@ import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import type {ToolsState} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
+import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {getSharedDocumentRaw,readSharedDocumentFields} from './house-store';
 
 /** Saved-only operational projection. Cleaning receives unit IDs, never Guest
@@ -23,7 +24,7 @@ export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue):Promise<No
   }
   if(!house||!Array.isArray(house.guestCases))return{status:'UNAVAILABLE',unitIds:null};
   const work=normalizeCloudbedsWorkRecord(workRecord?.state);
-  const blocked=openBedBlockUnitIds(house.guestCases,{date:queue.date,asOf:queue.asOf,items:queue.turnover,work});
+  const blocked=openBedBlockUnitIds(house.guestCases,roomMoveBlockContext(queue,work));
   if(training){
    const maintenance=(tools?.state as Partial<ToolsState>|undefined)?.maintenanceTickets;
    if(house.operatingDate!==queue.date||!Array.isArray(maintenance))return{status:'UNAVAILABLE',unitIds:null};

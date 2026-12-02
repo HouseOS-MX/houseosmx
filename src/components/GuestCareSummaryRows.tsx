@@ -1,7 +1,8 @@
 import type {GuestCase} from '@/domain/types';
 import type {NoShowCurrentContext} from '@/domain/no-show-current';
 import {guestCaseEvidenceLabel} from '@/domain/no-show-presentation';
-import {routineRoomMoveTurnover} from '@/domain/room-move-presentation';
+import {partitionGuestCare} from '@/domain/room-move-presentation';
+import {useState} from 'react';
 import NoShowSourceContext from './NoShowSourceContext';
 import styles from './RoomMoveDisclosure.module.css';
 
@@ -10,11 +11,11 @@ function CaseRow({row,context}:{row:GuestCase;context?:NoShowCurrentContext}){
 }
 
 export function GuestCareSummaryRows({rows,context}:{rows:GuestCase[];context?:NoShowCurrentContext}){
- const routine:GuestCase[]=[],individual:GuestCase[]=[];
- for(const row of rows)(routineRoomMoveTurnover(row)?routine:individual).push(row);
+ const {history:routine,actionable:individual}=partitionGuestCare(rows);
+ const [historyOpen,setHistoryOpen]=useState(false);
  return <div className="fd-guest-list311">
   {individual.map(row=><CaseRow key={row.id} row={row} context={context}/>)}
-  {routine.length>0&&<details className={styles.group} data-routine-room-moves><summary>{routine.length} routine room-move turnover {routine.length===1?'case':'cases'} <span>· view beds and original cases</span></summary><p className={styles.qualification}>Recorded moves, not a count of beds awaiting inspection. Current physical readiness and guest recovery remain separate.</p>{routine.map(row=><CaseRow key={row.id} row={row} context={context}/>)}</details>}
+  {routine.length>0&&<details className={styles.group} data-routine-room-moves onToggle={event=>setHistoryOpen(event.currentTarget.open)}><summary>{routine.length} routine room-move {routine.length===1?'record':'records'} <span>· history and beds</span></summary>{historyOpen&&<><p className={styles.qualification}>Recorded move history, not guest follow-ups or a count of beds awaiting inspection. Cleaning and physical readiness remain separate.</p>{routine.map(row=><CaseRow key={row.id} row={row} context={context}/>)}</>}</details>}
   {!rows.length&&<p className="fd-empty311">No open guest-care case is currently recorded.</p>}
  </div>;
 }

@@ -3,6 +3,7 @@ import {measureActionPhase,withHousekeepingActionTiming} from "@/server/action-t
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {roomMoveBlockContext,roomMoveHandledByTurnover} from '@/domain/room-move-handoff';
 import {applyHousekeepingWorkAction,type HousekeepingWorkAction} from "@/domain/housekeeping-workflow";
 import {activeBlockingTurnoverDefects} from "@/domain/housekeeping-defects";
 import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
@@ -108,8 +109,8 @@ async function postUntimed(request:Request){
   return Response.json({error,releaseState:item.releaseState||null,departureReleaseTime:item.departureReleaseTime||null,reservationID:item.reservationID,workId:item.id},{status:409,headers:{"cache-control":"no-store"}});
  }
  const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
- const physicalContext={date,asOf:queue.asOf,items:queue.turnover,work:normalizeCloudbedsWorkRecord(workDocument?.state)};
- const bridged=guestCases.some(row=>roomMovePhysicalReconciled(row,physicalContext)&&row.blockedUnitIds?.includes(item.roomID!));
+ const physicalContext=roomMoveBlockContext(queue,normalizeCloudbedsWorkRecord(workDocument?.state));
+ const bridged=guestCases.some(row=>(roomMovePhysicalReconciled(row,physicalContext)||roomMoveHandledByTurnover(row,physicalContext))&&row.blockedUnitIds?.includes(item.roomID!));
  const blocked=openBedBlockUnitIds(guestCases,physicalContext);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
  const requirementSourceRef=cloudbedsRequirementSourceRef(item);
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
@@ -126,7 +127,7 @@ async function postUntimed(request:Request){
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
  const personId=explicitPersonForAuthUser(tools.people||[],user.id,user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";
- if(bridged&&(['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes((houseDoc?.state as {rooms?:Record<string,string>})?.rooms?.[item.houseRoomId!]||'')||activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId).length))return Response.json({error:'An independent physical/Maintenance hold remains.'},{status:409});
+ if(bridged&&([(houseDoc?.state as {rooms?:Record<string,string>})?.rooms?.[item.houseRoomId!],(houseDoc?.state as {roomControls?:Record<string,{status?:string}>})?.roomControls?.[item.houseRoomId!]?.status].some(status=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(status||''))||activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId).length))return Response.json({error:'An independent physical/Maintenance hold remains.'},{status:409});
  if(cleaningAction&&requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});
  if(action==="VERIFY"){
   const blockers=activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId);

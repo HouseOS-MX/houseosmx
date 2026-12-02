@@ -32,7 +32,7 @@ describe('C503 operator feed failure and recovery',()=>{
   m.permissions='ALL';m.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',blockedUnitIds:['123-3'],roomId:'room-25'}];
   const source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25'}]};m.work={[source.turnover[0].id]:{status:'VERIFIED',evidence:[],updatedAt:'2026-10-17T18:00:00Z'}};
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move physical reconciliation');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move exceptions');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
  });
  it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
@@ -71,5 +71,15 @@ describe('C503 operator feed failure and recovery',()=>{
   await act(async()=>view!.root.findByType(TurnoverTrainingNotice).props.onConfirmedChange());expect(operationsReads()).toBe(heldReads+1);expect(output()).toContain('Readiness unavailable');
   await act(async()=>release(Response.json(queue)));
   expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
+ });
+
+ it('shows all thirty actionable beds immediately with one checklist, retains partial checks and never awaits optional House context',async()=>{
+  m.permissions='ALL';const source={...queue,property:{id:'8335835769864192',name:'Synthetic'},physicalBlocks:{status:'CURRENT',unitIds:[]},turnover:Array.from({length:30},(_,i)=>({...queue.turnover[0],id:'turnover-2026-10-19-synthetic-'+i,roomID:'synthetic-'+i}))};m.work=Object.fromEntries(source.turnover.map(item=>[item.id,{status:'SUBMITTED',evidence:['Synthetic Cleaning'],updatedAt:queue.asOf}]));
+  let optional!:()=>void;vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).includes('houseCondition=1')?new Promise<Response>(resolve=>{optional=()=>resolve(Response.json({ok:true,date:queue.date,property:source.property,houseCondition:null}));}):url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  const checks=()=>view!.root.findAllByType('input').filter(input=>input.props.type==='checkbox'),disclosures=()=>view!.root.findAllByType('details').filter(d=>d.findAllByType('summary').some(summary=>String(summary.props['data-testid']||'').startsWith('inspection-summary-')));
+  expect(disclosures()).toHaveLength(30);expect(checks()).toHaveLength(12);expect(checks()[0].props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('houseCondition=1'))).toHaveLength(0);
+  await act(async()=>checks()[0].props.onChange());await act(async()=>disclosures()[1].props.onToggle({currentTarget:{open:true}}));expect(checks()).toHaveLength(12);expect(checks()[0].props.checked).toBe(false);await act(async()=>disclosures()[0].props.onToggle({currentTarget:{open:true}}));expect(checks()[0].props.checked).toBe(true);
+  await act(async()=>view!.root.findAllByType('details').find(d=>d.findAllByType('summary').some(summary=>summary.children.join('')==='House context and guest signals'))!.props.onToggle({currentTarget:{open:true}}));expect(optional).toBeTypeOf('function');expect(checks()[0].props.disabled).toBe(false);expect(disclosures()).toHaveLength(30);await act(async()=>optional());expect(checks()[0].props.checked).toBe(true);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
 });

@@ -2,6 +2,7 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
+import {readFrontDeskSource} from './front-desk-source-read';
 import {canonicalHousekeepingActionDateAllowed} from '@/domain/housekeeping-day-view';
 import {operatingDateFor} from '@/domain/operating-day';
 import {getClientSecuritySnapshot, isClientSecurityCurrent, rejectCurrentAuthorization} from './client-security-context';
@@ -47,10 +48,8 @@ export function useFrontDeskInspectionSource(date: string, authorityScope: strin
     const apply = (next: Snapshot) => { accepted.current = next; setSnapshot(next); };
     const promise = (async () => {
       try {
-        const response = await fetch('/api/integrations/cloudbeds/operations', {
-          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
-        });
-        const body = await response.json();
+        const response = await readFrontDeskSource<CloudbedsWorkQueue>('/api/integrations/cloudbeds/operations',controller.signal,force);
+        const body = response.body;
         if (!current()) return;
         if (response.status === 401 || response.status === 403) {
           apply({scope, queue: null, restricted: true, error: 'Inspection access is unavailable. Check your current access.'});
