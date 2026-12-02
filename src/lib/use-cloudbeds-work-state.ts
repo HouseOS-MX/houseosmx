@@ -23,7 +23,7 @@ export function useCloudbedsWorkState(date:string){
     cloudbedsWorkScope(date),
     {},
     cloudbedsWorkStateKey(date),
-    {normalize:normalizeCloudbedsWorkRecord,mergeRemote:mergeCloudbedsWorkRecords},
+    {normalize:normalizeCloudbedsWorkRecord,mergeRemote:mergeCloudbedsWorkRecords,readOnlyMissingHousekeeping:true},
   );
   const updateWork=useCallback((id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
     setState(current=>{const previous=current[id]??{status:"OPEN",evidence:[]};const next=updater(previous);return{...current,[id]:{...next,updatedAt:new Date().toISOString(),updatedBy:user.displayName}}});

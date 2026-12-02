@@ -305,7 +305,8 @@
       "fix/d-pnl-partial-main-result-20261201": false,
       "data/planner-progress-20261201": false,
       "fix/d-pnl-closed-source-recovery-20261201": false,
-      "fix/c-inspection-readiness-20261201": false
+      "fix/c-inspection-readiness-20261201": false,
+      "fix/c-inspection-first-use-20261201": false
     }
   },
   "crons": [
