@@ -10,6 +10,7 @@ import type {ExportRecord} from "@/domain/tools";
 import {aggregateFinancialPeriod} from "@/domain/financial-period";
 import {calculateAlcoholEconomics} from "@/domain/bar-alcohol";
 import {financial} from "./helpers/financial-health-category-fixture";
+import {nationalityHistoryDates,type NationalityHistoryReport} from '@/domain/nationality-history';
 import {buildNationalityReport} from "@/server/nationality-report";
 import {nationalityFixture,nationalityDate,nationalityStamp} from "./helpers/nationality-report-fixture";
 
@@ -24,6 +25,7 @@ const recordExport=vi.fn((row:Omit<ExportRecord,"id"|"generatedAt">)=>{tools.exp
 const readText=(value:unknown):string=>Array.isArray(value)?value.map(readText).join(""):value&&typeof value==="object"?readText((value as {children?:unknown}).children):value==null?"":String(value);
 let renderer:ReactTestRenderer,report:NationalityReport,status:number,downloads:Blob[],anchors:Array<{download:string;href:string;click:()=>void}>,location:{href:string};
 const fetcher=vi.fn(),clipboard=vi.fn(),print=vi.fn();
+const historyFixture=(start:string,end:string):NationalityHistoryReport=>({kind:'DAILY_BRIEF_HISTORY',metadata:{property:{id:'8335835769864192',name:'Apapacho'},startDate:start,endDate:end,generatedAt:nationalityStamp,source:'SAVED_DAILY_HOUSE_BRIEFS',distinctGuests:null},days:nationalityHistoryDates(start,end,nationalityDate).map((date,index)=>({date,status:index===0?'PARTIAL':'MISSING',revision:index===0?2:null,briefGeneratedAt:index===0?nationalityStamp:null,briefRefreshedAt:index===0?nationalityStamp:null,nationality:index===0?{totalGuests:4,representedGuests:1,unknownGuests:3,countries:[{code:'AU',name:'Australia',count:1}]}:null,represented:index===0?{totalGuests:4,representedGuests:3,unknownGuests:1,countries:[{code:'AU',name:'Australia',count:2},{code:'GB',name:'United Kingdom',count:1}]}:null,fromExplicitNationality:index===0?1:null,fromResidenceFallback:index===0?2:null,limitation:index===0?'Partial saved snapshot; not original country-evidence confirmation time.':'No saved Daily House Brief for this date.'}))});
 const reportFixture=():NationalityReport=>buildNationalityReport(nationalityFixture(),nationalityStamp);
 const actual=aggregateFinancialPeriod([financial(nationalityDate)],nationalityDate,nationalityDate);
 const financialPayload={ok:true,startDate:nationalityDate,endDate:nationalityDate,days:1,actual,lastYear:actual,lastYearStartDate:"2025-10-02",lastYearEndDate:"2025-10-02",targets:[]};
@@ -31,12 +33,12 @@ const barFinancial={netSales:600,grossSales:650,discounts:50,finishedOrders:6,it
 const barPayload={ok:true,source:"parrot",startDate:nationalityDate,endDate:nationalityDate,days:1,asOf:nationalityStamp,freshness:"LIVE",sourceState:"PROVISIONAL",financial:barFinancial,daily:[{date:nationalityDate,...barFinancial}],items:[{name:"Beer",category:"Beer",quantity:6,revenue:600}],summary:{distinctItems:1,quantity:6,lineRevenue:600},hourlyMix:[],coverage:{daysLoaded:1,ordersFetched:6,itemsFetched:6,truncated:false,rateLimitRemaining:8},economics:calculateAlcoholEconomics({items:[],supplies:[],costSource:{status:"UNAVAILABLE",asOf:null,message:"Existing cost boundary"}})};
 const text=()=>readText(renderer.toJSON());
 const button=(name:string)=>renderer.root.findAllByType("button").find(node=>readText(node.children)===name)!;
-const select=async(value:string)=>act(async()=>renderer.root.findByType("select").props.onChange({target:{value}}));
+const select=async(value:string)=>act(async()=>renderer.root.findByProps({"aria-label":"Report type"}).props.onChange({target:{value}}));
 beforeEach(async()=>{
   vi.useFakeTimers();vi.setSystemTime(nationalityStamp);
   report=reportFixture();status=200;downloads=[];anchors=[];tools.exportHistory=[];location={href:"https://houseosmx.vercel.app/tools/reports"};
   recordExport.mockClear();clipboard.mockReset().mockResolvedValue(undefined);print.mockReset();fetcher.mockReset();
-  fetcher.mockImplementation(async url=>String(url).includes("nationality")?Response.json(status===200?{ok:true,report}:{ok:false,error:"NATIONALITY SOURCE UNAVAILABLE"},{status}):Response.json(String(url).includes("financial-period")?financialPayload:barPayload));
+  fetcher.mockImplementation(async url=>String(url).includes("nationality")?Response.json(status===200?(String(url).includes('?')?{ok:true,history:historyFixture(new URL(String(url),'https://synthetic.invalid').searchParams.get('date')||new URL(String(url),'https://synthetic.invalid').searchParams.get('startDate')!,new URL(String(url),'https://synthetic.invalid').searchParams.get('date')||new URL(String(url),'https://synthetic.invalid').searchParams.get('endDate')!)}:{ok:true,report}):{ok:false,error:"NATIONALITY SOURCE UNAVAILABLE"},{status}):Response.json(String(url).includes("financial-period")?financialPayload:barPayload));
   vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.stubGlobal("fetch",fetcher);
   vi.stubGlobal("window",{location,history:{state:null,replaceState:(_state:unknown,_title:string,url:URL)=>{location.href=String(url)}},print});
   vi.stubGlobal("navigator",{clipboard:{writeText:clipboard}});
@@ -102,7 +104,7 @@ describe("Reports Nationality operator flow",()=>{
     await select("NATIONALITY");await act(async()=>button("Copy summary").props.onClick());
     expect(location.href).toContain("report=NATIONALITY");
     await act(async()=>{renderer.unmount();renderer=create(createElement(ReportsTool))});
-    expect(renderer.root.findByType("select").props.value).toBe("NATIONALITY");
+    expect(renderer.root.findByProps({"aria-label":"Report type"}).props.value).toBe("NATIONALITY");
     expect(text()).toContain("Nationality Report2026-10-02CLIPBOARD");
     expect(fetcher.mock.calls.filter(([url])=>url==="/api/reports/nationality")).toHaveLength(2);
   });
@@ -157,4 +159,30 @@ describe("Reports Nationality operator flow",()=>{
     expect(html).toContain("🇲🇽 Mexico");expect(html).toContain("🇬🇧 United Kingdom");expect(html).toContain("Free nationality");expect(html).not.toMatch(/🇦🇦|🇿🇿/);
     expect(renderToStaticMarkup(createElement(NationalityReportBody,{report:null,loading:false,error:"unavailable",operatingDate:nationalityDate}))).not.toContain(">0<");
   });
+  it('selects one saved date, refreshes the same URL, and exports its definitions and clocks',async()=>{
+    await select('NATIONALITY');await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'DATE'}}));
+    await act(async()=>renderer.root.findByProps({'aria-label':'Nationality start date'}).props.onChange({target:{value:'2026-10-01'}}));
+    expect(fetcher.mock.calls.at(-1)![0]).toBe('/api/reports/nationality?date=2026-10-01');expect(text()).toContain('Explicit nationality only');expect(text()).toContain('Countries represented · nationality, else residence');expect(text()).toContain('Saved brief last updated');expect(text()).toContain('1 known · 3 unknown / 4');
+    await act(async()=>button('Download JSON').props.onClick());const data=JSON.parse(await downloads[0].text());expect(data.metadata).toMatchObject({startDate:'2026-10-01',endDate:'2026-10-01',distinctGuests:null});expect(data.days[0].fromResidenceFallback).toBe(2);expect(JSON.stringify(data)).not.toMatch(/Private Guest|private@|passport|birthDate/);expect(anchors[0].download).toBe('house-os-nationality-2026-10-01-to-2026-10-01.json');
+    await act(async()=>{renderer.unmount();renderer=create(createElement(ReportsTool))});expect(renderer.root.findByProps({'aria-label':'Nationality report view'}).props.value).toBe('DATE');expect(renderer.root.findByProps({'aria-label':'Nationality start date'}).props.value).toBe('2026-10-01');expect(text()).toContain('1 known · 3 unknown / 4');
+  });
+  it('exports every inclusive selected day with missing separate from zero and leaves current behavior available',async()=>{
+    await select('NATIONALITY');await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'RANGE'}}));await act(async()=>renderer.root.findByProps({'aria-label':'Nationality start date'}).props.onChange({target:{value:'2026-10-01'}}));
+    expect(text()).toContain('2026-10-02');expect(text()).toContain('MISSING');expect(text()).toContain('same guest can appear on multiple days');await act(async()=>button('Download CSV').props.onClick());const csv=await downloads[0].text();expect(csv).toContain('"2026-10-01","PARTIAL"');expect(csv).toContain('"2026-10-02","MISSING"');expect(csv).toContain('"Unavailable","N/A"');expect(csv).toContain('Explicit nationality');expect(csv).toContain('residence');expect(anchors[0].download).toContain('2026-10-01-to-2026-10-02');
+    await act(async()=>button('Copy summary').props.onClick());expect(clipboard).toHaveBeenLastCalledWith(expect.stringContaining('daily populations can overlap'));expect(recordExport).toHaveBeenLastCalledWith(expect.objectContaining({period:'2026-10-01 → 2026-10-02'}));await act(async()=>button('Print / Save PDF').props.onClick());expect(print).toHaveBeenCalledOnce();
+    await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'CURRENT'}}));expect(fetcher.mock.calls.at(-1)![0]).toBe('/api/reports/nationality');expect(text()).toContain('Current guest context');expect(location.href).not.toContain('startDate=');
+  });
+  it('ignores a late response from a different selected day and keeps exports on the visible selection',async()=>{
+    await select('NATIONALITY');let release!:(response:Response)=>void;const original=fetcher.getMockImplementation()!;fetcher.mockImplementation(url=>String(url).endsWith('date=2026-10-01')?new Promise<Response>(resolve=>{release=resolve}):original(url));
+    await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'DATE'}}));await act(async()=>renderer.root.findByProps({'aria-label':'Nationality start date'}).props.onChange({target:{value:'2026-10-01'}}));expect(release).toBeTypeOf('function');expect(button('Download JSON').props.disabled).toBe(true);
+    await act(async()=>renderer.root.findByProps({'aria-label':'Nationality start date'}).props.onChange({target:{value:nationalityDate}}));const stale=historyFixture('2026-10-01','2026-10-01');stale.days[0].nationality!.countries[0].name='Stale Example';await act(async()=>release(Response.json({ok:true,history:stale})));expect(text()).not.toContain('Stale Example');await act(async()=>button('Download JSON').props.onClick());expect(JSON.parse(await downloads[0].text()).metadata.startDate).toBe(nationalityDate);
+  });
+  it('keeps invalid or failed historical selections unavailable and blocks export without a fallback current request',async()=>{
+    await select('NATIONALITY');await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'DATE'}}));const calls=fetcher.mock.calls.length;await act(async()=>renderer.root.findByProps({'aria-label':'Nationality start date'}).props.onChange({target:{value:'2026-02-30'}}));expect(fetcher).toHaveBeenCalledTimes(calls);for(const label of ['Download JSON','Download CSV','Copy summary'])expect(button(label).props.disabled).toBe(true);expect(text()).toContain('Choose valid dates');
+    status=502;await act(async()=>renderer.root.findByProps({'aria-label':'Nationality start date'}).props.onChange({target:{value:'2026-10-01'}}));expect(text()).toContain('NATIONALITY SOURCE UNAVAILABLE');expect(button('Download CSV').props.disabled).toBe(true);expect(text()).not.toContain('No guests in house');
+  });
+
+  it('rejects a response with different dates instead of enabling a misleading export',async()=>{await select('NATIONALITY');fetcher.mockResolvedValue(Response.json({ok:true,history:historyFixture('2026-10-01','2026-10-01')}));await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'DATE'}}));expect(text()).toContain('Saved dates do not match the selection');expect(button('Download JSON').props.disabled).toBe(true)});
+  it('does not replace historical counts with a current country-gap confirmation event',async()=>{const events=new EventTarget();Object.assign(events,{location,history:{state:null,replaceState:(_state:unknown,_title:string,url:URL)=>{location.href=String(url)}},print});vi.stubGlobal('window',events);await act(async()=>{renderer.unmount();renderer=create(createElement(ReportsTool))});await select('NATIONALITY');await act(async()=>renderer.root.findByProps({'aria-label':'Nationality report view'}).props.onChange({target:{value:'DATE'}}));const calls=fetcher.mock.calls.length;await act(async()=>{events.dispatchEvent(new CustomEvent(COUNTRY_CONTEXT_CONFIRMED,{detail:{report:{...report,countries:[{code:'PR',name:'Incorrect current replacement',count:6,percentOfRepresented:100}]}}}))});expect(text()).not.toContain('Incorrect current replacement');expect(fetcher.mock.calls).toHaveLength(calls);await act(async()=>button('Download JSON').props.onClick());expect(JSON.parse(await downloads[0].text()).kind).toBe('DAILY_BRIEF_HISTORY')});
+
 });
