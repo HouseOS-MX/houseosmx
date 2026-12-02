@@ -23,6 +23,7 @@ export type CanonicalMapUnit = {
     };
 };
 export type TurnoverRoomMapSnapshot = {
+    workRevision?: number;
     ok: true;
     propertyId: string;
     date: string;
