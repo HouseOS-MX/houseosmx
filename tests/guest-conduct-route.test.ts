@@ -8,7 +8,8 @@ vi.mock("@/server/guest-case-service",async importOriginal=>({GuestCaseFollowUpP
 vi.mock("@/server/binding-store",()=>({listAllRequirements:mocks.requirements}));
 vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()}));
 
-import {GET,POST} from "@/app/api/guest-care/route";
+import {GET as getCases,POST} from "@/app/api/guest-care/route";
+const GET=(request=new Request('http://localhost/api/guest-care'))=>getCases(request);
 import {GuestCaseFollowUpPending} from '@/server/guest-case-service';
 const report={action:"CREATE_CONDUCT",guest:"Synthetic Guest",reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest threatened another person.",occurredAt:"2026-09-15T06:00:00.000Z",roomId:"ROOM-1",location:"Room 01"};
 const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({operationId:"test-action",expectedVersion:0,...body as object})}));
