@@ -310,7 +310,8 @@
       "fix/c-inspection-first-use-20261201": false,
       "fix/b-returning-evidence-20261201": false,
       "feat/d-money-excel-exports-20261201": false,
-      "ui/d-pnl-orange-export-20261201": false
+      "ui/d-pnl-orange-export-20261201": false,
+      "fix/a-activity-linked-coverage-20261202": false
     }
   },
   "crons": [
