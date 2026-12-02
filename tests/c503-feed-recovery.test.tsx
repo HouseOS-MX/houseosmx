@@ -130,3 +130,11 @@ it.each(['hold','new-stay','occupied','access','account','date'] as const)('a re
  expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(0);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  if(kind==='hold'||kind==='access')expect(physicalChecks().every(n=>n.props.disabled)).toBe(true);
 });
+
+it('retains the same six-check draft during a normal stream reconnect, allows local checks and requires reconfirmed work before save',async()=>{
+ inspectionFixture();await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks().slice(0,6))box.props.onChange()});
+ m.workStatus='OFFLINE';await act(async()=>view!.update(<FrontDeskCommand311/>));
+ expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);expect(output()).toContain('checks retained, save paused');
+ await act(async()=>{for(const box of physicalChecks().slice(6))box.props.onChange()});expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(true);
+ m.workStatus='SYNCED';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+});
