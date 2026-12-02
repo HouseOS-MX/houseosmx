@@ -1,6 +1,7 @@
 'use client';
 import {Fragment,useEffect,useState} from 'react';
-import {incomeStatement,type IncomeStatementSource} from '@/domain/income-statement';
+import {incomeStatement,mainPartialRecordedResult,type IncomeStatementSource} from '@/domain/income-statement';
+import {MoneyExportButton} from './MoneyExportButton';
 import {expenseBusiness,expenseBusinesses,accountingTreatments,paidFromAccounts,type ExpenseBusiness,type ExpenseRow} from '@/domain/accounting-expenses';
 import {financialCalendarDate} from '@/domain/payment-reporting';
 import {incomeStatementMapping,statementCategoryKey,type StatementCostLine} from '@/config/finance/income-statement-mapping';
@@ -44,7 +45,7 @@ export function IncomeStatement({source,business,actorId}:{source:IncomeStatemen
  type Model=typeof model;
  // Only expose the existing known-input result for missing dated income.
  // Other recorded-result restrictions still block the main result row.
- const mainPartial=(scope:Model)=>scope.recordedResult===null&&scope.partialRecorded.missingDates.length>0&&scope.partialRecorded.blocked===null&&scope.partialRecorded.unclassified.count===0&&scope.partialRecorded.amount!==null?scope.partialRecorded:null;
+ const mainPartial=mainPartialRecordedResult;
  const summaryCells=(value:(scope:Model)=>number|null,expense=false,observed=false)=>columns.map(column=>{
   const amount=value(column.model);
   return <td key={column.key}>{format(amount,expense)}{!business&&column.key===''&&<small>{pct(amount)}</small>}{observed&&column.model.revenue===null&&amount!==null&&<small>Observed subtotal</small>}</td>;
@@ -56,7 +57,7 @@ export function IncomeStatement({source,business,actorId}:{source:IncomeStatemen
  const expenseCategories=model.categories(model.mapped).sort((a,b)=>(taxonomyOrder.get(a.key)??expenseTaxonomy.length)-(taxonomyOrder.get(b.key)??expenseTaxonomy.length)||a.key.localeCompare(b.key));
  const parentLabel=(category:ExpenseRow['category'])=>category?`${category.level1} · ${category.level2}`:'Saved category unavailable';
  return <div className={styles.statement} aria-label="U.S. lender-style income statement">
-  <header className={styles.header}><div><h2>Recorded P&L summary</h2><p>Apapacho · {source.period} · {business?expenseBusinesses[business]:'Global'} · {model.dates[0]} → {model.dates.at(-1)}</p></div><span>{model.accountingClosed?'FINAL · ACCOUNTING CLOSED · RECORDED BASIS':'PROVISIONAL · RECORDED BASIS'}</span></header>
+  <header className={styles.header}><div><h2>Recorded P&L summary</h2><p>Apapacho · {source.period} · {business?expenseBusinesses[business]:'Global'} · {model.dates[0]} → {model.dates.at(-1)}</p></div><span>{model.accountingClosed?'FINAL · ACCOUNTING CLOSED · RECORDED BASIS':'PROVISIONAL · RECORDED BASIS'}</span><MoneyExportButton kind="pnl" actorId={actorId} snapshot={source.exportSnapshot} unavailableReason={source.canExport===false?'Financial export access is required.':undefined} parameters={{propertyId:source.propertyId,period:source.period,currency:source.currency,business,...(selectedCutoff?{through:selectedCutoff}:{})}}/></header>
   <div className={styles.window}><label>Coverage window <select aria-label="Statement coverage window" value={selectedCutoff??''} onChange={e=>setCutoff(e.target.value)}><option value="">Selected month{source.period===model.periodEnd?.slice(0,7)?` through ${model.periodEnd}`:''}</option>{full.recommendedClosedThrough&&full.recommendedClosedThrough!==full.periodEnd&&<option value={full.recommendedClosedThrough}>Matching completed days through {full.recommendedClosedThrough}</option>}{selectedCutoff&&selectedCutoff!==full.recommendedClosedThrough&&<option value={selectedCutoff}>Selected through {selectedCutoff} · recheck coverage</option>}</select></label><small>{model.availableDays}/{model.requiredDays} matching source dates · original confirmations in Details</small></div>
   {selectedCutoff&&<p role="status">Explicit completed-day view through {selectedCutoff}. {model.excludedRows.length} later expense entries ({format(model.excludedAmount)} {source.currency}) remain in the full selected month and are outside this display only. Details and report/close controls retain the full selected month. This is not a final month-end statement.</p>}
   {!model.complete&&<p className={styles.coverage} role="status">{model.blocked}</p>}
