@@ -1,6 +1,7 @@
 import {readCurrentHouseFields} from '@/server/operational-read-projections';
 import {withHumanAttribution} from '@/server/human-attribution-context';
-import {CONDUCT_CATEGORY,currentConduct,type CaseTransition} from "@/domain/guest-case-lifecycle";
+import {CONDUCT_CATEGORY,type CaseTransition} from "@/domain/guest-case-lifecycle";
+import {conductResolutionPermission} from '@/domain/front-desk-guest-resolution';
 import {withActionTiming} from "@/server/action-timing";
 import {listAllRequirements} from '@/server/binding-store';
 import {guestCareQueueTreatment} from '@/domain/guest-care-queue';
@@ -22,7 +23,14 @@ const text=(value:unknown)=>typeof value==="string"?value.trim():"";
 async function auth(){const store=await cookies(),user=await sessionUser(store.get("houseos_session")?.value);if(!user)return{user:null,profile:null,response:Response.json({ok:false,error:"Authentication required."},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({ok:false,error:"Property access required."},{status:403})};return{user,profile,response:null};}
 const any=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,permissions:Permission[])=>permissions.some(permission=>hasPermission(profile,permission));
 
-export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{const [cases,requirements]=await Promise.all([listGuestCases(),listAllRequirements({propertyId:PROPERTY_ID})]);
+export async function GET(request?:Request){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{
+  const caseId=request?new URL(request.url).searchParams.get('caseId'):null;
+  if(caseId!==null){
+   const matches=(await listGuestCases()).filter(row=>row.id===caseId);
+   if(!caseId||matches.length!==1)return Response.json({ok:false,error:'The requested case could not be identified.'},{status:matches.length>1?409:404,headers:{'cache-control':'no-store'}});
+   return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord:matches[0]},{headers:{'cache-control':'no-store'}});
+  }
+  const [cases,requirements]=await Promise.all([listGuestCases(),listAllRequirements({propertyId:PROPERTY_ID})]);
   // Conduct and unrelated care retain their existing read path. Arrival-source
   // evidence is needed only when this saved case population contains no-shows.
   const [house,today]=cases.some(row=>row.category==="No-show")?await Promise.all([readCurrentHouseFields([]).catch(()=>null),readCanonicalData<CloudbedsTodaySnapshot>("pms-today",PROPERTY_ID).catch(()=>null)]):[null,null];
@@ -46,7 +54,7 @@ async function postUntimed(request:Request){
   const id=text(row.id);if(!id)return Response.json({ok:false,error:"Guest case ID is required."},{status:400});
   if(["RECORD_VERBAL_WARNING","RECORD_FINAL_WARNING","ADD_EVIDENCE_REFERENCE","ADD_WITNESS_REFERENCE","CLASSIFY","RECORD_REMOVAL_OUTCOME","RECORD_EMERGENCY_RESPONSE","REFER_BLACKLIST_REVIEW","RECORD_BLACKLIST_REVIEW","RESOLVE_CONDUCT","REOPEN_CASE","RECLASSIFY_CASE"].includes(action)){
    const target=["RESOLVE_CONDUCT","REOPEN_CASE","RECLASSIFY_CASE"].includes(action)?(await listGuestCases()).find(x=>x.id===id):undefined;
-   const permission:Permission=action==="REOPEN_CASE"||action==="RECLASSIFY_CASE"?"GUEST_CONDUCT_CLASSIFY":action==="RESOLVE_CONDUCT"?(currentConduct(target as GuestCase)?.policyLevel===1?"GUEST_CONDUCT_LEVEL1_ACTION":currentConduct(target as GuestCase)?.policyLevel===2?"GUEST_CONDUCT_FINAL_WARNING":"GUEST_CONDUCT_REMOVAL_OUTCOME"):action==="RECORD_VERBAL_WARNING"?"GUEST_CONDUCT_LEVEL1_ACTION":action==="RECORD_FINAL_WARNING"?"GUEST_CONDUCT_FINAL_WARNING":action==="ADD_EVIDENCE_REFERENCE"||action==="ADD_WITNESS_REFERENCE"?"GUEST_CONDUCT_EVIDENCE_ADD":action==="CLASSIFY"?"GUEST_CONDUCT_CLASSIFY":action==="REFER_BLACKLIST_REVIEW"||action==="RECORD_BLACKLIST_REVIEW"?"GUEST_CONDUCT_BLACKLIST_REVIEW":"GUEST_CONDUCT_REMOVAL_OUTCOME";
+   const permission:Permission=action==="REOPEN_CASE"||action==="RECLASSIFY_CASE"?"GUEST_CONDUCT_CLASSIFY":action==="RESOLVE_CONDUCT"?conductResolutionPermission(target):action==="RECORD_VERBAL_WARNING"?"GUEST_CONDUCT_LEVEL1_ACTION":action==="RECORD_FINAL_WARNING"?"GUEST_CONDUCT_FINAL_WARNING":action==="ADD_EVIDENCE_REFERENCE"||action==="ADD_WITNESS_REFERENCE"?"GUEST_CONDUCT_EVIDENCE_ADD":action==="CLASSIFY"?"GUEST_CONDUCT_CLASSIFY":action==="REFER_BLACKLIST_REVIEW"||action==="RECORD_BLACKLIST_REVIEW"?"GUEST_CONDUCT_BLACKLIST_REVIEW":"GUEST_CONDUCT_REMOVAL_OUTCOME";
    if(!hasPermission(access.profile,permission))return permissionDenied(permission);
    if(!Number.isSafeInteger(row.expectedVersion)||Number(row.expectedVersion)<0||!text(row.operationId))return Response.json({ok:false,error:"Refresh the case: operation ID and expected case version are required."},{status:400});
    let conductAction:CaseTransition;
