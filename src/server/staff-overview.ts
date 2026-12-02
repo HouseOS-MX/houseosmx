@@ -1,3 +1,4 @@
+import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import {workAfterCleaningClearance,cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import type {AccessProfile} from '@/config/access/permissions';
@@ -181,7 +182,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const trainingPolicy=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?await readTurnoverTrainingPolicy():undefined;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{trainingPolicy,lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
- const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined);
+ const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?roomMoveBlockContext(queue,work):undefined);
  if(trainingPolicy?.enabled&&trainingPolicy.available)for(const item of queue?.turnover||[])if(item.roomID&&(activeBlockingTurnoverDefects(tools?.maintenanceTickets||[],item.id).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house?.rooms?.[item.houseRoomId!]===hold||house?.roomControls?.[item.houseRoomId!]?.status===hold)))blocked.add(item.roomID);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;

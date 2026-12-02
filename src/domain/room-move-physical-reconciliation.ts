@@ -8,7 +8,7 @@ export type RoomMovePhysicalReconciliation={
  propertyId:string;date:string;unitId:string;workId:string;sourceRef:string;requirementId:string;
  reconciledAt:string;actorId:string;actorName:string;note:string;sourceAt:string;sourceRevision:number;
 };
-export type PhysicalBlockContext={date:string;asOf:string;items:readonly CloudbedsWorkItem[];work:Record<string,CloudbedsWorkState>};
+export type PhysicalBlockContext={date:string;asOf:string;items:readonly CloudbedsWorkItem[];work:Record<string,CloudbedsWorkState>;propertyId?:string;sourceFreshness?:string;housekeepingAvailable?:boolean;destinations?:import('./cloudbeds-work').RoomMoveDestination[];unavailableWorkIds?:string[]};
 
 /** Guest recovery changes are separate; changed physical/safety facts revoke this bridge. */
 export function roomMoveCaseSafetyKey(row:GuestCase){return JSON.stringify([row.id,row.reservationID,row.roomId,row.category,row.immediateAction,row.blockedUnitIds,row.severity,Boolean(row.containment),Boolean(row.conduct),Boolean(row.noShow),Boolean(row.cleaningObstruction)]);}

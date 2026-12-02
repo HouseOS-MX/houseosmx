@@ -2,22 +2,26 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {GuestCase} from '@/domain/types';
-import {routineRoomMoveTurnover,roomMoveDisplayGroups} from '@/domain/room-move-presentation';
+import {routineRoomMoveTurnover,roomMoveDisplayGroups,roomMoveGuestHistory,partitionGuestCare} from '@/domain/room-move-presentation';
+import {historicalCase} from './helpers/commissioning-room-move-fixture';
+import {roomMoveHoldFingerprint,HOLD_CLEARANCE_MEANING,type RoomMoveHoldClearance} from '@/domain/room-move-hold-clearance';
 import {GuestCareSummaryRows} from '@/components/GuestCareSummaryRows';
 
 export const move=(reservation='A',unit='100-1',day='2026-12-01',patch:Partial<GuestCase>={}):GuestCase=>({id:`FD-AUTO-MOVE-${reservation}-${unit}-${day}`,reservationID:reservation,category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',guest:'Synthetic guest '+reservation,time:day+'T15:00:00Z',severity:'medium',detail:'Cloudbeds assignment moved from Room 02 Bed 1 to Room 04 Bed 2. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.',guestOwner:'Reception',opsOwner:'Cleaning',status:'OPEN',roomId:'room-2',location:'Room 02 · Bed 1',blockedUnitIds:[unit],followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN',...patch});
 const text=(n:any):string=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
 let view:ReactTestRenderer|undefined;
-beforeEach(()=>vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true));
-afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();});
+beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-01T20:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
 
 it('counts cases rather than beds and leaves every original row reachable without changing records',async()=>{
  const rows=[move(),move('B'),move('C','100-2','2026-11-25',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
  await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
  expect(view!.root.findAllByType('details')).toHaveLength(1);
- expect(text(view!.root.findByType('summary'))).toContain('3 routine room-move turnover cases');
+ expect(text(view!.root.findByType('summary'))).toContain('3 routine room-move records');
+ expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(0);
+ await act(async()=>view!.root.findByType('details').props.onToggle({currentTarget:{open:true}}));
  expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(3);
- expect(text(view!.toJSON())).toContain('not a count of beds awaiting inspection');expect(JSON.stringify(rows)).toBe(before);
+ expect(text(view!.toJSON())).toContain('not guest follow-ups or a count of beds awaiting inspection');expect(JSON.stringify(rows)).toBe(before);
 });
 it.each([
  {category:'Complaint'},{detail:'Guest requests quiet room after the move'},{detail:'Guest was promised a refund'},
@@ -35,6 +39,8 @@ it('does not hide individually important cases beyond the former seven-row limit
  const rows=[...Array.from({length:9},(_,i)=>move('C'+i,'100-1','2026-12-01',{detail:'Complaint '+i})),move()];
  await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
  const individual=view!.root.findAll(n=>Boolean(n.props['data-guest-case'])&&!n.parent?.props['data-routine-room-moves']);
+ expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(9);
+ await act(async()=>view!.root.findByType('details').props.onToggle({currentTarget:{open:true}}));
  expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(10);
  expect(text(view!.toJSON())).toContain('Complaint 8');expect(individual.length).toBeGreaterThanOrEqual(9);
 });
@@ -49,4 +55,18 @@ it.each([
 });
 it('never merges equal bed labels with different source unit identifiers',()=>{
  const groups=roomMoveDisplayGroups([move(),move('B','200-1')]);expect(groups).toHaveLength(2);expect(groups[0].key).not.toBe(groups[1].key);
+});
+function clearedHistory():GuestCase{
+ const original=move('A','100-1','2026-11-30'),actor={actorUserId:'synthetic-owner',actorName:'Synthetic Owner',actorUserCode:'01',actorRole:'Owner'};
+ const receipt:RoomMoveHoldClearance={operationId:'synthetic-operation',auditId:'synthetic-audit',requestFingerprint:'synthetic-fingerprint',propertyId:'8335835769864192',caseId:original.id,unitId:'100-1',sourceDate:'2026-11-30',originalBlockedUnitIds:['100-1'],originalCaseFingerprint:roomMoveHoldFingerprint(original),recordedAt:'2026-12-01T18:00:00Z',actorId:actor.actorUserId,actorName:actor.actorName,note:'Existing Owner physical-only clearance',ownerPhysicallyConfirmed:true as const,sourceAt:'2026-12-01T17:59:00Z',sourceRevision:10,meaning:HOLD_CLEARANCE_MEANING};
+ return{...original,blockedUnitIds:[],humanAttribution:{updated:actor},roomMoveHoldClearances:[receipt]};
+}
+it('keeps already-retired and exactly receipted physical-only history out of the guest-action count, with original OPEN and UNKNOWN retained',()=>{
+ const rows=[historicalCase(),clearedHistory(),move(),move('promise','100-2','2026-12-01',{followUpStatus:'DUE',followUpNote:'Call guest'})],before=JSON.stringify(rows),projection=partitionGuestCare(rows);
+ expect(projection.history).toHaveLength(3);expect(projection.actionable.map(r=>r.id)).toEqual([rows[3].id]);expect(rows[1]).toMatchObject({status:'OPEN',guestOutcome:'UNKNOWN'});expect(routineRoomMoveTurnover(rows[1])).toBe(false);expect(JSON.stringify(rows)).toBe(before);
+});
+it.each(['waiting','promise','lifecycle','wrong-actor','wrong-unit','fingerprint','missing-receipt'])( 'keeps %s uncertainty or genuine work individually visible after a physical-only clearance',kind=>{
+ const row:GuestCase=clearedHistory();if(kind==='waiting')row.status='WAITING_OPS';if(kind==='promise')row.followUpNote='Promised a call';if(kind==='lifecycle')row.lifecycleVersion=1;
+ if(kind==='wrong-actor')row.humanAttribution!.updated.actorUserId='different';if(kind==='wrong-unit')row.roomMoveHoldClearances![0].unitId='100-2';if(kind==='fingerprint')row.roomMoveHoldClearances![0].originalCaseFingerprint='changed';if(kind==='missing-receipt')row.roomMoveHoldClearances=[];
+ expect(roomMoveGuestHistory(row)).toBe(false);
 });

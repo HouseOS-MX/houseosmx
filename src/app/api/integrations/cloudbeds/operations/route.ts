@@ -31,7 +31,7 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
    const redact=(text:string)=>[item.guestName,item.nextGuest].reduce<string>((value,name)=>name?.trim()?value.replaceAll(name,'Guest'):value,text);
    return{...item,guestName:'Guest',nextGuest:undefined,lateCheckoutNote:undefined,outcome:redact(item.outcome),evidence:redact(item.evidence)};
   };
-  const authorized={...queue,physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),...(turnoverGovernance?{turnoverGovernance}:{})};
+  const authorized={...queue,physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),roomMoveDestinations:guestAccess?queue.roomMoveDestinations:undefined,...(turnoverGovernance?{turnoverGovernance}:{})};
   return Response.json(new URL(request.url).searchParams.get('view')==='housekeeping'?housekeepingQueueView(authorized):authorized,{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){
   // Keep guest data and arbitrary upstream messages out of diagnostic logs.

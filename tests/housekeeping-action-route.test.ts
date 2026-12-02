@@ -69,6 +69,39 @@ function bridgeFixture(){
  mock.house={guestCases:[row],rooms:{'room-25':'DIRTY'}};mock.queue.turnover=[target];mock.queue.asOf='2026-10-01T17:59:30Z';mock.work={[target.id]:{status:'OPEN',evidence:[],updatedAt:'2026-10-01T17:59:00Z'}};mock.rows=[requirement(target)];mock.today={sync:{scope:'canonical:8335835769864192:pms-today',revision:20}};
  return{row,target};
 }
+
+function routineMoveFixture(){
+ const {row,target}=bridgeFixture();delete row.roomMovePhysicalReconciliations;
+ vi.setSystemTime(new Date(date+'T18:00:05Z'));
+ Object.assign(row,{id:`FD-AUTO-MOVE-SYNTHETIC-123-3-${date}`,time:date+'T17:59:00Z',followUpStatus:'NOT_REQUIRED',detail:'Cloudbeds assignment moved from Room 25 Bed 3 to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.'});
+ const moveId=`room-move:${date}:SYNTHETIC:123-3>123-6`;
+ Object.assign(target,{reservationID:'SYNTHETIC',readinessReason:'ROOM_MOVE',roomMoveId:moveId,assignmentChangedAt:date+'T17:58:00Z',previousRoomIDs:['123-3'],requirementSourceRef:`${target.id}:move:${moveId}`,sourceObservedAt:mock.queue.asOf,releaseState:'RELEASED'});
+ mock.queue.property={id:'8335835769864192',name:'Synthetic Apapacho'};mock.house.operatingDate=date;mock.rows=[requirement(target)];
+ return{row,target};
+}
+describe('routine canonical move without duplicate Reception reconciliation',()=>{
+ it('runs the existing Cleaning and independent inspection commands with no case acknowledgment or history mutation',async()=>{
+  const {row,target}=routineMoveFixture(),before=JSON.stringify(row);
+  expect((await post(target.id,'START')).status).toBe(200);expect((await post(target.id,'SUBMIT')).status).toBe(200);
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria})).status).toBe(409);
+  mock.user!.displayName='Synthetic Independent Reception';expect((await post(target.id,'VERIFY',{acceptanceCriteria:acceptanceCriteria.slice(1)})).status).toBe(400);
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria})).status).toBe(200);
+  expect(mock.work[target.id].status).toBe('VERIFIED');expect(JSON.stringify(mock.house.guestCases[0])).toBe(before);
+  expect(row.roomMovePhysicalReconciliations).toBeUndefined();expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).toHaveBeenCalledTimes(3);
+ });
+ it.each(['other-case','room-hold','room-control','maintenance','unknown-transaction','stale-source','occupied','wrong-property'])('retains the independent %s guard without a record mutation or retry',async kind=>{
+  const {target}=routineMoveFixture();
+  if(kind==='other-case')mock.house.guestCases.push({id:'independent',status:'OPEN',blockedUnitIds:['123-3'],containment:true});
+  if(kind==='room-hold')mock.house.rooms['room-25']='SPECIAL_HOLD';
+  if(kind==='room-control')mock.house.roomControls={'room-25':{status:'BLOCKED'}};
+  if(kind==='maintenance')mock.tools.maintenanceTickets=[{sourceWorkId:target.id,defectImpact:'BLOCKING',status:'OPEN'}];
+  if(kind==='unknown-transaction')mock.physicalUncertain=true;
+  if(kind==='stale-source')mock.queue.asOf=date+'T17:00:00Z';
+  if(kind==='occupied')target.roomOccupied=true;if(kind==='wrong-property')mock.queue.property!.id='OTHER';
+  const before=JSON.stringify(mock.work),response=await post(target.id,'START');expect(response.status).toBe(kind==='unknown-transaction'?503:409);
+  expect(JSON.stringify(mock.work)).toBe(before);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).toHaveBeenCalledTimes(kind==='unknown-transaction'?1:0);
+ });
+});
 describe('physically reconciled room-move canonical Cleaning execution',()=>{
  it('preserves pre07 LIVE Front Desk compatibility while retaining exact physical CAS assertions',async()=>{
   const{row,target}=bridgeFixture();vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.house.operatingDate='2026-09-30';mock.modeFailure=true;

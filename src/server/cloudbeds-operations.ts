@@ -268,11 +268,23 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const lateCheckoutHolds=departureTurnovers.filter(x=>x.releaseState==="LATE_CHECKOUT_HOLD").length;
   const departureConfirmationRequired=departureTurnovers.filter(x=>x.releaseState==="DEPARTURE_CONFIRMATION_REQUIRED").length;
   const roomMoveTurnovers=departureTurnovers.filter(x=>x.readinessReason==="ROOM_MOVE").length;
+  // Read-only destination exceptions reuse the same saved assignment/physical
+  // source. They are not another turnover or a Reception acknowledgment task.
+  const roomMoveDestinations=[...latestMoveByReservation.values()].filter(move=>physicalInHouseRoomMove(move)&&snapshot.inHouse.some(stay=>stay.reservationID===move.reservationID&&stay.status.toLowerCase()==='checked_in')).flatMap(move=>move.addedUnits.map(unit=>{
+    const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName),hk=housekeepingByRoom.get(unit.roomID);
+    const priorVacancies=roomMoves.filter(physicalInHouseRoomMove).filter(prior=>prior.removedUnits.some(removed=>removed.roomID===unit.roomID)).map(prior=>prior.detectedAt);
+    const latestVacatedAt=priorVacancies.some(stamp=>!Number.isFinite(Date.parse(stamp)))?'UNCONFIRMED':priorVacancies.sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null;
+    const occupants=snapshot.inHouse.filter(stay=>stay.status.toLowerCase()==='checked_in'&&stay.assignedRooms.some(assigned=>assigned.roomID===unit.roomID));
+    return{moveId:move.id,changedAt:move.detectedAt,reservationID:move.reservationID,guestName:move.guestName,unitId:unit.roomID,label:unit.roomName,
+      houseRoomId:mapping.houseRoomId,assignmentConfirmed:occupants.length===1&&occupants[0].reservationID===move.reservationID,
+      occupancyKnown:Boolean(snapshot.counts.housekeepingAvailable&&hk&&hk.occupancyState!=='INCOMPLETE'),
+      sourceBlocked:hk?.roomBlocked===true,mappingConfirmed:mapping.confidence!=='UNMAPPED',latestVacatedAt};
+  }));
 
   return{
     ok:true,...(options.trainingPolicy?{turnoverTraining:options.trainingPolicy}:{}),source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,housekeepingAvailable:snapshot.counts.housekeepingAvailable,
     counts:{departures:snapshot.counts.departures,arrivals:snapshot.counts.arrivals,turnoverItems:mappedTurnovers,arrivalReadinessItems:arrivalReadiness.length,sameDayTurnarounds,unassignedDepartures,unassignedArrivals,mappedTurnovers,unmappedTurnovers,vacantDirtyGenerated,lateCheckoutHolds,departureConfirmationRequired,roomMoves:roomMoves.length,roomMoveTurnovers},
-    turnover:turnover.map(item=>({...item,sourceObservedAt:snapshot.asOf})),arrivalReadiness:arrivalReadiness.map(item=>({...item,sourceObservedAt:snapshot.asOf})),
+    turnover:turnover.map(item=>({...item,sourceObservedAt:snapshot.asOf})),arrivalReadiness:arrivalReadiness.map(item=>({...item,sourceObservedAt:snapshot.asOf})),roomMoveDestinations,
     policy:{
       cloudbeds:"Reservation assignment, occupancy, departure and block source of truth. Housekeeping condition is informational at Apapacho.",
       houseOS:"Operational ownership, room-move consequence tracking, approved late-checkout release controls, cleaning state, verification and release source of truth",

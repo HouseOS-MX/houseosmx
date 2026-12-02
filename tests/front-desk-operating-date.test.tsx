@@ -28,7 +28,7 @@ describe('Front Desk bounded loading feedback',()=>{
  const tick=async()=>act(async()=>{for(const [fn,ms]of vi.mocked(window.setInterval).mock.calls)if(ms===60000)(fn as ()=>void)()});
  it('retains original PMS confirmation and date after a failed refresh, then retries using the existing reads',async()=>{
   const original=fetch;let mode=200;
-  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).includes('/today?houseCondition=1')?Promise.resolve(mode===200?normalPms():Response.json({ok:false,error:'Synthetic read failed'},{status:mode})):original(url,init)));
+  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).split('?')[0].endsWith('/today')?Promise.resolve(mode===200?normalPms():Response.json({ok:false,error:'Synthetic read failed'},{status:mode})):original(url,init)));
   await mount();expect(context().props.pms?.counts.arrivals).toBe(9);mode=503;await tick();expect(context().props.pms?.sync.syncedAt).toBe('2026-10-27T20:00:00Z');expect(context().props.pmsFailed).toBe(true);assertDate();
   expect(JSON.stringify(view!.toJSON())).toContain('Live house context refresh unavailable');
   mode=200;await act(async()=>view!.root.findAllByType('button').find(b=>b.children.includes('Retry'))!.props.onClick());expect(context().props.pmsFailed).toBe(false);assertDate();
@@ -37,18 +37,18 @@ describe('Front Desk bounded loading feedback',()=>{
  it('never hides the date or Brief behind a slow PMS read and cancels obsolete refreshes',async()=>{
   const original=fetch;let complete!:(r:Response)=>void;
   const signals:AbortSignal[]=[];
-  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).includes('/today?houseCondition=1')?new Promise<Response>((done,reject)=>{complete=done;signals.push(init.signal);init.signal.addEventListener('abort',()=>reject(init.signal.reason))}):original(url,init)));
+  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).split('?')[0].endsWith('/today')?new Promise<Response>((done,reject)=>{complete=done;signals.push(init.signal);init.signal.addEventListener('abort',()=>reject(init.signal.reason))}):original(url,init)));
   await mount();assertDate();await tick();await tick();expect(signals.slice(0,-1).every(signal=>signal.aborted)).toBe(true);expect(signals.at(-1)?.aborted).toBe(false);
   await act(async()=>complete(normalPms()));expect(context().props.pms?.counts.arrivals).toBe(9);assertDate();
  });
  it('aborts obsolete Front Desk reads when the view closes',async()=>{
   const original=fetch;let signal:AbortSignal|undefined;
-  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).includes('/today?houseCondition=1')?new Promise<Response>((_,reject)=>{signal=init?.signal;signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')))}):original(url,init)));
+  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).split('?')[0].endsWith('/today')?new Promise<Response>((_,reject)=>{signal=init?.signal;signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')))}):original(url,init)));
   await mount();await act(async()=>view!.unmount());view=undefined;expect(signal?.aborted).toBe(true);
  });
  it('ends a hanging Front Desk read at 45 seconds with visible retry feedback',async()=>{
   vi.spyOn(AbortSignal,'timeout').mockImplementation(ms=>{const c=new AbortController();setTimeout(()=>c.abort(new DOMException('Timed out','TimeoutError')),ms);return c.signal;});
-  const original=fetch;vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).includes('/today?houseCondition=1')?new Promise<Response>((_,reject)=>init?.signal?.addEventListener('abort',()=>reject(init.signal.reason))):original(url,init)));
+  const original=fetch;vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).split('?')[0].endsWith('/today')?new Promise<Response>((_,reject)=>init?.signal?.addEventListener('abort',()=>reject(init.signal.reason))):original(url,init)));
   await mount();await act(async()=>{await vi.advanceTimersByTimeAsync(45000)});assertDate();expect(JSON.stringify(view!.toJSON())).toContain('Live house context unavailable');expect(view!.root.findAllByType('button').some(b=>b.children.includes('Retry'))).toBe(true);vi.restoreAllMocks();
  });
 });

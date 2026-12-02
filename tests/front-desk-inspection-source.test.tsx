@@ -5,7 +5,7 @@ import {currentInspectionQueue, useFrontDeskInspectionSource} from '@/lib/use-fr
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 
 const security=vi.hoisted(()=>({generation:1,deny:vi.fn()}));
-vi.mock('@/lib/client-security-context',()=>({getClientSecuritySnapshot:()=>({generation:security.generation}),isClientSecurityCurrent:(s:{generation:number})=>s.generation===security.generation,rejectCurrentAuthorization:security.deny}));
+vi.mock('@/lib/client-security-context',async importOriginal=>({...await importOriginal<typeof import('@/lib/client-security-context')>(),getClientSecuritySnapshot:()=>({generation:security.generation}),isClientSecurityCurrent:(s:{generation:number})=>s.generation===security.generation,rejectCurrentAuthorization:security.deny}));
 const date='2026-12-01', now=Date.parse(date+'T19:31:00Z');
 const queue=(patch:Partial<CloudbedsWorkQueue>={}):CloudbedsWorkQueue=>({ok:true,date,asOf:new Date(now).toISOString(),property:{id:'8335835769864192',name:'Synthetic'},sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:Array.from({length:30},(_,i)=>({id:'synthetic-'+i} as CloudbedsWorkQueue['turnover'][number])),arrivalReadiness:[],counts:{turnoverItems:30,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},...patch});
 let result:ReturnType<typeof useFrontDeskInspectionSource>,root:ReactTestRenderer;
