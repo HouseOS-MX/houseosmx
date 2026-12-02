@@ -52,6 +52,6 @@ describe('Front Desk physical map authority',()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2').props.title).toContain('VACANT');const s=pms();s.housekeeping[0].roomOccupied=true;s.housekeeping[0].occupancyState='OCCUPIED';s.sync.syncedAt='2026-11-04T08:31:00Z';m.source=s;await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(tile('room-2').props.title).toContain('OCCUPIED');m.pmsStatus=503;await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(tile('room-2').props.title).toContain('UNKNOWN');expect(view!.root.findAll(n=>Boolean(n.props['data-room-id']))).toHaveLength(27);
  });
  it('expires at the original confirmation without extra polling',async()=>{
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{await vi.advanceTimersByTimeAsync(900001)});expect(tile('room-2').props.title).toContain('UNKNOWN');expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).split('?')[0].endsWith('/cloudbeds/today'))).toHaveLength(16);
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{await vi.advanceTimersByTimeAsync(900001)});expect(tile('room-2').props.title).toContain('UNKNOWN');expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url)==='/api/integrations/cloudbeds/today')).toHaveLength(16);expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url)==='/api/integrations/cloudbeds/today?houseCondition=1')).toHaveLength(16);
  });
 });
