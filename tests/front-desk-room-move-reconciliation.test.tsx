@@ -3,7 +3,8 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {CloudbedsWorkItem} from '@/domain/cloudbeds-work';
 import {FrontDeskRoomMoveReconciliation} from '@/components/FrontDeskRoomMoveReconciliation';
-import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';
+import {roomMoveCaseSafetyKey,roomMovePhysicalReconciled} from '@/domain/room-move-physical-reconciliation';
+import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 const f=vi.hoisted(()=>({profile:{permissions:'ALL',properties:['8335835769864192'] } as any,state:{guestCases:[],operatingDate:'2026-11-12'} as any,request:vi.fn(),reload:vi.fn()}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:f.profile})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:f.state,sync:{status:'SYNCED',revision:10}})}));
@@ -22,7 +23,11 @@ it('requires explicit physical confirmation and note, shows the receipt, and fin
  f.request.mockImplementationOnce(async(_url,init)=>{const command=JSON.parse(init.body),row=f.state.guestCases[0];row.roomMovePhysicalReconciliations=[{...command,caseSafetyKey:roomMoveCaseSafetyKey(row),originalRequirementId:'original-guest',propertyId:'8335835769864192',unitId:'123-3',sourceRef:workId,requirementId:'current-turnover',reconciledAt:at,sourceAt:at,sourceRevision:20,actorId:'synthetic-frontdesk',actorName:'Synthetic Front Desk'}];return Response.json({ok:true,auditId:'synthetic-audit',reconciliation:{caseId:row.id,workId}});});
  await act(async()=>{await save().props.onClick();});expect(output(view!.toJSON())).toContain('Physical reconciliation saved');expect(output(view!.toJSON())).toContain('Guest case remains open');
  const reload=view!.root.findAllByType('button').find(n=>output(n)==='Reload saved work')!;await act(async()=>reload.props.onClick());expect(f.reload).toHaveBeenCalledOnce();
- await act(async()=>view!.unmount());view=undefined;await render({[workId]:{status:'OPEN',evidence:[],updatedAt:at}});expect(output(view!.toJSON())).toContain('physical reconciliation saved for this turnover');expect(f.state.guestCases[0].status).toBe('OPEN');expect(f.request).toHaveBeenCalledTimes(1);
+ await act(async()=>view!.unmount());view=undefined;
+ const reopenedWork={[workId]:{status:'OPEN' as const,evidence:[],updatedAt:at}};
+ await render(reopenedWork);
+ expect(roomMovePhysicalReconciled(f.state.guestCases[0],roomMoveBlockContext(queue,reopenedWork))).toBe(true);
+ expect(view!.toJSON()).toBeNull();expect(f.state.guestCases[0].status).toBe('OPEN');expect(f.request).toHaveBeenCalledTimes(1);
 });
 it('shows an uncertain result, locks repetition and requires explicit canonical reload',async()=>{
  await render();await confirm();f.request.mockRejectedValueOnce(Error('Save outcome uncertain; review saved work'));
@@ -31,11 +36,21 @@ it('shows an uncertain result, locks repetition and requires explicit canonical 
 });
 it.each([null,[],['GUEST_VIEW'],['HOUSEKEEPING_VIEW']])('does not offer physical reconciliation to unauthorized profiles %j',async permissions=>{f.profile=permissions===null?null:{...f.profile,permissions};await render();expect(view!.toJSON()).toBeNull();expect(f.request).not.toHaveBeenCalled();});
 
-it('offers one bed disclosure with independently targeted original records, no bulk action or toggle write',async()=>{
+it.each([
+ {workReleased:false},{roomOccupied:true},{roomBlocked:true},{mappingConfidence:'UNMAPPED'},
+])('omits a physical action for an ineligible turnover %j',async patch=>{
+ const source={...queue,turnover:[{...queue.turnover[0],...patch}]};
+ await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={source} work={{}} workRevision={2}/>)});
+ expect(view!.toJSON()).toBeNull();expect(f.request).not.toHaveBeenCalled();
+});
+
+it('keeps actionable discrepancies on the same bed independently targeted',async()=>{
  const first={...f.state.guestCases[0],location:'Room 25 · Bed 3'},second={...first,id:'FD-AUTO-MOVE-SECOND-123-3-2026-11-11',reservationID:'SECOND',status:'WAITING_OPS'};
  f.state.guestCases=[first,second];const before=JSON.stringify(f.state);await render();
- expect(view!.root.findAllByType('details')).toHaveLength(1);expect(output(view!.root.findByType('summary'))).toBe('Room 25 · Bed 3 · 2 move records');
- const records=view!.root.findAll(n=>Boolean(n.props['data-room-move-case']));expect(records).toHaveLength(2);expect(output(records[0])).toContain('2026-11-10');expect(output(records[1])).toContain('WAITING OPS');
+ const records=view!.root.findAllByType('details');
+ expect(records.map(n=>n.props['data-room-move-case'])).toEqual([first.id,second.id]);
+ for(const record of records)expect(output(record.findByType('summary'))).toContain('Room 25 · Bed 3');
+ expect(output(view!.toJSON())).not.toContain('Room-move exceptions');
  expect(f.request).not.toHaveBeenCalled();expect(JSON.stringify(f.state)).toBe(before);
  const target=records[1];await act(async()=>{target.findByType('textarea').props.onChange({target:{value:'Second exact physical record checked'}});target.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}});});
  expect(records[0].findAllByType('button').find(n=>output(n)==='Reconcile for Cleaning')!.props.disabled).toBe(true);
@@ -43,14 +58,24 @@ it('offers one bed disclosure with independently targeted original records, no b
  await act(async()=>{await target.findAllByType('button').find(n=>output(n)==='Reconcile for Cleaning')!.props.onClick();});
  expect(f.request).toHaveBeenCalledOnce();const command=JSON.parse(f.request.mock.calls[0][1].body);expect(command.caseId).toBe(second.id);expect(command.workId).toBe(workId);expect(command.expectedHouseRevision).toBe(10);expect(command.expectedWorkRevision).toBe(2);expect(command.note).toBe('Second exact physical record checked');expect(first.status).toBe('OPEN');
 });
-it('keeps unbound and malformed source records separate with no invented physical action',async()=>{
+it('omits unbound and malformed records and their history while retaining the genuine bed action',async()=>{
  const first={...f.state.guestCases[0],location:'Room 25 · Bed 3'},unbound={...first,id:'manual-room-move',reservationID:'OTHER'},missing={...first,id:'FD-AUTO-MOVE-SECOND-123-4-2026-11-10',reservationID:'SECOND',blockedUnitIds:['123-4'],location:'Room 25 · Bed 4'};
- const before=JSON.stringify([first,unbound,missing]);f.state.guestCases=[first,unbound,missing];await render();expect(view!.root.findAllByType('details')).toHaveLength(2);
- expect(view!.root.findAll(n=>Boolean(n.props['data-room-move-case']))).toHaveLength(1);
- const history=view!.root.findByProps({'data-room-move-history':true});expect(history.findAll(n=>Boolean(n.props['data-room-move-history-case']))).toHaveLength(0);
- await act(async()=>history.props.onToggle({currentTarget:{open:true}}));
- const records=view!.root.findAll(n=>Boolean(n.props['data-room-move-history-case']));expect(records.map(n=>n.props['data-room-move-history-case'])).toEqual([unbound.id,missing.id]);
- expect(records.every(n=>n.findAllByType('button').length===0)).toBe(true);expect(output(history)).toContain('unbound records');expect(JSON.stringify(f.state.guestCases)).toBe(before);expect(f.request).not.toHaveBeenCalled();
+ const before=JSON.stringify([first,unbound,missing]);f.state.guestCases=[first,unbound,missing];await render();
+ expect(view!.root.findAllByType('details').map(n=>n.props['data-room-move-case'])).toEqual([first.id]);
+ expect(view!.root.findAllByProps({'data-room-move-history':true})).toHaveLength(0);
+ expect(JSON.stringify(view!.toJSON())).not.toContain(unbound.id);
+ expect(JSON.stringify(view!.toJSON())).not.toContain(missing.id);
+ expect(JSON.stringify(f.state.guestCases)).toBe(before);expect(f.request).not.toHaveBeenCalled();
 });
 
-it('never offers duplicate Reception acknowledgment for a routine move while waiting for a source watermark that covers its administrative observation',async()=>{vi.setSystemTime(new Date('2026-11-12T16:00:05Z'));const row={...f.state.guestCases[0],id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-11-12',time:'2026-11-12T16:00:02Z',followUpStatus:'NOT_REQUIRED',detail:'Cloudbeds assignment moved from Room 25 Bed 3 to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.'};f.state.guestCases=[row];const before=JSON.stringify(row),moveId='room-move:2026-11-12:SYNTHETIC:123-3>123-6';const source={...queue,property:{id:'8335835769864192',name:'Synthetic'},housekeepingAvailable:true,turnover:[{...queue.turnover[0],reservationID:'SYNTHETIC',readinessReason:'ROOM_MOVE',roomMoveId:moveId,assignmentChangedAt:'2026-11-12T15:50:00Z',previousRoomIDs:['123-3'],requirementSourceRef:workId+':move:'+moveId,releaseState:'RELEASED',sourceObservedAt:at}]};await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={source} work={{}} workRevision={2}/>)});expect(output(view!.toJSON())).toContain('needs no duplicate Reception acknowledgment');expect(view!.root.findAllByType('textarea')).toHaveLength(0);expect(view!.root.findAllByType('input')).toHaveLength(0);expect(view!.root.findAllByType('button').filter(b=>output(b)==='Reconcile for Cleaning')).toHaveLength(0);const newer={...source,asOf:'2026-11-12T16:00:04Z',turnover:source.turnover.map((item:CloudbedsWorkItem)=>({...item,sourceObservedAt:'2026-11-12T16:00:04Z'}))};await act(async()=>view!.update(<FrontDeskRoomMoveReconciliation queue={newer} work={{}} workRevision={2}/>));expect(output(view!.toJSON())).not.toContain('needs no duplicate Reception acknowledgment');expect(view!.root.findAllByType('textarea')).toHaveLength(0);expect(f.request).not.toHaveBeenCalled();expect(JSON.stringify(row)).toBe(before);});
+it('omits a routine move both before and after the turnover source catches up',async()=>{
+ vi.setSystemTime(new Date('2026-11-12T16:00:05Z'));
+ const row={...f.state.guestCases[0],id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-11-12',time:'2026-11-12T16:00:02Z',followUpStatus:'NOT_REQUIRED',detail:'Cloudbeds assignment moved from Room 25 Bed 3 to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.'};
+ f.state.guestCases=[row];const before=JSON.stringify(row),moveId='room-move:2026-11-12:SYNTHETIC:123-3>123-6';
+ const source={...queue,property:{id:'8335835769864192',name:'Synthetic'},housekeepingAvailable:true,turnover:[{...queue.turnover[0],reservationID:'SYNTHETIC',readinessReason:'ROOM_MOVE',roomMoveId:moveId,assignmentChangedAt:'2026-11-12T15:50:00Z',previousRoomIDs:['123-3'],requirementSourceRef:workId+':move:'+moveId,releaseState:'RELEASED',sourceObservedAt:at}]};
+ await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={source} work={{}} workRevision={2}/>)});
+ expect(view!.toJSON()).toBeNull();
+ const newer={...source,asOf:'2026-11-12T16:00:04Z',turnover:source.turnover.map((item:CloudbedsWorkItem)=>({...item,sourceObservedAt:'2026-11-12T16:00:04Z'}))};
+ await act(async()=>view!.update(<FrontDeskRoomMoveReconciliation queue={newer} work={{}} workRevision={2}/>));
+ expect(view!.toJSON()).toBeNull();expect(f.request).not.toHaveBeenCalled();expect(JSON.stringify(row)).toBe(before);
+});
