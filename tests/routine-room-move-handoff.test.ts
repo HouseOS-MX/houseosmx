@@ -48,3 +48,5 @@ it('hands an older routine observation to a newer confirmed exact-bed checkout, 
 it.each([{propertyId:'OTHER'},{sourceFreshness:'STALE'},{housekeepingAvailable:false},{date:'2026-11-30'}])('never exempts a hold from unavailable or wrong-scope proof: %j',patch=>{
  expect(openBedBlockUnitIds([row],{...context(),...patch}).has('100-1')).toBe(true);
 });
+
+it('treats producer case creation as administrative time, not another physical move or a demand for Reception acknowledgment',()=>{vi.setSystemTime(new Date(date+'T20:00:05Z'));const lateObservation={...row,time:date+'T19:30:00Z'},before=JSON.stringify(lateObservation);expect(openBedBlockUnitIds([lateObservation],context()).size).toBe(0);expect(JSON.stringify(lateObservation)).toBe(before);expect(openBedBlockUnitIds([{...lateObservation,time:date+'T20:00:02Z'}],context()).has('100-1')).toBe(true);});

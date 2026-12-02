@@ -67,6 +67,9 @@ export function roomMoveHandledByTurnover(row:GuestCase,context:PhysicalBlockCon
   return Boolean(accepted&&Number.isFinite(observed)&&observed<=source);
  }
  if(matches.length!==1)return false;
+ // The automation stamps case creation with its own clock after reading PMS.
+ // It is not the physical move clock and cannot create a second handoff.
+ // A later canonical source must still cover this observation before work acts.
  const item=matches[0],changed=Date.parse(item.assignmentChangedAt||''),observed=Date.parse(row.time);
  const exactReleasedBed=item.id===`turnover-${context.date}-${identity.unitId}`&&item.kind==='TURNOVER'&&item.ownerFunction==='Cleaning'
   &&Boolean(item.reservationID)&&item.houseRoomId===row.roomId
@@ -77,7 +80,7 @@ export function roomMoveHandledByTurnover(row:GuestCase,context:PhysicalBlockCon
  // A newer confirmed checkout of this same physical bed owns the existing
  // Cleaning cycle; an earlier untouched observation is not a second handoff.
  if(identity.sourceDate<context.date&&item.readinessReason==='DEPARTURE')return true;
- return item.readinessReason==='ROOM_MOVE'&&Number.isFinite(changed)&&changed<=source&&observed<=changed
+ return item.readinessReason==='ROOM_MOVE'&&Number.isFinite(changed)&&changed<=source
   &&Boolean(item.roomMoveId?.startsWith(`room-move:${context.date}:${item.reservationID}:`))
   &&item.previousRoomIDs?.includes(identity.unitId)===true
   &&item.requirementSourceRef===`${item.id}:move:${item.roomMoveId}`;

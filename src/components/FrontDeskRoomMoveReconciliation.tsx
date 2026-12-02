@@ -8,7 +8,7 @@ import {roomMovePhysicalReconciled} from '@/domain/room-move-physical-reconcilia
 import type {GuestCase} from '@/domain/types';
 import type {CloudbedsWorkItem,CloudbedsWorkQueue,CloudbedsWorkState} from '@/domain/cloudbeds-work';
 import {OwnerPhysicalHoldClearance} from './OwnerPhysicalHoldClearance';
-import {roomMoveDisplayGroups} from '@/domain/room-move-presentation';
+import {roomMoveDisplayGroups,routineRoomMoveTurnover} from '@/domain/room-move-presentation';
 import {roomMoveBlockContext,roomMoveHandledByTurnover} from '@/domain/room-move-handoff';
 import styles from './RoomMoveDisclosure.module.css';
 
@@ -50,7 +50,7 @@ export function FrontDeskRoomMoveReconciliation({queue,work,workRevision}:{queue
   const items=id?displayQueue?.turnover.filter(i=>i.kind==='TURNOVER'&&i.roomID===id.unitId&&i.houseRoomId===row.roomId)||[]:[];
   return <div key={row.id} className={styles.record} data-room-move-case={row.id}>
    <p><b>{id?'Move dated '+id.sourceDate:'Source identity unverified'}</b> · {row.status.replaceAll('_',' ')}<br/><small>Case {row.id}</small></p><p>{row.guest} · {row.detail}</p>
-   {id&&context&&roomMovePhysicalReconciled(row,context)?<p>{row.location||row.roomId} · physical reconciliation saved for this turnover; Guest case remains open.</p>:id?<Reconciliation row={row} item={items.length===1?items[0]:null} date={queue?.date||state.operatingDate} houseRevision={sync.revision} workRevision={workRevision} enabled={enabled}/>:<p>Exact turnover binding is unverified. Review this original case in Guest Care; no physical action is offered here.</p>}
+   {routineRoomMoveTurnover(row)?<p role="status">Waiting for matching current bed evidence. This routine recorded move needs no duplicate Reception acknowledgment or reconciliation. Cleaning and any genuine readiness exception remain in the existing bed workflow.</p>:id&&context&&roomMovePhysicalReconciled(row,context)?<p>{row.location||row.roomId} · physical reconciliation saved for this turnover; Guest case remains open.</p>:id?<Reconciliation row={row} item={items.length===1?items[0]:null} date={queue?.date||state.operatingDate} houseRevision={sync.revision} workRevision={workRevision} enabled={enabled}/>:<p>Exact turnover binding is unverified. Review this original case in Guest Care; no physical action is offered here.</p>}
   </div>;
  })}</details>)}{history.length>0&&<details className={styles.group} onToggle={event=>setHistoryOpen(event.currentTarget.open)} data-room-move-history><summary>Move history · {history.length} original records</summary>{historyOpen&&<><p>Historical or unbound records are retained, not a request to repeat a Cloudbeds move. Their original holds and history are unchanged; current exceptions and physical readiness remain separate.</p>{roomMoveDisplayGroups(history).map(group=><div key={group.key} className={styles.record}><b>{group.label}</b>{group.rows.map(row=><p key={row.id} data-room-move-history-case={row.id}>{row.guest} · {row.status.replaceAll('_',' ')} · {row.detail}<br/><small>{row.id}</small></p>)}</div>)}</>}</details>}</section>;
 }

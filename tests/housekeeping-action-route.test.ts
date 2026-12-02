@@ -72,7 +72,8 @@ function bridgeFixture(){
 
 function routineMoveFixture(){
  const {row,target}=bridgeFixture();delete row.roomMovePhysicalReconciliations;
- Object.assign(row,{id:`FD-AUTO-MOVE-SYNTHETIC-123-3-${date}`,time:date+'T17:58:00Z',followUpStatus:'NOT_REQUIRED',detail:'Cloudbeds assignment moved from Room 25 Bed 3 to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.'});
+ vi.setSystemTime(new Date(date+'T18:00:05Z'));
+ Object.assign(row,{id:`FD-AUTO-MOVE-SYNTHETIC-123-3-${date}`,time:date+'T17:59:00Z',followUpStatus:'NOT_REQUIRED',detail:'Cloudbeds assignment moved from Room 25 Bed 3 to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.'});
  const moveId=`room-move:${date}:SYNTHETIC:123-3>123-6`;
  Object.assign(target,{reservationID:'SYNTHETIC',readinessReason:'ROOM_MOVE',roomMoveId:moveId,assignmentChangedAt:date+'T17:58:00Z',previousRoomIDs:['123-3'],requirementSourceRef:`${target.id}:move:${moveId}`,sourceObservedAt:mock.queue.asOf,releaseState:'RELEASED'});
  mock.queue.property={id:'8335835769864192',name:'Synthetic Apapacho'};mock.house.operatingDate=date;mock.rows=[requirement(target)];
