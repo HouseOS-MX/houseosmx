@@ -95,7 +95,9 @@ async function postUntimed(request:Request){
  // Read canonical bindings without reconciling unrelated house work on every tap.
  const [operations,houseDoc,toolsDoc,documents]=await Promise.all([
   measureActionPhase("cloudbeds_queue",getCloudbedsOperationsContext),
-  measureActionPhase("house_controls",()=>readCurrentHouseFields(["operatingDate","guestCases","tasks","rooms","roomControls"])),
+  // Reuse the installed fixed House projection: one JSON traversal, without
+  // downloading audit history or repeatedly detoasting it for each field.
+  measureActionPhase("house_controls",()=>readCurrentHouseFields(["operatingDate","guestCases","tasks","rooms","roomControls"],{overviewProjection:true})),
   measureActionPhase("person_tools",()=>readToolsFields(["people","maintenanceTickets","standards","checklists","scheduleAssignments"])),
   measureActionPhase("person_tools_work_lifecycle",()=>getSharedDocumentsRaw([cloudbedsWorkScope(date),REQUIREMENT_LIFECYCLE_SCOPE])),
  ]);

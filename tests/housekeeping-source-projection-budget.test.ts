@@ -17,6 +17,10 @@ beforeEach(()=>{
   const row=(s:string)=>({scope:s,revision:9,state_json:states[s],updated_at:stamp,updated_by:'Synthetic original'});
   let payload:unknown,fullHouse=false,fullTools=false;
   if(url.pathname.endsWith('/houseos_get_operational_house')){payload={scope:'house',revision:9,state:house,updatedAt:stamp,updatedBy:'Synthetic original'};fullHouse=true;}
+  else if(url.pathname.endsWith('/houseos_get_overview_document')){
+   expect(url.searchParams.get('p_scope')).toBe('house');
+   payload={scope:'house',revision:9,state:{operatingDate:date,guestCases:house.guestCases,tasks:[],rooms:{},roomControls:{},exceptions:[],eventPreflight:{}},updatedAt:stamp,updatedBy:'Synthetic original'};
+  }
   else{
    expect(url.pathname.endsWith('/houseos_shared_documents')).toBe(true);
    const filter=url.searchParams.get('scope')!,select=url.searchParams.get('select')!;
@@ -34,6 +38,20 @@ beforeEach(()=>{
 });
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.useRealTimers();latency=0;bandwidth=Infinity;});
 
+it.each(['missing-rpc','malformed-proof'])('never falls back to a full House read after %s',async failure=>{
+ vi.mocked(fetch).mockResolvedValueOnce(failure==='missing-rpc'?Response.json({error:'Unavailable'},{status:404}):Response.json({scope:'house',revision:9,state:{operatingDate:date},updatedAt:stamp,updatedBy:'Synthetic'}));
+ await expect(readCurrentHouseFields(['guestCases','roomControls'],{overviewProjection:true})).rejects.toBeDefined();
+ expect(fetch).toHaveBeenCalledOnce();expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('rpc/houseos_get_overview_document?p_scope=house');
+});
+
+it('retains the original full current-day barrier for an earlier projected House date',async()=>{
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json({scope:'house',revision:8,state:{operatingDate:'2026-12-01',guestCases:[],rooms:{},roomControls:{},tasks:[]},updatedAt:'2026-12-01T22:00:00Z',updatedBy:'Original'}));
+ const result=await readCurrentHouseFields(['guestCases','tasks','rooms','roomControls'],{overviewProjection:true});
+ expect(result?.revision).toBe(9);expect(result?.state).toEqual({operatingDate:date,guestCases:house.guestCases,tasks:[],rooms:{},roomControls:{}});
+ expect(vi.mocked(fetch).mock.calls.map(([url])=>new URL(String(url)).pathname)).toEqual(['/rest/v1/rpc/houseos_get_overview_document','/rest/v1/rpc/houseos_get_operational_house']);
+ expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+});
+
 it('bounds physical-action source reads while preserving exact revisions, controls and full writable before-images',async()=>{
  const results=[];
  for(const slow of [false,true])for(const variant of ['before','after'] as const)for(let n=0;n<3;n++){
@@ -41,7 +59,7 @@ it('bounds physical-action source reads while preserving exact revisions, contro
   const began=performance.now();
   const [h,t,documents]=variant==='before'?await (async()=>{
    const [h,documents]=await Promise.all([getSharedDocument('house'),getSharedDocumentsRaw(['tools',scope,'requirement-lifecycle-v1'])]);return[h,documents.get('tools'),documents] as const;
-  })():await Promise.all([readCurrentHouseFields(['operatingDate','guestCases','tasks','rooms','roomControls']),readToolsFields(['people','maintenanceTickets','standards','checklists','scheduleAssignments']),getSharedDocumentsRaw([scope,'requirement-lifecycle-v1'])]);
+  })():await Promise.all([readCurrentHouseFields(['operatingDate','guestCases','tasks','rooms','roomControls'],{overviewProjection:true}),readToolsFields(['people','maintenanceTickets','standards','checklists','scheduleAssignments']),getSharedDocumentsRaw([scope,'requirement-lifecycle-v1'])]);
   const elapsedMs=performance.now()-began;
   expect(h?.revision).toBe(9);expect(t?.revision).toBe(9);expect(h?.updatedAt).toBe(stamp);
   expect((h?.state as typeof house).guestCases).toEqual(house.guestCases);expect((t?.state as typeof tools).people).toEqual(tools.people);expect(documents.get(scope)?.state).toEqual(work);expect(documents.get('requirement-lifecycle-v1')?.state).toEqual({controls:{}});
