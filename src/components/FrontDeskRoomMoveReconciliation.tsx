@@ -45,7 +45,7 @@ export function FrontDeskRoomMoveReconciliation({queue,work,workRevision}:{queue
  });
  const history=rows.filter(row=>!currentRows.includes(row));
  const age=queue?Date.now()-Date.parse(queue.asOf):Infinity,enabled=Boolean(queue?.sourceFreshness==='LIVE'&&age>=0&&age<=5*60_000&&sync.status==='SYNCED');
- return <section className="card" id="fd-room-move-reconciliation"><div className="cardhead"><h3>Room-move exceptions</h3><span>{currentRows.length} CURRENT SOURCE EXCEPTIONS</span></div><OwnerPhysicalHoldClearance/>{roomMoveDisplayGroups(currentRows).map(group=><details key={group.key} className={styles.group} data-room-move-group={group.exactBed?'BED':'SEPARATE'}><summary>{group.label} · {group.rows.length} {group.rows.length===1?'move record':'move records'}{!group.exactBed&&<span> · separate source record</span>}</summary>{group.rows.map(row=>{
+ return <section className="card" id="fd-room-move-reconciliation"><div className="cardhead"><h3>Room-move exceptions</h3><span>{queue?currentRows.length:"UNCONFIRMED"} RECORDED MOVE EXCEPTIONS</span></div><OwnerPhysicalHoldClearance/>{roomMoveDisplayGroups(currentRows).map(group=><details key={group.key} className={styles.group} data-room-move-group={group.exactBed?'BED':'SEPARATE'}><summary>{group.label} · {group.rows.length} {group.rows.length===1?'move record':'move records'}{!group.exactBed&&<span> · separate source record</span>}</summary>{group.rows.map(row=>{
   const id=automaticRoomMoveIdentity(row);
   const items=id?displayQueue?.turnover.filter(i=>i.kind==='TURNOVER'&&i.roomID===id.unitId&&i.houseRoomId===row.roomId)||[]:[];
   return <div key={row.id} className={styles.record} data-room-move-case={row.id}>
