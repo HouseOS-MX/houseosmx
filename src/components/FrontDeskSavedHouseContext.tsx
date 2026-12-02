@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
@@ -25,9 +25,9 @@ function validSnapshot(value:unknown):value is HouseConditionSnapshot{
  return true;
 }
 
-/** Mounted only by the explicit House-context disclosure. Optional enrichment
+/** Visible saved House condition. Optional enrichment
  * never owns or delays the core PMS, occupancy or inspection reader. */
-export function FrontDeskSavedHouseContext({scope}:{scope:string}){
+export function FrontDeskSavedHouseContext({scope,children}:{scope:string;children?:ReactNode}){
  const {profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_STATE_VIEW')&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
  const [stored,setStored]=useState<{scope:string;snapshot:HouseConditionSnapshot|null;failed:boolean;attempted:boolean;loading:boolean}>({scope,snapshot:null,failed:false,attempted:false,loading:true});
@@ -48,5 +48,5 @@ export function FrontDeskSavedHouseContext({scope}:{scope:string}){
  const stamp=current?.snapshot?.condition.asOf;
  useEffect(()=>{const remaining=Date.parse(stamp||'')+CONTROL_CONFIRMATION_MAX_MS+1-Date.now();if(!Number.isFinite(remaining)||remaining<=0)return;const timer=setTimeout(()=>expire(n=>n+1),remaining);return()=>clearTimeout(timer)},[stamp,scope]);
  const source={state:!snapshot||!['CURRENT','LAST_CONFIRMED'].includes(snapshot.condition.state)?'UNAVAILABLE' as const:current?.failed||snapshot.condition.state==='LAST_CONFIRMED'?'LAST_CONFIRMED' as const:'CURRENT' as const,value:snapshot,lastConfirmedValue:snapshot,lastConfirmedAt:snapshot?.condition.asOf??null,lastAttemptAt:null,latestAttempt:current?.attempted?(current.failed?'FAILED' as const:'SUCCESS' as const):null,error:current?.failed?'House context could not be reconfirmed with the current access and source.':'',loading:current?.loading??allowed};
- return <FrontDeskGuestExperience snapshot={snapshot} source={source}/>;
+ return <FrontDeskGuestExperience snapshot={snapshot} source={source}>{children}</FrontDeskGuestExperience>;
 }
