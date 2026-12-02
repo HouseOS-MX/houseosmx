@@ -23,6 +23,19 @@ it('counts cases rather than beds and leaves every original row reachable withou
  expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(3);
  expect(text(view!.toJSON())).toContain('not guest follow-ups or a count of beds awaiting inspection');expect(JSON.stringify(rows)).toBe(before);
 });
+it('discloses only exact repeated narratives while every safety case and recorded follow-up stays visible',async()=>{
+ const detail='Medical assistance and an independently checked lower bed are still required. '.repeat(5);
+ const first=move('safety','100-1','2026-12-01',{id:'safety-one',category:'Guest Conduct & Safety',detail,immediateAction:'Contact medical support',followUpStatus:'DUE',followUpNote:'Confirm safe handover'});
+ const rows=[first,{...first,id:'safety-two'},{...first,id:'different-person',guest:'A different guest'},{...first,id:'new-information',detail:detail+'New unresolved promise'},{...first,id:'different-physical-hold',blockedUnitIds:['another-bed']}],before=JSON.stringify(rows);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={rows} compactNarratives/>)});
+ expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(5);
+ expect(view!.root.findAllByType('details')).toHaveLength(1);
+ expect(text(view!.root.findByType('summary'))).toContain('safety-two');
+ for(const row of rows)expect(text(view!.toJSON())).toContain(row.id);
+ expect(text(view!.toJSON()).match(/Contact medical support/g)).toHaveLength(5);
+ expect(text(view!.toJSON()).match(/Confirm safe handover/g)).toHaveLength(5);
+ expect(JSON.stringify(rows)).toBe(before);
+});
 it.each([
  {category:'Complaint'},{detail:'Guest requests quiet room after the move'},{detail:'Guest was promised a refund'},
  {status:'RECOVERY_IN_PROGRESS'},{severity:'high'},{containment:true},{guestOutcome:'RECOVERED'},

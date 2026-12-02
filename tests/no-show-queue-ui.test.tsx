@@ -23,6 +23,17 @@ it('actual Front Desk action queue separates retained cases and keeps its origin
  const details=view!.root.findByType('details');expect(text(details)).toContain('Synthetic retained');await act(async()=>view!.root.findAllByType('button').find(b=>text(b)==='Review retained outcomes')!.props.onClick());expect(view!.root.findByProps({role:'dialog'})).toBeTruthy();expect(view!.root.findAllByType('select').map(s=>s.props.value)).toContain('NOT_RECORDED');
  await act(async()=>{view!.unmount();view=create(<Actions mode="actions"/>)});expect(text(view!.root.findByType('details'))).toContain('Synthetic retained');expect(JSON.stringify(m.state)).toBe(before);expect((fetch as any).mock.calls.every((call:any[])=>!call[1]?.method||call[1].method==='GET')).toBe(true);
 });
+it('keeps the original resolution control and case ID outside a narrative already shown in the Front Desk summary',async()=>{
+ const row={...current,id:'SAFETY-SYNTHETIC',category:'Guest Conduct & Safety',noShow:undefined,detail:'Recorded safety narrative and unresolved medical assistance. '.repeat(8)};
+ m.state.guestCases=[row];m.body={ok:true,cases:[row],queue:[{sourceRef:row.id,...guestCareQueueTreatment(row,[],{operatingDate:'2026-11-25',at})}]};
+ await act(async()=>{view=create(<Actions mode="actions" summaryAlreadyVisible/>)});
+ expect(text(view!.root.findByType('summary'))).toContain(row.id);
+ expect(view!.root.findAllByType('button').find(b=>text(b)==='Confirm resolved')?.parent?.type).not.toBe('details');
+ expect(text(view!.toJSON())).toContain('1 OPEN');
+ await act(async()=>view!.update(<Actions mode="actions" summaryAlreadyVisible={false}/>));
+ expect(view!.root.findAllByType('details')).toHaveLength(0);
+ expect(text(view!.toJSON())).toContain(row.detail);expect((fetch as any).mock.calls.every((call:any[])=>!call[1]?.method||call[1].method==='GET')).toBe(true);
+});
 it('actual Guest Care retains actions and original source clock in a separate tab after refresh/reopening',async()=>{
  await act(async()=>{view=create(<Page/>)});expect(text(view!.toJSON())).toContain('current guest-care concerns');expect(text(view!.toJSON())).not.toContain('open guest outcomes');expect(text(view!.toJSON())).toContain('Active (1)');expect(text(view!.toJSON())).not.toContain('Synthetic retained');
  const select=async()=>act(async()=>view!.root.findAllByType('button').find(b=>text(b)==='Retained arrival follow-up (1)')!.props.onClick());await select();expect(text(view!.toJSON())).toContain('Synthetic retained');expect(view!.root.findAllByType('button').some(b=>text(b)==='Start care')).toBe(true);expect(view!.root.findAllByType('time')[0].props.dateTime).toBe('2026-09-06T15:00:00Z');

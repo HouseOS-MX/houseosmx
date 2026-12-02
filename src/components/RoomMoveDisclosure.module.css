@@ -6,3 +6,4 @@
 .record{border-top:1px solid var(--line,#ddd);padding:12px 0;min-width:0;overflow-wrap:anywhere}
 .record textarea{box-sizing:border-box;max-width:100%;width:100%}
 .record p{line-height:1.5}
+.narrative{margin:8px 0;min-width:0;overflow-wrap:anywhere}.narrative>summary{cursor:pointer;min-height:44px;padding:10px 0;font-size:12px;line-height:1.5}.narrative>summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}.narrative p{line-height:1.5}
