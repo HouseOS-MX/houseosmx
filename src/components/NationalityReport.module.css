@@ -5,6 +5,17 @@
 .details>summary{cursor:pointer;padding:16px 0;font:11px var(--mono)}
 .details>summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .table{overflow-x:auto}
+.dateControls{display:flex;flex-wrap:wrap;gap:12px;border:0;padding:0;margin:0;min-width:0;font:11px/1.5 var(--mono)}
+.dateControls label{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.dateControls select,.dateControls input{max-width:100%;min-width:0}
+.dailyColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.dailyColumns section{min-width:0}
+.dailyColumns table{table-layout:fixed;width:100%}
+.dailyColumns th,.dailyColumns td{overflow-wrap:anywhere;font-size:12px;line-height:1.5}
+.historyCoverage table{min-width:720px}
+.historyCoverage th,.historyCoverage td{font-size:11px;line-height:1.5}
+.historyCoverage th:first-child{position:sticky;left:0;background:var(--surface,#f7f5ef);z-index:1}
+@media(max-width:700px){.dailyColumns{grid-template-columns:1fr}.dateControls{width:100%}.dateControls label{width:100%}.dateControls select{width:100%}}
 @media print{
  :global(.tool-grid):has(>.report){display:block}
  .report{break-inside:auto!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
