@@ -13,15 +13,15 @@ let view:ReactTestRenderer|undefined;
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-01T20:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);});
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
 
-it('counts cases rather than beds and leaves every original row reachable without changing records',async()=>{
+it('retains the original history records when the Front Desk summary has no actionable cases',async()=>{
  const rows=[move(),move('B'),move('C','100-2','2026-11-25',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
- await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
- expect(view!.root.findAllByType('details')).toHaveLength(1);
- expect(text(view!.root.findByType('summary'))).toContain('3 routine room-move records');
+ const {actionable,history}=partitionGuestCare(rows);
+ expect(history.map(row=>row.id)).toEqual(rows.map(row=>row.id));
+ expect(actionable).toHaveLength(0);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={actionable}/>);});
+ expect(view!.root.findAllByType('details')).toHaveLength(0);
  expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(0);
- await act(async()=>view!.root.findByType('details').props.onToggle({currentTarget:{open:true}}));
- expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(3);
- expect(text(view!.toJSON())).toContain('not guest follow-ups or a count of beds awaiting inspection');expect(JSON.stringify(rows)).toBe(before);
+ expect(JSON.stringify(rows)).toBe(before);
 });
 it.each([
  {category:'Complaint'},{detail:'Guest requests quiet room after the move'},{detail:'Guest was promised a refund'},
@@ -37,12 +37,11 @@ it.each([
 });
 it('does not hide individually important cases beyond the former seven-row limit',async()=>{
  const rows=[...Array.from({length:9},(_,i)=>move('C'+i,'100-1','2026-12-01',{detail:'Complaint '+i})),move()];
- await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
- const individual=view!.root.findAll(n=>Boolean(n.props['data-guest-case'])&&!n.parent?.props['data-routine-room-moves']);
- expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(9);
- await act(async()=>view!.root.findByType('details').props.onToggle({currentTarget:{open:true}}));
- expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(10);
- expect(text(view!.toJSON())).toContain('Complaint 8');expect(individual.length).toBeGreaterThanOrEqual(9);
+ const {actionable}=partitionGuestCare(rows);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={actionable}/>);});
+ expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case'])).map(n=>n.props['data-guest-case'])).toEqual(rows.slice(0,9).map(row=>row.id));
+ expect(view!.root.findAllByType('details')).toHaveLength(0);
+ expect(text(view!.toJSON())).toContain('Complaint 8');
 });
 it('groups identical source bed identities across dated moves, preserving order and distinct records',()=>{
  const rows=[move(),move('B','100-1','2026-11-29',{status:'WAITING_OPS'}),move('C','100-2','2026-12-01',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
