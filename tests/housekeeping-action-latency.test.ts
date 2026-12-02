@@ -1,9 +1,12 @@
+import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
+import {projectSharedRead} from './helpers/project-shared-read';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const f=vi.hoisted(()=>({docs:{} as Record<string,any>,rows:[] as any[],events:[] as any[],calls:[] as string[],delay:0,queue:{} as any,today:{} as any,failAudit:false,conflicts:0}));
 const io=async(name:string)=>{f.calls.push(name);if(f.delay)await new Promise(r=>setTimeout(r,f.delay));};
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>{await io('access');return{permissions:'ALL',properties:['8335835769864192']}},permissionDenied:()=>Response.json({error:'denied'},{status:403})}));
 vi.mock('@/server/house-store',()=>({
+ readSharedDocumentFields:async(scope:string,fields:readonly string[])=>{await io('fields:'+scope);return projectSharedRead({scope,revision:f.docs[scope]?.revision||0,state:structuredClone(f.docs[scope]?.state||{})},fields)},
  storageMode:()=> 'sqlite',
  sessionUser:async()=>{await io('session');return{id:'synthetic',displayName:'Synthetic Cleaner',userCode:'98'}},
  getSharedDocument:async(scope:string)=>{await io('read:'+scope);return structuredClone(f.docs[scope]||null)},
@@ -30,7 +33,8 @@ beforeEach(()=>{
  f.docs={house:{revision:1,state:{operatingDate:date,rooms:{},guestCases:[]}},tools:{revision:1,state:{people:[],standards:[],scheduleAssignments:[]}},['housekeeping-'+date]:{revision:1,state:{}},'requirement-lifecycle-v1':{revision:1,state:{controls:{}}}};
  f.queue={date,asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:['A','B'].map(id=>({id,kind:'TURNOVER',ownerFunction:'Cleaning',roomID:'UNIT-'+id,houseRoomId:'room-1',mappingConfidence:'EXACT_ID',workReleased:true,roomOccupied:false,sourceObservedAt:asOf,reservationID:'synthetic-'+id,roomName:'Synthetic bed '+id,outcome:'Physically clean the bed',priority:'NORMAL'})),arrivalReadiness:[]};
  f.today={data:{date,asOf,property:{id:'8335835769864192'},counts:{housekeepingAvailable:true},housekeeping:[],inHouse:[]},sync:{freshness:'LIVE',syncedAt:asOf}};
- f.rows=f.queue.turnover.map((item:any)=>({...cloudbedsCandidates(item,{status:'OPEN',evidence:[]},{},false)[0],id:'REQ-'+item.id}));
+ f.docs.tools.state=withApapachoLivePolicy(f.docs.tools.state);
+ f.rows=f.queue.turnover.map((item:any)=>({...cloudbedsCandidates(item,{status:'OPEN',evidence:[]},f.docs.tools.state,false)[0],id:'REQ-'+item.id}));
 });
 afterEach(()=>vi.useRealTimers());
 it.each(['START','SUBMIT','START','SUBMIT','START','SUBMIT'])('profiles the real route, B2 classifier, lifecycle CAS and selected engine for %s',async action=>{

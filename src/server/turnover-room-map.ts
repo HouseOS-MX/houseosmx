@@ -2,7 +2,7 @@ import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import { getCloudbedsOperationsContext } from './cloudbeds-operations';
 import { getSharedDocument, readSharedDocumentFields } from './house-store';
 import { listRequirementsBySourceRefs } from './binding-store';
-import { incompleteTurnoverGovernance } from './turnover-three-s';
+import { governedRequirement, incompleteTurnoverGovernance } from './turnover-three-s';
 import { cloudbedsRequirementSourceRef, cloudbedsWorkScope, normalizeCloudbedsWorkRecord } from '@/domain/cloudbeds-work';
 import { effectiveCloudbedsWorkState } from '@/domain/cloudbeds-readiness';
 import { openBedBlockUnitIds } from '@/domain/front-desk-controls';
@@ -36,14 +36,28 @@ export async function readTurnoverRoomMap(): Promise<TurnoverRoomMapSnapshot> {
     for (const [id, status] of Object.entries(house?.rooms || {}))
         if (['BLOCKED', 'BED_BUG_CONTAINMENT', 'SPECIAL_HOLD', 'AT_RISK'].includes(status))
             controls[id] = { ...controls[id], status };
+    let verificationPending = false;
     for (const item of queue.turnover) {
         if (item.roomID && (activeBlockingTurnoverDefects(tools?.maintenanceTickets || [], item.id).length || ['BLOCKED', 'BED_BUG_CONTAINMENT', 'SPECIAL_HOLD', 'AT_RISK'].includes(controls[item.houseRoomId || '']?.status || '')))
             blocked.add(item.roomID);
         const state = effectiveCloudbedsWorkState(item, states[item.id] || { status: 'OPEN', evidence: [] }, Boolean(item.roomID && blocked.has(item.roomID)));
-        const requirement = requirements.find(row => row.sourceRef === cloudbedsRequirementSourceRef(item));
-        states[item.id] = state.status === 'VERIFIED' && (!current || unavailable.has(item.id) || requirement?.status !== 'VERIFIED') ? { status: 'OPEN', evidence: [] } : state;
+        const requirement = governedRequirement(item, requirements);
+        const verifiedAge = Date.now() - Date.parse(state.acceptance?.verifiedAt || '');
+        // The work CAS notifies before the selected Requirement finishes. Only
+        // a recent genuine saved inspection can need this short read-only gap
+        // recovery; history, missing linkage, holds and failed source cannot.
+        if (current && !unavailable.has(item.id) && state.status === 'VERIFIED' &&
+            state.acceptance && requirement && requirement.status !== 'VERIFIED' &&
+            !['CANCELLED', 'SUPERSEDED'].includes(requirement.status) &&
+            Number.isFinite(verifiedAge) && verifiedAge >= 0 && verifiedAge <= 30_000 &&
+            item.roomOccupied !== true && item.roomBlocked !== true && item.workReleased !== false &&
+            !Boolean(item.roomID && blocked.has(item.roomID))) verificationPending = true;
+        // Missing/stale proof qualifies saved work; it never creates new work.
+        if (state.status === 'VERIFIED' && (!current || requirement?.status !== 'VERIFIED')) unavailable.add(item.id);
+        states[item.id] = state;
     }
     const unconfirmed = commissioningUnconfirmedUnitIds(house?.guestCases || [], queue.turnover, states, queue.date);
+    for (const item of queue.turnover) if (item.roomID && unavailable.has(item.id)) unconfirmed.add(item.roomID);
     const source = current ? queue : null, context = trainingContextForQueue(source);
     const rooms = overviewRoomMap(today.data, queue.turnover, states, controls, blocked, { verifiedOnly: true, readinessAvailable: current, unconfirmedUnitIds: unconfirmed, training: context, trainingUnavailableWorkIds: unavailable });
     const units = today.data.housekeeping.map(unit => {
@@ -53,5 +67,5 @@ export async function readTurnoverRoomMap(): Promise<TurnoverRoomMapSnapshot> {
         const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
         return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
     });
-    return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units };
+    return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
 }

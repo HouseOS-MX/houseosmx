@@ -17,6 +17,7 @@ import {UNKNOWN_LOGIN_SOURCE,loginAccount,loginPinMatches,loginSecurityEvent,log
 import {isDeepStrictEqual} from 'node:util';
 import type {OperationalEvent} from './binding-store';
 import {CALENDAR_OWNER_AUDIT,CalendarOwnerError,calendarOwnerView,prepareCalendarOwnerCorrection,type CalendarOwnerRequest} from './calendar-owner-correction';
+import {retainedHouseAuditTransport,restoreRetainedHouseAudit} from './house-save-transport';
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
@@ -359,11 +360,13 @@ export async function saveEventExecutionAction(before:SharedDocument,planId:stri
 }
 export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown,indexToolsRows=false,physicalTools=false){
  let housekeepingBefore:unknown;
+ let houseBefore:unknown;
  if(humanWriteScope(scope)){
   if(physicalTools&&scope!=='tools')throw Error('Physical Tools preservation is scope-limited.');
   const current=physicalTools?await calendarOwnerDocument():await getSharedDocumentRaw(scope);
   if(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))housekeepingBefore=current?.state;
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
+  if(scope==='house')houseBefore=current?.state;
   if(scope==='house')(await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current?.state,state);
   const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
   const submitted=state;
@@ -390,7 +393,9 @@ export async function saveSharedDocument(scope:string,state:unknown,expectedRevi
   if(scope!=="house")return saved;
   return saved.ok?{...saved,document:projectSharedDocument(scope,saved.document)!}:{...saved,current:projectSharedDocument(scope,saved.current)};
  }
- const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})},scope==="house"?{scopeClass:"HOUSE",expectedRevision}:scope==="frontdesk-assignment-history"?{scopeClass:"FRONT_DESK_ASSIGNMENTS",expectedRevision}:undefined);
+ const retainedAudit=scope==='house'?retainedHouseAuditTransport(houseBefore,state,expectedRevision,updatedBy):null;
+ const response=await remoteRequest<unknown>(retainedAudit?'rpc/houseos_save_house_retaining_audit':"rpc/houseos_save_shared_document",{method:"POST",body:retainedAudit?.body??JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})},scope==="house"?{scopeClass:"HOUSE",expectedRevision}:scope==="frontdesk-assignment-history"?{scopeClass:"FRONT_DESK_ASSIGNMENTS",expectedRevision}:undefined);
+ const result=(retainedAudit?restoreRetainedHouseAudit(response,retainedAudit.auditTrail,expectedRevision):response) as {ok:boolean;current?:SharedDocument|null;document?:SharedDocument};
  if(!result.ok)return{ok:false as const,current:scope==="house"?projectSharedDocument(scope,result.current??null):result.current??null};
  if(!result.document)throw new Error("Managed database returned no shared document.");
  await notify();return{ok:true as const,document:projectSharedDocument(scope,result.document)!};
