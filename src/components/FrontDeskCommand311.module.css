@@ -19,3 +19,8 @@
 .inspectionList{max-height:70vh;overflow:auto;overscroll-behavior:contain;scroll-padding-top:12px}.inspectionList:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 
 @media(max-width:780px){.commandGrid>*{grid-column:1/-1!important}}
+
+/* Approved four-floor map: primary state is carried by a small accessible icon. */
+.floorStack{grid-template-columns:repeat(2,minmax(0,1fr))}
+.floorHead b{font-size:14px}.floorHead span{font-size:10px;line-height:1.5}.mapToolbar p{font-size:11px;line-height:1.5}.mapToolbar a{font-size:10px}
+@media(max-width:820px){.floorStack{grid-template-columns:1fr}}
