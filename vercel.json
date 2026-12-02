@@ -307,7 +307,8 @@
       "fix/d-pnl-closed-source-recovery-20261201": false,
       "fix/c-inspection-readiness-20261201": false,
       "fix/c-inspection-first-use-20261201": false,
-      "fix/b-returning-evidence-20261201": false
+      "fix/b-returning-evidence-20261201": false,
+      "feat/d-money-excel-exports-20261201": false
     }
   },
   "crons": [

@@ -1,0 +1,26 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {MoneyExportButton} from '@/components/MoneyExportButton';
+const snapshot='a'.repeat(64),parameters={propertyId:'8335835769864192',period:'2026-11',currency:'MXN',business:'BAR',category:'',pendingOnly:'1'};
+let tree:ReactTestRenderer|undefined,click:ReturnType<typeof vi.fn>,createURL:ReturnType<typeof vi.fn>;
+const props=(actorId='synthetic-owner')=>({kind:'expenses' as const,snapshot,actorId,parameters});
+const file=()=>({ok:true,headers:new Headers({'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','content-disposition':'attachment; filename="house-os-expenses-apapacho-2026-11-BAR-MXN-filtered.xlsx"'}),blob:async()=>new Blob(['synthetic file'])});
+beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);click=vi.fn();createURL=vi.fn(()=>'blob:synthetic');vi.stubGlobal('document',{body:{appendChild:vi.fn()},createElement:()=>({href:'',download:'',click,remove:vi.fn()})});vi.stubGlobal('URL',Object.assign(class extends URL{}, {createObjectURL:createURL,revokeObjectURL:vi.fn()}));const timeout=setTimeout;vi.spyOn(globalThis,'setTimeout').mockImplementation(((fn:any,ms:any,...args:any[])=>ms===30_000?0:timeout(fn,ms,...args)) as any);});
+afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;vi.restoreAllMocks();vi.unstubAllGlobals();});
+it('shows immediate preparation, prevents duplicate clicks, requests exactly the selected GET scope and announces only a started download',async()=>{
+ let release!:(r:any)=>void;const fetch=vi.fn(()=>new Promise(r=>release=r));vi.stubGlobal('fetch',fetch);await act(async()=>{tree=create(<MoneyExportButton {...props()}/>);});
+ await act(async()=>{tree!.root.findByType('button').props.onClick();});expect(tree!.root.findByType('button').children).toContain('Preparing Excel…');expect(tree!.root.findByType('button').props.disabled).toBe(true);await act(async()=>tree!.root.findByType('button').props.onClick());expect(fetch).toHaveBeenCalledOnce();
+ const [url,options]=fetch.mock.calls[0] as unknown as [string,RequestInit];expect(options.method).toBeUndefined();const q=new URLSearchParams(url.split('?')[1]);expect(Object.fromEntries(q)).toMatchObject({...parameters,kind:'expenses',snapshot});
+ await act(async()=>{release(file());});expect(click).toHaveBeenCalledOnce();expect(createURL).toHaveBeenCalledOnce();expect(JSON.stringify(tree!.toJSON())).toContain('Download started:');expect(JSON.stringify(tree!.toJSON())).toContain('unsaved edits are excluded');
+});
+it.each([401,403,409,503])('does not create or announce a file after HTTP %s, and leaves the control available for an explicit new attempt',async status=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:false,status,json:async()=>({error:'Synthetic export unavailable. Refresh saved records.'})})));await act(async()=>{tree=create(<MoneyExportButton {...props()}/>);});await act(async()=>tree!.root.findByType('button').props.onClick());expect(click).not.toHaveBeenCalled();expect(createURL).not.toHaveBeenCalled();expect(tree!.root.findByProps({role:'alert'}).children.join('')).toContain('Refresh saved records');expect(JSON.stringify(tree!.toJSON())).not.toContain('Download started:');expect(tree!.root.findByType('button').props.disabled).toBe(false);
+});
+it('drops an old actor response even after A → B → A, without creating an object URL or file',async()=>{
+ let release!:(r:any)=>void;vi.stubGlobal('fetch',vi.fn(()=>new Promise(r=>release=r)));await act(async()=>{tree=create(<MoneyExportButton {...props()}/>);});await act(async()=>tree!.root.findByType('button').props.onClick());await act(async()=>tree!.update(<MoneyExportButton {...props('synthetic-other')}/>));await act(async()=>tree!.update(<MoneyExportButton {...props()}/>));await act(async()=>release(file()));expect(click).not.toHaveBeenCalled();expect(createURL).not.toHaveBeenCalled();
+});
+it('drops a file whose body finishes after the filters change, and aborts on unmount',async()=>{
+ let release!:((b:Blob)=>void);const response=file();response.blob=()=>new Promise(r=>release=r);const fetch=vi.fn(async()=>response);vi.stubGlobal('fetch',fetch);await act(async()=>{tree=create(<MoneyExportButton {...props()}/>);});await act(async()=>tree!.root.findByType('button').props.onClick());await act(async()=>tree!.update(<MoneyExportButton {...props()} parameters={{...parameters,business:'HOSTEL'}}/>));await act(async()=>release(new Blob(['late'])));expect(click).not.toHaveBeenCalled();expect((fetch.mock.calls[0] as any)[1].signal.aborted).toBe(true);
+});
+it('keeps unavailable authority explicit and never calls the download route without a current snapshot',async()=>{const fetch=vi.fn();vi.stubGlobal('fetch',fetch);await act(async()=>{tree=create(<MoneyExportButton {...props()} snapshot={undefined} unavailableReason="Financial export access is required."/>);});expect(tree!.root.findByType('button').props.disabled).toBe(true);await act(async()=>tree!.root.findByType('button').props.onClick());expect(fetch).not.toHaveBeenCalled();expect(JSON.stringify(tree!.toJSON())).toContain('Financial export access is required.');});
