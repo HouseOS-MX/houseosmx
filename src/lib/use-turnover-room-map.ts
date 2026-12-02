@@ -13,7 +13,7 @@ export function useTurnoverRoomMap() {
     const enabled = verification === 'AUTHENTICATED' && Boolean(profile && hasPropertyAccess(profile, TURNOVER_TRAINING_PROPERTY) && (['HOUSE_MAP_VIEW', 'LIVING_HOUSE_VIEW', 'FRONT_DESK_VIEW'] as const).some(permission => hasPermission(profile, permission)));
     const source = useOverviewSource<TurnoverRoomMapSnapshot>({ key: 'canonical-turnover-room-map', url: '/api/housekeeping/room-map', refreshMs: 60000, enabled, accessScope: clientSecurityIdentity(user, profile) });
     const value = enabled && source.value?.propertyId === TURNOVER_TRAINING_PROPERTY ? source.value : undefined;
-    const changeAccess=Boolean(profile&&(['HOUSEKEEPING_VIEW','BED_READY_VERIFY','BED_READY_REJECT'] as const).some(permission=>hasPermission(profile,permission)));
+    const changeAccess=Boolean(profile&&(hasPermission(profile,'HOUSEKEEPING_VIEW')||hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'BED_READY_VERIFY')));
     useRoomMapChanges({enabled:enabled&&changeAccess,identity:clientSecurityIdentity(user,profile),date:value?.date,revision:value?.workRevision,loading:source.loading,refresh:source.refresh});
     const section = value ? { state: source.state, asOf: value.asOf, data: value.rooms } : undefined;
     return { source, rows: displayRoomMap(section, now), units: value?.units.map(unit => displayCanonicalMapUnit(unit, now, value.asOf)) || [] };
