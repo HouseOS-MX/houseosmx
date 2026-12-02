@@ -2,7 +2,7 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
 import type {Permission} from '@/config/access/permissions';
-const f=vi.hoisted(()=>({permissions:[] as Permission[]|'ALL',subscribe:vi.fn(()=>vi.fn())}));
+const f=vi.hoisted(()=>({permissions:[] as Permission[]|'ALL',subscribe:vi.fn((..._args:unknown[])=>vi.fn())}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-reader',role:'Reception',userCode:'83'},verification:'AUTHENTICATED',profile:{id:'synthetic-profile',label:'Synthetic',mode:'USER',permissions:f.permissions,properties:['8335835769864192']}})}));
 vi.mock('@/lib/housekeeping-notifications',()=>({subscribeHousekeepingChanges:(...args:any[])=>f.subscribe(...args)}));
 vi.mock('@/lib/use-overview-source',()=>({useOverviewSource:()=>({state:'CURRENT',loading:false,refresh:()=>{},value:{ok:true,current:true,propertyId:'8335835769864192',date:'2026-12-02',asOf:'2026-12-02T18:00:00Z',rooms:[],units:[],workRevision:5}})}));
