@@ -21,7 +21,8 @@ describe('accessible map state symbols',()=>{
   });
   it('uses the same symbols in the compact legend and never adds actions',()=>{
     const html=renderToStaticMarkup(<HouseMapLegend/>);
-    expect(html.match(/role="img"/g)).toHaveLength(8);
+    expect(html.match(/data-room-primary-state=/g)).toHaveLength(8);
+    expect(html).not.toContain('role="img"');
     expect(html).toContain('Awaiting inspection');
     expect(html).toContain('Vacant / unknown');
     expect(html).not.toMatch(/<button|<a |<input/);

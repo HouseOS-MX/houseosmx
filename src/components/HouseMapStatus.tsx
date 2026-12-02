@@ -8,7 +8,7 @@ const labels: Record<string, string> = {
 };
 
 /** Presentation only: callers supply the existing, independently governed primary state. */
-export function HouseMapStatusIcon({status,area=false}: {status: string;area?: boolean}) {
+export function HouseMapStatusIcon({status,area=false,decorative=false}: {status: string;area?: boolean;decorative?: boolean}) {
   let shape: ReactNode;
   let tone = styles.neutral;
   switch (status) {
@@ -46,7 +46,7 @@ export function HouseMapStatusIcon({status,area=false}: {status: string;area?: b
     default:
       shape = <><circle cx="12" cy="12" r="9"/><path d="M9.5 8.5a2.5 2.5 0 1 1 4.3 1.7c-1.1.7-1.8 1.1-1.8 2.8"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/></>;
   }
-  return <span className={`${styles.icon} ${tone}`} role="img" aria-label={area && status === 'READY' ? 'Ready' : labels[status] || 'Unknown'} data-room-primary-state={status}>
+  return <span className={`${styles.icon} ${tone}`} role={decorative ? undefined : 'img'} aria-label={decorative ? undefined : area && status === 'READY' ? 'Ready' : labels[status] || 'Unknown'} aria-hidden={decorative || undefined} data-room-primary-state={status}>
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{shape}</svg>
   </span>;
 }
@@ -54,6 +54,6 @@ export function HouseMapStatusIcon({status,area=false}: {status: string;area?: b
 export function HouseMapLegend() {
   return <div className={styles.legend} aria-label="House map status legend">
     {['OCCUPIED', 'READY', 'TURNOVER_DUE', 'CLEANING', 'INSPECTION_DUE', 'AT_RISK', 'BLOCKED', 'UNKNOWN'].map(status =>
-      <span className={styles.legendItem} key={status}><HouseMapStatusIcon status={status}/><span>{status === 'UNKNOWN' ? 'Vacant / unknown' : labels[status]}</span></span>)}
+      <span className={styles.legendItem} key={status}><HouseMapStatusIcon status={status} decorative/><span>{status === 'UNKNOWN' ? 'Vacant / unknown' : labels[status]}</span></span>)}
   </div>;
 }
