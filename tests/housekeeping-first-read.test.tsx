@@ -68,6 +68,16 @@ it('resets the dated source without carrying previous work or revision into a ne
  fetchMock.mockImplementation(async()=>Response.json(recorded()));await mount();const next='housekeeping-2026-12-02';fetchMock.mockImplementation(async()=>Response.json(absent(next)));
  await act(async()=>view!.update(<Probe name={next}/>));expect(current.state).toEqual({});expect(current.sync.status).toBe('SYNCED');expect(current.sync.revision).toBe(0);expect(current.sync.updatedAt).toBeUndefined();expect(writes()).toHaveLength(0);
 });
+it('cannot poison the new day rollback baseline with a cancelled previous-day hydration',async()=>{
+ let finish!:(value:Response)=>void;fetchMock.mockImplementationOnce(()=>new Promise<Response>(resolve=>{finish=resolve;}));await mount();
+ const next='housekeeping-2026-12-02';fetchMock.mockImplementation(async()=>Response.json(absent(next)));
+ await act(async()=>view!.update(<Probe name={next}/>));expect(current.state).toEqual({});expect(current.sync.status).toBe('SYNCED');
+ await act(async()=>finish(Response.json(recorded())));expect(current.state).toEqual({});expect(current.sync.revision).toBe(0);
+ fetchMock.mockImplementation(async(_url:string,init?:RequestInit)=>init?.method==='PUT'?Response.json({error:'Synthetic failed new-day update'},{status:503}):Response.json(absent(next)));
+ await act(async()=>{await expect(current.commit(()=>({draft:{status:'OPEN',evidence:[]}}),{optimistic:false})).rejects.toThrow();});
+ expect(current.state).toEqual({});expect(current.sync.status).toBe('OFFLINE');expect(current.sync.revision).toBe(0);expect(writes()).toHaveLength(1);
+ await focus();expect(current.state).toEqual({});expect(writes()).toHaveLength(1);
+});
 it('preserves the original initializer for consumers that did not opt in',async()=>{
  fetchMock.mockImplementation(async(_url:string,init?:RequestInit)=>Response.json(init?.method==='PUT'?{scope:'synthetic',revision:1,state:{},updatedAt:at,updatedBy:'Synthetic'}:absent('synthetic')));
  await mount('synthetic',false);expect(current.sync.status).toBe('SYNCED');expect(writes()).toHaveLength(1);

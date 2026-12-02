@@ -110,6 +110,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   useEffect(()=>{
     let cancelled=false;
+    const readOnlyMissingAtStart=optionsRef.current.readOnlyMissingHousekeeping===true;
     hydratedRef.current=false;
     missingReadNeedsProof.current=optionsRef.current.readOnlyMissingHousekeeping===true;
     if(optionsRef.current.readOnlyMissingHousekeeping){
@@ -124,6 +125,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       if(pending&&!optionsRef.current.readOnlyMissingHousekeeping)clearPending();
       try{
         let envelope=await sharedRead<T>(scope);
+        if(cancelled&&(readOnlyMissingAtStart||optionsRef.current.readOnlyMissingHousekeeping))return;
         if(optionsRef.current.readOnlyMissingHousekeeping){
           const confirmed=readOnlyWorkState(envelope,local,pending,authority);
           envelope={...envelope,state:confirmed};
