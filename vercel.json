@@ -317,7 +317,8 @@
       "ui/c-room-map-icons-20261202": false,
       "fix/a-front-desk-black-card-20261202": false,
       "perf/control-visible-panel-reads-20261202": false,
-      "fix/control-remove-front-desk-move-lists-20261202": false
+      "fix/control-remove-front-desk-move-lists-20261202": false,
+      "fix/control-front-desk-resolve-readback-20261202": false
     }
   },
   "crons": [

@@ -3,6 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 const m=vi.hoisted(()=>({state:{operatingDate:'2026-11-25',guestCases:[]} as any,body:{} as any,failed:false}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'front-desk',role:'Reception'},profile:{properties:'ALL',permissions:'ALL'},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
 vi.mock('@/components/FrontDeskReturningGuests',()=>({default:()=>null}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'}})}));
