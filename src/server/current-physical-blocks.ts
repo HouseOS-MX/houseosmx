@@ -4,7 +4,7 @@ import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import type {ToolsState} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
-import {roomMoveBlockContext} from '@/domain/room-move-handoff';
+import {roomMoveBlockContext,roomMoveHandledByTurnover} from '@/domain/room-move-handoff';
 import {getSharedDocumentRaw,readSharedDocumentFields} from './house-store';
 
 /** Saved-only operational projection. Cleaning receives unit IDs, never Guest
@@ -13,7 +13,7 @@ export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue):Promise<No
  try{
   const training=queue.turnoverTraining?.enabled&&queue.turnoverTraining.available;
   const [projection,workRecord,tools]=await Promise.all([
-   readSharedDocumentFields('house',training?['guestCases','operatingDate','rooms','roomControls']:['guestCases']),
+   readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),
    getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),
    training?readSharedDocumentFields('tools',['maintenanceTickets']):null,
   ]);
@@ -24,11 +24,17 @@ export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue):Promise<No
   }
   if(!house||!Array.isArray(house.guestCases))return{status:'UNAVAILABLE',unitIds:null};
   const work=normalizeCloudbedsWorkRecord(workRecord?.state);
-  const blocked=openBedBlockUnitIds(house.guestCases,roomMoveBlockContext(queue,work));
-  if(training){
-   const maintenance=(tools?.state as Partial<ToolsState>|undefined)?.maintenanceTickets;
-   if(house.operatingDate!==queue.date||!Array.isArray(maintenance))return{status:'UNAVAILABLE',unitIds:null};
-   for(const item of queue.turnover)if(item.roomID&&(activeBlockingTurnoverDefects(maintenance,item.id).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house!.rooms?.[item.houseRoomId!]===hold||house!.roomControls?.[item.houseRoomId!]?.status===hold)))blocked.add(item.roomID);
+  const context=roomMoveBlockContext(queue,work),blocked=openBedBlockUnitIds(house.guestCases,context);
+  const handoffs=house.guestCases.filter(row=>roomMoveHandledByTurnover(row,context));
+  if(training||handoffs.length){
+   // The automatic case is no longer a duplicate gate. Preserve every separate
+   // House/Maintenance hold in the read view, just as the atomic action does.
+   const guardTools=training?tools:await readSharedDocumentFields('tools',['maintenanceTickets']);
+   const maintenance=(guardTools?.state as Partial<ToolsState>|undefined)?.maintenanceTickets;
+   if(training&&house.operatingDate!==queue.date||!Array.isArray(maintenance))return{status:'UNAVAILABLE',unitIds:null};
+   const guarded=[...(training?queue.turnover.filter(item=>item.roomID).map(item=>({unitId:item.roomID!,houseRoomId:item.houseRoomId,workId:item.id})):[]),
+    ...handoffs.map(row=>({unitId:row.blockedUnitIds![0],houseRoomId:row.roomId,workId:`turnover-${queue.date}-${row.blockedUnitIds![0]}`}))];
+   for(const item of guarded)if(activeBlockingTurnoverDefects(maintenance,item.workId).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house!.rooms?.[item.houseRoomId!]===hold||house!.roomControls?.[item.houseRoomId!]?.status===hold))blocked.add(item.unitId);
   }
   return{status:'CURRENT',unitIds:[...blocked].sort()};
  }catch{return{status:'UNAVAILABLE',unitIds:null};}
