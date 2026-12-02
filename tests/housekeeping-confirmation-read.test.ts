@@ -7,7 +7,7 @@ beforeEach(()=>vi.stubGlobal('fetch',vi.fn(async()=>Response.json(doc()))));
 afterEach(()=>vi.unstubAllGlobals());
 it('confirms the exact original physical save with one read and preserves its actor/time',async()=>{
  const result=await checkCleaningSave(date,id,{revision:7,state});expect(result.receiptMatches).toBe(true);expect(result.state?.updatedAt).toBe(state.updatedAt);expect(result.state?.updatedBy).toBe(state.updatedBy);
- expect(fetch).toHaveBeenCalledOnce();const [url,init]=vi.mocked(fetch).mock.calls[0];expect(String(url)).toContain('/api/housekeeping/work?');expect(init).toEqual({cache:'no-store'});
+ expect(fetch).toHaveBeenCalledOnce();const [url,init]=vi.mocked(fetch).mock.calls[0];expect(String(url)).toContain('/api/housekeeping/work?');expect(init).toEqual({cache:'no-store',signal:expect.any(AbortSignal)});
 });
 it('uses metadata then a bounded saved-record GET when the write response was lost, without claiming a matching receipt',async()=>{
  vi.mocked(fetch).mockResolvedValueOnce(Response.json({scope,revision:7}));const result=await checkCleaningSave(date,id);expect(result.receiptMatches).toBe(false);expect(result.state?.status).toBe('IN_PROGRESS');

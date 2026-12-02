@@ -2,3 +2,12 @@
 .verificationRow{grid-template-columns:minmax(0,1fr);align-items:start}.verificationRow>div{min-width:0}.verificationRow :global(.fd-row-actions311){justify-content:flex-start;align-items:center}.verificationSubmit{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-left:auto;min-width:0}.verificationSubmit small{margin:0!important}.verificationRow input[type=checkbox]{flex:0 0 auto;width:16px;height:16px;margin:0}.verificationRow label span{min-width:0;overflow-wrap:anywhere}.verificationRow :global(.btn){white-space:normal;min-height:36px}@media(max-width:720px){.verificationSubmit{margin-left:0;width:100%;justify-content:space-between}.verificationRow :global(.fd-row-actions311){gap:8px}}
 
 .verificationCard{min-width:0}@media(max-width:780px){.verificationCard:global(.card){grid-column:1/span 12!important}}
+
+.verificationRow{scroll-margin-top:88px}
+.inspectionFeedback{font:13px/1.5 var(--sans);color:var(--ink);overflow-wrap:anywhere}
+.inspectionFeedback:focus{outline:2px solid var(--ink);outline-offset:3px}
+@media(max-width:720px){
+ .verificationRow label{min-height:44px;padding:8px 0;align-items:center!important;font-size:13px!important}
+ .verificationRow input[type=checkbox]{width:20px;height:20px}
+ .verificationRow :global(.btn),.inspectionFeedback :global(.btn){min-height:44px}
+}

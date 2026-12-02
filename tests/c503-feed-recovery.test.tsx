@@ -15,8 +15,9 @@ vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},toggle:vi.fn(),status:'SYNCED',message:''})}));
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import HousekeepingPage from '@/app/operations/housekeeping/page';
+import {TurnoverTrainingNotice} from '@/components/TurnoverTrainingNotice';
 let view:ReactTestRenderer|undefined;
-const queue={ok:true,date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
+const queue={ok:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(queue.asOf));
@@ -33,7 +34,7 @@ describe('C503 operator feed failure and recovery',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move physical reconciliation');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
  });
- it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
+ it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
   m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
   expect(view!.root.findAllByProps({role:'alert'}).filter(node=>node.children.some(child=>typeof child==='string'&&child.includes('Previous readiness is not current')))).toHaveLength(1);
@@ -43,13 +44,31 @@ describe('C503 operator feed failure and recovery',()=>{
   m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
   m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
  });
- it('a delayed older success cannot hide a newer failed Front Desk refresh',async()=>{
+ it('does not lend retained inspection evidence to physical reconciliation, and recovers the original note without a write',async()=>{
+  m.permissions='ALL';const id='FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17';
+  m.state.guestCases=[{id,reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',guest:'Synthetic Guest',time:'2026-10-17T19:35:00Z',severity:'medium',detail:'Original unresolved physical move',guestOwner:'Reception',opsOwner:'Cleaning',status:'OPEN',roomId:'room-25',location:'Room 25 · Bed 3',blockedUnitIds:['123-3'],guestOutcome:'UNKNOWN'}];
+  const original=JSON.stringify(m.state.guestCases),source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25',mappingConfidence:'EXACT_LABEL',roomOccupied:false,roomBlocked:false}]};
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic unavailable current source'},{status:503}):Response.json(source):Response.json({ok:false},{status:503})));
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  const save=()=>view!.root.findAllByType('button').find(button=>button.children.join('')==='Reconcile for Cleaning');
+  const note=()=>view!.root.findByProps({'aria-label':`Physical reconciliation note ${id}`});
+  await act(async()=>{note().props.onChange({target:{value:'Original exact bed physically checked'}});view!.root.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}});});expect(save()?.props.disabled).toBe(false);
+  m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});
+  expect(save()===undefined||save()!.props.disabled===true).toBe(true);expect(output()).toContain('Current turnover binding unavailable');
+  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});
+  expect(note().props.value).toBe('Original exact bed physically checked');expect(view!.root.findByProps({type:'checkbox'}).props.checked).toBe(true);expect(save()?.props.disabled).toBe(false);
+  expect(JSON.stringify(m.state.guestCases)).toBe(original);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+ });
+ it('a delayed older success cannot hide a newer failed explicit Front Desk control reread',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});
   let release!:(value:Response)=>void;
   vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
   await act(async()=>{for(const refresh of m.callbacks)refresh();});
+  const operationsReads=()=>vi.mocked(fetch).mock.calls.filter(([url])=>String(url).split('?')[0].endsWith('/operations')).length;
+  const heldReads=operationsReads();
   vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
-  await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Readiness unavailable');
+  await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(operationsReads()).toBe(heldReads);
+  await act(async()=>view!.root.findByType(TurnoverTrainingNotice).props.onConfirmedChange());expect(operationsReads()).toBe(heldReads+1);expect(output()).toContain('Readiness unavailable');
   await act(async()=>release(Response.json(queue)));
   expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
  });
