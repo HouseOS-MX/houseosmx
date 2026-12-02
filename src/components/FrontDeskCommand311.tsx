@@ -209,9 +209,12 @@ export default function FrontDeskCommand311(){
   const dated=physical&&inspectionCurrent&&physical.date===state.operatingDate&&queue?.date===state.operatingDate&&queue.sourceFreshness==='LIVE'&&workSync.status==='SYNCED'?queue:null;
   const trusted=workAfterCleaningClearance(dated?.turnover||[],work,state.cleaningObstructions||[]);
   const unconfirmed=commissioningUnconfirmedUnitIds(state.guestCases,dated?.turnover||[],trusted,state.operatingDate);
-  for(const item of dated?.turnover||[])if(item.roomID&&turnoverGovernanceIssue(dated,item))unconfirmed.add(item.roomID);
+  for(const item of dated?.turnover||[]){
+   const feedback=inspectionAction.feedbacks[item.id];
+   if(item.roomID&&(turnoverGovernanceIssue(dated,item)||trusted[item.id]?.status==='VERIFIED'&&feedback&&feedback.phase!=='CONFIRMED'))unconfirmed.add(item.roomID);
+  }
   return overviewRoomMap(physical,dated?.turnover||[],trusted,state.roomControls,blockedUnitIDs,{readinessAvailable:Boolean(dated),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:trainingContextForQueue(dated),trainingUnavailableWorkIds:new Set(dated?.turnoverGovernance?.issues.map(issue=>issue.workId)||[]),now:trainingNow});
- },[pms,pmsError,queue,work,workSync.status,state.roomControls,state.operatingDate,state.guestCases,state.cleaningObstructions,blockedUnitIDs,inspectionCurrent,mapAllowed,pmsScope,conditionScope,birthdayDate,mapClock,trainingNow]);
+ },[pms,pmsError,queue,work,workSync.status,state.roomControls,state.operatingDate,state.guestCases,state.cleaningObstructions,blockedUnitIDs,inspectionCurrent,mapAllowed,pmsScope,conditionScope,birthdayDate,mapClock,trainingNow,inspectionAction.feedbacks]);
  const rooftopAreas=[{name:"Bar",terms:["bar","payment","payments"]},{name:"Terrace",terms:["terrace","rooftop","venue"]},{name:"Bathrooms",terms:["bathroom","bathrooms","house"]},{name:"Kitchen",terms:["kitchen"]}];
  const rooftopMap=rooftopAreas.map(area=>{const match=(s:string)=>area.terms.some(term=>s.toLowerCase().includes(term));const maintenance=tools.maintenanceTickets.filter(t=>!["VERIFIED","CLOSED"].includes(t.status)&&match(`${t.area} ${t.title} ${t.detail}`));const preflight=Object.entries(state.eventPreflight).filter(([id])=>match(id));let status:RoomMapStatus="UNKNOWN";if(maintenance.some(t=>t.severity==="CRITICAL")||preflight.some(([,v])=>v==="BLOCKER"))status="BLOCKED";else if(maintenance.some(t=>t.severity==="URGENT")||preflight.some(([,v])=>v==="AT_RISK"))status="AT_RISK";else if(preflight.length&&preflight.every(([,v])=>v==="READY"))status="READY";const note=maintenance[0]?.title||(preflight.length?"Event preflight":"No live area state");return{...area,status,note}});
  const mapKnown=roomMap.filter(item=>item.status!=="UNKNOWN").length;
