@@ -1,7 +1,7 @@
 "use client";
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
 import NoShowSourceContext from "./NoShowSourceContext";
-import {noShowSourceFromToday,retainedNoShowFollowUp} from "@/domain/no-show-current";
+import {noShowSourceFromToday} from "@/domain/no-show-current";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
 
@@ -13,7 +13,7 @@ import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {activeBedDiscrepancies,openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {automaticRoomMoveIdentity} from '@/domain/commissioning-room-move';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
-import {roomMoveGuestHistory} from '@/domain/room-move-presentation';
+import {frontDeskGuestFollowUp} from '@/domain/front-desk-guest-follow-up';
 import FrontDeskGuestCaseActions from './FrontDeskGuestCaseActions';
 import {hasPermission} from '@/config/access/permissions';
 import {useFrontDeskGuestResolution} from '@/lib/use-front-desk-guest-resolution';
@@ -164,7 +164,7 @@ export function FrontDeskExceptionControls({mode,resolution}:{mode:FrontDeskExce
    rows.push({kind:"departure",key:`departure-${stay.reservationID}`,priority:stateLabel==="OVERDUE"?0:1,state:stateLabel,stay,record});
   }
   for(const item of guestCases){
-   if(item.status==="RESOLVED"||roomMoveGuestHistory(item)||retainedNoShowFollowUp(item,arrivalContext))continue;
+   if(!frontDeskGuestFollowUp(item,arrivalContext))continue;
    if(item.category==="Late checkout"&&item.reservationID&&liveDepartureIds.has(item.reservationID))continue;
    const blocking=(item.blockedUnitIds?.length??0)>0;
    const stateLabel:QueueState=blocking?"BLOCKING OPERATION":item.followUpStatus==="DUE"?"FOLLOW-UP DUE":"WAITING";

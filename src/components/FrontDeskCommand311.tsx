@@ -1,7 +1,7 @@
 "use client";
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
-import {roomMoveGuestHistory} from '@/domain/room-move-presentation';
+import {frontDeskGuestFollowUp} from '@/domain/front-desk-guest-follow-up';
 import {currentInspectionQueue,useFrontDeskInspectionSource} from '@/lib/use-front-desk-inspection-source';
 import {HouseMapStatusIcon,HouseMapLegend} from './HouseMapStatus';
 import mapStyles from './HouseMapStatus.module.css';
@@ -21,7 +21,7 @@ import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 import dynamic from 'next/dynamic';
 import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
-import {noShowSourceFromToday,retainedNoShowFollowUp} from "@/domain/no-show-current";
+import {noShowSourceFromToday} from "@/domain/no-show-current";
 import {GuestCareSummaryRows} from "./GuestCareSummaryRows";
 
 import {TomorrowLookAhead} from "@/components/TomorrowLookAheadBridge";
@@ -165,7 +165,7 @@ export default function FrontDeskCommand311({savedGuestCases={}}:{savedGuestCase
  const arrivalContext={operatingDate:state.operatingDate,source:noShowSourceFromToday(pms,state.operatingDate,undefined,Boolean(pmsError))};
  const guestCases=state.guestCases.map(item=>{
   const saved=savedGuestCases[item.id];return saved&&(saved.lifecycleVersion??0)>(item.lifecycleVersion??0)?saved:item;
- }).filter(item=>!item.cleaningObstruction&&item.status!=="RESOLVED"&&!roomMoveGuestHistory(item)&&!retainedNoShowFollowUp(item,arrivalContext)).sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]);
+ }).filter(item=>frontDeskGuestFollowUp(item,arrivalContext)).sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]);
  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>exceptionSeverityRank[b.severity]-exceptionSeverityRank[a.severity]),[state.exceptions]);
  const blockedUnitIDs=useMemo(()=>new Set([...openBedBlockUnitIds(state.guestCases,queue?roomMoveBlockContext(queue,work):undefined),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:queue?.physicalBlocks?.status==='UNAVAILABLE'?queue.turnover.flatMap(item=>item.roomID?[item.roomID]:[]):[]),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId),...(queue?.turnover||[]).filter(item=>item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>state.rooms[item.houseRoomId!]===hold||state.roomControls[item.houseRoomId!]?.status===hold)).flatMap(item=>item.roomID?[item.roomID]:[])]),[state.guestCases,state.cleaningObstructions,state.rooms,state.roomControls,queue,work]);
  useEffect(()=>{
