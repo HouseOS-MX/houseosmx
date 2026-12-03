@@ -44,7 +44,7 @@ describe('C503 operator feed failure and recovery',()=>{
   expect(output()).not.toContain('Review historical physical holds');
   expect(view!.root.findAllByProps({'data-routine-room-moves':true})).toHaveLength(0);
   expectNoTurnoverPercentage();expect(inspectionSummary()).toContain('0 inspections completed today');
-  expect(view!.root.findByProps({'data-room-id':'room-25'}).props.title).not.toContain('verified ready');expect(view!.root.findByProps({'data-room-id':'room-25'}).props.title).toContain('UNKNOWN');expect(m.state.guestCases[0].blockedUnitIds).toEqual(['123-3']);
+  expect(view!.root.findByProps({'data-room-id':'room-25'}).props['aria-label']).not.toContain('verified ready');expect(view!.root.findByProps({'data-room-id':'room-25'}).props['aria-label']).toContain('UNKNOWN');expect(m.state.guestCases[0].blockedUnitIds).toEqual(['123-3']);
   expect(m.work[source.turnover[0].id].status).toBe('VERIFIED');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
  it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
@@ -153,7 +153,7 @@ it('does not show Ready on the Front Desk map when work persisted but its origin
  const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)};
  vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?Promise.resolve(Response.json({ok:false,committed:true,workRevision:2,workState:state,error:'Requirement confirmation incomplete'},{status:503})):String(url).startsWith('/api/housekeeping/work?')?Promise.resolve(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{[unit.id]:state},removedIds:[]})):String(url).split('?')[0].endsWith('/today')?Promise.resolve(Response.json({ok:true,date:queue.date,asOf:queue.asOf,property:source.property,arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:[{roomID:unit.roomID,roomName:unit.roomName,roomOccupied:false,roomBlocked:false,roomCondition:'dirty',occupancyState:'VACANT'}],sync:{syncedAt:queue.asOf}})):ordinary(url,init));
  await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks())box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.onClick());
- expect(output()).toContain('Requirement confirmation remains incomplete');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props.title).toContain('Verified readiness unavailable');expect(tile.props.title).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
+ expect(output()).toContain('Requirement confirmation remains incomplete');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props['aria-label']).toContain('UNKNOWN');expect(tile.props['aria-label']).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
 });
 
 it('distinguishes Reception loading, a failed queue and recovered source from saved-work sync',async()=>{

@@ -290,12 +290,13 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await expect(page.getByRole("heading",{name:"E2E Event Command"})).toBeVisible();
     await expect(page.getByText("E2E dependency")).toBeVisible();
 
-    // Room navigation remains exact even when live Cloudbeds bed truth is unavailable in CI.
+    // The common map is static inventory; separate operational room routes remain available.
     await page.goto("/operations/rooms/map");
-    await expect(page.getByRole("heading",{name:"Clickable House Map"})).toBeVisible();
-    const roomLink=page.getByRole("link",{name:/Open Room 23/i});
-    await expect(roomLink).toBeVisible();
-    await roomLink.click();
+    await expect(page.getByRole("heading",{name:"House map",exact:true})).toBeVisible();
+    const inventoryMap=page.getByRole('region',{name:'House inventory map',exact:true});
+    await expect(inventoryMap.locator('[data-room-id="room-23"]')).toBeVisible();
+    await expect(inventoryMap.locator('a,button,details,[tabindex],[title]')).toHaveCount(0);
+    await page.goto('/operations/rooms/room-23');
     await expect(page).toHaveURL(/\/operations\/rooms\/room-23/);
 
     // W3 cross-device acceptance: shared evidence is visible from a second page,

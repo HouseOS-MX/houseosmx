@@ -4,7 +4,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {FrontDeskSavedHouseContext} from '@/components/FrontDeskSavedHouseContext';
 const m=vi.hoisted(()=>({access:{verification:'AUTHENTICATED',profile:{permissions:'ALL',properties:['8335835769864192']} as any},read:vi.fn(),visible:null as any}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>m.access}));
-vi.mock('@/lib/front-desk-source-read',()=>({readFrontDeskSource:m.read}));
+vi.mock('@/lib/front-desk-source-read',async original=>({...await original<typeof import('@/lib/front-desk-source-read')>(),readFrontDeskSource:m.read}));
 vi.mock('@/components/FrontDeskGuestExperience',()=>({FrontDeskGuestExperience:(props:any)=>{m.visible=props;return <span>{props.source.state}</span>}}));
 const date='2026-12-01',at=date+'T20:00:00Z';
 const snapshot=()=>({condition:{state:'CURRENT',asOf:at,source:'Saved canonical sources',data:{condition:'STABLE',dataHealth:'COMPLETE',reason:'Synthetic',controls:{pmsStatus:'LIVE',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:0,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0},blockedBeds:0}}},priorities:{state:'CURRENT',asOf:at,source:'Canonical Requirements',data:{population:'COMPLETE',active:0,atRisk:0,criticalAtRisk:0,overdue:0,escalated:0,verificationRequired:0,governed:0,sourceTruth:0,governanceGaps:0,ambiguous:0}}});

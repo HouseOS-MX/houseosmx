@@ -15,16 +15,17 @@ import { turnoverUnitReadiness, type TurnoverRoomMapSnapshot } from '@/domain/tu
 import { mapCloudbedsUnit } from '@/config/integrations/cloudbeds-apapacho';
 import type { RuntimeState } from '@/domain/types';
 import type { ToolsState } from '@/domain/tools';
+import {projectHouseInventoryMap,type MapSavedSources} from './house-inventory-map';
 /** Map-only projection: no guest names, reservation IDs, People or full House/Tools response. */
-export async function readTurnoverRoomMap(): Promise<TurnoverRoomMapSnapshot> {
-    const { queue, today } = await getCloudbedsOperationsContext();
+export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<typeof getCloudbedsOperationsContext>>,sources?:MapSavedSources): Promise<TurnoverRoomMapSnapshot> {
+    const { queue, today } = sourceContext||await getCloudbedsOperationsContext();
     if (queue.property.id !== TURNOVER_TRAINING_PROPERTY || today.data.property.id !== TURNOVER_TRAINING_PROPERTY)
         throw Error('Map source property mismatch.');
     const [houseDoc, toolsDoc, workDoc, requirements] = await Promise.all([
-        readSharedDocumentFields('house', ['operatingDate', 'guestCases', 'roomControls', 'rooms']),
-        readSharedDocumentFields('tools', ['maintenanceTickets']),
-        getSharedDocument(cloudbedsWorkScope(queue.date)),
-        listRequirementsBySourceRefs({ propertyId: TURNOVER_TRAINING_PROPERTY, source: 'CLOUDBEDS', sourceRefs: queue.turnover.map(cloudbedsRequirementSourceRef), fresh: true }),
+        sources?.house??readSharedDocumentFields('house', ['operatingDate', 'guestCases', 'roomControls', 'rooms']),
+        sources?.tools??readSharedDocumentFields('tools', ['maintenanceTickets']),
+        sources?.work??getSharedDocument(cloudbedsWorkScope(queue.date)),
+        sources?.requirements??listRequirementsBySourceRefs({ propertyId: TURNOVER_TRAINING_PROPERTY, source: 'CLOUDBEDS', sourceRefs: queue.turnover.map(cloudbedsRequirementSourceRef), fresh: true }),
     ]);
     const house = houseDoc?.state as Partial<RuntimeState> | undefined, tools = toolsDoc?.state as Partial<ToolsState> | undefined;
     const age = Date.now() - Date.parse(queue.asOf);
@@ -67,5 +68,6 @@ export async function readTurnoverRoomMap(): Promise<TurnoverRoomMapSnapshot> {
         const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
         return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
     });
-    return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
+    const inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:queue.sourceFreshness==='LIVE',workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
+    return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, inventory,workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
 }
