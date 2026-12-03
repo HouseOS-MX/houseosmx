@@ -1,3 +1,4 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import type {AccessProfile} from "@/config/access/permissions";
 import type {Requirement} from "@/domain/requirement";
@@ -13,15 +14,16 @@ const mock=vi.hoisted(()=>({
  profile:null as AccessProfile|null,queue:{} as CloudbedsWorkQueue,rows:[] as Requirement[],controls:{} as Record<string,RequirementLifecycleControl>,
  work:{} as Record<string,CloudbedsWorkState>,revision:10,house:{guestCases:[]} as any,tools:{people:[],maintenanceTickets:[]} as any,
  save:vi.fn(),sync:vi.fn(),events:vi.fn(),lifecycle:vi.fn(),profileRead:vi.fn(),projectionRead:vi.fn(),projectionIncomplete:false,conflicts:0,alwaysConflict:false,refreshFailure:false,lifecycleFailure:false,physicalCommit:vi.fn(),physicalConflict:false,physicalUncertain:false,today:null as any,
- prelaunch:false,modeFailure:false,
+ prelaunch:false,modeFailure:false,fields:vi.fn(),fullRead:vi.fn(),batch:vi.fn(),
 }));
 vi.mock('@/server/operating-mode',()=>({readOperatingMode:async()=>{if(mock.modeFailure)throw Error('Mode unavailable');return{prelaunchCalendarAdmission:mock.prelaunch}}}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>{mock.profileRead();return mock.profile},permissionDenied:(permission:string)=>Response.json({error:`Permission required: ${permission}.`},{status:403})}));
 vi.mock("@/server/house-store",()=>({
+ readSharedDocumentFields:async(scope:string,fields:readonly string[])=>{mock.fields(scope,fields);return structuredClone(projectSharedRead({scope,revision:mock.revision,state:scope==='house'?mock.house:mock.tools},fields))},
  sessionUser:async()=>mock.user,
- getSharedDocument:async(scope:string)=>({scope,revision:mock.revision,state:structuredClone(scope==="house"?mock.house:scope==="tools"?mock.tools:mock.work)}),
- getSharedDocumentsRaw:async(scopes:string[])=>new Map(scopes.map(scope=>[scope,{scope,revision:mock.revision,state:structuredClone(scope==="tools"?mock.tools:scope==="requirement-lifecycle-v1"?{controls:mock.controls}:mock.work)}])),
+ getSharedDocument:async(scope:string)=>{mock.fullRead(scope);return{scope,revision:mock.revision,state:structuredClone(scope==="house"?mock.house:scope==="tools"?mock.tools:mock.work)}},
+ getSharedDocumentsRaw:async(scopes:string[])=>{mock.batch(scopes);return new Map(scopes.map(scope=>[scope,{scope,revision:mock.revision,state:structuredClone(scope==="tools"?mock.tools:scope==="requirement-lifecycle-v1"?{controls:mock.controls}:mock.work)}]))},
  saveSharedDocument:async(scope:string,state:Record<string,CloudbedsWorkState>,revision:number)=>{
   mock.save(scope,state,revision);await Promise.resolve();
   if(mock.alwaysConflict||revision!==mock.revision){mock.conflicts++;return{ok:false,current:{scope,state:structuredClone(mock.work),revision:mock.revision}}}
@@ -243,4 +245,13 @@ describe('training actual authorized action route',()=>{
  });
  it('records failed inspection and does not auto-verify or submit on the next clock',async()=>{const target=training();expect((await act(target,'REJECT',{reason:'Surface still dirty'})).status).toBe(200);expect(mock.work[target.id]).toMatchObject({status:'REJECTED',rejectionReason:'Surface still dirty',verifier:mock.user!.displayName});expect(mock.work[target.id].acceptance).toBeUndefined();expect(mock.physicalCommit).toHaveBeenCalledTimes(1)});
  it.each(['conflict','unknown'] as const)('does not replay a%s physical transaction',async kind=>{const target=training();mock.physicalConflict=kind==='conflict';mock.physicalUncertain=kind==='unknown';expect((await act(target)).status).toBe(kind==='conflict'?409:503);expect(mock.physicalCommit).toHaveBeenCalledTimes(1);expect(mock.work[target.id]).toBeUndefined()});
+});
+
+it('ordinary verification loads only physical House and executable Tools fields, retaining the full work/lifecycle before-images and audit',async()=>{
+ mock.work.A={status:'SUBMITTED',evidence:[],updatedBy:'Other inspector'};mock.house.auditTrail=Array.from({length:35},(_,i)=>({id:'retained-'+i,detail:'x'.repeat(400000)}));mock.house.payments=[{id:'unchanged-private-financial'}];mock.tools.calendarEvents=[{id:'unrelated',detail:'x'.repeat(400000)}];
+ const before=JSON.stringify(mock.house);expect((await post('A','VERIFY',{acceptanceCriteria})).status).toBe(200);
+ expect(mock.fields.mock.calls).toEqual([['house',['operatingDate','guestCases','tasks','rooms','roomControls']],['tools',['people','maintenanceTickets','standards','checklists','scheduleAssignments']]]);
+ expect(mock.fullRead.mock.calls.flat()).not.toContain('house');expect(mock.fullRead.mock.calls.flat()).not.toContain('tools');expect(mock.batch).toHaveBeenCalledWith(['housekeeping-'+date,'requirement-lifecycle-v1']);
+ const supplied=mock.projectionRead.mock.calls[0][0];expect(supplied.runtime).not.toHaveProperty('auditTrail');expect(supplied.runtime).not.toHaveProperty('payments');expect(supplied.tools).not.toHaveProperty('calendarEvents');expect(Buffer.byteLength(JSON.stringify(supplied.runtime))).toBeLessThan(2000);
+ expect(JSON.stringify(mock.house)).toBe(before);expect(mock.events).toHaveBeenCalledWith(expect.objectContaining({eventType:'TURNOVER_VERIFIED_READY',actor:'Synthetic Cleaner',payload:expect.objectContaining({acceptanceCriteria})}));
 });
