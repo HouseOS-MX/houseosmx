@@ -1,4 +1,5 @@
 import React from 'react';
+import {act,create} from 'react-test-renderer';
 import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {HouseInventoryMap} from '@/components/HouseInventoryMap';
@@ -6,6 +7,24 @@ import type {InventoryMap,InventoryMapUnit,InventoryMapState} from '@/domain/hou
 const now=Date.parse('2026-12-03T17:21:00Z');
 function fixture(){const states:InventoryMapState[]=['OCCUPIED','INCOMING','VACANT','CLEANING','INSPECTION','BLOCKED'];const units:InventoryMapUnit[]=states.map((state,i)=>({unitId:'synthetic-'+(i+1),bedNumber:i+1,state,cloudbedsBlock:i===5,houseHold:false,inspectedToday:i===0,reason:'Synthetic unit proof'}));return{propertyId:'8335835769864192',date:'2026-12-03',asOf:'2026-12-03T17:20:00Z',confirmedAt:'2026-12-03T17:20:00Z',current:true,rooms:[{roomId:'room-2',units,mappingUnknown:false},{roomId:'room-1',mappingUnknown:false,units:[{...units[0],unitId:'private',bedNumber:null}]}],unplacedUnits:2} as InventoryMap;}
 describe('shared static inventory presentation',()=>{
+ it('retains the floor plan and saved inspection across a failed or out-of-order read, and accepts a newer change',async()=>{
+  const verified=fixture();verified.workRevision=8;verified.rooms[0].units[0].state='INCOMING';
+  let view!:ReturnType<typeof create>;
+  await act(async()=>{view=create(<HouseInventoryMap map={verified} now={now}/>)});
+  const bed=()=>view.root.findByProps({'data-unit-id':'synthetic-1'}).props;
+  expect(bed()['data-state']).toBe('INCOMING');
+  const pending=fixture();pending.workRevision=7;pending.rooms[0].units[0].state='INSPECTION';
+  for(const sample of [{...pending,current:false},pending]){
+   await act(async()=>view.update(<HouseInventoryMap map={sample} now={now}/>));
+   expect(view.root.findAll(n=>n.type==='article'&&n.props['data-room-id'])).toHaveLength(27);
+   expect(bed()['data-state']).toBe('LAST_CONFIRMED');
+   expect(bed()['aria-label']).toContain('Last confirmed · Awaiting arrival');
+  }
+  pending.workRevision=9;pending.rooms[0].units[0].state='OCCUPIED';
+  await act(async()=>view.update(<HouseInventoryMap map={pending} now={now}/>));
+  expect(bed()['data-state']).toBe('OCCUPIED');
+  await act(async()=>view.unmount());
+ });
  it('shows an unconfirmed bed as a hollow figure with a text equivalent',()=>{
   const map=fixture();map.rooms[0].units[0].state='UNKNOWN';
   const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
@@ -16,7 +35,7 @@ describe('shared static inventory presentation',()=>{
  it('keeps six numbered dorm figures and a singular private-room figure',()=>{const html=renderToStaticMarkup(<HouseInventoryMap map={fixture()} now={now}/>);expect(html).toContain('Bed 1 · Checked in');expect(html).toContain('Bed 6 · Assignment blocked');expect(html.match(/Private room ·/g)).toHaveLength(1);for(const n of['01','02','03','04','05','06'])expect(html).toContain('>'+n+'</span>')});
  it('does not call an unnumbered dorm unit a private room or invent its bed number',()=>{const map=fixture();Object.assign(map.rooms[0].units[0],{bedNumber:null,state:'UNKNOWN'});map.rooms[0].mappingUnknown=true;const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html).toContain('Bed number unconfirmed · State unconfirmed');expect(html.match(/Private room ·/g)).toHaveLength(1);expect(html.match(/data-unit-id=/g)).toHaveLength(7)});
  it('exposes every essential state as an accessible text equivalent',()=>{const html=renderToStaticMarkup(<HouseInventoryMap map={fixture()} now={now}/>);for(const text of['Checked in','Awaiting arrival','Ready to assign','Cleaning pending','Awaiting inspection','Assignment blocked','inspected today'])expect(html).toContain(text);expect(html.match(/role="img"/g)).toHaveLength(7)});
- it('does not present expired state as current but retains a recorded House hold',()=>{const map=fixture();map.asOf='2026-12-03T17:10:00Z';map.rooms[0].units[2].houseHold=true;const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html).not.toContain('data-unit-id=');expect(html).toContain('Room 02');expect(html).toContain('House OS hold · 03');expect(html).not.toContain('data-state="VACANT"');expect(html).toContain('Current unit evidence is unconfirmed')});
+ it('does not present expired state as current but retains a recorded House hold',()=>{const map=fixture();map.asOf='2026-12-03T17:10:00Z';map.rooms[0].units[2].houseHold=true;const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html.match(/data-unit-id=/g)).toHaveLength(7);expect(html).toContain('Last confirmed ·');expect(html).toContain('Bed 3 · Assignment blocked · Synthetic unit proof · House OS hold');expect(html).not.toContain('data-state="VACANT"');expect(html).toContain('Current unit evidence is unconfirmed')});
  it('does not create physical beds from the configured capacity or an unavailable response',()=>{const html=renderToStaticMarkup(<HouseInventoryMap map={null} now={now}/>);expect(html).not.toContain('data-room-id=');expect(html).not.toContain('data-unit-id=');expect(html.match(/Current unit evidence is unconfirmed/g)).toHaveLength(1)});
  it('names both hold sources accessibly and never calls yesterday or expired proof inspected today',()=>{const map=fixture();map.rooms[0].units[0].houseHold=true;map.rooms[0].units[0].cloudbedsBlock=true;let html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html).toContain('House OS hold · Cloudbeds block');map.asOf='2026-12-03T17:10:00Z';html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html).not.toContain(' · inspected today')});
 });

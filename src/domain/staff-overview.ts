@@ -38,7 +38,7 @@ export type StaffOverview={
  condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
  context:StaffSection<StaffContext>;
  programming:StaffSection<StaffProgramming[]>;tomorrow?:StaffSection<{date:string;birthdayDate?:string;items:StaffProgramming[];birthdays:number|null;birthdayNames?:string[];lastConfirmedBirthdays?:number|null;birthdayEvidence?:StaffContextEvidence}>;coverage:StaffSection<StaffCoverage>;
- countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>&{inventory?:import('./house-inventory-map').InventoryMap};
+ countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>&{inventory?:import('./house-inventory-map').InventoryMap;workRevision?:number;verificationPending?:boolean};
  rooftop?:StaffSection<Array<{id:string;name:string;status:string;note:string}>>;
  today:StaffSection<OperatingPicture>;yesterday:StaffSection<OperatingPicture>;
  categoryOccupancy?:{today:StaffSection<OverviewOperatingMetric[]>;yesterday:StaffSection<OverviewOperatingMetric[]>};
