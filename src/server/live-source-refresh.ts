@@ -82,9 +82,10 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  // Current membership and native current sources retain their original priority.
  // Use the existing SECONDARY reserve/cap once before unrelated supporting
  // work can exhaust it. No committed-revenue priority elevation at this point.
- if(history.run&&guests.data.guests.some(g=>g.checkIn?.slice(0,10)===date&&['confirmed','not_confirmed'].includes(g.status)&&(g.returning==null||!g.returningHistory?.confirmedAt||sourceAge(g.returningHistory.confirmedAt)>=15*60_000))&&returningGuestHistoryAllowed()){
-  history.attempted=true;
-  try{history.ok=await withOptionalCloudbedsReads(()=>history.run!(4));}catch{history.ok=false;}
+ if(history.run&&guests.data.guests.some(g=>g.checkIn?.slice(0,10)===date&&['confirmed','not_confirmed'].includes(g.status)&&(g.returning==null||!g.returningHistory?.confirmedAt||sourceAge(g.returningHistory.confirmedAt)>=15*60_000))){
+  try{
+   if(returningGuestHistoryAllowed()){history.attempted=true;history.ok=await withOptionalCloudbedsReads(()=>history.run!(4));}
+  }catch{history.attempted=true;history.ok=false;}
  }
  // Preserve each original phase's result, including failures of its derived work.
  const extras=await Promise.allSettled([

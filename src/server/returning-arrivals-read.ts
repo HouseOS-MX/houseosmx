@@ -10,7 +10,7 @@ export async function readReturningArrivals(day:string){
  const scope=(domain:string)=>`canonical:${PROPERTY}:${domain}`;
  const [sources,brief]=await Promise.all([
   readSharedDocumentFieldsMany([scope('pms-today'),scope('guests-current-v5')],fields),
-  readSharedDocumentFields(`published-daily-house-brief:${day}`,['version','date','generatedAt','data.guests.returningArrivalsBaseline']),
+  readSharedDocumentFields(`published-daily-house-brief:${day}`,['version','date','briefTime','generatedAt','data.guests.returningArrivalsBaseline']),
  ]);
  const envelope=(domain:string)=>{
   const document=sources.get(scope(domain)),s=document?.state as Record<string,unknown>|undefined;
@@ -22,6 +22,6 @@ export async function readReturningArrivals(day:string){
  const today={date:p['data.date'],asOf:p['data.asOf'],property:p['data.property'],counts:p['data.counts'],arrivals:p['data.arrivals'],inHouse:p['data.inHouse']} as CloudbedsTodaySnapshot;
  const guests=g?{date:g['data.date'],asOf:g['data.asOf'],source:g['data.source'],guests:g['data.guests'],returningGuestsBasis:g['data.returningGuestsBasis'],returningHistoryPropertyID:g['data.returningHistoryPropertyID']} as CloudbedsGuestIntelligence:null;
  const b=brief?.state as Record<string,unknown>|undefined;
- const matchingBrief=brief?.scope===`published-daily-house-brief:${day}`&&b?.version===1&&b.date===day;
+ const matchingBrief=brief?.scope===`published-daily-house-brief:${day}`&&Number.isSafeInteger(brief.revision)&&brief.revision>0&&b?.version===1&&b.date===day&&b.briefTime==='07:00';
  return projectReturningArrivals({date:day,propertyId:PROPERTY,today,guests,baseline:matchingBrief?b!['data.guests.returningArrivalsBaseline']:null,publishedAt:matchingBrief&&typeof b!.generatedAt==='string'?b!.generatedAt:null});
 }
