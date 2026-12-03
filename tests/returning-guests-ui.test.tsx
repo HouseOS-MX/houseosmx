@@ -23,7 +23,7 @@ describe('One returning-history summary across authorized views',()=>{
   const confirmedAt='2026-10-30T21:00:00Z';
   const value=source([{...guest('a',true),returningHistory:{checkedAt:'2026-10-30T23:11:25Z',confirmedAt,retained:true}},guest('b',null)],'PARTIAL');value.historyEnriched=0;
   const texts=await views(value);
-  for(const text of texts){expect(text).toContain('Last confirmed prior-stay evidence');expect(text).toContain(confirmedAt);expect(text).toContain('history not current');expect(text).toContain('1 guest remains unknown');expect(text).toContain('RETURNING');}
-  expect(texts[1]).toContain('1+ CONFIRMED');expect(texts[1]).toContain('0 guest histories enriched');expect(summarizeReturningGuests(value)).toMatchObject({count:1,unknown:1,status:'PARTIAL'});
+  for(const text of texts){expect(text).toContain('Last confirmed prior-stay evidence');expect(text).toContain(confirmedAt);expect(text).toContain('history not current');expect(text).toContain('1 guest remains unknown');}
+  expect(texts[0]).toContain('RETURNING');expect(texts[1]).toContain('Welcome back ·');expect(texts[1]).toContain('1+ CONFIRMED');expect(texts[1]).toContain('0 guest histories enriched');expect(summarizeReturningGuests(value)).toMatchObject({count:1,unknown:1,status:'PARTIAL'});
  });
 });
