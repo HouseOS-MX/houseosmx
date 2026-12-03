@@ -173,7 +173,7 @@ export async function actOnGuestConductCase(id:string,action:CaseTransition,user
  return saved;
 }
 
-const eventFor=(action:GuestRecoveryAction)=>action.type==="START_CARE"?"GUEST_CARE_STARTED":action.type==="ROUTE_OPERATIONAL_CAUSE"?"GUEST_OPERATIONAL_CAUSE_ROUTED":action.type==="MARK_OPERATIONAL_RESTORED"?"GUEST_OPERATIONAL_CAUSE_RESTORED":"GUEST_FOLLOW_UP_RECORDED";
+const eventFor=(action:GuestRecoveryAction)=>action.type==="CLOSE_GUEST_CASE"?"GUEST_CASE_CLOSED":action.type==="START_CARE"?"GUEST_CARE_STARTED":action.type==="ROUTE_OPERATIONAL_CAUSE"?"GUEST_OPERATIONAL_CAUSE_ROUTED":action.type==="MARK_OPERATIONAL_RESTORED"?"GUEST_OPERATIONAL_CAUSE_RESTORED":"GUEST_FOLLOW_UP_RECORDED";
 
 export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:StoredUser,mutation?:CaseMutation){
  if(!text(id))throw new Error("Guest case ID is required.");
@@ -183,13 +183,18 @@ export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:S
   if(existing.cleaningObstruction)throw new Error('Use the Cleaning obstruction investigation control; generic case actions cannot release its physical block.');
   if(currentConduct(existing))throw new Error("Conduct evidence is protected. Use the explicit conduct lifecycle controls.");
   if(existing.category==="No-show")throw new Error("No-show cases use the governed Front Desk no-show resolution control, not the guest-recovery lifecycle.");
-  const governed=existing.category==="Safety"||existing.category==="Guest behavior"||Boolean(existing.lifecycleHistory?.length);
+  const governed=action.type==="CLOSE_GUEST_CASE"||existing.category==="Safety"||existing.category==="Guest behavior"||Boolean(existing.lifecycleHistory?.length);
   if(governed&&!mutation)throw new Error("Expected case version is required.");
   const next=mutation?applyCaseTransition(existing,action,mutation,{id:user.id,displayName:user.displayName},at):applyGuestRecoveryAction(existing,action,user.displayName,at);
   if(next===existing)return{caseRecord:existing,state:current};
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
  });
  const payload:Record<string,unknown>={action:action.type};
+ if(action.type==="CLOSE_GUEST_CASE"&&mutation){
+  await reconcileRequirements();
+  await appendOperationalEventOnce({id:creationEventId(saved.id,mutation.operationId),propertyId:PROPERTY_ID,eventType:"GUEST_CASE_CLOSED",source:"GUEST_RECOVERY",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{action:action.type,outcome:action.outcome,note:action.note,caseClosed:true,actorId:user.id}});
+  return saved;
+ }
  if(action.type==="MARK_OPERATIONAL_RESTORED")Object.assign(payload,{verificationNote:action.note,followUpDue:action.followUpDue,guestRecoveryStillRequired:true});
  if(action.type==="COMPLETE_FOLLOW_UP")Object.assign(payload,{outcome:action.outcome,note:action.note,nextFollowUpDue:action.nextFollowUpDue||null,caseClosed:action.outcome==="RECOVERED"});
  await reconcileAndRecord(saved,eventFor(action),user,payload);

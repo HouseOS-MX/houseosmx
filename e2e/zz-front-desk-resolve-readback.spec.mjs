@@ -20,7 +20,7 @@ async function establishSession(page, baseURL, role) {
     const users = await page.request.get('/api/auth/users');
     expect(users.ok(), await users.text()).toBe(true);
     const {nextUserCode:userCode} = await users.json();
-    const created = await page.request.post('/api/auth/users', {data:{displayName:'Synthetic case resolution Reception',userCode,pin:'7755',role,permissions:'ROLE_DEFAULT',properties:[property]}});
+    const created = await page.request.post('/api/auth/users', {data:{displayName:'Synthetic case operator '+userCode,userCode,pin:'7755',role,permissions:'ROLE_DEFAULT',properties:[property]}});
     expect(created.ok(), await created.text()).toBe(true);
     response = await page.request.post('/api/auth/login', {data:{userCode,pin:'7755'}});
     expect(response.ok()).toBe(true);
@@ -97,13 +97,16 @@ test('Front Desk resolves only the selected case after a matching saved receipt'
       return route.continue();
     });
 
-    page.on('dialog', dialog => dialog.accept(evidence));
+
     const confirm = target.getByRole('button',{name:'Confirm resolved',exact:true});
     await confirm.click();
+    await target.getByLabel('Closure note').fill(evidence);
+    const save = target.getByRole('button',{name:'Save closure'});
+    await save.click();
     await expect(actions).toContainText('Access to this case was denied.');
     await expect(target).toBeVisible();
     await expect(actions).not.toContainText(/Resolution confirmed/i);
-    await confirm.click();
+    await save.click();
     await expect.poll(() => savedButReadHeld).toBe(true);
     await expect(actions).not.toContainText(/Resolution confirmed/i);
     await expect(target).toBeVisible();
@@ -121,16 +124,62 @@ test('Front Desk resolves only the selected case after a matching saved receipt'
     const summary = page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});
     await expect(summary.locator(`[data-guest-case="${open.id}"]`)).toBeVisible();
     await expect(summary.locator(`[data-guest-case="${eligible.id}"]`)).toHaveCount(0);
+    await protectedRow.getByRole('button',{name:'Record verbal warning',exact:true}).click();
+    await protectedRow.getByLabel('Warning given and guest response').fill('Reception explained quiet hours and the guest agreed.');
+    await protectedRow.getByRole('button',{name:'Save action'}).click();
+    await expect(actions).toContainText('Case update confirmed');
+    await expect(protectedRow.getByRole('button',{name:'Confirm resolved',exact:true})).toBeVisible();
     expect(mutationIds).toEqual([eligible.id,eligible.id]);
 
     const records = (await (await management.request.get('/api/guest-care')).json()).cases;
     const resolved = records.find(c => c.id === eligible.id);
     expect(resolved.status).toBe('RESOLVED');
     expect(resolved.lifecycleHistory.filter(h => h.action === 'RESOLVE_CONDUCT')).toHaveLength(1);
-    expect(records.find(c => c.id === open.id).status).toBe('OPEN');
+    const warnedSibling = records.find(c => c.id === open.id);
+    expect(warnedSibling.status).toBe('OPEN');
+    expect(warnedSibling.conduct.outcome).toBe('VERBAL_WARNING_RECORDED');
   } finally {
     releaseRead?.();
     await management.close();
   }
 });
 
+test('Reception closes a complaint at Front Desk with its actual operator and outcome',async({page,browser,baseURL})=>{
+  const owner=await browser.newContext({baseURL});
+  try {
+    const ownerPage=await owner.newPage();
+    await establishSession(ownerPage,baseURL,'Owner');
+    const data={action:'CREATE',category:'Complaint',reservationID:'E2E-CONDUCT-R1',guest:'Synthetic complaint guest',detail:'The desk replaced the missing item.',severity:'medium'};
+    const create=async()=>{const r=await owner.request.post('/api/guest-care',{data:{...data,requestId:randomUUID()}});const body=await r.json();expect(body.ok,body.error).toBe(true);return body.caseRecord;};
+    const first=await create(),other=await create();
+    await establishSession(page,baseURL,'Reception');
+    const operator=(await(await page.request.get('/api/auth/status')).json()).user;
+    await page.goto('/app');
+    const summary=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});
+    const summaryRow=id=>summary.locator('[data-guest-case="'+id+'"]');
+    const actions=page.locator('section').filter({has:page.getByRole('heading',{name:'Open Guest Actions',exact:true})});
+    const work=id=>actions.locator('[data-guest-action-id="'+id+'"]');
+    await summaryRow(first.id).getByRole('link',{name:'Case actions'}).click();
+    await expect(page).toHaveURL(url=>url.pathname==='/app'&&url.hash==='#front-desk-case-'+first.id);
+    await work(first.id).getByRole('button',{name:'Close case',exact:true}).click();
+    await expect(work(first.id).getByRole('button',{name:'Save closure'})).toBeDisabled();
+    await work(first.id).getByLabel('Actual outcome').selectOption('HANDLED_AT_DESK');
+    const note='Receipt printed and replacement supplied at the front desk.';
+    await work(first.id).getByLabel('Closure note').fill(note);
+    await work(first.id).getByRole('button',{name:'Save closure'}).click();
+    await expect(actions).toContainText('Resolution confirmed');
+    await expect(summaryRow(first.id)).toHaveCount(0);await expect(work(first.id)).toHaveCount(0);
+    await expect(work(other.id)).toBeVisible();
+    await page.reload();await expect(work(other.id)).toBeVisible();
+    await expect(summaryRow(first.id)).toHaveCount(0);await expect(work(first.id)).toHaveCount(0);
+    const get=async id=>(await(await owner.request.get('/api/guest-care?caseId='+id)).json()).caseRecord;
+    const saved=await get(first.id);
+    expect(saved).toMatchObject({status:'RESOLVED',guestOutcome:'UNKNOWN',caseClosure:{actorId:operator.id,actorName:operator.displayName,note,outcome:'HANDLED_AT_DESK'}});
+    expect(saved.lifecycleHistory.filter(e=>e.action==='CLOSE_GUEST_CASE')).toHaveLength(1);
+    expect(saved.lifecycleHistory.at(-1)).toMatchObject({actorId:operator.id,actorName:operator.displayName,reason:note});
+    expect((await get(other.id)).status).toBe('OPEN');
+    await ownerPage.goto('/operations/guest-care?case='+first.id);
+    await expect(ownerPage.locator('[data-linked-case="true"]')).toHaveAttribute('id','guest-case-'+first.id);
+    await expect(ownerPage.locator('[data-linked-case="true"]')).toContainText('RESOLVED');
+  } finally {await owner.close();}
+});

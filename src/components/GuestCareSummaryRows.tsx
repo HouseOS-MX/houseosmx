@@ -4,7 +4,7 @@ import {guestCaseEvidenceLabel} from '@/domain/no-show-presentation';
 import NoShowSourceContext from './NoShowSourceContext';
 
 function CaseRow({row,context}:{row:GuestCase;context?:NoShowCurrentContext}){
- return <div className={`fd-guest-row311 severity-${row.severity}`} data-guest-case={row.id}><div><NoShowSourceContext row={row} context={context}/><b>{row.guest} · {guestCaseEvidenceLabel(row)}</b><p>{row.detail}</p><small>{row.location?`${row.location} · `:''}{row.status.replaceAll('_',' ')} · guest owner {row.guestOwner} · ops {row.opsOwner}{row.followUpStatus==='DUE'?` · FOLLOW-UP ${row.followUpDue||'DUE'}`:''}</small></div><span>{row.severity.toUpperCase()}</span></div>;
+ return <div className={`fd-guest-row311 severity-${row.severity}`} data-guest-case={row.id}><div><NoShowSourceContext row={row} context={context}/><b>{row.guest} · {guestCaseEvidenceLabel(row)}</b><p>{row.detail}</p><small>{row.location?`${row.location} · `:''}{row.status.replaceAll('_',' ')} · guest owner {row.guestOwner} · ops {row.opsOwner}{row.followUpStatus==='DUE'?` · FOLLOW-UP ${row.followUpDue||'DUE'}`:''}</small></div><span>{row.severity.toUpperCase()}</span><a className="fd-link311" href={'#front-desk-case-'+encodeURIComponent(row.id)}>Case actions</a></div>;
 }
 
 export function GuestCareSummaryRows({rows,context}:{rows:GuestCase[];context?:NoShowCurrentContext}){
