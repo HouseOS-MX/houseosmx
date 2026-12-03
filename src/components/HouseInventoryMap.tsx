@@ -12,19 +12,9 @@ function Figure({state}:{state:InventoryMapState}) {
  if(state==='UNKNOWN')return <span className={styles.unknown} aria-hidden="true">?</span>;
  return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(state==='CLEANING'?'hollow':'solid')}/></svg>;
 }
-function RoomFacts({row,current}:{row:InventoryMapRoom;current:boolean}) {
- const lists=[
-  {label:'House OS hold',units:row.units.filter(u=>u.houseHold),whole:row.houseHold},
-  {label:'Cloudbeds block',units:row.units.filter(u=>current&&u.cloudbedsBlock)},
-  {label:'Vacant · readiness unknown',units:row.units.filter(u=>current&&u.state==='UNKNOWN'&&u.occupancy==='VACANT'&&!u.houseHold&&!u.cloudbedsBlock)},
-  {label:'Occupied',units:row.units.filter(u=>current&&u.occupancy==='OCCUPIED'&&(u.cloudbedsBlock||u.houseHold))},
-  {label:'Inspected today',units:row.units.filter(u=>current&&u.inspectedToday)}
- ];
- return <>{lists.map(({label,units,whole})=>{
-  if(!whole&&!units.length)return null;
-  const beds=units.map(bedNumber).filter(Boolean);
-  return <small className={styles.fact} key={label}>{label}{whole?' · room':beds.length?' · '+beds.join(', '):''}</small>;
- })}</>;
+function UnconfirmedRoomHold({row}:{row:InventoryMapRoom}) {
+ const beds=row.units.filter(unit=>unit.houseHold).map(bedNumber).filter(Boolean);
+ return <small>House OS hold{row.houseHold?' · room':beds.length?' · '+beds.join(', '):''}</small>;
 }
 function Unit({unit,privateRoom,now}:{unit:InventoryMapUnit;privateRoom:boolean;now:number}) {
  const state=unitState(unit,now);
@@ -50,7 +40,7 @@ export function HouseInventoryMap({map,now,rooftop}:{map:InventoryMap|null|undef
   return <section className={styles.map} aria-label="House inventory map">
    <div role="status" className={styles.notice}><strong>Current unit evidence is unconfirmed.</strong>
     {recent&&observed&&<p>Last Cloudbeds count · {new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'}).format(stamp)} CDMX · {observed.occupied} occupied · {observed.vacant} vacant{observed.unknown?' · '+observed.unknown+' unknown':''}</p>}
-    {data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · BLOCKED · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.replace('room-','').padStart(2,'0')}</b><RoomFacts row={r} current={false}/></div>)}
+    {data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · BLOCKED · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.replace('room-','').padStart(2,'0')}</b><UnconfirmedRoomHold row={r}/></div>)}
     {Boolean(data?.unlocatedHolds)&&<small>{data?.unlocatedHolds} recorded House OS holds awaiting unit mapping.</small>}
    </div>{rooftop?.length?<Rooftop areas={rooftop}/>:null}
   </section>;
@@ -66,7 +56,6 @@ export function HouseInventoryMap({map,now,rooftop}:{map:InventoryMap|null|undef
     return <article className={styles.room} aria-label={'Room '+room.id.slice(5)+' · '+states} data-room-id={room.id} key={room.id}>
      <h4><b>{number}</b> {room.name.replace(/^Privada–/,'')}</h4>
      {row?.units.length?<div className={styles.units}>{row.units.map(unit=><Unit key={unit.unitId} unit={unit} now={now} privateRoom={room.kind==='PRIVATE'}/>)}</div>:<small>Inventory mapping unconfirmed</small>}
-     {row&&<RoomFacts row={row} current/>}
     </article>;
    })}</div>
   </section>)}<Rooftop areas={rooftop}/></div>
