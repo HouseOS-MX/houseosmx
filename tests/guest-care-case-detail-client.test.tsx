@@ -63,8 +63,32 @@ describe('linked case',()=>{
  it('clears private details on loss of access and ignores a late response from the previous identity',async()=>{
   let complete!:(r:Response)=>void;fetcher.mockImplementationOnce(()=>new Promise<Response>(resolve=>{complete=resolve;}));await mount();
   session.verification='VERIFICATION_UNAVAILABLE';await update();await act(async()=>complete(Response.json(result())));
-  expect(screen()).toContain('Verified Guest Care access is required');expect(screen()).not.toContain('Original saved case');
+  expect(screen()).toContain('Waiting for session verification');expect(screen()).not.toContain('Original saved case');
   expect(fetcher).toHaveBeenCalledTimes(1);
+ });
+ it('preserves a classification draft and pauses saving across a failed refresh and temporary session check',async()=>{
+  const state={status:'OPEN',category:'Complaint',level:null};
+  const receipt={...result(),conductCapabilities:{classify:true},caseRecord:{...caseRecord,lifecycleHistory:[{operationId:'prior',action:'RECLASSIFY_CASE',reason:'Previous review',at:'2026-12-01T00:00:00Z',from:state,to:state}]}};
+  fetcher.mockImplementation(async()=>Response.json(receipt));await mount();
+  const button=(name:string)=>tree!.root.findAllByType('button').find(b=>b.children.join('')===name)!;
+  await act(async()=>button('Review classification').props.onClick());
+  const reason=()=>tree!.root.findByType('textarea');
+  await act(async()=>reason().props.onChange({target:{value:'My in-progress note'}}));
+  fetcher.mockResolvedValueOnce(Response.json({ok:false,error:'Temporary outage'},{status:503}));
+  await act(async()=>onTimer());expect(reason().props.value).toBe('My in-progress note');expect(button('Start care').props.disabled).toBe(true);
+  session.verification='VERIFICATION_UNAVAILABLE';await update();expect(reason().props.value).toBe('My in-progress note');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  session.verification='AUTHENTICATED';await update();expect(reason().props.value).toBe('My in-progress note');
+  expect(button('Start care').props.disabled).toBe(false);expect(fetcher).toHaveBeenCalledTimes(3);
+  session.user.id='another-account';fetcher.mockResolvedValueOnce(Response.json({ok:false,error:'Denied'},{status:403}));await update();
+  expect(screen()).not.toContain('My in-progress note');expect(screen()).not.toContain('Original saved case');
+ });
+ it('clears the previous case immediately on a new direct link even if the new response is pending',async()=>{
+  await mount();expect(screen()).toContain('Original saved case');
+  let complete!:(r:Response)=>void;fetcher.mockImplementationOnce(()=>new Promise<Response>(resolve=>{complete=resolve;}));
+  route.id='next';await update();expect(screen()).not.toContain('Original saved case');expect(screen()).toContain('Opening case');
+  await act(async()=>complete(Response.json({...result(),caseRecord:{...caseRecord,id:'next',detail:'Second original'},queueEntry:{...entry,sourceRef:'next'}})));
+  expect(screen()).toContain('Second original');
  });
  it('removes previously accepted private detail when a refresh is forbidden',async()=>{
   await mount();expect(screen()).toContain('Original saved case');
