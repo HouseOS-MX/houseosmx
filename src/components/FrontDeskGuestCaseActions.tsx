@@ -1,5 +1,6 @@
 'use client';
 import {useId,useState,type FormEvent} from 'react';
+import Link from 'next/link';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {deskCaseActions,deskCaseNoteMinimum,deskActionLabels,frontDeskResolution,guestCaseLink,guestCaseProperty,type DeskAction,type DeskActionType} from '@/domain/front-desk-guest-resolution';
 import {routineLateCheckout} from '@/domain/late-checkout-workflow';
@@ -69,6 +70,6 @@ export default function FrontDeskGuestCaseActions({row,resolution}:Props){
   {warningFeedback&&<div role={['error','unconfirmed'].includes(warningFeedback.phase)?'alert':'status'}>{warningFeedback.message}
    {warningFeedback.phase==='unconfirmed'&&<button type="button" className="btn" disabled={resolution.paused} onClick={async()=>{if(await resolution.checkSaved(row.id))setSelected(null);}}>Check saved warning</button>}
   </div>}
-  {explain&&<a href={guestCaseLink(row.id)}>Review case</a>}
+  {explain&&<Link href={guestCaseLink(row.id)} prefetch={false}>Review case</Link>}
  </div>;
 }
