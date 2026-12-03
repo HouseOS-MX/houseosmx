@@ -49,9 +49,9 @@ export function retainedBarDay(date:string,reference:BarReference=EMPTY_BAR_REFE
  const old=reference.days.find(d=>d.date===date);if(!old)return null;
  return{...emptyBarDay(date),...old,basis:'RETAINED_STUDY',contextAt:reference.capturedAt,referenceNet:old.net,referenceDifference:null,limitation:'Frozen verified study, captured December 2. Not a current source read or automatic daily refresh. Calendar receipts and the December 2 boundary snapshot established the original coverage.'};
 }
-export async function getBarPerformanceReport(startDate:string,endDate:string,today:string):Promise<BarPerformanceReport>{
+export async function getBarPerformanceReport(startDate:string,endDate:string,today:string,referenceOverride?:BarReference):Promise<BarPerformanceReport>{
  if((process.env.CLOUDBEDS_PROPERTY_ID||BAR_REPORT_PROPERTY)!==BAR_REPORT_PROPERTY)throw Error('Bar Performance is scoped to Apapacho.');
- const reference=await readBarReference();
+ const reference=referenceOverride??await readBarReference();
  const selected=barReportDates(startDate,endDate,today),monthStart=startDate.slice(0,7)+'-01';
  const monthEnd=new Date(Date.UTC(Number(endDate.slice(0,4)),Number(endDate.slice(5,7)),0,12)).toISOString().slice(0,10),comparisonEnd=monthEnd<today?monthEnd:shiftServiceDate(today,-1);
  const through=comparisonEnd>monthStart?comparisonEnd:monthStart;
