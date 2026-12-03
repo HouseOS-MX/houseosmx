@@ -1,3 +1,4 @@
+import {rolePermissions} from '@/config/access/permissions';
 import {establishClientSecurity,clearClientSecurity} from '@/lib/client-security-context';
 import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
 import React from 'react';
@@ -151,3 +152,16 @@ it('does not show Ready on the Front Desk map when work persisted but its origin
  await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks())box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.onClick());
  expect(output()).toContain('Requirement confirmation remains incomplete');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props.title).toContain('Verified readiness unavailable');expect(tile.props.title).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
 });
+
+it('distinguishes Reception loading, a failed queue and recovered source from saved-work sync',async()=>{
+  m.permissions=rolePermissions.Reception;m.state.role='Reception';m.work={[queue.turnover[0].id]:{status:'SUBMITTED',evidence:['Synthetic Cleaning'],updatedAt:queue.asOf}};let finish!:(r:Response)=>void;
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>{finish=resolve}):Response.json({ok:false},{status:503})));
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  expect(output()).toContain('Saved bed work');expect(output()).toContain('Reading the inspection queue');expect(output()).not.toContain('Inspection queue unavailable');expect(output()).toContain('READING SOURCE');
+  await act(async()=>finish(Response.json({ok:false},{status:503})));
+  expect(output()).toContain('Inspection queue unavailable');expect(output()).toContain('UNCONFIRMED');expect(output()).not.toContain('Reading the inspection queue');
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json({...queue,physicalBlocks:{status:'CURRENT',unitIds:[]}}):Response.json({ok:false},{status:503})));
+  await act(async()=>{for(const callback of [...m.callbacks])callback()});
+  expect(output()).toContain('RECEPTION AUTHORIZED');expect(output()).not.toContain('Inspection queue unavailable');expect(view!.root.findAllByType('button').find(b=>String(b.props['data-testid']||'').startsWith('turnover-verify-'))?.props.disabled).toBe(true);
+  expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+ });

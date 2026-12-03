@@ -55,3 +55,8 @@ it('resumes the authorized Handover read once and cancels it on navigation',asyn
   expect(signal?.aborted).toBe(true);
   pending.resolve(Response.json({ok:false}));
 });
+
+it('keeps compact handover counts, source uncertainty and incoming action outside quiet details',()=>{
+ const html=renderToStaticMarkup(<HandoverContextCard compact context="front-desk" data={{...summary('front-desk',11),pending:0,incoming:2}} onRefresh={()=>{}}/>);
+ const beforeDetails=html.split('<details')[0];expect(beforeDetails).toContain('11');expect(beforeDetails).toContain('transfers awaiting acceptance');expect(beforeDetails).toContain('2 handovers');expect(beforeDetails).toContain('Review handover');expect(beforeDetails).toContain('Partial coverage');expect(html).toContain('Handover details and saved source');expect(html).toContain('Refresh saved view');
+});
