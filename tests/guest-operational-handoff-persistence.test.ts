@@ -110,3 +110,8 @@ it('explicitly assigns a legacy Waiting Ops case without resetting or rewriting 
  expect(result.status).toBe('WAITING_OPS');expect(result.guestOwner).toBe('Reception');expect(result.guestOutcome).toBe('UNKNOWN');expect(result.operationalOutcome).toBe('UNCONFIRMED');
  expect(result.lifecycleHistory).toHaveLength(2);expect(result.lifecycleHistory![0]).toEqual(legacy.lifecycleHistory![0]);expect(result.operationalHandoff?.recipientPersonId).toBe('person-'+receiver.id);expect((await guestHandoffProof(result))?.confirmed).toBe(true);
 });
+it('preserves existing authorized unbound Front Desk senders while requiring a bound named recipient',async()=>{
+ const unbound=await createUser('Synthetic unbound Front Desk '+first.id,'Reception','1234');
+ const result=await actor(unbound,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction},unbound,{operationId:'unbound-sender',expectedVersion:0}));
+ expect(result.operationalHandoff?.senderUserId).toBe(unbound.id);expect(result.operationalHandoff?.senderPersonId).toBeUndefined();expect(result.guestOwner).toBe('Reception');expect((await guestHandoffProof(result))?.confirmed).toBe(true);
+});

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {applyCaseTransition,type CaseMutation} from '@/domain/guest-case-lifecycle';
 import {operationalHandoffRequirement} from '@/domain/guest-operational-handoff';
-import {guestCaseProperty} from '@/domain/front-desk-guest-resolution';
+import {deskCaseActions,guestCaseProperty} from '@/domain/front-desk-guest-resolution';
 import type {GuestCase} from '@/domain/types';
 import {resolvedAccessProfileForUser} from './access-control';
 import {canonicalPersonForUser,canonicalPersonInPopulation,listCanonicalPeople} from './person-model';
@@ -76,19 +76,21 @@ export async function routeGuestCaseCause(id:string,input:{recipientPersonId:str
  if(!recipient)throw Error('The receiving Person needs active, property-authorized staff execution access.');
  if(recipient.userId===user.id)throw Error('Choose another eligible Person for this operational handoff.');
  const people=await listCanonicalPeople(),sender=canonicalPersonInPopulation(user.id,people);
- if(!sender?.active||!sender.auth?.active)throw Error('The sender must be linked to one active Person.');
+ if(sender&&(!sender.active||!sender.auth?.active))throw Error('The sender Person is inactive.');
  const request={type:'ROUTE_OPERATIONAL_CAUSE' as const,recipientPersonId:recipient.id,instruction:input.instruction.trim()};
  let saved:GuestCase|undefined;
  for(let attempt=0;attempt<5;attempt++){
   const source=await readHouseForGuestCaseAction(id),rows=(source.document?.state as {guestCases?:GuestCase[]})?.guestCases?.filter(row=>row.id===id);
   if(rows?.length!==1)throw Error('One canonical guest case is required.');const prior=rows[0];
   if(prior.noShow||prior.conduct||prior.cleaningObstruction||prior.containment||prior.blockedUnitIds?.length||prior.category==='Room move turnover')throw Error('Use the case-specific protected workflow.');
+  if(!prior.lifecycleHistory?.some(entry=>entry.operationId===mutation.operationId)&&!deskCaseActions(prior,profile).includes('ROUTE_OPERATIONAL_CAUSE'))throw Error('This case requires its existing protected workflow.');
   const next=applyCaseTransition(prior,request,mutation,{id:user.id,displayName:user.displayName},new Date().toISOString());
   if(next===prior){saved=prior;break;}
-  const currentPeople=await eligibleGuestHandoffRecipients();
-  if(!currentPeople.some(p=>p.id===recipient.id&&p.userId===recipient.userId)||!currentPeople.some(p=>p.userId===user.id&&p.id===sender.id&&p.canRoute))throw Error('Sender or recipient access changed. No handoff was sent.');
+  const [currentPeople,currentUsers]=await Promise.all([eligibleGuestHandoffRecipients(),listAllUsers()]);
+  const currentUser=currentUsers.find(actor=>actor.id===user.id&&actor.active),currentProfile=currentUser?await resolvedAccessProfileForUser(currentUser):null;
+  if(!currentPeople.some(p=>p.id===recipient.id&&p.userId===recipient.userId)||!currentProfile||!hasPropertyAccess(currentProfile,guestCaseProperty)||!hasPermission(currentProfile,'FRONT_DESK_VIEW')||!hasPermission(currentProfile,'SHIFT_EXECUTION')||!(hasPermission(currentProfile,'GUEST_VIEW')||hasPermission(currentProfile,'GUEST_CASE_VIEW')))throw Error('Sender or recipient access changed. No handoff was sent.');
   const at=next.lifecycleHistory!.at(-1)!.at;
-  const routed:GuestCase={...next,opsOwner:recipient.name,operationalHandoff:{operationId:mutation.operationId,expectedVersion:mutation.expectedVersion,requirementId:uuid([guestCaseProperty,id,mutation.operationId,'ops']),recipientPersonId:recipient.id,recipientName:recipient.name,senderPersonId:sender.id,senderUserId:user.id,senderName:user.displayName,requestedAt:at,instruction:request.instruction}};
+  const routed:GuestCase={...next,opsOwner:recipient.name,operationalHandoff:{operationId:mutation.operationId,expectedVersion:mutation.expectedVersion,requirementId:uuid([guestCaseProperty,id,mutation.operationId,'ops']),recipientPersonId:recipient.id,recipientName:recipient.name,senderPersonId:sender?.id,senderUserId:user.id,senderName:user.displayName,requestedAt:at,instruction:request.instruction}};
   const result=await source.save(routed,user.displayName);
   if(result.ok){saved=(result.document.state as {guestCases:GuestCase[]}).guestCases.find(row=>row.id===id);break;}
  }
