@@ -27,6 +27,9 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   operationsReads=0;await page.goto(url);await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
   if(name==='front-desk')expect(operationsReads,'Map, inspection and existing exception controls share the original queue read').toBe(1);
   const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
+  const mappedRooms=section.locator('[data-room-id]').filter({has:page.locator('[data-unit-id]')});
+  await expect(mappedRooms.getByText(/Cloudbeds block|House OS hold|Inspected today|Vacant · readiness unknown|^Occupied/i)).toHaveCount(0);
+  await expect(section.getByRole('img',{name:/Cloudbeds block/i}).first()).toBeVisible();
   await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
   expect(await section.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await section.screenshot({path:testInfo.outputPath(name+'-'+width+'.png'),style:'body * { visibility:hidden!important } [aria-label="House inventory map"], [aria-label="House inventory map"] * { visibility:visible!important }'});
