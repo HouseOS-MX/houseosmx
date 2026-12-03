@@ -104,3 +104,8 @@ export function noShowResolutionComplete(control:NoShowCaseControl){
 export function noShowResolutionSummary(control:NoShowCaseControl){
  return`${control.path.replaceAll("_"," ")} · contact ${control.contactOutcome.replaceAll("_"," ")} · payment ${control.paymentOutcome.replaceAll("_"," ")} · inventory ${control.inventoryOutcome.replaceAll("_"," ")} · reservation ${control.reservationOutcome.replaceAll("_"," ")}${control.resolutionNote?` · ${control.resolutionNote}`:""}`;
 }
+
+export function noShowObservationDetail(control:NoShowSourceObservation){
+ const pathLabel=control.path==="UNDETERMINED"?"reservation length unavailable":control.path==="ONE_NIGHT"?"one-night booking":`${control.nights} nights`;
+ return control.detectionKind==="EXPLICIT_NO_SHOW"?`Cloudbeds explicitly reports this reservation as no-show · ${pathLabel}. Resolve guest contact, payment, inventory and truthful reservation outcomes under the published No-show Standard. House OS never charges or mutates the PMS automatically.`:`The Cloudbeds check-in date has passed and the recorded reservation status is not checked in, checked out or cancelled · ${pathLabel}. This is not proof of physical absence. Review arrival or extension history, then explicitly resolve guest contact, payment, inventory and reservation outcomes.`;
+}

@@ -2,12 +2,12 @@ import type {GuestCase} from './types';
 import {automaticRoomMoveIdentity,commissioningRoomMoveHistory,roomMoveHumanProtection} from './commissioning-room-move';
 import {HOLD_CLEARANCE_MEANING,roomMoveHoldFingerprint} from './room-move-hold-clearance';
 
-const automaticDetail=/^Cloudbeds assignment moved from [^\r\n]+ to [^\r\n]+\. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover\/re-verification outcome\.$/;
+export const automaticRoomMoveDetail=/^Cloudbeds assignment moved from [^\r\n]+ to [^\r\n]+\. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover\/re-verification outcome\.$/;
 
 /** Collapse only the exact, untouched producer shape. Unknown or human work stays visible. */
 export function routineRoomMoveTurnover(row:GuestCase){
  return Boolean(automaticRoomMoveIdentity(row)&&!roomMoveHumanProtection(row)
-  &&row.guestOwner==='Reception'&&row.opsOwner==='Cleaning'&&automaticDetail.test(row.detail)
+  &&row.guestOwner==='Reception'&&row.opsOwner==='Cleaning'&&automaticRoomMoveDetail.test(row.detail)
   &&!row.roomMovePhysicalReconciliations?.length&&!row.roomMoveHoldClearances?.length
   &&!row.commissioningDisposition&&!row.conductResolution&&!row.operationalOutcomeBy&&!row.guestOutcomeBy);
 }
