@@ -1,5 +1,6 @@
 import {HANDOVER_PROPERTY,parseHandoverContext,personalHandoverAccess,personalHandoverItems,scopedHandoverRows,summarizeHandover} from '@/domain/handover-context';
 import {passiveProfileMonitor} from '@/domain/handover-profile-monitor';
+import {sourceOnlyHandoverReminder} from '@/domain/handover-source-reminders';
 import {handoverGuestHistory} from '@/server/handover-guest-reminders';
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {cookies} from "next/headers";
@@ -38,7 +39,9 @@ export async function GET(request:Request){
  const queue=await getRetainedControlQueue({population});
  const currentItems=new Map(queue.items.map(item=>[item.requirementId,item]));
  const linkedIds=new Set(current.flatMap(row=>row.relatedRequirementIds||[]));
- const requirements=current.filter(row=>!historicalIds.has(row.id)&&(linkedIds.has(row.id)||!passiveProfileMonitor(row,population.context,currentItems.get(row.id)?.escalation?.acknowledged))),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
+ const requirements=current.filter(row=>!historicalIds.has(row.id)&&(linkedIds.has(row.id)||
+  !passiveProfileMonitor(row,population.context,currentItems.get(row.id)?.escalation?.acknowledged)&&
+  !sourceOnlyHandoverReminder(row,population.context,currentItems.get(row.id)?.escalation?.acknowledged))),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
  const visibleIds=new Set(requirements.map(row=>row.id));
  const uncertainIds=new Set([...unconfirmedIds,...population.uncertain.filter(row=>visibleIds.has(row.requirement.id)).map(row=>row.requirement.id)]);
  const readiness=issues.length||uncertainIds.size||!population.sourceEstablished?'INCOMPLETE':'COMPLETE';
