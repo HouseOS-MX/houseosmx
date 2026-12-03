@@ -519,6 +519,13 @@ describe('Overview daily inspection facts remain separate from current turnover'
   expect(vi.mocked(getSharedDocument).mock.calls.filter(([scope])=>scope==='housekeeping-'+staffDate)).toHaveLength(1);
   expect(JSON.stringify([...mocks.docs])).toBe(before);expect(JSON.stringify(v.inspections)).not.toContain('Synthetic inspector');expect(fetch).not.toHaveBeenCalled();
  });
+ it('preserves the original queue clock instead of extending its lease with a later confirmation',async()=>{
+  savedDay();const source=mocks.canonical.get('pms-today') as any;const original=new Date(Date.parse(staffInstant)-240000).toISOString();source.data.asOf=original;source.sync.syncedAt=staffInstant;source.sync.ageMs=0;
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
+  expect(v.inspections?.awaiting).toMatchObject({state:'CURRENT',data:0,asOf:original});expect(v.inspections?.completed.asOf).toBe(staffInstant);
+  vi.setSystemTime(Date.parse(original)+300001);const html=renderToStaticMarkup(React.createElement(TurnoverProgressCard,{stats:{total:0,waiting:0,cleaning:0,inspection:0,ready:0,atRisk:0,sameDay:0,percent:null},sourceState:'CURRENT',inspections:v.inspections,inspectionDate:staffDate}));
+  expect(html).toContain('14 inspections completed today');expect(html).toContain('Awaiting inspection count unconfirmed');expect(html).not.toContain('No beds awaiting inspection');
+ });
  it('renders the actual Overview inspection-only card instead of the contradictory turnover denominator',async()=>{
   savedDay();const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'});
   const html=renderToStaticMarkup(React.createElement(TurnoverProgressCard,{stats:{total:4,waiting:2,cleaning:0,inspection:0,ready:2,atRisk:0,sameDay:0,percent:50},sourceState:'CURRENT',date:staffDate,inspectionDate:staffDate,inspections:v.inspections}));

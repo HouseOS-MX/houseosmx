@@ -22,6 +22,8 @@ import {TurnoverTrainingNotice} from '@/components/TurnoverTrainingNotice';
 let view:ReactTestRenderer|undefined;
 const queue={ok:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
+const inspectionSummary=()=>{const text=(node:any):string=>typeof node==='string'||typeof node==='number'?String(node):node.children.map(text).join('');return text(view!.root.findByProps({'data-testid':'inspection-day-summary'}));};
+const expectNoTurnoverPercentage=()=>{expect(view!.root.findByProps({'aria-label':"Today's bed inspections"}).findAllByProps({role:'progressbar'})).toHaveLength(0);expect(output()).not.toContain('1 / 1 READY');};
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(queue.asOf));
  m.userId='synthetic-front-desk';m.workStatus='SYNCED';clearClientSecurity();
@@ -41,14 +43,15 @@ describe('C503 operator feed failure and recovery',()=>{
   expect(output()).not.toContain('Room-move exceptions');
   expect(output()).not.toContain('Review historical physical holds');
   expect(view!.root.findAllByProps({'data-routine-room-moves':true})).toHaveLength(0);
-  expect(output()).toContain('0 / 1 READY');
-  expect(output()).not.toContain('1 / 1 READY');
+  expectNoTurnoverPercentage();expect(inspectionSummary()).toContain('0 inspections completed today');
+  expect(view!.root.findByProps({'data-room-id':'room-25'}).props.title).not.toContain('verified ready');expect(view!.root.findByProps({'data-room-id':'room-25'}).props.title).toContain('UNKNOWN');expect(m.state.guestCases[0].blockedUnitIds).toEqual(['123-3']);
+  expect(m.work[source.turnover[0].id].status).toBe('VERIFIED');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
  it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
-  m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
-  expect(view!.root.findAllByProps({role:'alert'}).filter(node=>node.children.some(child=>typeof child==='string'&&child.includes('Previous readiness is not current')))).toHaveLength(1);
-  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(inspectionSummary()).toContain('No beds awaiting inspection');expectNoTurnoverPercentage();expect(output()).not.toContain('Current inspection queue is unconfirmed');
+  m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(inspectionSummary()).toContain('Awaiting inspection count unconfirmed');expectNoTurnoverPercentage();expect(output()).toContain('Current inspection queue is unconfirmed');
+  expect(view!.root.findAllByProps({role:'alert'}).filter(node=>node.children.some(child=>typeof child==='string'&&child.includes('Current inspection queue is unconfirmed')))).toHaveLength(1);
+  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(inspectionSummary()).toContain('No beds awaiting inspection');expectNoTurnoverPercentage();expect(output()).not.toContain('Current inspection queue is unconfirmed');
  });
  it('Housekeeping retains its fail-closed unavailable state and recovers its cleaning route',async()=>{
   m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
@@ -78,9 +81,9 @@ describe('C503 operator feed failure and recovery',()=>{
   const heldReads=operationsReads();
   vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
   await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(operationsReads()).toBe(heldReads);
-  await act(async()=>view!.root.findByType(TurnoverTrainingNotice).props.onConfirmedChange());expect(operationsReads()).toBe(heldReads+1);expect(output()).toContain('Readiness unavailable');
+  await act(async()=>view!.root.findByType(TurnoverTrainingNotice).props.onConfirmedChange());expect(operationsReads()).toBe(heldReads+1);expect(inspectionSummary()).toContain('Awaiting inspection count unconfirmed');
   await act(async()=>release(Response.json(queue)));
-  expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
+  expect(output()).toContain('Newer refresh failed');expect(inspectionSummary()).toContain('Awaiting inspection count unconfirmed');expectNoTurnoverPercentage();expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
 
  it('shows all thirty actionable beds immediately with one checklist, retains partial checks and never awaits optional House context',async()=>{
