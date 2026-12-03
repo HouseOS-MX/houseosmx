@@ -27,7 +27,7 @@ afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;v
 async function mount(){await act(async()=>{tree=create(<GuestMomentsBridge/>)});await act(async()=>{await vi.advanceTimersByTimeAsync(10)})}
 const text=(v:unknown)=>JSON.stringify(v);
 it('excludes an unfinished old saved record from ACTIVE but keeps it and its context accessible in history',async()=>{
- await mount();const html=text(tree!.toJSON());expect(html).toContain('1 ACTIVE');
+ await mount();const html=text(tree!.toJSON());expect(html).toContain('1 listed');
  const active=tree!.root.findByProps({'data-guest-moments-current':true}),history=tree!.root.findByProps({'data-guest-moments-history':true});
  expect(active.findAllByType('b').map(b=>b.children.join('')).join(' ')).not.toContain('Synthetic OLD');expect(history.findAllByType('b').map(b=>b.children.join('')).join(' ')).toContain('Synthetic OLD');
  expect(html).toContain('Retained / history');expect(html).toContain('Synthetic saved context OLD');
@@ -35,19 +35,19 @@ it('excludes an unfinished old saved record from ACTIVE but keeps it and its con
  expect(JSON.stringify(model.state)).toBe(before);expect(fetch).not.toHaveBeenCalled();
 });
 it.each(['LAST_CONFIRMED','EXPIRED'])('preserves %s positive display and history without enabling work',async phase=>{
- model.phase=phase;model.current=null;model.data.retained=true;model.data.dobSync.lastConfirmedAt='2026-11-04T17:00:00Z';await mount();expect(text(tree!.toJSON())).toContain('1 ACTIVE');expect(text(tree!.toJSON())).toContain(phase);
+ model.phase=phase;model.current=null;model.data.retained=true;model.data.dobSync.lastConfirmedAt='2026-11-04T17:00:00Z';await mount();expect(text(tree!.toJSON())).toContain('1 listed');expect(text(tree!.toJSON())).toContain(phase.toLowerCase().replaceAll('_',' '));
  expect(tree!.root.findAllByType('fieldset').every(f=>f.props.disabled)).toBe(true);
  expect(tree!.root.findAllByType('button').filter(b=>b.children.join('')==='Do not retain personalization').length).toBeGreaterThan(0);expect(fetch).not.toHaveBeenCalled();
 });
 it('uses UNKNOWN when source delivery fails, while preserving all saved history and privacy controls',async()=>{
- model.data=null;model.current=null;model.phase='UNAVAILABLE';await mount();expect(text(tree!.toJSON())).toContain('UNKNOWN');
+ model.data=null;model.current=null;model.phase='UNAVAILABLE';await mount();expect(text(tree!.toJSON())).toContain('Unknown');
  expect(tree!.root.findByProps({'data-guest-moments-current':true}).findAllByType('article')).toHaveLength(0);
  expect(tree!.root.findByProps({'data-guest-moments-history':true}).findAllByType('article')).toHaveLength(3);
  expect(tree!.root.findAllByType('button').filter(b=>b.children.join('')==='Do not retain personalization').every(b=>!b.props.disabled)).toBe(true);expect(fetch).not.toHaveBeenCalled();
 });
 it('moves a record to retained history on a newer authoritative membership exclusion without writing a disposition',async()=>{
  await mount();const before=JSON.stringify(model.state);model.data={...model.data,upcomingBirthdays:[]};model.current=model.data;
- await act(async()=>tree!.update(<GuestMomentsBridge/>));expect(text(tree!.toJSON())).toContain('0 ACTIVE');
+ await act(async()=>tree!.update(<GuestMomentsBridge/>));expect(text(tree!.toJSON())).toContain('0 listed');
  expect(tree!.root.findByProps({'data-guest-moments-history':true}).findAllByType('article')).toHaveLength(3);expect(JSON.stringify(model.state)).toBe(before);expect(fetch).not.toHaveBeenCalled();
 });
 it('keeps withdrawn personalization out of retained context',async()=>{
