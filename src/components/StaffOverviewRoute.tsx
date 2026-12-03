@@ -14,13 +14,16 @@ import {SIDEBAR_ID,SidebarToggle,sidebarFrameClassName,useSidebarCollapse} from 
 /** Staff never mounts the mutable House/Tools providers or financial/background bridges. */
 export function StaffOverviewRoute({children,standard}:{children:ReactNode;standard:ReactNode}){
  const pathname=usePathname();
+ // Saved-only management reporting must not mount the mutable House/Tools
+ // providers, operating-day routines or source-refresh bridges.
+ if(pathname==='/tools/reports/bar-performance')return <StaffOverviewShell includeOwner><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>;
  return isStaffOverviewPath(pathname)?<StaffOverviewShell><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>:standard;
 }
-function StaffOverviewShell({children}:{children:ReactNode}){
+function StaffOverviewShell({children,includeOwner=false}:{children:ReactNode;includeOwner?:boolean}){
  const {user,profile,logout}=useAccessSession(),pathname=usePathname();
  const {collapsed,toggle}=useSidebarCollapse();
  return <div className={`app-shell ${sidebarFrameClassName}`} data-sidebar-collapsed={collapsed}><aside className="sidebar" id={SIDEBAR_ID}><div className="sidehead"><div className="brandline"><span className="mark"/>HOUSE OS</div><span className="build">L3.11 · SHARED OPERATIONS</span></div>{houseNavigation.map(section=>{
-  const rows=section.items.filter(([href])=>section.label!=='Owner'&&canAccessProductionPath(profile,href,STAFF_OVERVIEW_PROPERTY));
+  const rows=section.items.filter(([href])=>(includeOwner||section.label!=='Owner')&&canAccessProductionPath(profile,href,STAFF_OVERVIEW_PROPERTY));
   return rows.length?<div key={section.label}><div className="navlabel">{section.label}</div><nav>{rows.map(([href,label,n])=><Link key={href} href={href} prefetch={false} className={pathname===href?'active':''}><span>{label}</span><small>{n}</small></Link>)}</nav></div>:null;
  })}<div className="sidebottom"><div className="avatar">{user.displayName.split(' ').map(x=>x[0]).join('').slice(0,2)}</div><div><b>{profile?.label||user.displayName}</b><span>{user.role}</span></div></div></aside><main className="main"><header className="topbar"><div className="property"><SidebarToggle collapsed={collapsed} onToggle={toggle}/><i/><div><b>{apapacho.name}</b><span>Centro Histórico · CDMX · {apapacho.bedCount} beds · {apapacho.privateRoomCount} private rooms</span></div></div><div className="topactions"><span className="btn">{user.role}</span><button className="btn" onClick={()=>void logout()}>Logout</button></div></header>{children}</main><MobileNavigation readOnlyOverview/></div>;
 }

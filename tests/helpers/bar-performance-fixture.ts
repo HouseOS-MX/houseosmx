@@ -1,0 +1,10 @@
+import {emptyBarDay} from '@/domain/bar-performance-report';
+import type {BarReference} from '@/server/bar-performance-reference';
+import {shiftServiceDate} from '@/domain/reporting-period';
+/** Fixed synthetic values; no private roster, guest, game or finance source payload. */
+export function syntheticBarReference():BarReference{
+ return{version:1,propertyId:'8335835769864192',startDate:'2026-11-01',endDate:'2026-12-01',capturedAt:'2026-12-02T15:00:00Z',weatherCapturedAt:'2026-12-02T16:00:00Z',toolsRevision:7,gameRevision:8,sourceSheet:'https://docs.google.com/spreadsheets/d/synthetic-fixture/edit',sourceHash:'a'.repeat(64),days:Array.from({length:31},(_,i)=>{
+  const date=shiftServiceDate('2026-11-01',i),net=date==='2026-11-21'?1000:date==='2026-11-28'?400:date==='2026-11-14'?1200:200,checks=net/100,taps=date==='2026-11-28'?12:10;
+  return{...emptyBarDay(date),basis:'RETAINED_STUDY',sourceAt:'2026-12-02T13:15:00Z',contextAt:'2026-12-02T15:00:00Z',net,checks,units:checks,calendarNet:net+10,discounts:0,guestAt:'2026-12-01T13:00:00Z',occupancy:75,guests:4,arrivals:2,taps,unknownNationality:3,unknownCountry:1,countries:[{code:'DE',name:'Synthetic country label',nationality:1,represented:3,residenceFallback:2,taps}],roster:[{date,start:'19:00',end:'00:00',endDate:shiftServiceDate(date,1),person:'Synthetic Bar Person',function:'Bar',position:'Synthetic coverage',status:'PUBLISHED',knownIdentity:true}],events:[{id:'synthetic-'+date,title:'Synthetic activity',type:'ACTIVITY',status:'PUBLISHED',start:'20:00',end:'23:00',unique:4,peak:5,average:3,notes:'whatWorked: Synthetic reported context.',facts:[],invitationTasks:[],doneInvites:0,allInvites:0}],hours:emptyBarDay(date).hours.map(h=>({...h,net:h.hour===23?net:0,checks:h.hour===23?checks:0,positiveChecks:h.hour===23?checks:0,zeroChecks:0,units:h.hour===23?checks:0,zeroUnits:0,discounts:0,taps:h.hour===23?taps:0,teams:h.hour===23?1:0,bar:h.hour>=19?'Synthetic Bar Person (Synthetic coverage)':'',fd:'',weather:{reports:1,tempC:20,windKmh:5,codes:null,first:null,last:null},products:h.hour===23?[{name:'Synthetic lager',category:'Beer',units:checks,net,zeroUnits:0}]:[]}))};
+ })};
+}
