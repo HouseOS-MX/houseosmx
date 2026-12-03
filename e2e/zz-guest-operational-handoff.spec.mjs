@@ -10,7 +10,7 @@ async function createStaff(owner,role,name){
  const personResponse=await owner.request.post('/api/people',{data:{action:'CREATE',person:{name:user.displayName,primaryFunction:role==='Reception'?'Front Desk':'Maintenance',functions:[role==='Reception'?'Front Desk':'Maintenance']}}});expect(personResponse.ok(),await personResponse.text()).toBe(true);const {person}=await personResponse.json();
  const linked=await owner.request.post('/api/people',{data:{userId:user.id,personId:person.id}});expect(linked.ok(),await linked.text()).toBe(true);return {user,person};
 }
-for(const viewport of [{width:1280,height:950},{width:390,height:844}])test(`named guest handoff survives save, recipient acceptance and Reception reload at ${viewport.width}`,async({browser,baseURL},testInfo)=>{
+for(const {viewport,navigationFault} of [{viewport:{width:1280,height:950},navigationFault:false},{viewport:{width:390,height:844},navigationFault:false},{viewport:{width:390,height:844},navigationFault:true}])test(`named guest handoff survives save, recipient acceptance and Reception reload at ${viewport.width}${navigationFault?" with client navigation unavailable":""}`,async({browser,baseURL},testInfo)=>{
  const owner=await browser.newContext({baseURL}),desk=await browser.newContext({baseURL,viewport}),receiver=await browser.newContext({baseURL,viewport,hasTouch:viewport.width===390});
  const samples={viewport,clientConnection:viewport.width===390?'100ms latency / 200KBps download / 80KBps upload':'normal local',role:'Reception → Maintenance',postCount:0};
  let release;
@@ -52,7 +52,7 @@ for(const viewport of [{width:1280,height:950},{width:390,height:844}])test(`nam
   await recipient.goto('/operations/staff-overview');const notification=recipient.getByRole('region',{name:'Your handover'}); // Native section may not expose region; use its visible text below.
   await expect(recipient.getByText(/handover.*awaiting your acceptance/i)).toBeVisible();
   console.log('HANDOFF_STAGE','recipient notification visible');
-  if(viewport.width===390){
+  if(navigationFault){
    // The assigned task must remain reachable if an optional client-navigation
    // prefetch stalls. Native document navigation is deliberately left available.
    let resume;const gate=new Promise(resolve=>{resume=resolve;});release=resume;
