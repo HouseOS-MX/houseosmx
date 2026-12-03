@@ -21,18 +21,22 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
     const { queue, today } = sourceContext||await getCloudbedsOperationsContext();
     if (queue.property.id !== TURNOVER_TRAINING_PROPERTY || today.data.property.id !== TURNOVER_TRAINING_PROPERTY)
         throw Error('Map source property mismatch.');
-    const [houseDoc, toolsDoc, workDoc, requirements] = await Promise.all([
+    const [houseRead, toolsRead, workRead, requirementsRead] = await Promise.allSettled([
         sources?.house??readSharedDocumentFields('house', ['operatingDate', 'guestCases', 'roomControls', 'rooms']),
         sources?.tools??readSharedDocumentFields('tools', ['maintenanceTickets']),
         sources?.work??getSharedDocument(cloudbedsWorkScope(queue.date)),
         sources?.requirements??listRequirementsBySourceRefs({ propertyId: TURNOVER_TRAINING_PROPERTY, source: 'CLOUDBEDS', sourceRefs: queue.turnover.map(cloudbedsRequirementSourceRef), fresh: true }),
     ]);
+    const houseDoc = houseRead.status==='fulfilled'?houseRead.value:null;
+    const toolsDoc = toolsRead.status==='fulfilled'?toolsRead.value:null;
+    const workDoc = workRead.status==='fulfilled'?workRead.value:null;
+    const requirements = requirementsRead.status==='fulfilled'?requirementsRead.value:[];
     const house = houseDoc?.state as Partial<RuntimeState> | undefined, tools = toolsDoc?.state as Partial<ToolsState> | undefined;
     const age = Date.now() - Date.parse(queue.asOf);
-    const current = Boolean(house && tools && Array.isArray(house.guestCases) && Array.isArray(tools.maintenanceTickets) && house.operatingDate === queue.date && queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true && Number.isFinite(age) && age >= 0 && age <= 300000);
+    const current = Boolean(workRead.status==='fulfilled' && requirementsRead.status==='fulfilled' && house && tools && Array.isArray(house.guestCases) && Array.isArray(tools.maintenanceTickets) && house.operatingDate === queue.date && queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true && Number.isFinite(age) && age >= 0 && age <= 300000);
     const governance = incompleteTurnoverGovernance(queue, requirements), unavailable = new Set(governance.issues.map(issue => issue.workId));
     const states = workAfterCleaningClearance(queue.turnover, normalizeCloudbedsWorkRecord(workDoc?.state), cleaningObstructionViews(house?.guestCases || []));
-    const blocked = openBedBlockUnitIds(house?.guestCases || [], roomMoveBlockContext(queue,states));
+    const blocked = openBedBlockUnitIds(house?.guestCases || [], current?roomMoveBlockContext(queue,states):undefined);
     const controls = { ...(house?.roomControls || {}) };
     for (const [id, status] of Object.entries(house?.rooms || {}))
         if (['BLOCKED', 'BED_BUG_CONTAINMENT', 'SPECIAL_HOLD', 'AT_RISK'].includes(status))
@@ -68,6 +72,6 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
         const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
         return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
     });
-    const inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:queue.sourceFreshness==='LIVE',workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
+    const inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:today.sync?.freshness==='LIVE',governanceIssues:unavailable,training:context,workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
     return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, inventory,workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
 }

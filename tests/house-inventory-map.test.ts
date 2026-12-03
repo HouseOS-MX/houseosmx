@@ -1,3 +1,6 @@
+import {awaitingBedInspections} from '@/domain/inspection-day-summary';
+import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
+import {trainingContextForQueue} from '@/domain/turnover-training';
 import {describe,it,expect} from 'vitest';
 import {buildHouseInventoryMap,inventoryMapCurrent,type MapInspectionProof} from '@/domain/house-inventory-map';
 import {createTurnoverAcceptanceRecord,TURNOVER_ACCEPTANCE_CRITERIA} from '@/domain/turnover-acceptance';
@@ -33,4 +36,19 @@ describe('common inventory exact-unit evidence',()=>{
  it('keeps real private rooms singular and unknown inventory unexpanded',()=>{const f=fixture();f.today.housekeeping=[{...f.today.housekeeping[0],roomID:'private',roomName:'1 PR el aqua melon f1'}];let m=buildHouseInventoryMap(f);expect(m.rooms.find(r=>r.roomId==='room-1')!.units).toHaveLength(1);expect(m.rooms.find(r=>r.roomId==='room-11')!.units).toHaveLength(0);f.today.housekeeping.push({...f.today.housekeeping[0],roomID:'duplicate'});m=buildHouseInventoryMap(f);expect(m.rooms.find(r=>r.roomId==='room-1')).toMatchObject({mappingUnknown:true,units:[]})});
  it('does not duplicate repeated physical IDs or bed labels into healthy states',()=>{const f=fixture();f.today.housekeeping.push({...f.today.housekeeping[0]});expect(buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units.every(u=>u.state==='UNKNOWN')).toBe(true)});
  it('keeps raw private stay/actor identifiers out of the public inventory projection',()=>{const json=JSON.stringify(buildHouseInventoryMap(fixture()));expect(json).not.toContain('old-stay');expect(json).not.toContain('Synthetic guest');expect(json).not.toContain('Synthetic inspector');expect(json).not.toContain('synthetic-requirement')});
+});
+it('Room 01 changes from turnover to inspection with the same released-bed handoff as Reception',()=>{
+ const f=fixture(),id='45579439718538-0',workId='turnover-'+date+'-'+id;
+ Object.assign(f.today.housekeeping[0],{roomID:id,roomName:'1 PR el aqua melon f1'});
+ Object.assign(f.turnover[0],{id:workId,roomID:id,houseRoomId:'room-1',ownerFunction:'Cleaning',mappingConfidence:'EXACT_ID',releaseState:'RELEASED'});
+ f.work={};f.proofs=[];f.today.arrivals=[stay('incoming','confirmed',id)];f.today.activity!.pendingArrivalUnits=1;
+ f.today.asOf=f.confirmedAt=date+'T19:29:00Z';f.now=Date.parse(f.today.asOf);
+ const queue={property:f.today.property,date,asOf:f.today.asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:f.turnover,turnoverTraining:{propertyId:f.today.property.id,enabled:true,available:true,revision:1}} as CloudbedsWorkQueue;
+ const project=()=>buildHouseInventoryMap({...f,training:trainingContextForQueue(queue)}).rooms.find(r=>r.roomId==='room-1')!.units[0];
+ expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(0);
+ expect(project()).toMatchObject({state:'CLEANING',inspectionChange:{at:f.now+60000,state:'INSPECTION'}});
+ f.now+=60000;
+ expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
+ expect(project()).toMatchObject({state:'INSPECTION',inspectedToday:false});
+ f.holds.add(id);expect(project().state).toBe('BLOCKED');expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(0);
 });

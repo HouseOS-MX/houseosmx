@@ -12,6 +12,11 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});expect(login.ok()).toBe(true);
  const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();await page.context().addCookies([{name:'houseos_session',value:token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
  const map=inventory(date,stamp),queue={ok:true,property:{id:map.propertyId,name:'Synthetic'},date,asOf:stamp,sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[],arrivalReadiness:[],physicalBlocks:{status:'CURRENT',unitIds:[]},inventoryMap:map};
+ const privateRoom=map.rooms.find(room=>room.roomId==='room-1').units[0];
+ privateRoom.state='INSPECTION';privateRoom.inspectedToday=false;
+ const sampleRoom=map.rooms.find(room=>room.roomId==='room-2');
+ const sampleStates=['OCCUPIED','OCCUPIED','INSPECTION','INSPECTION','VACANT','VACANT'];
+ sampleRoom.units.forEach((unit,index)=>{unit.state=sampleStates[index];unit.cloudbedsBlock=false;unit.inspectedToday=unit.state==='VACANT'});
  const pms={ok:true,source:'SYNTHETIC_PREVIEW',property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp},counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,occupancyPct:0,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},housekeeping:[],rooms:[],arrivals:[],departures:[],inHouse:[]};
  await page.route('**/api/operations/staff-overview*',r=>r.fulfill({json:overviewFixture(date,stamp,{map:{state:'CURRENT',asOf:stamp,source:'Synthetic saved inventory',date,data:[],inventory:map}})}));
  let operationsReads=0;await page.route('**/api/integrations/cloudbeds/operations*',r=>{operationsReads++;return r.fulfill({json:queue})});
@@ -24,7 +29,8 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
   await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
   expect(await section.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await section.screenshot({path:testInfo.outputPath(name+'-'+width+'.png')});
+  await section.screenshot({path:testInfo.outputPath(name+'-'+width+'.png'),style:'body * { visibility:hidden!important } [aria-label="House inventory map"], [aria-label="House inventory map"] * { visibility:visible!important }'});
+  if(name==='front-desk')await section.locator('[data-room-id="room-2"]').screenshot({path:testInfo.outputPath('six-beds-'+width+'.png')});
   const crowded=await section.locator('[data-room-id]').evaluateAll(rooms=>rooms.flatMap(room=>{const figures=Array.from(room.querySelectorAll('[data-unit-id] svg use')).map(e=>e.getBoundingClientRect());return figures.some((a,i)=>figures.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2))?[room.getAttribute('data-room-id')]:[]}));
   expect(crowded,'Individual dotted figures must remain distinguishable within the actual page container').toEqual([]);
   await page.reload();await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
