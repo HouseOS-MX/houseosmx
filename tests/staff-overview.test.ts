@@ -87,6 +87,19 @@ it.each(['house','staff'] as const)('%s map preserves an exact active Maintenanc
  expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
 });
 function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:'Synthetic Birthday Guest',birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
+it.each(['house','staff'] as const)('%s common map keeps the physical source boundary independent of Overview thirty-second qualification',async surface=>{
+ const p=mocks.canonical.get('pms-today') as any,source=p.data,house=mocks.docs.get('house') as any,unit='123-3';
+ source.housekeeping[0].roomID=unit;source.departures[0].assignedRooms[0].roomID=unit;
+ const row={id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-25',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',roomId:'room-24',blockedUnitIds:[unit],guestOutcome:'UNKNOWN',guestOwner:'Reception',opsOwner:'Cleaning',detail:'Cloudbeds assignment moved from Synthetic A to Synthetic B. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.',time:'2026-10-25T18:00:00Z'};house.guestCases=[row];
+ for(const age of [0,31_000,120_000,300_001]){
+  const at=new Date(Date.parse(staffInstant)-age).toISOString();source.asOf=at;p.sync={syncedAt:at,ageMs:age,freshness:age<=300_000?'LIVE':'STALE'};
+  const before=JSON.stringify([...mocks.docs]),view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface}),bed=view.map.inventory?.rooms.find(r=>r.roomId==='room-24')?.units.find(u=>u.unitId===unit);
+  expect({age,hold:bed?.houseHold}).toEqual({age,hold:age>300_000});expect(bed?.state).toBe(age>300_000?'BLOCKED':'UNKNOWN');expect(view.map.inventory?.rooms.some(r=>r.units.some(u=>['VACANT','INCOMING'].includes(u.state)))).toBe(false);
+  expect(view.today.state).toBe(age<=30_000?'CURRENT':'LAST_CONFIRMED');expect(JSON.stringify([...mocks.docs])).toBe(before);
+ }
+ const at=new Date(Date.parse(staffInstant)-120_000).toISOString();source.asOf=at;p.sync={syncedAt:at,ageMs:120_000,freshness:'LIVE'};Object.assign(row,{followUpStatus:'PENDING',followUpNote:'Synthetic human follow-up'});
+ const protectedView=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(protectedView.map.inventory?.rooms.find(r=>r.roomId==='room-24')?.units.find(u=>u.unitId===unit)).toMatchObject({state:'BLOCKED',houseHold:true});expect(fetch).not.toHaveBeenCalled();
+});
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mocks.docs.clear();mocks.canonical.clear();mocks.domains=[];mocks.fieldReads=[];vi.mocked(listAllRequirements).mockClear();mocks.fail=false;mocks.failScopes.clear();mocks.houseRead=false;mocks.authCalls=0;mocks.afterAuth=null;mocks.renderPermissions='ALL';
  vi.mocked(readCloudbedsDobSnapshot).mockReset().mockImplementation(async()=>dobFixture());const f=staffSourceFixture();mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);mocks.docs.set('housekeeping-'+staffDate,{});mocks.model=f.model;
  for(const [domain,data]of [['pms-today',f.today],['guest-nationalities-current-v6',f.geography]] as const)mocks.canonical.set(domain,{data,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});
