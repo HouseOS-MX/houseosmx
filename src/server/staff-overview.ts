@@ -183,7 +183,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const trainingPolicy=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?await readTurnoverTrainingPolicy():undefined;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{trainingPolicy,lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
- const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?roomMoveBlockContext(queue,work):undefined);
+ const savedWork=normalizeCloudbedsWorkRecord(workDocument?.state);
+ const work=workAfterCleaningClearance(queue?.turnover||[],savedWork,cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?roomMoveBlockContext(queue,work):undefined);
  if(trainingPolicy?.enabled&&trainingPolicy.available)for(const item of queue?.turnover||[])if(item.roomID&&(activeBlockingTurnoverDefects(tools?.maintenanceTickets||[],item.id).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house?.rooms?.[item.houseRoomId!]===hold||house?.roomControls?.[item.houseRoomId!]?.status===hold)))blocked.add(item.roomID);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
@@ -209,7 +210,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const unconfirmed=commissioningUnconfirmedUnitIds(house?.guestCases||[],queue?.turnover||[],trustedWork,operatingDate);
  for(const item of queue?.turnover||[])if(item.roomID&&unconfirmedWorkIds.has(item.id))unconfirmed.add(item.roomID);
  const commissioningHistoryBeds=[...unconfirmed].filter(id=>!blocked.has(id)).length;
- const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(planningCurrent&&today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:unconfirmedWorkIds}):null;
+ const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{inspectionDay:mapPms&&workRead&&mapPms.data.date===operatingDate?{date:operatingDate,work:savedWork}:undefined,readinessAvailable:Boolean(planningCurrent&&today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:unconfirmedWorkIds}):null;
  const activeExceptions=(house?.exceptions||[]).filter(i=>exceptionAffectsHouseState(i,operatingDate)&&['HIGH','CRITICAL'].includes(i.severity));
  const maintenance=(tools?.maintenanceTickets||[]).filter(i=>!['VERIFIED','CLOSED'].includes(i.status)&&['CRITICAL','URGENT'].includes(i.severity));
  const preflight=Object.values(house?.eventPreflight||{}),turnovers=(queue?.turnover||[]).filter(i=>i.kind==='TURNOVER');
