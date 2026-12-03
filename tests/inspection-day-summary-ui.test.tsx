@@ -37,7 +37,7 @@ describe('inspection-only card truth',()=>{
  });
  it('leaves the separate Housekeeping page turnover card intact',()=>{
   const stats={total:4,waiting:1,cleaning:0,inspection:1,ready:2,atRisk:0,sameDay:0,percent:50};
-  const reception=renderToStaticMarkup(<TurnoverProgressCard stats={stats} sourceState="CURRENT" inspections={summary()} inspectionDate={date}/>);
+  const reception=renderToStaticMarkup(<TurnoverProgressCard stats={stats} sourceState="CURRENT" inspections={summary()} inspectionDate={date} now={Date.parse(asOf)}/>);
   const housekeeping=renderToStaticMarkup(<TurnoverProgressCard mode="housekeeping" stats={stats} sourceState="CURRENT" date={date}/>);
   expect(reception).toContain('3 inspections');expect(reception).not.toContain('2 / 4 READY');expect(reception).not.toContain('Cleaning');expect(reception).not.toContain('progressbar');
   expect(housekeeping).toContain('2 / 4 READY');expect(housekeeping).toContain('Cleaning');expect(housekeeping).toContain('Verified turnover progress');expect(housekeeping).not.toContain('inspections completed today');
