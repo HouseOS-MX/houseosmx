@@ -62,6 +62,13 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  phases.push({name:'guests',ok:guests.sync.freshness==='LIVE'});
  if(guests.sync.freshness!=='LIVE')return phases;
  if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
+ // Arrival history needs a turn before the supporting queues can consume its
+ // SECONDARY allowance. Stop starting new pages after six seconds, serialize
+ // them, and retain every original admission/deadline/CAS guard.
+ if(history.run&&guests.data.guests.some(g=>g.checkIn?.slice(0,10)===today.data.date&&['confirmed','not_confirmed'].includes(g.status)&&(g.returning==null||!g.returningHistory?.confirmedAt||sourceAge(g.returningHistory.confirmedAt)>=15*60_000))){
+  try{if(returningGuestHistoryAllowed()){history.attempted=true;history.ok=await withOptionalCloudbedsReads(()=>history.run!(20,6000));}}
+  catch{history.attempted=true;history.ok=false;}
+ }
  let capacityControls:Promise<boolean>|null=null;
  const native=await Promise.allSettled([
   getCanonicalCloudbedsNationalities(),getCloudbedsTravelPartySource(),getCloudbedsCapacitySnapshot({force:true}).then(value=>{
@@ -82,7 +89,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  // Current membership and native current sources retain their original priority.
  // Use the existing SECONDARY reserve/cap once before unrelated supporting
  // work can exhaust it. No committed-revenue priority elevation at this point.
- if(history.run&&guests.data.guests.some(g=>g.checkIn?.slice(0,10)===date&&['confirmed','not_confirmed'].includes(g.status)&&(g.returning==null||!g.returningHistory?.confirmedAt||sourceAge(g.returningHistory.confirmedAt)>=15*60_000))){
+ if(!history.attempted&&history.run&&guests.data.guests.some(g=>g.checkIn?.slice(0,10)===date&&['confirmed','not_confirmed'].includes(g.status)&&(g.returning==null||!g.returningHistory?.confirmedAt||sourceAge(g.returningHistory.confirmedAt)>=15*60_000))){
   try{
    if(returningGuestHistoryAllowed()){history.attempted=true;history.ok=await withOptionalCloudbedsReads(()=>history.run!(4));}
   }catch{history.attempted=true;history.ok=false;}
