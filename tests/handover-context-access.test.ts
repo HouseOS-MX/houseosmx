@@ -3,7 +3,7 @@ import {rolePermissions,type AccessProfile} from '@/config/access/permissions';
 import {HANDOVER_PROPERTY,existingHandoverAccess,personalHandoverAccess,scopedHandoverRows,standaloneHandoverNeeded,handoverHref} from '@/domain/handover-context';
 import type {Requirement} from '@/domain/requirement';
 import type {GuestCase,TaskInstance} from '@/domain/types';
-import {routineContext,routineRequirement} from './helpers/house-handover-routine';
+import {automaticMoveInRoom,automaticNoShowInRoom,routineContext,routineRequirement} from './helpers/house-handover-routine';
 import {newNoShowCaseControl,noShowObservationDetail} from '@/domain/front-desk-no-show';
 const s=vi.hoisted(()=>({authenticated:true,profile:null as AccessProfile|null,person:null as any,fail:false,established:true,requirements:[] as Requirement[],controls:{} as any,retained:[] as string[]}));
 const {population,directory,readLinks}=vi.hoisted(()=>({population:vi.fn(),directory:vi.fn(),readLinks:vi.fn()}));
@@ -21,6 +21,24 @@ const req=(id:string,assigned='person-a',extra:Partial<Requirement>={}):Requirem
 const transfer=(previous:string,next:string)=>({transfer:{previousPersonId:previous,nextPersonId:next,transferredAt:'2026-11-25T18:00:00Z',transferredBy:'PRIVATE-ACTOR',reason:'PRIVATE REASON'},dependencyIds:['PRIVATE-DEPENDENCY']});
 const snapshot=()=>({current:s.requirements,controls:s.controls,context:{guestCases:[],operatingDate:'2026-12-02',source:null,controls:s.controls,tasks:[]}});
 const read=(query='context=personal')=>GET(new Request('https://fixture.test/api/handover?'+query));
+
+it('shares corrected room-case eligibility across House rows and badge, with recorded follow-up restored immediately',async()=>{
+ s.profile=profile('ALL');
+ const unit={roomID:'123-56',roomName:'2 - bed 1'},turnover=routineRequirement('turnover','2026-12-03',unit),stayover=routineRequirement('stayover','2026-12-03',unit);
+ const named={...routineRequirement('turnover','2026-12-03',unit),assignedPersonId:'person-a'},blocker=req('genuine-blocker','person-a',{ownerFunction:'Front Desk',status:'BLOCKED'});
+ const cases=[automaticNoShowInRoom(turnover.roomId!),automaticMoveInRoom(turnover.roomId!)];
+ s.requirements=[turnover,stayover,named,blocker];s.retained=s.requirements.map(row=>row.id);s.controls={};
+ population.mockImplementation(async()=>({...snapshot(),context:{...routineContext(),guestCases:cases},sourceEstablished:true,uncertain:[]}));
+ const before=JSON.stringify([s.requirements,cases]);
+ for(let refresh=0;refresh<3;refresh++){
+  const body=await(await read('context=house')).json(),badge=await(await read('context=house&summary=1')).json();
+  expect(body.rows.map((row:any)=>row.requirement.id).sort()).toEqual([named.id,blocker.id].sort());
+  expect(badge.summary.current).toBe(body.rows.length);
+ }
+ expect(JSON.stringify([s.requirements,cases])).toBe(before);
+ cases[0].followUpNote='A staff promise is now recorded for this room';
+ expect((await(await read('context=house&summary=1')).json()).summary.current).toBe(4);
+});
 
 it('uses one eligibility decision for House list/summary and later shifts while preserving genuine ownership and transfers',async()=>{
  s.profile=profile('ALL');
