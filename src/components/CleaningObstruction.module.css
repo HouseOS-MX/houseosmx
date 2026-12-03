@@ -1,2 +1,3 @@
 .control,.block{margin-top:12px}.block{padding:12px;border:1px solid #b09b77;background:#eee6d6;border-radius:8px;overflow-wrap:anywhere}.block h4,.block p{margin:4px 0}.form{display:grid;gap:10px;margin:10px 0}.form label{display:grid;gap:4px}.form textarea,.form select{width:100%;box-sizing:border-box;font:inherit;max-width:100%}.form textarea{min-height:80px;resize:vertical}.form button{justify-self:start}.block small{display:block;overflow-wrap:anywhere}
+.confirmation{grid-column:1/-1;min-width:0;display:grid;gap:8px;justify-items:start}.confirmation>p{margin:0}
 
