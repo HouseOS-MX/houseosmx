@@ -3,27 +3,13 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {readFrontDeskSource} from './front-desk-source-read';
-import {canonicalHousekeepingActionDateAllowed} from '@/domain/housekeeping-day-view';
-import {operatingDateFor} from '@/domain/operating-day';
+import {currentInspectionQueue} from '@/domain/inspection-day-summary';
 import {getClientSecuritySnapshot, isClientSecurityCurrent, rejectCurrentAuthorization} from './client-security-context';
 
-const MAX_SOURCE_AGE = 5 * 60_000;
+
 type Snapshot = {scope: string; queue: CloudbedsWorkQueue | null; error: string; restricted: boolean};
 
-export function currentInspectionQueue(queue: CloudbedsWorkQueue | null, date: string, now: number) {
-  const age = now - Date.parse(queue?.asOf || '');
-  const physical=queue?.physicalBlocks;
-  const physicalKnown=!physical || physical.status==='CURRENT'&&Array.isArray(physical.unitIds)&&physical.unitIds.every(id=>typeof id==='string'&&Boolean(id));
-  return Boolean(queue && queue.property?.id === '8335835769864192' && date === operatingDateFor(new Date(now)) &&
-    physicalKnown &&
-    canonicalHousekeepingActionDateAllowed(queue.date,new Date(now)) &&
-    (!queue.turnoverTraining || queue.turnoverTraining.available === true &&
-      typeof queue.turnoverTraining.enabled === 'boolean' && Number.isSafeInteger(queue.turnoverTraining.revision) &&
-      queue.turnoverTraining.revision >= 0 && queue.turnoverTraining.propertyId === queue.property.id) &&
-    queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true &&
-    Number.isFinite(age) && age >= 0 && age <= MAX_SOURCE_AGE);
-}
-
+export {currentInspectionQueue};
 /** One existing saved-source read. A failed refresh retains layout/input, never authority. */
 export function useFrontDeskInspectionSource(date: string, authorityScope: string) {
   const scope=JSON.stringify([authorityScope,date]);

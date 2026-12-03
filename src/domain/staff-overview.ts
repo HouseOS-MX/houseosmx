@@ -14,6 +14,7 @@ export const STAFF_OVERVIEW_PATH='/operations/staff-overview';
 export const isStaffOverviewPath=(path:string)=>path===STAFF_OVERVIEW_PATH||path.startsWith(STAFF_OVERVIEW_PATH+'/');
 export type StaffSourceState='CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'UNAVAILABLE'|'RESTRICTED';
 export type StaffSection<T>={state:StaffSourceState;asOf:string|null;source:string;data:T|null;date?:string};
+export type DailyInspectionSummary={date:string;completed:StaffSection<number>;awaiting:StaffSection<number>};
 export type StaffContextEvidence={state:StaffSourceState;asOf:string|null;detail:string};
 export type StaffDobCoverage={expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobIdentifiedMissing?:number;dobUnresolved?:number|null;reservationGuestPositions?:number;duplicateGuestPositions?:number;dobCoverageStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE';coveragePct:number|null;populationComplete:boolean;populationAsOf:string|null;dobEvidenceAsOf:string|null};
 export type StaffContext={bookedBirthdays?:import('./booked-birthdays').BookedBirthday[];birthdayDate?:string;birthdayCheckAttemptAt?:string;birthdayNames?:string[];birthdayTomorrowNames?:string[];birthdayLastConfirmedNames?:string[];birthdayHistory?:Array<{name:string;reason:string}>;turnovers:number|null;awaitingVerification:number|null;birthdays:number|null;birthdayLastConfirmed?:BirthdayLastConfirmed;verifiedTurnovers?:number|null;remainingTurnovers?:number|null;atRiskTurnovers?:number|null;birthdaysTomorrow?:number|null;laterBirthdays?:number|null;dobCoverage?:StaffDobCoverage;birthdayActive?:boolean;turnoverEvidence?:StaffContextEvidence;verificationEvidence?:StaffContextEvidence;birthdayEvidence?:StaffContextEvidence};
@@ -42,6 +43,7 @@ export type StaffOverview={
  today:StaffSection<OperatingPicture>;yesterday:StaffSection<OperatingPicture>;
  categoryOccupancy?:{today:StaffSection<OverviewOperatingMetric[]>;yesterday:StaffSection<OverviewOperatingMetric[]>};
  turnoverProgress?:StaffSection<{date:string;stats:TurnoverProgressStats;invalidatedVerified:number}>;
+ inspections?:DailyInspectionSummary;
  experience:StaffSection<{reputation:Pick<GuestReputationPulse,'hostelworld'|'reviewCountChange'>|null;signals:GuestSignalsPulse['signals']|null}>;
  priorities:StaffSection<OverviewRequirementSummary>;
 };

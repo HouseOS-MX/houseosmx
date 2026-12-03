@@ -47,6 +47,7 @@ import {apapacho} from '@/config/properties/apapacho';
 import {operatingDateFor} from '@/domain/operating-day';
 import controlStyles from '@/components/HouseControlInstrument.module.css';
 import {getSharedDocument} from '@/server/house-store';
+import {TurnoverProgressCard} from '@/components/TurnoverProgressCard';
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:mocks.renderPermissions,properties:['8335835769864192']},verification:'AUTHENTICATED',user:{id:'synthetic-owner',role:'Owner'}})}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.ComponentProps<'a'>&{prefetch?:boolean})=>React.createElement('a',props,children)}));
@@ -332,7 +333,7 @@ describe('House map across the independent PMS calendar and operating dates',()=
   expect(v.map.data).toHaveLength(27);expect(v.map.asOf).toBe(f.today.asOf);expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('OCCUPIED');
   expect(v.map.data?.find(r=>r.room.id==='room-6')?.status).toBe('BLOCKED');expect(v.map.data?.find(r=>r.room.id==='room-2')?.status).toBe('VACANT');
   expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(v.map.data?.find(r=>r.room.id==='room-2')?.readinessLabel).toMatch(/unavailable/i);
-  expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-2026-11-03');expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-2026-11-04');expect(v.today.data).toBeNull();expect(v.turnoverProgress?.data).toBeNull();expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
+  expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-2026-11-03');expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-2026-11-04');expect(v.inspections?.date).toBe('2026-11-03');expect(v.inspections?.awaiting.data).toBeNull();expect(v.today.data).toBeNull();expect(v.turnoverProgress?.data).toBeNull();expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
  });
  it('keeps all room tiles visible as unknown when the physical source read is unavailable',async()=>{
   mapFixture();mocks.canonical.delete('pms-today');const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
@@ -347,7 +348,7 @@ describe('House map across the independent PMS calendar and operating dates',()=
   for(const [at,houseDate,calendar] of [['2026-11-04T05:59:59Z','2026-11-03','2026-11-03'],['2026-11-04T06:00:01Z','2026-11-03','2026-11-04'],['2026-11-04T12:59:59Z','2026-11-03','2026-11-04'],['2026-11-04T13:00:00Z','2026-11-04','2026-11-04']]){
    const f=mapFixture();vi.setSystemTime(new Date(at));expect(operatingDateFor(new Date(at))).toBe(houseDate);f.house.operatingDate=houseDate;f.today.date=calendar;f.today.asOf=at;mocks.canonical.set('pms-today',{data:f.today,sync:{syncedAt:at,ageMs:0,freshness:'LIVE'}});vi.mocked(getSharedDocument).mockClear();
    const before=JSON.stringify([...mocks.docs]),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(v.operatingDate).toBe(houseDate);expect(v.map.date).toBe(calendar);expect(v.map.asOf).toBe(at);expect(v.map.data).toHaveLength(27);expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('OCCUPIED');expect(v.map.data?.find(r=>r.room.id==='room-6')?.status).toBe('BLOCKED');
-   if(houseDate!==calendar){expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+houseDate);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar)}else expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-'+houseDate);
+   if(houseDate!==calendar){expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-'+houseDate);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar);expect(v.inspections?.date).toBe(houseDate);expect(v.inspections?.awaiting.data).toBeNull()}else expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-'+houseDate);
    expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
   }
  });
@@ -401,7 +402,7 @@ describe('current PMS availability is independent of the House operating-date jo
  });
  it('does not join either dated work document, room moves or current PMS stay refs into the other House day',async()=>{
   mismatch();const before=JSON.stringify([...mocks.docs]);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
-  expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+op);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar);
+  expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-'+op);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar);expect(v.inspections?.date).toBe(op);expect(v.inspections?.awaiting.data).toBeNull();
   expect(v.context.data?.turnovers).toBeNull();expect(v.context.data?.awaitingVerification).toBeNull();expect(v.map.data).toHaveLength(27);expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(v.turnoverProgress?.data).toBeNull();expect(v.today.data).toBeNull();
   expect(v.context.data?.turnoverEvidence?.asOf).toBeNull();expect(v.map.asOf).toBe(confirmed);expect(v.today.asOf).toBeNull();
   expect(getCurrentRequirementPopulation).toHaveBeenCalledWith(expect.objectContaining({today:null,queue:null,workDocument:null}));
@@ -500,5 +501,41 @@ describe('saved inspections are not manufactured as new training tasks',()=>{
    const before=JSON.stringify([...mocks.docs]),value=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface}),room=value.map.data!.find(r=>r.room.id==='room-24')!;
    expect(room.readinessLabel).not.toContain('awaiting inspection');expect(room.readiness).toBe(age<=300000?'READY':'UNKNOWN');expect(value.map.asOf).toBe(at);expect(value.map.state).toBe(age<=30000?'CURRENT':'LAST_CONFIRMED');expect(JSON.stringify([...mocks.docs])).toBe(before);
   }
+ });
+});
+
+
+describe('Overview daily inspection facts remain separate from current turnover',()=>{
+ function savedDay(){
+  const pms=(mocks.canonical.get('pms-today') as any).data;pms.departures=[];pms.arrivals=[];
+  for(const unit of pms.housekeeping){unit.roomOccupied=true;unit.occupancyState='OCCUPIED';unit.roomCondition='clean';}
+  const saved={status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',staffInstant)};
+  mocks.docs.set('housekeeping-'+staffDate,Object.fromEntries(Array.from({length:14},(_,n)=>['turnover-'+staffDate+'-saved-'+n,structuredClone(saved)])));
+ }
+ it.each(['Owner','Reception'] as const)('%s reads fourteen saved inspections and a separate empty current queue without another work read',async role=>{
+  savedDay();vi.mocked(getSharedDocument).mockClear();const before=JSON.stringify([...mocks.docs]);
+  const v=await loadStaffOverview(profileFor(role),userFor(role));
+  expect(v.inspections).toMatchObject({date:staffDate,completed:{state:'CURRENT',data:14,asOf:staffInstant},awaiting:{state:'CURRENT',data:0}});
+  expect(vi.mocked(getSharedDocument).mock.calls.filter(([scope])=>scope==='housekeeping-'+staffDate)).toHaveLength(1);
+  expect(JSON.stringify([...mocks.docs])).toBe(before);expect(JSON.stringify(v.inspections)).not.toContain('Synthetic inspector');expect(fetch).not.toHaveBeenCalled();
+ });
+ it('renders the actual Overview inspection-only card instead of the contradictory turnover denominator',async()=>{
+  savedDay();const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'});
+  const html=renderToStaticMarkup(React.createElement(TurnoverProgressCard,{stats:{total:4,waiting:2,cleaning:0,inspection:0,ready:2,atRisk:0,sameDay:0,percent:50},sourceState:'CURRENT',date:staffDate,inspectionDate:staffDate,inspections:v.inspections}));
+  expect(html).toContain('14 inspections completed today');expect(html).toContain('No beds awaiting inspection');expect(html).toContain('Today · Bed inspections');expect(html).not.toContain('Housekeeping');expect(html).not.toContain('2 / 4 READY');expect(html).not.toContain('progressbar');
+ });
+ it('keeps saved inspections when the PMS queue is absent, without joining that work into physical readiness',async()=>{
+  savedDay();mocks.canonical.delete('pms-today');const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
+  expect(v.inspections?.completed.data).toBe(14);expect(v.inspections?.awaiting).toMatchObject({state:'UNAVAILABLE',data:null});
+  expect(v.turnoverProgress?.data).toBeNull();expect(v.map.data?.some(row=>row.readiness==='READY')).toBe(false);
+  expect(getCurrentRequirementPopulation).toHaveBeenCalledWith(expect.objectContaining({today:null,queue:null,workDocument:null}));
+ });
+ it('work failure is unavailable, whereas an authorized absent document confirms zero saved inspections',async()=>{
+  savedDay();mocks.failScopes.add('housekeeping-'+staffDate);let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.inspections?.completed).toMatchObject({state:'UNAVAILABLE',data:null});expect(v.inspections?.awaiting.data).toBeNull();
+  mocks.failScopes.clear();mocks.docs.delete('housekeeping-'+staffDate);v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.inspections?.completed).toMatchObject({state:'CURRENT',data:0,asOf:null});
+ });
+ it('does not expose counts without the existing turnover grant',async()=>{
+  savedDay();const profile={...profileFor('Owner'),permissions:['HOUSE_OVERVIEW_VIEW'] as AccessProfile['permissions']};const v=await loadStaffOverview(profile,userFor('Owner'),{surface:'house'});
+  expect(v.inspections?.completed).toMatchObject({state:'RESTRICTED',data:null});expect(v.inspections?.awaiting).toMatchObject({state:'RESTRICTED',data:null});
  });
 });

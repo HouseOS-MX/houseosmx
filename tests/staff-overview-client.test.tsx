@@ -76,3 +76,17 @@ describe('actual Staff page, authenticated shell and read lifecycle',()=>{
 });
 
 it('Staff Overview excludes financial-only desktop and mobile links even for Owner',async()=>{await mount();for(const href of ['/owner','/operations/cloudbeds/finance','/operations/money'])expect(view!.root.findAllByProps({href})).toHaveLength(0);const more=view!.root.findAll(node=>node.type==='button'&&node.props['aria-expanded']!==undefined)[0];await act(async()=>more.props.onClick());for(const href of ['/owner','/operations/cloudbeds/finance','/operations/money'])expect(view!.root.findAllByProps({href})).toHaveLength(0);expect(text()).not.toContain('Money control');expect(network.some(r=>/finance|management|parrot|accommodation/.test(r.url))).toBe(false)});
+
+
+it.each(['Owner','Reception'] as const)('%s sees the inspection card itself after refresh, retention and reopen without a turnover percentage',async nextRole=>{
+ setRole(nextRole);payloadOverride=v=>({...v,inspections:{date:v.operatingDate,completed:{state:'CURRENT',data:7,asOf:v.asOf,source:'Complete saved inspections'},awaiting:{state:'CURRENT',data:0,asOf:v.asOf,source:'Current queue'}}});
+ const card=()=>view!.root.findByProps({'aria-label':"Today's bed inspections"});
+ await mount();
+ const summary=()=>view!.root.findByProps({'data-testid':'overview-inspection-day-summary'});
+ const content=(node:any):string=>typeof node==='string'||typeof node==='number'?String(node):node.children.map(content).join('');
+ expect(content(summary())).toContain('7 inspections completed today');expect(content(summary())).toContain('No beds awaiting inspection');expect(card().findAllByProps({role:'progressbar'})).toHaveLength(0);
+ expect(network.filter(r=>r.url==='/api/operations/staff-overview?sections=1')).toHaveLength(1);
+ status=503;await tick(60000);expect(content(summary())).toContain('Last confirmed · 7 inspections completed today');expect(content(summary())).toContain('Awaiting inspection count unconfirmed');expect(content(summary())).not.toContain('No beds awaiting inspection');
+ status=200;await tick(60000);expect(content(summary())).toContain('No beds awaiting inspection');
+ await act(async()=>view!.unmount());view=undefined;await mount();expect(content(summary())).toContain('7 inspections completed today');expect(content(summary())).toContain('No beds awaiting inspection');expect(network.filter(r=>r.method!=='GET')).toEqual([]);
+});
