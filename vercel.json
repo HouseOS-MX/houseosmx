@@ -339,7 +339,8 @@
       "fix/c-readiness-notice-20261203": false,
       "feat/d-bar-performance-report-20261203": false,
       "fix/b-handover-source-reminders-20261203": false,
-      "fix/c-remove-front-desk-coverage-20261203": false
+      "fix/c-remove-front-desk-coverage-20261203": false,
+      "fix/c-empty-cleaning-investigations-20261203": false
     }
   },
   "crons": [
