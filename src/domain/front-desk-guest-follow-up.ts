@@ -29,8 +29,24 @@ export function automaticReminderWithoutGuestWork(row:GuestCase,context:NoShowCu
   &&!arrival.resolutionSubmittedAt&&!arrival.resolutionSubmittedBy&&!noShowCurrentAssessment(row,context).sourceConflict;
 }
 
+/** Hide only the original automatic departure observation, never recorded guest work. */
+export function automaticDepartureReminderWithoutGuestWork(row:GuestCase){
+ const identity=/^FD-AUTO-LATE-\d{4}-\d{2}-\d{2}-(.+)$/.exec(row.id);
+ return row.category==='Late checkout'&&row.status==='OPEN'&&row.severity==='medium'
+  &&row.guestOwner==='Reception'&&row.opsOwner==='Reception'&&Boolean(row.reservationID)
+  &&Boolean(identity?.[1].startsWith(`${row.reservationID}:`))
+  &&row.immediateAction==='AUTO_DETECTED · Late checkout'
+  &&row.detail==='Cloudbeds shows the scheduled departure still checked in after the effective checkout time. Confirm extension/override truth, contact the guest, and protect physical turnover before release.'
+  &&row.followUpStatus==='NOT_REQUIRED'&&row.guestOutcome==='UNKNOWN'
+  &&!row.followUpDue&&!row.followUpNote&&!row.followUpHistory?.length&&!row.guestOutcomeAt&&!row.guestOutcomeBy
+  &&!row.operationalHandoff&&!row.operationalOutcomeNote&&!row.operationalOutcomeAt&&!row.operationalOutcomeBy
+  &&(!row.operationalOutcome||row.operationalOutcome==='UNCONFIRMED')
+  &&!row.lifecycleVersion&&!row.lifecycleHistory?.length&&!row.containment&&!row.blockedUnitIds?.length
+  &&!row.conduct&&!row.conductResolution&&!row.noShow&&!row.cleaningObstruction;
+}
+
 /** Front Desk guest follow-ups only. Bed/arrival workflows use the original records. */
 export function frontDeskGuestFollowUp(row:GuestCase,context:NoShowCurrentContext){
  return row.status!=='RESOLVED'&&!row.cleaningObstruction&&!roomMoveGuestHistory(row)
-  &&!retainedNoShowFollowUp(row,context)&&!automaticReminderWithoutGuestWork(row,context);
+  &&!retainedNoShowFollowUp(row,context)&&!automaticReminderWithoutGuestWork(row,context)&&!automaticDepartureReminderWithoutGuestWork(row);
 }
