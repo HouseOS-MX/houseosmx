@@ -28,6 +28,15 @@ describe("complete canonical Requirement reads",()=>{ it("bounds exact current-s
   await expect(listAllRequirements({propertyId:'P',sourceRefs:Array.from({length:81},(_,i)=>'ref-'+i)})).rejects.toThrow();
   expect(await listAllRequirements({propertyId:'P',sourceRefs:[]})).toEqual([]);expect(fetch).toHaveBeenCalledTimes(1);
  });
+
+ it('scopes both linked case keys and keeps different simultaneous case reads isolated',async()=>{
+  vi.stubEnv('SUPABASE_URL','https://synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_synthetic');
+  const {fetch}=remoteRows(0,{delay:true}), ids=['reference(a), "one"','other'];
+  await Promise.all(ids.map(linkedGuestCaseId=>listAllRequirements({propertyId:'P',linkedGuestCaseId})));
+  const filters=fetch.mock.calls.map(([url])=>new URL(String(url)).searchParams);
+  expect(filters.map(filter=>filter.get('or')).sort()).toEqual(ids.map(id=>'(source_ref.eq.'+JSON.stringify(id)+',guest_case_id.eq.'+JSON.stringify(id)+')').sort());
+  expect(filters.every(filter=>filter.get('property_id')==='eq.P'&&!filter.has('status')&&!filter.has('source'))).toBe(true);
+ });
  it.each([[999,2],[1000,3],[1001,3],[1648,4]])("reads all %i rows in deterministic pages",async(count,requests)=>{
   vi.stubEnv("SUPABASE_URL","https://synthetic.invalid");vi.stubEnv("SUPABASE_SECRET_KEY","sb_secret_synthetic");
   const {rows,fetch}=remoteRows(count);const result=await listAllRequirements({propertyId:"P",activeOnly:true});

@@ -1,13 +1,18 @@
 import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,it,expect,vi} from "vitest";
 import type {Requirement} from "@/domain/requirement";
+import {operatingDateFor} from '@/domain/operating-day';
+import type {TaskInstance} from '@/domain/types';
+import * as pms from '@/server/cloudbeds-operations';
+import * as houseStore from '@/server/house-store';
+import * as lifecycle from '@/server/requirement-lifecycle-store';
 const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],reads:0,failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>,receipt:null as Record<string,unknown>|null}));
 vi.mock("@/server/house-store",()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async(scope:string)=>({revision:f.revision,state:scope==="house"?f.house:f.tools}))(scope),fields),storageMode:()=> 'sqlite',sessionUser:async()=>({id:"synthetic-owner"}),getSharedDocument:async(scope:string)=>({revision:f.revision,state:scope==="house"?f.house:f.tools}),saveFrontDeskHouseChanges:async(doc:{revision:number},state:Record<string,unknown>)=>{if(doc.revision!==f.revision)return{ok:false};f.house=state;f.revision++;return{ok:true};},saveSharedDocument:async(scope:string,state:Record<string,unknown>,revision:number)=>{if(revision!==f.revision)return{ok:false};if(scope==="house")f.house=state;f.revision++;return{ok:true,document:{state,revision:f.revision}};}}));
-vi.mock("@/server/binding-store",()=>({getRequirementById:async(id:string)=>[...f.rows.values()].find(row=>row.id===id)||null,getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listAllRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
+vi.mock("@/server/binding-store",()=>({getRequirementById:async(id:string)=>[...f.rows.values()].find(row=>row.id===id)||null,getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listAllRequirements:async()=>[...f.rows.values()],listRequirementsBySourceRefs:async(input:{propertyId:string;source:string;sourceRefs:string[];activeOnly?:boolean})=>[...f.rows.values()].filter(row=>row.propertyId===input.propertyId&&row.source===input.source&&input.sourceRefs.includes(row.sourceRef)&&(!input.activeOnly||activeRequirement(row))),upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:async()=>({sync:{freshness:"LIVE"},data:{date:"2026-09-07",inHouse:[],departures:[],housekeeping:[]}})}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async()=>null,listRequirementLifecycleControls:async()=>[]}));
-import {reconcileRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
+import {reconcileRequirements,reconcileVerbalWarningRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
 import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
@@ -15,6 +20,83 @@ import * as bindingStore from '@/server/binding-store';
 import {apapachoFrontDeskLiveStandards} from '@/config/properties/apapacho-front-desk-live-standards';
 import {activeRequirement} from '@/domain/requirement';
 beforeEach(()=>{f.cloudError=null;f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
+describe('one saved verbal warning',()=>{
+ const caseId='SYNTHETIC-WARNING',siblingId='SYNTHETIC-OTHER';
+ const guest=(id:string,warned=false)=>({id,time:'2026-09-07T12:00:00Z',guest:'Same name',category:'Guest Conduct & Safety',detail:'Synthetic conduct case',status:'OPEN',severity:'low',guestOutcome:'UNKNOWN',lifecycleVersion:warned?1:0,conduct:{policyLevel:1,requiredActions:['Record the warning'],outcome:warned?'VERBAL_WARNING_RECORDED':'OPEN'}});
+ beforeEach(()=>{f.house.operatingDate=operatingDateFor();f.house.exceptions=[];f.house.guestCases=[guest(caseId),guest(siblingId)];});
+ it.each([false,true])('matches full canonical requirements, current work, attribution and audits (published checklist %s)',async(published)=>{
+  const date=String(f.house.operatingDate);
+  f.tools.scheduleAssignments=[{date,status:'PUBLISHED',function:'Front Desk',personId:'synthetic-agent'}];
+  if(published){
+   const base=apapachoFrontDeskLiveStandards[0];
+   f.tools.standards=[{...base,id:'warning-standard',execution:{...base.execution!,conditions:[{field:'conduct.policyLevel',operator:'EQ',value:'1'}],checklistId:'warn-list'}}];
+   f.tools.checklists=[{id:'warn-list',status:'PUBLISHED',items:[{id:'proof',task:'Review the recorded response',outcome:'Response verified',criteria:[],evidence:'NONE',verification:'INDEPENDENT'}]}];
+  }
+  await reconcileRequirements();
+  const target=[...f.rows.values()].find(row=>row.sourceRef===caseId)!;
+  const sibling=[...f.rows.values()].find(row=>row.sourceRef===siblingId)!;
+  expect(target.assignedPersonId).toBe('synthetic-agent');
+  if(published)expect(target.policy.checklistId).toBe('warn-list');
+  const targetTask=(f.house.tasks as TaskInstance[]).find(task=>task.requirementId===target.id);
+  if(targetTask){targetTask.status='SUBMITTED';targetTask.evidence=['synthetic-proof'];}
+  else f.house.tasks=[{id:'prior-work',requirementId:target.id,status:'SUBMITTED',evidence:['synthetic-proof']}];
+  f.house.guestCases=[guest(caseId,true),guest(siblingId)];
+  const rows=structuredClone(f.rows),house=structuredClone(f.house);
+  const compare=()=>{const {updatedAt:_,...row}=f.rows.get(target.key)!;return{row,tasks:f.house.tasks,events:f.events};};
+  const full=vi.spyOn(bindingStore,'listAllRequirements'),scoped=vi.spyOn(bindingStore,'listRequirementsBySourceRefs');
+  const queue=vi.spyOn(pms,'getCloudbedsOperationsQueue'),docs=vi.spyOn(houseStore,'getSharedDocument');
+  try{
+   f.events=[];await reconcileRequirements();
+   const expected=structuredClone(compare());
+   expect(full.mock.calls.length).toBeGreaterThanOrEqual(3);
+   expect(queue).toHaveBeenCalled();expect(docs.mock.calls.some(([scope])=>scope==='tools')).toBe(true);
+   f.rows=rows;f.house=house;f.events=[];full.mockClear();queue.mockClear();docs.mockClear();
+   await reconcileVerbalWarningRequirements(caseId);
+   expect(compare()).toEqual(expected);
+   expect(f.rows.get(target.key)).toMatchObject({status:'WAITING_VERIFICATION',policy:{guestCaseVersion:1},evidenceIds:['synthetic-proof']});
+   expect(f.rows.get(sibling.key)).toEqual(sibling);
+   expect(full).not.toHaveBeenCalled();expect(queue).not.toHaveBeenCalled();
+   expect(scoped.mock.calls.map(([input])=>input)).toEqual([
+    {propertyId:target.propertyId,source:'GUEST',sourceRefs:[caseId],fresh:true},
+    {propertyId:target.propertyId,source:'GUEST',sourceRefs:[caseId],fresh:true,activeOnly:true},
+   ]);
+   expect(docs.mock.calls.filter(([scope])=>scope==='house')).toHaveLength(published?1:0);
+   expect(docs.mock.calls.filter(([scope])=>scope==='tools'||scope.startsWith('housekeeping-'))).toHaveLength(0);
+  }finally{full.mockRestore();scoped.mockRestore();queue.mockRestore();docs.mockRestore();}
+ });
+ it('respects cancelled work and creates governed checklist tasks only for the selected case',async()=>{
+  await reconcileRequirements();
+  const target=[...f.rows.values()].find(row=>row.sourceRef===caseId)!;
+  const control=vi.spyOn(lifecycle,'listRequirementLifecycleControls').mockResolvedValue({[target.id]:{...emptyRequirementLifecycle(target.id),statusOverride:'CANCELLED'}});
+  f.house.guestCases=[guest(caseId,true),guest(siblingId)];f.house.tasks=[{id:'cancelled-work',requirementId:target.id,status:'SUBMITTED',evidence:['old-proof']}];
+  const base=apapachoFrontDeskLiveStandards[0];
+  f.tools.standards=[{...base,id:'warn-only',execution:{...base.execution!,conditions:[{field:'conduct.outcome',operator:'EQ',value:'VERBAL_WARNING_RECORDED'}],checklistId:'warn-checks'}}];
+  f.tools.checklists=[{id:'warn-checks',status:'PUBLISHED',items:[{id:'new',task:'Review',outcome:'Reviewed',criteria:[],evidence:'NONE',verification:'INDEPENDENT'}]}];
+  try{
+   await reconcileVerbalWarningRequirements(caseId);
+   const added=[...f.rows.values()].filter(row=>row.policy.standardId==='warn-only');
+   expect(added).toHaveLength(1);expect(added[0].sourceRef).toBe(caseId);
+   expect(f.rows.get(target.key)?.evidenceIds).not.toContain('old-proof');
+   expect((f.house.tasks as TaskInstance[]).map(task=>task.requirementId)).toEqual([target.id,added[0].id]);
+   await reconcileVerbalWarningRequirements(caseId);
+   expect(f.house.tasks).toHaveLength(2);
+  }finally{control.mockRestore();}
+ });
+ it('uses the full reconciler for a saved cross-case dependency or a concurrently reclassified case',async()=>{
+  await reconcileRequirements();const target=[...f.rows.values()].find(row=>row.sourceRef===caseId)!;
+  target.relatedRequirementIds=['other-work'];f.house.guestCases=[guest(caseId,true)];
+  f.cloudError=new Error('Synthetic broad source failure');
+  await expect(reconcileVerbalWarningRequirements(caseId)).rejects.toThrow('Synthetic broad source failure');
+  target.relatedRequirementIds=[];f.house.guestCases=[{...guest(caseId,true),category:'Safety'}];
+  await expect(reconcileVerbalWarningRequirements(caseId)).rejects.toThrow('Synthetic broad source failure');
+ });
+ it('cannot reconcile an absent or ambiguous saved identity',async()=>{
+  await expect(reconcileVerbalWarningRequirements('absent')).rejects.toThrow(/one saved case/);
+  f.house.guestCases=[guest(caseId,true),guest(caseId,true)];
+  await expect(reconcileVerbalWarningRequirements(caseId)).rejects.toThrow(/one saved case/);
+  expect(f.writes).toBe(0);
+ });
+});
 describe('late checkout routine reconciliation',()=>{
  const incident=()=>({id:'FD-AUTO-LATE-2026-09-07-LOCAL:UNIT',time:'2026-09-07T19:31:00Z',guest:'Synthetic local case',category:'Late checkout',severity:'medium',detail:'Synthetic overdue departure',guestOwner:'Reception',opsOwner:'Reception',status:'OPEN',followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN'});
  it('retires existing routine work once, preserving all rows, tasks and evidence after reload',async()=>{

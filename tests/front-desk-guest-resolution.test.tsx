@@ -70,3 +70,41 @@ it('does not save without signed-in authority, adequate evidence and an eligible
  await act(async()=>{await api.resolve(a,' ');await api.resolve({...a,status:'OPEN'},note);});
  clearClientSecurity();await act(async()=>{await api.resolve(a,note);});expect(fetcher).not.toHaveBeenCalled();
 });
+
+it('confirms an interrupted verbal warning only from its independent matching case read',async()=>{
+ const previous=session.profile;
+ session.profile={...previous,permissions:['GUEST_CASE_VIEW','GUEST_CONDUCT_LEVEL1_ACTION']};
+ try{
+  establishClientSecurity(session.user,session.profile);
+  await act(async()=>{view!.update(render('2026-12-02'));});
+  const at='2026-12-02T18:00:00Z',actor={id:'reception',displayName:'Synthetic Reception'};
+  const initial:GuestCase={...row('warning'),status:'OPEN',category:'Guest Conduct & Safety',conduct:{
+   propertyId:guestCaseProperty,reservationID:'R',offense:'NOISE_AFTER_QUIET_HOURS',offenseLabel:'Noise after quiet hours',qualifiers:{},
+   policyLevel:1,classificationState:'POLICY_ASSIGNED',description:'Synthetic noise',reportingActor:actor,occurredAt:at,createdAt:at,
+   managementNotification:'FRONT_DESK',requiredActions:[],evidenceReferences:[],witnessReferences:[],actionsTaken:[],outcome:'OPEN',previousIncidentIds:[],blacklistReview:'NOT_REQUIRED'
+  }};
+  const request={type:'RECORD_VERBAL_WARNING',note:'test'} as const;
+  let saved=initial,showSaved=false;
+  const fetcher=vi.fn(async(_url:string,options?:RequestInit)=>{
+   if(options?.method==='POST'){
+    const body=JSON.parse(String(options.body));
+    saved=applyCaseTransition(initial,request,body,actor,at);
+    throw new TypeError('Response lost after the write');
+   }
+   return reply(showSaved?saved:initial);
+  });
+  vi.stubGlobal('fetch',fetcher);
+  await act(async()=>{await api.apply(initial,{...request,note:'   '});});
+  expect(fetcher).not.toHaveBeenCalled();
+  await act(async()=>{await api.apply(initial,request);});
+  expect(api.feedback[0]?.phase).toBe('unconfirmed');
+  expect(api.locked(initial.id)).toBe(true);
+  expect(api.locked('other')).toBe(false);
+  showSaved=true;
+  await act(async()=>{await api.checkSaved(initial.id);});
+  expect(api.feedback[0]).toMatchObject({phase:'confirmed',message:expect.stringMatching(/verbal warning recorded.*additional processing/i)});
+  expect(api.savedCases[initial.id].status).toBe('OPEN');
+  expect(api.savedCases[initial.id].conduct?.outcome).toBe('VERBAL_WARNING_RECORDED');
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='POST')).toHaveLength(1);
+ }finally{session.profile=previous;}
+});

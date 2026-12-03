@@ -13,6 +13,7 @@ import {captureAuthenticatedActor,currentHumanAttribution,isSystemAuthor} from '
 import {attributeHumanWrite,humanWriteScope,preserveHumanAttribution} from './human-attribution-writer';
 import {nextAvailableUserCode} from '@/domain/user-code-policy';
 import type {ToolsState} from '@/domain/tools';
+import type {GuestCase,RuntimeState} from '@/domain/types';
 import {UNKNOWN_LOGIN_SOURCE,loginAccount,loginPinMatches,loginSecurityEvent,loginStorageUnavailable} from './login-protection';
 import {isDeepStrictEqual} from 'node:util';
 import type {OperationalEvent} from './binding-store';
@@ -357,11 +358,54 @@ export async function saveEventExecutionAction(before:SharedDocument,planId:stri
  if(!result.document||result.document.scope!=='tools'||result.document.revision!==before.revision+1)throw Error('Canonical checklist save receipt is unconfirmed.');
  return{ok:true as const,document:result.document};
 }
-export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown,indexToolsRows=false,physicalTools=false){
+// The warning can replace exactly one existing case in this server-read
+// snapshot. The database still decides the CAS, including a concurrent change
+// after this read. Never accept a client-supplied preimage or revision.
+export async function readHouseForVerbalWarning(caseId:string){
+ const document=await getSharedDocument('house');
+ return {document,save:async(warning:GuestCase,actor:string)=>{
+  const before=document?.state as RuntimeState|undefined;
+  const matches=before?.guestCases?.filter(row=>row.id===caseId);
+  if(document?.scope!=='house'||!before||!matches||matches.length!==1||warning.id!==caseId
+   ||warning.category!=='Guest Conduct & Safety'||warning.conduct?.policyLevel!==1||warning.conduct.outcome!=='VERBAL_WARNING_RECORDED'){
+   throw new Error('A unique saved Level 1 conduct case is required to record the warning.');
+  }
+  const next={...before,guestCases:before.guestCases.map(row=>row.id===caseId?warning:row)};
+  const entry=warning.lifecycleHistory?.at(-1);
+  if(entry?.action!=='RECORD_VERBAL_WARNING'||entry.actorName!==actor)throw Error('Missing saved warning action identity.');
+  const {applyCaseTransition}=await import('@/domain/guest-case-lifecycle');
+  const expected=applyCaseTransition(matches[0],{type:'RECORD_VERBAL_WARNING',note:entry.reason},
+   {operationId:entry.operationId,expectedVersion:matches[0].lifecycleVersion??0},{id:entry.actorId,displayName:entry.actorName},entry.at);
+  if(!isDeepStrictEqual(expected,warning))throw Error('Only the authorized verbal warning may change this case.');
+  const result=await writeSharedDocument('house',next,document.revision,actor,undefined,false,false,document);
+  if(!result.ok){
+   if(result.current?.scope!=='house'||!Number.isSafeInteger(result.current.revision)||result.current.revision<=document.revision)throw Error('Warning save conflict is unconfirmed.');
+   return result;
+  }
+  const saved=result.document,rows=(saved.state as Partial<RuntimeState>|null)?.guestCases;
+  const cases=Array.isArray(rows)?rows.filter(row=>row.id===caseId):[],record=cases[0];
+  const receipt=record?.lifecycleHistory?.filter(row=>row.operationId===entry.operationId);
+  const response=record?.conduct?.actionsTaken?.at(-1),submitted=warning.conduct.actionsTaken.at(-1);
+  if(saved.scope!=='house'||saved.revision!==document.revision+1||cases.length!==1||record.lifecycleVersion!==warning.lifecycleVersion
+   ||record.conduct?.outcome!=='VERBAL_WARNING_RECORDED'||receipt?.length!==1||receipt[0].actorId!==entry.actorId
+   ||receipt[0].actorName!==entry.actorName||receipt[0].action!==entry.action||receipt[0].request!==entry.request||receipt[0].at!==entry.at||receipt[0].reason!==entry.reason
+   ||!receipt[0].warningAudit||receipt[0].warningAudit.occurredAt!==entry.warningAudit?.occurredAt
+   ||receipt[0].warningAudit.reservationID!==entry.warningAudit.reservationID||receipt[0].warningAudit.blacklistReview!==entry.warningAudit.blacklistReview
+   ||!response||!submitted||response.type!==submitted.type||response.actorId!==entry.actorId||response.at!==entry.at||response.note!==submitted.note){
+   throw Error('The saved warning could not be verified against its database receipt.');
+  }
+  return result;
+ }};
+}
+type PreserveCanonicalRecords=(before:unknown,submitted:unknown,attributed:unknown)=>unknown;
+export function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:PreserveCanonicalRecords,indexToolsRows=false,physicalTools=false){
+ return writeSharedDocument(scope,state,expectedRevision,updatedBy,preserveCanonicalRecords,indexToolsRows,physicalTools);
+}
+async function writeSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:PreserveCanonicalRecords,indexToolsRows=false,physicalTools=false,warningSource?:SharedDocument){
  let housekeepingBefore:unknown;
  if(humanWriteScope(scope)){
   if(physicalTools&&scope!=='tools')throw Error('Physical Tools preservation is scope-limited.');
-  const current=physicalTools?await calendarOwnerDocument():await getSharedDocumentRaw(scope);
+  const current=warningSource??(physicalTools?await calendarOwnerDocument():await getSharedDocumentRaw(scope));
   if(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))housekeepingBefore=current?.state;
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
   if(scope==='house')(await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current?.state,state);
