@@ -1,7 +1,7 @@
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
-import {getThreeSOverview} from "@/server/three-s-read";
+import {getThreeSAlerts} from "@/server/three-s-read";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -15,7 +15,7 @@ export async function GET(){
   if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
   if(!await userHasPermissionResolved(user,"HOUSE_OVERVIEW_VIEW"))return permissionDenied("HOUSE_OVERVIEW_VIEW");
   try{
-    const model=await getThreeSOverview();
+    const model=await getThreeSAlerts('brief');
     const standards=new Map(model.standards.map(standard=>[standard.id,standard]));
     const signals=[...model.signals]
       .sort((a,b)=>rank(b.severity)-rank(a.severity)||String(b.detected_at).localeCompare(String(a.detected_at)))

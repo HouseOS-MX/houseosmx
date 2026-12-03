@@ -5,7 +5,7 @@ vi.mock("@/server/house-store",()=>({getSharedDocument:mocks.read,saveSharedDocu
 vi.mock("@/server/daily-house-brief-snapshot",()=>({readDailyBriefSnapshot:vi.fn(),refreshDailyBriefSnapshotFromFreshSources:mocks.refresh}));
 vi.mock("@/server/cloudbeds-birthday-horizon",()=>({getCloudbedsBirthdayHorizon:mocks.horizon}));
 vi.mock("@/server/cloudbeds-travel-party",()=>({getBirthdayPartyContexts:async()=>({})}));
-vi.mock("@/server/three-s-read",()=>({getThreeSOverview:async()=>({signals:[]})}));
+vi.mock("@/server/three-s-read",()=>({getThreeSAlerts:async()=>({signals:[]})}));
 vi.mock("@/server/control-engine",()=>({getRetainedControlQueue:mocks.controls}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>({turnover:[],arrivalReadiness:[]})}));
 vi.mock('@/server/daily-brief-source-read',()=>({readDailyBriefSources:async()=>({threeS:{signals:[]},control:await mocks.controls(),queue:{date:'2026-09-06',asOf:'2026-09-06T13:05:00.000Z',turnover:[],arrivalReadiness:[]}})}));

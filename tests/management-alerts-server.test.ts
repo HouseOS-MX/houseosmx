@@ -16,6 +16,7 @@ describe("management alert secondary-source loading",()=>{
     expect(financial).not.toHaveBeenCalled();
     expect(reputation).toHaveBeenCalledTimes(1);
     expect(control).toHaveBeenCalledTimes(1);
+    expect(control).toHaveBeenCalledWith({forManagementAlerts:true});
     expect(permission).toHaveBeenCalledTimes(2);
   });
 });

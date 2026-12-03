@@ -1,5 +1,5 @@
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
-import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields} from './operational-read-projections';
+import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields,type CurrentDemandDocuments} from './operational-read-projections';
 import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
@@ -56,11 +56,11 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
 /** Normal reads load active work plus only the exact current turnover references
  * needed to check retained terminal status against C2's physical work state.
  * Source failure is explicit uncertainty, never authoritative zero. No writes. */
-export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null}={}){
+export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null;documents?:CurrentDemandDocuments}={}){
  const [requirements,house,tools,controls,sources]=await Promise.all([
   measureActionPhase('overview_requirements_active',async()=>input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true})),
-  input.runtime?Promise.resolve({state:input.runtime}):readCurrentHouseFields(currentDemandHouseFields),
-  input.tools?Promise.resolve({state:input.tools}):readToolsFields(currentDemandToolsFields),
+  input.runtime?Promise.resolve({state:input.runtime}):input.documents?.house??readCurrentHouseFields(currentDemandHouseFields),
+  input.tools?Promise.resolve({state:input.tools}):input.documents?.tools??readToolsFields(currentDemandToolsFields),
   measureActionPhase('overview_requirements_lifecycle',async()=>input.controls??listRequirementLifecycleControls()),
   Promise.allSettled([input.queue===undefined?getCloudbedsOperationsQueue():Promise.resolve(input.queue),input.today===undefined?getCanonicalCloudbedsToday():Promise.resolve(input.today)]),
  ]);

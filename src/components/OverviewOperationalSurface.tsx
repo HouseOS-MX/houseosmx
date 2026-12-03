@@ -1,5 +1,6 @@
 "use client";
 import {OverviewCardSlot} from './OverviewCardSlot';
+import {HOUSEKEEPING_ALERTS_PAUSED} from '@/domain/housekeeping-alerts';
 import {HouseMapStatusIcon,HouseMapLegend} from './HouseMapStatus';
 import mapStyles from './HouseMapStatus.module.css';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
@@ -85,17 +86,27 @@ export function OperatingMetricGrid({picture}:{picture:OperatingPicture|null|und
 
 /** Count-only operational indicators. Free-form management/financial records stay out. */
 export function OperationalAttention({data}:{data:StaffOverview|undefined}){
- const controls=data?.condition.data?.controls,summary=data?.priorities.data,context=data?.context.data;
- if(!controls&&!summary&&!context)return null;
+ const controls=data?.condition.data?.controls,context=data?.context.data,priorities=data?.priorities;
+ const visiblePriorities=priorities&&priorities.state!=='RESTRICTED'?priorities:null;
+ const eligible=visiblePriorities?.state==='UNAVAILABLE'?null:visiblePriorities?.data;
+ const summary=eligible?.alertCounts??(HOUSEKEEPING_ALERTS_PAUSED?null:eligible);
+ let alertCoverage='';
+ if(visiblePriorities){
+  if(!summary)alertCoverage='Current Requirement alert count unavailable.';
+  else if(visiblePriorities.state==='LAST_CONFIRMED')alertCoverage='Requirement alert counts are last confirmed.';
+  else if(visiblePriorities.state==='INCOMPLETE'||eligible?.population==='INCOMPLETE')alertCoverage='Requirement alert counts have partial coverage.';
+ }
+ if(!controls&&!visiblePriorities&&!context)return null;
  const rows:Array<{label:string;title:string;detail:string;href:string}>=[];
  if(controls?.blockedBeds)rows.push({label:'Physical bed truth',title:`${controls.blockedBeds} beds with recorded blocks`,detail:'Review the underlying physical block and its required clearance in the source workflow. READY must not be inferred from assignment or routing alone.',href:'/operations/rooms'});
- if(controls?.unconfirmedBeds)rows.push({label:'Physical readiness',title:`${controls.unconfirmedBeds} units with unconfirmed readiness`,detail:'Current physical readiness is not established. Cleaning and independent verification remain required.',href:'/operations/housekeeping'});
- if(controls?.turnover.atRisk||controls?.turnover.inspectionDue)rows.push({label:'Housekeeping readiness',title:`${controls.turnover.atRisk} turnovers at risk · ${controls.turnover.inspectionDue} awaiting verification`,detail:context?.verificationEvidence?.detail||'Independent verification is required.',href:'/operations/housekeeping'});
+ if(!HOUSEKEEPING_ALERTS_PAUSED&&controls?.unconfirmedBeds)rows.push({label:'Physical readiness',title:`${controls.unconfirmedBeds} units with unconfirmed readiness`,detail:'Current physical readiness is not established. Cleaning and independent verification remain required.',href:'/operations/housekeeping'});
+ if(!HOUSEKEEPING_ALERTS_PAUSED&&(controls?.turnover.atRisk||controls?.turnover.inspectionDue))rows.push({label:'Housekeeping readiness',title:`${controls.turnover.atRisk} turnovers at risk · ${controls.turnover.inspectionDue} awaiting verification`,detail:context?.verificationEvidence?.detail||'Independent verification is required.',href:'/operations/housekeeping'});
  if(controls?.exceptions.active)rows.push({label:'Operational exceptions',title:`${controls.exceptions.active} material exceptions`,detail:`${controls.exceptions.critical} critical · canonical operational follow-up required.`,href:'/operations'});
  if(controls?.maintenance.active)rows.push({label:'Maintenance',title:`${controls.maintenance.active} urgent or critical maintenance items`,detail:`${controls.maintenance.critical} critical · recorded operational controls.`,href:'/tools/maintenance'});
  if(summary?.atRisk||summary?.verificationRequired)rows.push({label:'Operational Requirements',title:`${summary.atRisk} Requirements at risk`,detail:`${summary.verificationRequired} awaiting verification · ${summary.escalated} escalated · ${summary.overdue} overdue`,href:'/operations/automation'});
  if(context?.verificationEvidence?.state==='INCOMPLETE'||context?.verificationEvidence?.state==='UNAVAILABLE')rows.push({label:'Work evidence',title:'Housekeeping completion is not established',detail:context.verificationEvidence.detail,href:'/operations/housekeeping'});
- return <section className={`card ${attentionStyles.surface}`} data-overview-section="operational-attention"><div className={`cardhead ${attentionStyles.heading}`}><h3>Team operating work</h3></div><div className={attentionStyles.metrics}>{rows.filter(row=>row.label!=='Work evidence').map(row=><AuthorizedLink href={row.href} key={row.label}><span><strong>{row.title}</strong><small>{row.label}</small></span><span className={attentionStyles.metricArrow} aria-hidden="true">→</span></AuthorizedLink>)}</div>{rows.some(row=>row.label==='Work evidence')&&<div className={attentionStyles.coverage}><b>{context!.verificationEvidence!.state}</b><span>Housekeeping completion is not established</span></div>}{rows.length>1&&<p className={attentionStyles.footnote}>Related counts may overlap; they are not separate incidents.</p>}{!rows.length&&<p className={attentionStyles.clear}>No material operating exception recorded in the available sources.</p>}<details className={attentionStyles.details}><summary>Work &amp; source details</summary><div className={attentionStyles.explanation}>{rows.map(row=><div className={attentionStyles.detailRow} key={row.label}><h4>{row.title}</h4><p>{row.label}{row.label==='Work evidence'?` · ${context!.verificationEvidence!.state}`:''}</p><p>{row.detail}</p><AuthorizedLink href={row.href}>Review source →</AuthorizedLink></div>)}<p>These counts do not establish completed or verified work. Recorded assignment, evidence and outcomes remain in the linked operating areas.</p></div></details></section>;
+ const primaryRows=rows.filter(row=>row.label!=='Work evidence');
+ return <section className={`card ${attentionStyles.surface}`} data-overview-section="operational-attention"><div className={`cardhead ${attentionStyles.heading}`}><h3>Team operating work</h3></div><div className={attentionStyles.metrics}>{primaryRows.map(row=><AuthorizedLink href={row.href} key={row.label}><span><strong>{row.title}</strong><small>{row.label}</small></span><span className={attentionStyles.metricArrow} aria-hidden="true">→</span></AuthorizedLink>)}</div>{!HOUSEKEEPING_ALERTS_PAUSED&&rows.some(row=>row.label==='Work evidence')&&<div className={attentionStyles.coverage}><b>{context!.verificationEvidence!.state}</b><span>Housekeeping completion is not established</span></div>}{primaryRows.length>1&&<p className={attentionStyles.footnote}>Related counts may overlap; they are not separate incidents.</p>}{alertCoverage&&<p className={attentionStyles.footnote}>{alertCoverage}</p>}{!primaryRows.length&&!alertCoverage&&<p className={attentionStyles.clear}>No additional operating alerts to show.</p>}<details className={attentionStyles.details}><summary>Work &amp; source details</summary><div className={attentionStyles.explanation}>{rows.map(row=><div className={attentionStyles.detailRow} key={row.label}><h4>{row.title}</h4><p>{row.label}{row.label==='Work evidence'?` · ${context!.verificationEvidence!.state}`:''}</p><p>{row.detail}</p><AuthorizedLink href={row.href}>Review source →</AuthorizedLink></div>)}<p>These counts do not establish completed or verified work. Recorded assignment, evidence and outcomes remain in the linked operating areas.</p></div></details></section>;
 }
 
 /** Shared presentation; only House Overview supplies authorized financial data. */

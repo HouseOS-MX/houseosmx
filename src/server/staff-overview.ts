@@ -19,6 +19,7 @@ import {commissioningUnconfirmedUnitIds} from '@/domain/commissioning-room-move'
 import {overviewRoomMap,overviewRooftopMap} from '@/domain/overview-room-map';
 import {getCurrentRequirementPopulation} from './current-requirement-demand';
 import {listRequirementLifecycleControls} from './requirement-lifecycle-store';
+import {isHousekeepingAlertPaused} from '@/domain/housekeeping-alerts';
 import {summarizeOverviewRequirements,deriveOverviewHouseCondition} from '@/domain/overview-house-condition';
 import {evaluateRequirementEscalation} from './requirement-engine';
 import {readDailyBriefSnapshot,mexicoOperatingDate} from './daily-house-brief-snapshot';
@@ -192,7 +193,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  if(queue){const governance=linkedRequirements?incompleteTurnoverGovernance(queue,linkedRequirements):degradedTurnoverGovernance(queue,new Error('Requirement source unavailable'));if(governance.issues.length)queue.turnoverGovernance=governance;}
  // Only clearly operational sources; no financial/System/Standard commentary, evidence or titles.
  const requirements=population?.current.filter(r=>['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'].includes(r.source))??null;
- const summary=requirements?summarizeOverviewRequirements(requirements.map(r=>{const escalation=evaluateRequirementEscalation(r);return {priority:r.priority,status:r.status,policySource:r.policy.source,escalated:escalation.level!=='NONE',overdue:(escalation.overdueMinutes??0)>0,creationIncomplete:Boolean(r.policy.creationIssue),deadlineIncomplete:Boolean(r.policy.deadlineIssue)}})):null;
+ const riskRows=requirements?.map(r=>{const escalation=evaluateRequirementEscalation(r);return {pausedAlert:isHousekeepingAlertPaused(r),priority:r.priority,status:r.status,policySource:r.policy.source,escalated:escalation.level!=='NONE',overdue:(escalation.overdueMinutes??0)>0,creationIncomplete:Boolean(r.policy.creationIssue),deadlineIncomplete:Boolean(r.policy.deadlineIssue)}});
+ const summary=riskRows?summarizeOverviewRequirements(riskRows,true):null;
  if(summary&&!population?.sourceEstablished)summary.population='INCOMPLETE';
  const prioritiesSection=section(access.priorities,summary,asOf,'Current nonfinancial Requirement population');
  if(access.priorities)publishSection({...sectionTarget,key:'priorities',section:prioritiesSection});

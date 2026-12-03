@@ -1,5 +1,6 @@
 "use client";
 
+import {HOUSEKEEPING_ALERTS_PAUSED} from '@/domain/housekeeping-alerts';
 import {useEffect,useState} from "react";
 import {useRouter} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
@@ -40,6 +41,7 @@ export default function OperationsPage(){
   const turnover=queue?.turnover.filter(x=>x.kind==="TURNOVER")??[];
   const turnoverStatus=(id:string)=>work[id]?.status??"OPEN";
   const urgentTurnovers=turnover.filter(item=>turnoverStatus(item.id)!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,turnoverStatus(item.id))));
+  const turnoverAlerts=HOUSEKEEPING_ALERTS_PAUSED?[]:urgentTurnovers.slice(0,4);
   const overdueTurnovers=urgentTurnovers.filter(item=>workRisk(item,turnoverStatus(item.id))==="OVERDUE");
   const inspectionDue=turnover.filter(item=>turnoverStatus(item.id)==="SUBMITTED");
   const verifiedReady=turnover.filter(item=>turnoverStatus(item.id)==="VERIFIED");
@@ -57,7 +59,7 @@ export default function OperationsPage(){
 
     <ControlQueuePanel limit={12}/>
 
-    <section className="card ops-exceptions"><div className="cardhead"><h3>Detailed exceptions + readiness</h3><span>supporting operational detail</span></div><div className="rows">{urgentTurnovers.slice(0,4).map(item=>{const risk=workRisk(item,turnoverStatus(item.id));return <div className="row" key={item.id}><div><b>{workTitle(item)}</b><p>{item.nextGuest?`Next guest ${item.nextGuest}. `:""}{item.etaKnown&&item.nextArrivalTime?`ETA ${item.nextArrivalTime}.`:`Operating deadline ${item.arrivalDeadline||"14:00"}.`} Current state: {turnoverStatus(item.id).replaceAll("_"," ")}.</p><small>OWNER · Cleaning · OUTCOME · VERIFIED READY · DEADLINE · {item.arrivalDeadline||item.dueAt}</small></div><span className={`tag ${risk==="OVERDUE"||risk==="CRITICAL"?"bad":"warn"}`}>{risk}</span></div>})}{openExceptions.slice(0,Math.max(0,6-urgentTurnovers.slice(0,4).length)).map(item=><div className="row" key={item.id}><div><b>{item.title}</b><p>{item.detail}</p><small>OWNER · {item.owner} · OUTCOME · {item.outcome} · DEADLINE · {item.deadline}</small></div><span className={`tag ${tagClass(item.severity)}`}>{item.severity}</span></div>)}{!urgentTurnovers.length&&!openExceptions.length&&<div className="row"><div><b>No recorded management exception.</b><p>No exception is currently recorded; missing external data is never treated as a healthy signal.</p></div></div>}</div></section>
+    <section className="card ops-exceptions"><div className="cardhead"><h3>Detailed exceptions + readiness</h3><span>supporting operational detail</span></div><div className="rows">{turnoverAlerts.map(item=>{const risk=workRisk(item,turnoverStatus(item.id));return <div className="row" key={item.id}><div><b>{workTitle(item)}</b><p>{item.nextGuest?`Next guest ${item.nextGuest}. `:""}{item.etaKnown&&item.nextArrivalTime?`ETA ${item.nextArrivalTime}.`:`Operating deadline ${item.arrivalDeadline||"14:00"}.`} Current state: {turnoverStatus(item.id).replaceAll("_"," ")}.</p><small>OWNER · Cleaning · OUTCOME · VERIFIED READY · DEADLINE · {item.arrivalDeadline||item.dueAt}</small></div><span className={`tag ${risk==="OVERDUE"||risk==="CRITICAL"?"bad":"warn"}`}>{risk}</span></div>})}{openExceptions.slice(0,Math.max(0,6-turnoverAlerts.length)).map(item=><div className="row" key={item.id}><div><b>{item.title}</b><p>{item.detail}</p><small>OWNER · {item.owner} · OUTCOME · {item.outcome} · DEADLINE · {item.deadline}</small></div><span className={`tag ${tagClass(item.severity)}`}>{item.severity}</span></div>)}{!turnoverAlerts.length&&!openExceptions.length&&<div className="row"><div><b>No additional management alerts to show.</b><p>See Housekeeping for current cleaning and inspection work.</p></div></div>}</div></section>
 
     <section className="card staffing"><div className="cardhead"><h3>Execution by function</h3><span>verified / scheduled today</span></div>{functionStats.map(item=><div className="personbar" key={item.name}><b>{item.name}</b><div className="progress"><i style={{width:`${item.score}%`}}/></div><span>{item.done}/{item.tasks.length}</span></div>)}{!functionStats.length&&<p className="policy">No published/shared work is scheduled for the operating date.</p>}</section>
 

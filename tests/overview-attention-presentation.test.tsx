@@ -48,7 +48,7 @@ describe('compact attention presentation',()=>{
  it('keeps authorized operational links and incomplete evidence without rendering financial or guest records',()=>{
   session.profile={permissions:'ALL',properties:['8335835769864192']};
   const html=renderToStaticMarkup(<OperationalAttention data={operational as any}/>);
-  expect(html).toContain('href="/operations/rooms"');expect(html).toContain('2 beds with recorded blocks');expect(html).toContain('<b>INCOMPLETE</b>');expect(html.indexOf('<b>INCOMPLETE</b>')).toBeLessThan(html.indexOf('<details'));expect(html).toContain('Missing evidence does not establish that work was not completed.');
+  expect(html).toContain('href="/operations/rooms"');expect(html).toContain('2 beds with recorded blocks');expect(html.slice(0,html.indexOf('<details'))).not.toContain('Housekeeping completion is not established');expect(html.slice(html.indexOf('<details'))).toContain('INCOMPLETE');expect(html).toContain('Missing evidence does not establish that work was not completed.');
   expect(html).not.toContain('Bed Revenue');expect(html).not.toContain('Guest name');
  });
  it('preserves denied navigation and absent-source behavior for restricted readers',()=>{
@@ -57,14 +57,33 @@ describe('compact attention presentation',()=>{
   expect(html).toContain('2 beds with recorded blocks');expect(html).not.toContain('href=');
   expect(renderToStaticMarkup(<OperationalAttention data={undefined}/>)).toBe('');
  });
+ it.each(['CURRENT','LAST_CONFIRMED','UNAVAILABLE'])('does not present a legacy %s all-work total as either an alert or a confirmed zero',state=>{
+  const data=structuredClone(operational) as any;
+  data.condition.data=null;data.context.data=null;data.priorities={state,data:{atRisk:19,population:'COMPLETE'}};
+  const html=renderToStaticMarkup(<OperationalAttention data={data}/>);
+  expect(html).toContain('Current Requirement alert count unavailable.');
+  expect(html).not.toContain('19 Requirements at risk');expect(html).not.toContain('No additional operating alerts');
+ });
+ it('qualifies last-confirmed and partial counts, withholds restricted or unavailable data, and accepts a current filtered zero',()=>{
+  const data=structuredClone(operational) as any;
+  data.condition.data=null;data.context.data=null;
+  data.priorities={state:'LAST_CONFIRMED',data:{atRisk:19,alertCounts:{atRisk:3,overdue:0,escalated:0,verificationRequired:0}}};
+  const render=()=>renderToStaticMarkup(<OperationalAttention data={data}/>);
+  expect(render()).toContain('3 Requirements at risk');expect(render()).toContain('Requirement alert counts are last confirmed.');
+  data.priorities.state='UNAVAILABLE';expect(render()).not.toContain('3 Requirements at risk');
+  data.priorities.state='RESTRICTED';expect(render()).toBe('');
+  data.priorities.data.alertCounts.atRisk=0;data.priorities.state='CURRENT';data.priorities.data.population='INCOMPLETE';
+  expect(render()).toContain('partial coverage');expect(render()).not.toContain('No additional operating alerts');
+  data.priorities.data.population='COMPLETE';expect(render()).toContain('No additional operating alerts to show.');
+ });
  it('keeps linked non-additive operating counts visible and the complete evidence in one disclosure',()=>{
   const data=structuredClone(operational) as any;
   data.condition.data.controls.blockedBeds=4;data.condition.data.controls.turnover.atRisk=6;data.condition.data.controls.maintenance.active=1;
-  data.priorities.data={atRisk:172,verificationRequired:2,escalated:12,overdue:20};
+  data.priorities.data={atRisk:180,verificationRequired:14,escalated:20,overdue:28,alertCounts:{atRisk:172,verificationRequired:2,escalated:12,overdue:20}};
   const html=renderToStaticMarkup(<OperationalAttention data={data}/>),primary=html.slice(0,html.indexOf('<details'));
-  for(const fact of ['4 beds with recorded blocks','6 turnovers at risk','1 urgent or critical maintenance items','172 Requirements at risk'])expect(primary).toContain(fact);
-  for(const href of ['/operations/rooms','/operations/housekeeping','/tools/maintenance','/operations/automation'])expect(primary).toContain(`href="${href}"`);
-  expect(primary).toContain('Related counts may overlap');expect(primary).not.toContain('Owner decisions');expect(primary).not.toContain('handled');
+  for(const fact of ['4 beds with recorded blocks','1 urgent or critical maintenance items','172 Requirements at risk'])expect(primary).toContain(fact);
+  for(const href of ['/operations/rooms','/tools/maintenance','/operations/automation'])expect(primary).toContain(`href="${href}"`);
+  expect(primary).not.toContain('6 turnovers at risk');expect(primary).not.toContain('180 Requirements at risk');expect(primary).toContain('Related counts may overlap');expect(primary).not.toContain('Owner decisions');expect(primary).not.toContain('handled');
   expect(html.match(/<details[\s>]/g)).toHaveLength(1);expect(html).toContain('<summary>Work &amp; source details</summary>');
   expect(html).toContain('2 awaiting verification · 12 escalated · 20 overdue');expect(html).toContain('READY must not be inferred from assignment or routing alone.');
   expect(html).not.toContain('assignment discrepancy');expect(html).not.toContain('Front Desk must');

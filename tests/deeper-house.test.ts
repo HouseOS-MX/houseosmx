@@ -73,5 +73,30 @@ describe("Deeper House read model",()=>{
     expect(model.requirementPopulation).toEqual({status:"COMPLETE",total:45,visible:40});
     expect(model.requirements).toHaveLength(40);
   });
+
+  it("brings actionable work into the visible forty without reordering equally actionable rows",()=>{
+    const items=Array.from({length:45},(_,index)=>queueItem({id:`row-${index}`,requirementId:`row-${index}`,actionableNow:index===41||index===44}));
+    const model=buildDeeperHouseReadModel({...fixtureQueue(),items},[],[]);
+    expect(model.requirements.map(item=>item.id)).toEqual([items[41],items[44],...items.slice(0,38)].map(item=>item.id));
+    expect(model.requirementPopulation).toEqual({status:'COMPLETE',total:45,visible:40});
+  });
+
+  it("keeps explicit housekeeping work and its evidence reachable when proactive alerts are paused",()=>{
+    const cleaning:Requirement={...requirement('clean','WAITING_VERIFICATION'),source:'CLOUDBEDS',ownerFunction:'Cleaning',policy:{...requirement('clean','OPEN').policy,standardId:'std-cloudbeds-turnover'}};
+    const reception={...requirement('arrival','OPEN'),source:'CLOUDBEDS' as const,ownerFunction:'Reception',policy:{...requirement('arrival','OPEN').policy,standardId:'std-arrival-readiness'}};
+    const queue=controlQueueFromRequirements([cleaning,reception],{asOf:'2026-09-01T00:12:00Z'});
+    const model=buildDeeperHouseReadModel(queue,[cleaning,reception],[event]);
+    expect(model.metrics).toMatchObject({atRisk:2,awaitingVerification:1});
+    expect(model.attentionSummary.atRisk).toBe(1);
+    expect(model.understands.map(item=>item.id)).toEqual([reception.id]);
+    expect(model.requirements.map(item=>item.id).sort()).toEqual([reception.id,cleaning.id].sort());
+    expect(model.doing.some(item=>item.id==='verification')).toBe(false);
+    expect(model.changes.map(item=>item.id)).toEqual([event.id]);
+    const onlyCleaning=buildDeeperHouseReadModel({...queue,items:queue.items.filter(item=>item.id===cleaning.id)},[cleaning],[]);
+    expect(onlyCleaning.metrics).toMatchObject({atRisk:1,awaitingVerification:1});
+    expect(onlyCleaning.attentionSummary).toEqual({needsAttention:0,atRisk:0});
+    expect(onlyCleaning.doing).toEqual([]);
+    expect(onlyCleaning.requirements[0].owner).toBe('Cleaning');
+  });
 });
 

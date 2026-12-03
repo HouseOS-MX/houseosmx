@@ -40,7 +40,7 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-27T19:00:0
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;clearClientSecurity();vi.useRealTimers();vi.unstubAllGlobals()});
 describe('actual Staff page, authenticated shell and read lifecycle',()=>{
  it('shows compact country and at-risk results while supporting Context and the final response remain pending',async()=>{
-  const value=payload(),countries={...value.countries,data:{countries:[{code:'MX',name:'Mexico',count:2},{code:'CA',name:'Canada',count:1}],representedGuests:3,totalGuests:3,unknownGuests:0,uniqueCountries:2}},priorities={...value.priorities,data:{population:'COMPLETE' as const,active:4000,atRisk:12,criticalAtRisk:0,overdue:0,escalated:0,verificationRequired:0,governed:0,sourceTruth:4000,governanceGaps:0,ambiguous:0}},first={...value,pendingSections:['countries','priorities','context'] as Array<'countries'|'priorities'|'context'>};
+  const value=payload(),countries={...value.countries,data:{countries:[{code:'MX',name:'Mexico',count:2},{code:'CA',name:'Canada',count:1}],representedGuests:3,totalGuests:3,unknownGuests:0,uniqueCountries:2}},priorities={...value.priorities,data:{population:'COMPLETE' as const,active:4000,atRisk:19,alertCounts:{atRisk:12,overdue:0,escalated:0,verificationRequired:0},criticalAtRisk:0,overdue:0,escalated:0,verificationRequired:0,governed:0,sourceTruth:4000,governanceGaps:0,ambiguous:0}},first={...value,pendingSections:['countries','priorities','context'] as Array<'countries'|'priorities'|'context'>};
   let controller!:ReadableStreamDefaultController<Uint8Array>;
   progressiveResponse=new Response(new ReadableStream({start(c){controller=c}}),{headers:{'content-type':'application/x-ndjson'}});
   const send=(row:unknown)=>controller.enqueue(new TextEncoder().encode(JSON.stringify(row)+'\n'));
@@ -51,7 +51,7 @@ describe('actual Staff page, authenticated shell and read lifecycle',()=>{
   expect(view!.root.findByProps({'data-overview-slot':'countries'}).props['aria-busy']).toBe(false);
   expect(view!.root.findByProps({'data-overview-slot':'attention'}).props['aria-busy']).toBe(false);
   expect(view!.root.findByProps({'data-overview-slot':'context'}).props['aria-busy']).toBe(true);
-  expect(text()).toContain('12 Requirements at risk');
+  expect(text()).toContain('12 Requirements at risk');expect(text()).not.toContain('19 Requirements at risk');
   expect(view!.root.findAll(node=>node.props['data-country-count']!==undefined).map(node=>node.children.join('')).sort()).toEqual(['1','2']);
   expect(text()).not.toContain('Saved operational sources loaded');
   await act(async()=>{send({type:'complete',value:{...value,countries,priorities}});controller.close()});

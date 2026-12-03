@@ -24,6 +24,12 @@ export async function readCurrentHouseFields(fields:readonly string[],options?:{
 export const currentDemandHouseFields=['operatingDate','guestCases','tasks','rooms'] as const;
 export const currentDemandToolsFields=['standards','maintenanceTickets','people','scheduleAssignments'] as const;
 
+/** Share one pair of canonical projections within a single composed read. */
+export function readCurrentDemandDocuments(){
+ return {house:readCurrentHouseFields(currentDemandHouseFields),tools:readToolsFields(currentDemandToolsFields)};
+}
+export type CurrentDemandDocuments=ReturnType<typeof readCurrentDemandDocuments>;
+
 /** Preserve the same source-controlled live policy as a full canonical Tools
  * read, but expose only the requested collections to this reader. */
 export async function readToolsFields(fields:readonly string[]){
