@@ -86,6 +86,15 @@ it.each(['house','staff'] as const)('%s map preserves an exact active Maintenanc
  expect(v.map.inventory?.rooms.find(r=>r.roomId==='room-24')?.units.find(u=>u.unitId==='cb-24-1')).toMatchObject({state:'BLOCKED',houseHold:true,cloudbedsBlock:false});
  expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
 });
+it.each(['house','staff'] as const)('%s requests independent readiness when a broader source read fails on the current day',async surface=>{
+ for(const scope of ['house','tools']){
+ mocks.failScopes.clear();mocks.failScopes.add(scope);
+ const view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
+ expect(view.map.inventory?.current).toBe(true);
+ expect(view.map.readinessUnavailable).toBe(true);
+ expect(view.map.inventory?.rooms.flatMap(room=>room.units).some(unit=>unit.state==='VACANT'||unit.state==='INCOMING')).toBe(false);
+ }
+});
 function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:'Synthetic Birthday Guest',birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
 it.each(['house','staff'] as const)('%s common map keeps the physical source boundary independent of Overview thirty-second qualification',async surface=>{
  const p=mocks.canonical.get('pms-today') as any,source=p.data,house=mocks.docs.get('house') as any,unit='123-3';
