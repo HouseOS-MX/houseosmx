@@ -8,7 +8,8 @@ vi.mock('@/server/guest-case-service',()=>({listGuestCases:async()=>m.cases}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalData:m.saved}));
 vi.mock('@/server/action-timing',()=>({withActionTiming:(f:any)=>f()}));
 vi.mock('@/server/human-attribution-context',()=>({withHumanAttribution:(f:any)=>f}));
-import {GET} from '@/app/api/guest-care/route';
+import {GET as getCaseQueue} from '@/app/api/guest-care/route';
+const GET=()=>getCaseQueue(new Request('http://localhost/api/guest-care'));
 beforeEach(()=>{m.allowed=true;m.property=true;m.cases=[];m.requirements=[];m.house.mockReset();m.saved.mockReset();m.house.mockResolvedValue({state:{operatingDate:'2026-11-25'}});m.saved.mockResolvedValue(null);});
 it.each(['permission','property'])('denies %s before reading case or PMS evidence',async kind=>{m.allowed=kind!=='permission';m.property=kind!=='property';expect((await GET()).status).toBe(403);expect(m.house).not.toHaveBeenCalled();expect(m.saved).not.toHaveBeenCalled();});
 it.each([{cases:[]},{cases:[{id:'SYNTHETIC-SERVICE',category:'Service',status:'OPEN'}]}])('keeps unrelated/empty care independent from arrival-only evidence',async({cases})=>{

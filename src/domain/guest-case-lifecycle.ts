@@ -4,6 +4,16 @@ import {applyGuestConductAction,guestConductDefinition,guestConductNotification,
 
 export const CONDUCT_CATEGORY='Guest Conduct & Safety';
 export const currentConduct=(row:GuestCase|undefined)=>row?.category===CONDUCT_CATEGORY?row.conduct:undefined;
+export function conductResolutionPrerequisite(row:GuestCase){
+ const conduct=currentConduct(row);
+ if(!conduct||row.status==='RESOLVED')return 'Only an active governed conduct incident can be resolved.';
+ if(!conduct.policyLevel||![1,2,3,4].includes(conduct.policyLevel))return 'Management classification is required before resolution.';
+ const response={1:['VERBAL_WARNING_RECORDED','verbal warning'],2:['FINAL_WARNING_RECORDED','final warning'],3:['REMOVAL_OUTCOME_RECORDED','removal outcome'],4:['EMERGENCY_RESPONSE_RECORDED','emergency response']} as const;
+ const [outcome,label]=response[conduct.policyLevel];
+ if(conduct.outcome!==outcome)return `Record the required policy response (${label}) before resolving this incident.`;
+ if(row.containment||row.blockedUnitIds?.length||row.followUpStatus==='DUE'||conduct.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED')return 'Independent containment, follow-up or management review remains outstanding.';
+ return null;
+}
 export type CaseTransition=GuestConductAction|GuestRecoveryAction
  |{type:'RESOLVE_CONDUCT';note:string}
  |{type:'REOPEN_CASE';note:string}
@@ -40,11 +50,8 @@ export function applyCaseTransition(row:GuestCase,action:CaseTransition,mutation
   if(!conduct&&row.category!=='Safety'&&row.category!=='Guest behavior')throw new Error('This category does not support this transition.');
   next={...row,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',followUpStatus:row.followUpStatus==='DUE'?'DUE':'NOT_REQUIRED',followUpDue:row.followUpStatus==='DUE'?row.followUpDue:undefined,conduct:conduct?{...conduct,outcome:guestConductOutcome(conduct.policyLevel)}:row.conduct};
  }else if(action.type==='RESOLVE_CONDUCT'){
-  concrete(action.note,'Resolution evidence');if(!conduct||row.status==='RESOLVED')throw new Error('Only an active governed conduct incident can be resolved.');
-  if(conduct.policyLevel===null)throw new Error('Management classification is required before resolution.');
-  const required={1:'VERBAL_WARNING_RECORDED',2:'FINAL_WARNING_RECORDED',3:'REMOVAL_OUTCOME_RECORDED',4:'EMERGENCY_RESPONSE_RECORDED'}[conduct.policyLevel];
-  if(conduct.outcome!==required)throw new Error('Record the required policy response before resolving the incident.');
-  if(row.containment||row.blockedUnitIds?.length||row.followUpStatus==='DUE'||conduct.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED')throw new Error('Independent containment, follow-up or management review remains outstanding.');
+  concrete(action.note,'Resolution evidence');
+  const prerequisite=conductResolutionPrerequisite(row);if(prerequisite)throw new Error(prerequisite);
   next={...row,status:'RESOLVED',conductResolution:{at,actorId:actor.id,actorName:actor.displayName,note:action.note.trim()}};
  }else if(action.type==='RECLASSIFY_CASE'){
   concrete(action.reason,'Classification reason');concrete(action.evidenceReference,'Classification evidence');

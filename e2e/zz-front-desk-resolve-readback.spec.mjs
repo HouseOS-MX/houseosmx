@@ -1,0 +1,136 @@
+import {test, expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+
+const property = '8335835769864192';
+const label = 'E2E Conduct Guest · Guest Conduct & Safety';
+const evidence = 'The required response is complete and there is no outstanding conduct action.';
+
+async function useLoginCookie(page,baseURL,response) {
+  const cookie = (response.headers()['set-cookie'] || '').match(/(?:^|,\s*)houseos_session=([^;]+)/);
+  expect(cookie).toBeTruthy();
+  await page.context().addCookies([{name:'houseos_session',value:cookie[1],url:baseURL,httpOnly:true,sameSite:'Lax'}]);
+}
+
+async function establishSession(page, baseURL, role) {
+  let response = await page.request.post('/api/auth/bootstrap', {data:{displayName:'E2E Owner',pin:'2468'}});
+  if (response.status() === 409) response = await page.request.post('/api/auth/login', {data:{userCode:'01',pin:'2468'}});
+  expect(response.ok()).toBe(true);
+  await useLoginCookie(page,baseURL,response);
+  if (role === 'Reception') {
+    const users = await page.request.get('/api/auth/users');
+    expect(users.ok(), await users.text()).toBe(true);
+    const {nextUserCode:userCode} = await users.json();
+    const created = await page.request.post('/api/auth/users', {data:{displayName:'Synthetic case resolution Reception',userCode,pin:'7755',role,permissions:'ROLE_DEFAULT',properties:[property]}});
+    expect(created.ok(), await created.text()).toBe(true);
+    response = await page.request.post('/api/auth/login', {data:{userCode,pin:'7755'}});
+    expect(response.ok()).toBe(true);
+    await useLoginCookie(page,baseURL,response);
+  }
+}
+
+async function setupCase(request, detail) {
+  const reported = await request.post('/api/guest-care', {data:{action:'CREATE_CONDUCT',reservationID:'E2E-CONDUCT-R1',offense:'NOISE_AFTER_QUIET_HOURS',occurredAt:new Date().toISOString(),roomId:'room-24',detail}});
+  const body = await reported.json();
+  expect(body.ok, body.error).toBe(true);
+  expect(body.caseRecord.conduct.policyLevel).toBe(1);
+  return body.caseRecord;
+}
+
+test('Front Desk resolves only the selected case after a matching saved receipt', async ({page,browser,baseURL}) => {
+  const management = await browser.newContext({baseURL});
+  let releaseRead;
+  try {
+    const ownerPage = await management.newPage();
+    await establishSession(ownerPage, baseURL, 'Owner');
+    await ownerPage.goto('/operations/guest-care');
+    await expect.poll(async () => (await (await ownerPage.request.get('/api/guest-care')).json()).ok).toBe(true);
+    const open = await setupCase(ownerPage.request,'Music continued in the synthetic common room after quiet hours.');
+    const eligible = await setupCase(ownerPage.request,'Music continued in the synthetic lounge after quiet hours.');
+    const warning = await ownerPage.request.post('/api/guest-care', {data:{id:eligible.id,action:'RECORD_VERBAL_WARNING',operationId:randomUUID(),expectedVersion:eligible.lifecycleVersion??0,note:'Reception explained quiet hours and recorded the guest response.'}});
+    const warned = await warning.json();
+    expect(warned.ok, warned.error).toBe(true);
+    expect(open.id).not.toBe(eligible.id);
+    await ownerPage.close();
+
+    await establishSession(page, baseURL, 'Reception');
+    await page.goto('/app');
+    const actions = page.locator('section').filter({has:page.getByRole('heading',{name:'Open Guest Actions',exact:true})});
+    const row = id => actions.locator(`[data-guest-action-id="${id}"]`);
+    const protectedRow = row(open.id), target = row(eligible.id);
+    await expect(protectedRow.getByText(label,{exact:true})).toBeVisible();
+    await expect(target.getByText(label,{exact:true})).toBeVisible();
+    await expect(protectedRow).toContainText(open.id);
+    await expect(target).toContainText(eligible.id);
+    await expect(protectedRow).toContainText(/verbal warning/i);
+    await expect(protectedRow.getByRole('button',{name:'Confirm resolved'})).toHaveCount(0);
+    const manage = protectedRow.locator(`a[href="/operations/guest-care?case=${encodeURIComponent(open.id)}"]`);
+    await manage.click();
+    await expect(page).toHaveURL(url => url.searchParams.get('case') === open.id);
+    const linkedCase = page.locator('[data-linked-case="true"]');
+    await expect(linkedCase).toHaveAttribute('id','guest-case-'+open.id);
+    await expect(linkedCase).toBeFocused();
+    await expect(linkedCase.getByRole('button',{name:'Record verbal warning',exact:true})).toBeVisible();
+    await page.goto('/app');
+
+    let rejected = false;
+    const pendingRead = new Promise(resolve => { releaseRead = resolve; });
+    const mutationIds = [];
+    let savedButReadHeld = false;
+    await page.route('**/api/guest-care*', async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (request.method() === 'POST' && request.postDataJSON().action === 'RESOLVE_CONDUCT') {
+        mutationIds.push(request.postDataJSON().id);
+        if (!rejected) {
+          rejected = true;
+          return route.fulfill({status:403,json:{ok:false,error:'Synthetic action denied by the server.'}});
+        }
+      }
+      if (request.method() === 'GET' && url.searchParams.get('caseId') === eligible.id && !savedButReadHeld) {
+        const response = await route.fetch();
+        const body = await response.json();
+        expect(response.ok()).toBe(true);
+        expect(body.caseRecord.status).toBe('RESOLVED');
+        savedButReadHeld = true;
+        await pendingRead;
+        return route.fulfill({response,json:{...body,caseRecord:warned.caseRecord}});
+      }
+      return route.continue();
+    });
+
+    page.on('dialog', dialog => dialog.accept(evidence));
+    const confirm = target.getByRole('button',{name:'Confirm resolved',exact:true});
+    await confirm.click();
+    await expect(actions).toContainText('Access to this case was denied.');
+    await expect(target).toBeVisible();
+    await expect(actions).not.toContainText(/Resolution confirmed/i);
+    await confirm.click();
+    await expect.poll(() => savedButReadHeld).toBe(true);
+    await expect(actions).not.toContainText(/Resolution confirmed/i);
+    await expect(target).toBeVisible();
+    releaseRead();
+    const check = actions.getByRole('button',{name:/check saved/i});
+    await expect(check).toBeVisible();
+    await expect(actions).not.toContainText(/Resolution confirmed/i);
+    await check.click();
+    await expect(actions).toContainText(/Resolution confirmed/i);
+    await expect(target).toHaveCount(0);
+    await expect(protectedRow).toBeVisible();
+    await page.reload();
+    await expect(protectedRow.getByText(label,{exact:true})).toBeVisible();
+    await expect(target).toHaveCount(0);
+    const summary = page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});
+    await expect(summary.locator(`[data-guest-case="${open.id}"]`)).toBeVisible();
+    await expect(summary.locator(`[data-guest-case="${eligible.id}"]`)).toHaveCount(0);
+    expect(mutationIds).toEqual([eligible.id,eligible.id]);
+
+    const records = (await (await management.request.get('/api/guest-care')).json()).cases;
+    const resolved = records.find(c => c.id === eligible.id);
+    expect(resolved.status).toBe('RESOLVED');
+    expect(resolved.lifecycleHistory.filter(h => h.action === 'RESOLVE_CONDUCT')).toHaveLength(1);
+    expect(records.find(c => c.id === open.id).status).toBe('OPEN');
+  } finally {
+    releaseRead?.();
+    await management.close();
+  }
+});
+

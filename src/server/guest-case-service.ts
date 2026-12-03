@@ -143,12 +143,18 @@ export async function createGuestConductCase(input:CreateGuestConductInput,user:
  });
 }
 
+function matchingCase(cases:GuestCase[],id:string){
+ const matches=cases.filter(row=>row.id===id);
+ if(matches.length>1)throw new Error('More than one record has this case ID. The case could not be changed.');
+ return matches[0];
+}
+
 export async function actOnGuestConductCase(id:string,action:CaseTransition,user:StoredUser,mutation:CaseMutation){
  if(!text(id))throw new Error("Guest case ID is required.");
  const at=new Date().toISOString();let changed=false;
  const tools=action.type==="RECLASSIFY_CASE"?(await getSharedDocument("tools"))?.state:null;
  const saved=await mutateHouse(user.displayName,current=>{
-  const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest conduct incident not found.");
+  const existing=matchingCase(current.guestCases,id);if(!existing)throw new Error("Guest conduct incident not found.");
   if(existing.cleaningObstruction)throw new Error('Use the Cleaning obstruction investigation control; generic case actions cannot release its physical block.');
   const next=applyCaseTransition(existing,action,mutation,{id:user.id,displayName:user.displayName},at);
   if(action.type==="RECLASSIFY_CASE"){
@@ -173,7 +179,7 @@ export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:S
  if(!text(id))throw new Error("Guest case ID is required.");
  const at=new Date().toISOString();
  const saved=await mutateHouse(user.displayName,current=>{
-  const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest case not found.");
+  const existing=matchingCase(current.guestCases,id);if(!existing)throw new Error("Guest case not found.");
   if(existing.cleaningObstruction)throw new Error('Use the Cleaning obstruction investigation control; generic case actions cannot release its physical block.');
   if(currentConduct(existing))throw new Error("Conduct evidence is protected. Use the explicit conduct lifecycle controls.");
   if(existing.category==="No-show")throw new Error("No-show cases use the governed Front Desk no-show resolution control, not the guest-recovery lifecycle.");
