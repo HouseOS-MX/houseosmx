@@ -4,7 +4,7 @@ import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 const m=vi.hoisted(()=>({state:{cleaningObstructions:[]} as any,profile:{id:'owner',permissions:'ALL',properties:'ALL'} as any,security:{generation:1,phase:'VERIFIED',identity:'test'} as any,accept:vi.fn(),blocked:vi.fn()}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,acceptCleaningObstructionReceipt:m.accept})}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:m.profile,user:{id:'owner'}})}));
-vi.mock('@/lib/client-security-context',()=>({getClientSecuritySnapshot:()=>m.security,getServerSecuritySnapshot:()=>m.security,subscribeClientSecurity:()=>()=>{},isClientSecurityCurrent:(s:any)=>s.generation===m.security.generation,rejectCurrentAuthorization:vi.fn()}));
+vi.mock('@/lib/client-security-context',async importOriginal=>({...await importOriginal<typeof import('@/lib/client-security-context')>(),getClientSecuritySnapshot:()=>m.security,getServerSecuritySnapshot:()=>m.security,subscribeClientSecurity:()=>()=>{},isClientSecurityCurrent:(s:any)=>s.generation===m.security.generation,rejectCurrentAuthorization:vi.fn()}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'},commitWork:vi.fn()})}));
 vi.mock('@/lib/use-late-checkout-state',()=>({useLateCheckoutState:()=>({state:{},sync:{status:'SYNCED'},act:vi.fn()})}));
 vi.mock('@/components/FrontDeskReturningGuests',()=>({default:()=>null}));

@@ -53,3 +53,13 @@ it.each(['old','missing-link','held','occupied','expired-source','missing-house'
  if(kind==='missing-link')m.requirements=[];if(kind==='held')m.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};if(kind==='occupied')m.queue.turnover[0].roomOccupied=true;if(kind==='expired-source')m.queue.asOf='2026-12-01T19:20:00Z';if(kind==='missing-house')m.house=null;
  const data=await(await GET()).json();expect(data.verificationPending).toBeUndefined();expect(data.units[0].status).not.toBe('READY');
 });
+
+it.each(['later-room-move','occupied','hold','late-checkout','different-work'] as const)('does not reuse a saved verification after %s',async kind=>{
+ vi.setSystemTime(new Date('2026-12-01T19:31:00Z'));m.requirements[0].status='VERIFIED';m.work={'synthetic-work':{status:'VERIFIED',evidence:[],updatedAt:at,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',at)}};const before=JSON.stringify(m.work);
+ if(kind==='later-room-move'){m.queue.turnover[0].readinessReason='ROOM_MOVE';m.queue.turnover[0].assignmentChangedAt='2026-12-01T19:30:00Z';}
+ if(kind==='occupied'){m.queue.turnover[0].roomOccupied=true;m.today.data.housekeeping[0].roomOccupied=true;}
+ if(kind==='hold')m.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};
+ if(kind==='late-checkout')m.queue.turnover[0].workReleased=false;
+ if(kind==='different-work'){m.queue.turnover[0].id='new-demand';m.requirements[0].sourceRef='new-demand';}
+ const data=await(await GET()).json();expect(data.units[0].status).not.toBe('READY');expect(JSON.stringify(m.work)).toBe(before);
+});

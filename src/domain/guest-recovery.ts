@@ -3,12 +3,20 @@ import type {RequirementStatus,RequirementVerification} from "@/domain/requireme
 import {closeRoutineLateCheckout,routineLateCheckout} from "./late-checkout-workflow";
 
 export type GuestRecoveryAction=
+ |{type:"CLOSE_GUEST_CASE";outcome:DeskClosureOutcome;note:string}
  |{type:"START_CARE"}
  |{type:"ROUTE_OPERATIONAL_CAUSE"}
  |{type:"MARK_OPERATIONAL_RESTORED";note:string;followUpDue:string}
  |{type:"COMPLETE_FOLLOW_UP";outcome:Exclude<GuestOutcome,"UNKNOWN">;note:string;nextFollowUpDue?:string};
 
 const text=(value:string|undefined)=>value?.trim()||"";
+export type DeskClosureOutcome="HANDLED_AT_DESK"|"GUEST_CONFIRMED_RECOVERY";
+const deskCaseCategories=new Set(["Request","Special Request","Complaint","Guest request","Guest complaint","Lost & Found","Noise","Cleanliness","Bathroom","Room / bed","Payment","Wi-Fi","Activity / event","Staff interaction","Service recovery","Other"]);
+export function deskCaseCanClose(row:GuestCase){
+ return deskCaseCategories.has(row.category)&&["OPEN","RECOVERY_IN_PROGRESS"].includes(row.status)
+  &&!row.noShow&&!row.conduct&&!row.cleaningObstruction&&!row.containment&&!row.blockedUnitIds?.length
+  &&!row.commissioningDisposition&&!row.followUpDue&&row.followUpStatus!=="DUE"&&row.guestOutcome!=="NOT_RECOVERED";
+}
 const preciseIso=(value:string|undefined)=>Boolean(value&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&Number.isFinite(Date.parse(value)));
 
 export function guestOperationalOutcome(caseRecord:GuestCase):GuestOperationalOutcome{
@@ -50,6 +58,10 @@ export function guestCaseRequirementProjection(caseRecord:GuestCase,requiresGove
 }
 
 export function assertGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecoveryAction){
+ if(action.type==="CLOSE_GUEST_CASE"){
+  if(!deskCaseCanClose(caseRecord))throw new Error("Complete the outstanding case workflow before closure.");
+  if(!["HANDLED_AT_DESK","GUEST_CONFIRMED_RECOVERY"].includes(action.outcome)||text(action.note).length<5)throw new Error("Select the actual outcome and record a closure note.");
+ }
  if(action.type==="START_CARE"&&caseRecord.status!=="OPEN")throw new Error("Guest care can start only from an OPEN case.");
  if(action.type==="ROUTE_OPERATIONAL_CAUSE"&&caseRecord.status!=="RECOVERY_IN_PROGRESS")throw new Error("Operational cause can be routed only after guest care has started.");
  if(action.type==="MARK_OPERATIONAL_RESTORED"){
@@ -65,8 +77,16 @@ export function assertGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecov
  }
 }
 
-export function applyGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecoveryAction,actor:string,at:string):GuestCase{
+export function applyGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecoveryAction,actor:string,at:string,actorId?:string):GuestCase{
  assertGuestRecoveryAction(caseRecord,action);
+ if(action.type==="CLOSE_GUEST_CASE"){
+  if(!actorId)throw new Error("Case closure requires a verified operator.");
+  const note=text(action.note);
+  const next={...caseRecord,status:"RESOLVED" as const,caseClosure:{at,actorId,actorName:actor,outcome:action.outcome,note}};
+  if(action.outcome==="HANDLED_AT_DESK")return next;
+  return {...next,guestOutcome:"RECOVERED",guestOutcomeBy:actor,guestOutcomeAt:at,followUpNote:note,
+   followUpStatus:"COMPLETED",followUpHistory:[...(caseRecord.followUpHistory??[]),{outcome:"RECOVERED",note,recordedBy:actor,recordedAt:at}]};
+ }
  if(action.type==="COMPLETE_FOLLOW_UP"&&action.outcome==="RECOVERED"&&routineLateCheckout(caseRecord))return closeRoutineLateCheckout(caseRecord,action.note,actor,at);
  if(action.type==="START_CARE")return{...caseRecord,status:"RECOVERY_IN_PROGRESS",guestOutcome:caseRecord.guestOutcome||"UNKNOWN"};
  if(action.type==="ROUTE_OPERATIONAL_CAUSE")return{...caseRecord,status:"WAITING_OPS",operationalOutcome:"UNCONFIRMED"};
