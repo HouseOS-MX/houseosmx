@@ -149,6 +149,8 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await page.goto("/operations/automation");
     await expect(page.getByRole("heading",{name:"Deeper House"})).toBeVisible();
     await expect(page.getByText("E2E guest recovery is verified complete.").first()).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Required outcomes"})).toBeVisible();
+    await page.getByText("Patterns and operating context",{exact:true}).click();
     await expect(page.getByRole("heading",{name:"House OS understands"})).toBeVisible();
 
     await page.goto(`/operations/requirements/${encodeURIComponent(matched.requirementId)}`);
