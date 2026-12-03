@@ -80,6 +80,12 @@ it.each(positions)('%s receives only authorized booked-birthday names without DO
  expect(payload).not.toMatch(/1990-10-28|birthDate|payments|cashRequests/);expect(fetch).not.toHaveBeenCalled();
 });
 const userFor=(role:Position):StoredUser=>({id:'synthetic-user',userCode:'91',displayName:'Synthetic Operator',role,active:true,createdAt:staffInstant});
+it.each(['house','staff'] as const)('%s map preserves an exact active Maintenance hold independently of training mode',async surface=>{
+ const tools=mocks.docs.get('tools') as any;tools.maintenanceTickets=[{id:'synthetic-defect',sourceWorkId:`turnover-${staffDate}-cb-24-1`,defectImpact:'BLOCKING',status:'OPEN'}];
+ const before=JSON.stringify([...mocks.docs]),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
+ expect(v.map.inventory?.rooms.find(r=>r.roomId==='room-24')?.units.find(u=>u.unitId==='cb-24-1')).toMatchObject({state:'BLOCKED',houseHold:true,cloudbedsBlock:false});
+ expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
+});
 function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:'Synthetic Birthday Guest',birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mocks.docs.clear();mocks.canonical.clear();mocks.domains=[];mocks.fieldReads=[];vi.mocked(listAllRequirements).mockClear();mocks.fail=false;mocks.failScopes.clear();mocks.houseRead=false;mocks.authCalls=0;mocks.afterAuth=null;mocks.renderPermissions='ALL';
  vi.mocked(readCloudbedsDobSnapshot).mockReset().mockImplementation(async()=>dobFixture());const f=staffSourceFixture();mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);mocks.docs.set('housekeeping-'+staffDate,{});mocks.model=f.model;
