@@ -39,6 +39,15 @@ export async function GET(request:Request){
    if(retained&&!canViewBirthdayContext){delete (retained as {birthdayPresence?:unknown}).birthdayPresence;delete (retained as {birthdayHistory?:unknown}).birthdayHistory;}
    return Response.json(retained??{ok:false,error:"No confirmed guest snapshot for this date."},{status:retained?200:404,headers:{"cache-control":"no-store"}});
   }
+  if(request&&new URL(request.url).searchParams.get('view')==='returning-arrivals'){
+   // This narrow screen requires ordinary guest/property access. It does not
+   // expose the rest of the published Brief or grant Brief permissions.
+   if(!canViewGuests)return permissionDenied('GUEST_VIEW');
+   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   if(new URL(request.url).searchParams.get('date')!==day)return Response.json({ok:false,error:'Select the current Mexico City arrival date.'},{status:400,headers:{'cache-control':'no-store'}});
+   const {readReturningArrivals}=await import('@/server/returning-arrivals-read');
+   return Response.json(await readReturningArrivals(day),{headers:{'cache-control':'no-store'}});
+  }
   const result=await getCanonicalCloudbedsGuests();
   // Gap identities are exposed only by the permission-gated operational detail route.
   const {countryContextGaps:_privateGaps,countryContextEvidence:_privateCountryEvidence,...publicData}=result.data;

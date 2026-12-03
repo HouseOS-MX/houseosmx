@@ -32,7 +32,14 @@ export async function signInGuestPanelPreview(page,baseURL,role='Owner'){
 export async function installGuestPanelFixture(page,fixture,kind){
  const requests=[],writes=[];
  await page.route('https://**/*',route=>route.abort());
- await page.route('**/api/integrations/cloudbeds/guest-intelligence*',async route=>{requests.push(route.request().url());if(kind==='unavailable')await route.fulfill({status:503,json:{ok:false,error:'Synthetic unavailable birthday and prior-stay evidence'}});else await route.fulfill({json:fixture.source});});
+ await page.route('**/api/integrations/cloudbeds/guest-intelligence*',async route=>{requests.push(route.request().url());if(kind==='unavailable')await route.fulfill({status:503,json:{ok:false,error:'Synthetic unavailable birthday and prior-stay evidence'}});else await route.fulfill({json:new URL(route.request().url()).searchParams.get('view')==='returning-arrivals'?returningArrivalsPanelFixture(fixture):fixture.source});});
  await page.route('**/api/guest-moments',async route=>{if(route.request().method()!=='GET'){writes.push(route.request().method());return route.fulfill({status:403,json:{ok:false,error:'This visual fixture never records guest actions'}});}requests.push(route.request().url());return route.fulfill({json:{ok:true,state:fixture.state,celebrations:fixture.celebrations}});});
  return {requests,writes};
+}
+
+/** Explicit saved-arrival contract for presentation-only fixtures; no production guest matching. */
+export function returningArrivalsPanelFixture(fixture){
+ const {source,date,at}=fixture,members=source.guests.map(g=>({key:JSON.stringify([g.reservationID,g.guestID,date,g.checkOut]),reservationID:g.reservationID,guestID:g.guestID,guestName:g.guestName,checkIn:date,checkOut:g.checkOut,history:g.returning===true?'RETURNING':g.returning===false?'FIRST_STAY':'UNKNOWN',confirmedAt:g.returning===null?null:at,retained:false,stayCount:g.stayCount,lastStayDate:g.lastStayDate,change:null}));
+ const lane={reservations:members.map(g=>({reservationID:g.reservationID,guestName:g.guestName,status:'confirmed',guestCount:1,estimatedArrivalTime:null,missingProfiles:0})),members,returning:members.filter(g=>g.history==='RETURNING'),expectedGuests:members.length,identifiedGuests:members.length,pendingHistory:members.filter(g=>g.history==='UNKNOWN').length,missingProfiles:0,knownFirstStays:members.filter(g=>g.history==='FIRST_STAY').length,membershipComplete:true,profilesComplete:true};lane.complete=lane.pendingHistory===0;lane.confirmedReturning=lane.returning.length||lane.complete?lane.returning.length:null;
+ return{ok:true,version:1,propertyId:'8335835769864192',date,sourceAsOf:at,historySourceAsOf:at,freshness:'CURRENT',membershipFreshness:'CURRENT',historySource:'AVAILABLE',baseline:{status:'UNAVAILABLE',publishedAt:null,sourceAsOf:null},arriving:lane,inHouse:{...lane,reservations:[],members:[],returning:[],expectedGuests:0,identifiedGuests:0,pendingHistory:0,missingProfiles:0,knownFirstStays:0,confirmedReturning:0,complete:true}};
 }

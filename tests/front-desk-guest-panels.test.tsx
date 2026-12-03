@@ -1,4 +1,6 @@
 import React from 'react';
+import {arrivalView} from './helpers/returning-arrivals-fixture';
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-owner'},profile:{permissions:'ALL',properties:'ALL'},verification:'AUTHENTICATED'})}));
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
@@ -19,31 +21,31 @@ function visible(value:any):string{
  return visible(children).replace(/\s+/g,' ');
 }
 const guest=(id:string,returning:boolean|null,extra={})=>({reservationID:'SYN-R-'+id,guestID:id,guestName:'Example '+id,returning,stayCount:returning?3:returning===false?1:null,lastStayDate:returning?'2026-10-10':null,checkIn:date,checkOut:'2026-12-06',...extra});
-const source=(guests:unknown[],status='PARTIAL')=>({ok:true,date,asOf:at,source:'SYNTHETIC',historyEnriched:0,returningGuestsBasis:'COMPLETED_PRIOR_GUEST_ID_STAYS',returningGuestsStatus:status,guests});
+const source=(guests:unknown[],_status='PARTIAL')=>arrivalView(guests,date,at);
 async function returning(body:unknown,status=200){const fetch=vi.fn(async(_input:RequestInfo|URL,_init?:RequestInit)=>Response.json(body,{status}));vi.stubGlobal('fetch',fetch);await act(async()=>{tree=create(<FrontDeskReturningGuests embedded/>)});return fetch;}
 
 describe('Front Desk returning-guest presentation',()=>{
  it('keeps 107 unknown histories distinct from a confirmed zero, without repeating the caveat',async()=>{
   await returning(source(Array.from({length:107},(_,i)=>guest(String(i),null))));const text=visible(tree!.toJSON());
-  expect(text).toContain('History incomplete');expect(text).toContain('Unknown history for 107 guests.');expect(text.match(/unknown/gi)).toHaveLength(1);expect(text).not.toContain('0 confirmed');expect(text).toContain('Today · arrivals and in-house guests');
-  const details=tree!.root.findByType('details');expect(details.props.open).not.toBe(true);expect(JSON.stringify(tree!.toJSON())).toContain('Repeat Guest Flag is not supplied');
+  expect(text).toContain('History incomplete');expect(text).toContain('107 guests remain unknown.');expect(text.match(/unknown/gi)).toHaveLength(1);expect(tree!.root.findByProps({role:'status'}).children.join('')).not.toContain('0 confirmed');expect(text).toContain('Today · arriving guests');
+  const details=tree!.root.findAllByType('details').find(d=>d.findByType('summary').children.join('')==='Source and definition')!;expect(details.props.open).not.toBe(true);expect(JSON.stringify(tree!.toJSON())).toContain('Repeat Guest Flag is not supplied');
  });
  it('keeps known people, prior stay counts and the lower-bound qualification visible',async()=>{
   await returning(source([guest('A',true),guest('B',true),guest('C',null)]));const text=visible(tree!.toJSON());
   expect(text).toContain('2+ CONFIRMED');expect(text).toContain('Welcome back · Example A');expect(text).toContain('Welcome back · Example B');expect(text).toContain('3 recorded stays');expect(text).toContain('1 guest remains unknown.');
  });
  it('shows zero only from complete matching prior-stay histories',async()=>{
-  await returning(source([guest('A',false)],'LIVE'));expect(visible(tree!.toJSON())).toContain('0 confirmed returning guests today.');expect(JSON.stringify(tree!.toJSON())).toContain('complete matching guest-ID histories');
+  await returning(source([guest('A',false)],'LIVE'));expect(visible(tree!.toJSON())).toContain('0 confirmed returning guests still expected today.');expect(JSON.stringify(tree!.toJSON())).toContain('complete matching guest-ID histories');
  });
  it('shows unavailable without manufacturing an empty guest list or zero',async()=>{
   await returning({ok:false,error:'Synthetic unavailable history'},503);const text=visible(tree!.toJSON());expect(text).toContain('Unavailable');expect(text).toContain('Returning-guest status unknown.');expect(text).not.toContain('0 confirmed');expect(JSON.stringify(tree!.toJSON())).toContain('Synthetic unavailable history');
  });
  it('keeps last-confirmed positives qualified and retains their exact clock inside accessible details',async()=>{
   await returning(source([guest('A',true,{returningHistory:{retained:true,confirmedAt:at,checkedAt:at}}),guest('B',null)]));const text=visible(tree!.toJSON());
-  expect(text).toContain('history not current');expect(text).not.toContain(at);expect(tree!.root.findByType('time').props.dateTime).toBe(at);expect(tree!.root.findByType('time').children.join('')).toContain('CDMX');expect(text).toContain('1 guest remains unknown.');
+  expect(text).toContain('history not current');expect(text).not.toContain(at);const proof=tree!.root.findAllByType('time').find(t=>t.props.dateTime===at)!;expect(proof.props.dateTime).toBe(at);expect(proof.children.join('')).toContain('CDMX');expect(text).toContain('1 guest remains unknown.');
  });
  it('does not add a source read when the same card changes its surrounding embedding',async()=>{
-  const fetch=await returning(source([guest('A',false)],'LIVE'));await act(async()=>tree!.update(<FrontDeskReturningGuests/>));expect(fetch).toHaveBeenCalledTimes(1);expect(fetch.mock.calls[0][0]).toBe('/api/integrations/cloudbeds/guest-intelligence');
+  const fetch=await returning(source([guest('A',false)],'LIVE'));await act(async()=>tree!.update(<FrontDeskReturningGuests/>));expect(fetch).toHaveBeenCalledTimes(1);expect(fetch.mock.calls[0][0]).toBe('/api/integrations/cloudbeds/guest-intelligence?view=returning-arrivals&date='+date);
  });
 });
 

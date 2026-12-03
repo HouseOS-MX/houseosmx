@@ -1,4 +1,5 @@
 import {summarizeReturningGuests} from '@/domain/returning-guests';
+import {captureReturningArrivalsBaseline,type ReturningArrivalsBaseline} from '@/domain/returning-arrivals';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {cloudbedsDepartureSubjects,reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
@@ -21,6 +22,7 @@ export type DailyBriefReturningGuest=Pick<CloudbedsGuestIntelligence["guests"][n
 export type DailyBriefGuestData={
  ok:true;date:string;birthdayHorizonDays:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];
  returningGuests?:DailyBriefReturningGuest[];returningGuestsStatus?:CloudbedsGuestIntelligence["returningGuestsStatus"];
+ returningArrivalsBaseline?:ReturningArrivalsBaseline|null;
  nationalities:GuestNationalitySummary;
  residenceCountries?:GuestNationalitySummary;
  guestCountriesRepresented?:GuestCountriesRepresented;
@@ -80,6 +82,8 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
  const explicit=Math.min(countryRepresented,sourceGuestCountries?.fromExplicitNationality??0);
  const guestCountriesRepresented=sourceGuestCountries?{...sourceGuestCountries,representedGuests:countryRepresented,totalGuests:expectedGuests,unknownGuests:Math.max(0,expectedGuests-countryRepresented),uniqueCountries:sourceGuestCountries.countries.length,fromExplicitNationality:explicit,fromResidenceFallback:Math.min(Math.max(0,countryRepresented-explicit),sourceGuestCountries.fromResidenceFallback)}:undefined;
  const returningSummary=summarizeReturningGuests(guest);
+ let returningArrivalsBaseline:ReturningArrivalsBaseline|null=null;
+ try{if(today)returningArrivalsBaseline=captureReturningArrivalsBaseline({date:guest.date,propertyId:PROPERTY_ID,today,guests:guest});}catch{/* Explicit null remains an unavailable baseline, never a fabricated empty list. */}
  const returningGuests=returningSummary.guests.map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate,...(row.returningHistory?{returningHistory:row.returningHistory}:{})})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
  return{
   ok:true,
@@ -88,6 +92,7 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
   upcomingBirthdays:guest.upcomingBirthdays||[],
   returningGuests,
   returningGuestsStatus:returningSummary.status,
+  returningArrivalsBaseline,
   nationalities,
   residenceCountries:nationalityCanonical?.residenceCountries,
   guestCountriesRepresented,

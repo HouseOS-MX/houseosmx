@@ -38,3 +38,11 @@ describe('Same-day retained Daily Brief editions',()=>{
  it('fails visibly when a write cannot be confirmed by retained readback',async()=>{mocks.save.mockResolvedValue({ok:true,document:{revision:5}});await expect(republishDailyBrief(date,'Owner',stamp)).rejects.toThrow('could not be confirmed');});
  it('retains each prior edition without recursive history and survives JSON storage',async()=>{await republishDailyBrief(date,'Owner',stamp);vi.setSystemTime(new Date(`${date}T16:00:00Z`));const second=await republishDailyBrief(date,'Owner',`${date}T15:00:00.000Z`);expect(second?.publicationHistory).toHaveLength(2);expect(second?.publicationHistory?.[1].brief).not.toHaveProperty('publicationHistory');documents.get(scope).state=JSON.parse(JSON.stringify(second));expect((await readPublishedDailyBrief(date))?.publicationHistory?.[0].brief).toEqual(prior());});
 });
+
+it('publishes the new frozen arrivals baseline once with all positive names and leaves later changes out of that edition',async()=>{
+ const {captureReturningArrivalsBaseline}=await import('@/domain/returning-arrivals');const {arrivalInput}=await import('./helpers/returning-arrivals-fixture');
+ const input=arrivalInput(Array.from({length:12},(_,n)=>({guestID:'G'+n,reservationID:'R'+n,guestName:'Arrival Example '+n,returning:n===11?null:true,stayCount:n===11?null:2,lastStayDate:'2026-09-10'})),date,stamp);
+ const baseline=captureReturningArrivalsBaseline(input),snapshot=core();Object.assign(snapshot.data.guests,{returningArrivalsBaseline:baseline});mocks.refresh.mockResolvedValue(snapshot);documents.delete(scope);
+ const brief=await publishDailyBrief(date),first=JSON.stringify(documents.get(scope));expect(brief?.data.guests?.returningArrivalsBaseline).toEqual(baseline);expect(brief?.operationalView?.sections.find(s=>s.title==='Returning guests arriving today.')?.paragraphs.join(' ')).toContain('Arrival Example 10');expect(mocks.save).toHaveBeenCalledTimes(1);
+ Object.assign(snapshot.data.guests,{returningArrivalsBaseline:null});expect(await publishDailyBrief(date)).toEqual(brief);expect(JSON.stringify(documents.get(scope))).toBe(first);expect(mocks.save).toHaveBeenCalledTimes(1);
+});

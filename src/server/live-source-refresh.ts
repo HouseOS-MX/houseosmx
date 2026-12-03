@@ -20,7 +20,7 @@ import {refreshOverviewAccommodationPerformance} from './accommodation-performan
 import {refreshOverviewMoney} from './overview-money';
 import type {CanonicalSyncMeta} from './canonical-data';
 import {moneyCalendarDate} from '@/domain/overview-money';
-import {cloudbedsEnrichmentAllowed,cloudbedsBudgetOpen,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
+import {cloudbedsEnrichmentAllowed,cloudbedsBudgetOpen,returningGuestHistoryAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
 // Initialize the pure report projection before a producer's timed budget starts.
 import './dob-reported-population';
 
@@ -79,6 +79,13 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  const capacityClock=clockChecks(c?.asOf,LIVE_REFRESH_MS),dobAttempt=clockChecks(d?.lastAttemptAt,DOB_REFRESH_MS,true),dobToday=clockChecks(d?.todayCheck?.confirmedAt??undefined,DOB_REFRESH_MS);
  const context={nationalityRead:nationality.status==='fulfilled',nationalityDate:n?.data?.date===date,travelRead:travel.status==='fulfilled',capacityRead:capacity.status==='fulfilled',capacityLive:c?.freshness==='LIVE',capacityProperty:c?.property?.id===LIVE_PROPERTY,capacityDate:c?.date===date,dobRead:currentDob.status==='fulfilled',dobRefresh:d?.refreshSucceeded===true,dobStatus:d?.status!=='FAILED',dobDate:d?.date===date,dobHorizon:d?.horizonEnd===guests.data.birthdayHorizonEnd,dobTodayDate:d?.todayCheck?.date===date,dobTodayComplete:d?.todayCheck?.status==='COMPLETE',dobTodayScope:d?.todayCheck?.scope==='VERIFIED_CURRENT_GUESTS'};
  collectMoney({checks:{context,guests:guestSource.checks,nationality:nationalitySource.checks,travel:travelSource.checks,capacityClock:capacityClock.checks,dobAttempt:dobAttempt.checks,dobToday:dobToday.checks},agesMs:{guests:guestSource.ageMs,nationality:nationalitySource.ageMs,travel:travelSource.ageMs,capacity:capacityClock.ageMs,dobAttempt:dobAttempt.ageMs,dobToday:dobToday.ageMs}});
+ // Current membership and native current sources retain their original priority.
+ // Use the existing SECONDARY reserve/cap once before unrelated supporting
+ // work can exhaust it. No committed-revenue priority elevation at this point.
+ if(history.run&&guests.data.guests.some(g=>g.checkIn?.slice(0,10)===date&&['confirmed','not_confirmed'].includes(g.status)&&(g.returning==null||!g.returningHistory?.confirmedAt||sourceAge(g.returningHistory.confirmedAt)>=15*60_000))&&returningGuestHistoryAllowed()){
+  history.attempted=true;
+  try{history.ok=await withOptionalCloudbedsReads(()=>history.run!(4));}catch{history.ok=false;}
+ }
  // Preserve each original phase's result, including failures of its derived work.
  const extras=await Promise.allSettled([
   nationality.status==='fulfilled'?Promise.resolve(nationality.value.sync.freshness==='LIVE'):Promise.reject(nationality.reason),
@@ -144,7 +151,7 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
    const birthdayHorizon:Phase={name:'birthday-horizon',ok:false,requiredForCore:false};
    try{const value=horizon.run?await withOptionalCloudbedsReads(horizon.run):null;birthdayHorizon.ok=Boolean(value&&value.refreshSucceeded!==false);if(birthdayHorizon.ok&&value?.birthdays.quality.status==='PARTIAL')birthdayHorizon.coverage='PARTIAL';}catch{/* Saved current/DOB checks and retained booked birthdays remain intact. */}
    const guestHistory:Phase={name:'guest-history',ok:false,requiredForCore:false};
-   try{const runHistory=history.run;guestHistory.ok=runHistory?await withOptionalCloudbedsReads(()=>revenueCommitted&&birthdayHorizon.ok?withCommittedRevenueGuestHistory(runHistory):runHistory()):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
+   try{const runHistory=history.run;guestHistory.ok=history.attempted?history.ok===true:runHistory?await withOptionalCloudbedsReads(()=>revenueCommitted&&birthdayHorizon.ok?withCommittedRevenueGuestHistory(runHistory):runHistory()):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
    return[...completed,financial,birthdayHorizon,guestHistory];
    }finally{await Promise.all([accommodation,money]);}
   });
