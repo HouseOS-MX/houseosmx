@@ -57,6 +57,25 @@ describe('compact attention presentation',()=>{
   expect(html).toContain('2 beds with recorded blocks');expect(html).not.toContain('href=');
   expect(renderToStaticMarkup(<OperationalAttention data={undefined}/>)).toBe('');
  });
+ it.each(['CURRENT','LAST_CONFIRMED','UNAVAILABLE'])('does not present a legacy %s all-work total as either an alert or a confirmed zero',state=>{
+  const data=structuredClone(operational) as any;
+  data.condition.data=null;data.context.data=null;data.priorities={state,data:{atRisk:19,population:'COMPLETE'}};
+  const html=renderToStaticMarkup(<OperationalAttention data={data}/>);
+  expect(html).toContain('Current Requirement alert count unavailable.');
+  expect(html).not.toContain('19 Requirements at risk');expect(html).not.toContain('No additional operating alerts');
+ });
+ it('qualifies last-confirmed and partial counts, withholds restricted or unavailable data, and accepts a current filtered zero',()=>{
+  const data=structuredClone(operational) as any;
+  data.condition.data=null;data.context.data=null;
+  data.priorities={state:'LAST_CONFIRMED',data:{atRisk:19,alertCounts:{atRisk:3,overdue:0,escalated:0,verificationRequired:0}}};
+  const render=()=>renderToStaticMarkup(<OperationalAttention data={data}/>);
+  expect(render()).toContain('3 Requirements at risk');expect(render()).toContain('Requirement alert counts are last confirmed.');
+  data.priorities.state='UNAVAILABLE';expect(render()).not.toContain('3 Requirements at risk');
+  data.priorities.state='RESTRICTED';expect(render()).toBe('');
+  data.priorities.data.alertCounts.atRisk=0;data.priorities.state='CURRENT';data.priorities.data.population='INCOMPLETE';
+  expect(render()).toContain('partial coverage');expect(render()).not.toContain('No additional operating alerts');
+  data.priorities.data.population='COMPLETE';expect(render()).toContain('No additional operating alerts to show.');
+ });
  it('keeps linked non-additive operating counts visible and the complete evidence in one disclosure',()=>{
   const data=structuredClone(operational) as any;
   data.condition.data.controls.blockedBeds=4;data.condition.data.controls.turnover.atRisk=6;data.condition.data.controls.maintenance.active=1;
