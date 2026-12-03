@@ -38,11 +38,12 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
  const stayoverRefs=new Set(today?stayoverConditionSources(today.data.inHouse||[],today.data.housekeeping||[],today.data.date)
   .filter(source=>standards.some(standard=>standardMatchesContext(standard,stayoverContext(source)))).map(source=>source.sourceRef):[]);
  const work=input.workState===undefined?null:normalizeCloudbedsWorkRecord(input.workState),blocked=openBedBlockUnitIds(runtime.guestCases||[],queue&&work?roomMoveBlockContext(queue,work):undefined);
+ const recordedWorkSourceRefs=input.workState&&typeof input.workState==='object'&&!Array.isArray(input.workState)?new Set(Object.keys(input.workState)):undefined;
  const currentTurnovers=work&&queue?Object.fromEntries(queue.turnover.filter(item=>item.kind==='TURNOVER'&&item.ownerFunction==='Cleaning'&&item.workReleased!==false&&item.roomOccupied!==true&&item.roomID&&item.houseRoomId&&item.mappingConfidence!=='UNMAPPED').map(item=>{
   const isBlocked=Boolean(item.roomBlocked||blocked.has(item.roomID!)||['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(runtime.rooms?.[item.houseRoomId!]||'')||activeBlockingTurnoverDefects(tools.maintenanceTickets||[],item.id).length),state=effectiveCloudbedsWorkState(item,work[item.id]||{status:'OPEN',evidence:[]},isBlocked);
   return[cloudbedsRequirementSourceRef(item),{unitId:item.roomID!,houseRoomId:item.houseRoomId!,workStatus:state.status,verifiedReady:state.status==='VERIFIED'&&Boolean(state.acceptance)&&!isBlocked,blocked:isBlocked}];
  })):undefined;
- return{operatingDate:date,guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],rooms:runtime.rooms||{},controls:input.controls,at:input.at,retainedServiceWindow:retainedServiceWindow(today),noShowSource:noShowSourceFromToday(today?{...today.data,sync:today.sync}:null,date,input.at),
+ return{operatingDate:date,guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],rooms:runtime.rooms||{},controls:input.controls,at:input.at,recordedWorkSourceRefs,retainedServiceWindow:retainedServiceWindow(today),noShowSource:noShowSourceFromToday(today?{...today.data,sync:today.sync}:null,date,input.at),
   source:queue&&today?{propertyId:today.data.property?.id||'',operatingDate:date||'',serviceDate:today.data.date,refreshedAt:today.sync.syncedAt,
    freshness:queue.sourceFreshness==='LIVE'&&today.sync.freshness==='LIVE'?'LIVE':'UNAVAILABLE',authoritative:coherent,
    complete:coherent&&queue.housekeepingAvailable===true&&today.data.counts?.housekeepingAvailable===true,

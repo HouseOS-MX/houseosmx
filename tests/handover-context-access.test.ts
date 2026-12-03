@@ -3,6 +3,7 @@ import {rolePermissions,type AccessProfile} from '@/config/access/permissions';
 import {HANDOVER_PROPERTY,existingHandoverAccess,personalHandoverAccess,scopedHandoverRows,standaloneHandoverNeeded,handoverHref} from '@/domain/handover-context';
 import type {Requirement} from '@/domain/requirement';
 import type {GuestCase,TaskInstance} from '@/domain/types';
+import {routineContext,routineRequirement} from './helpers/house-handover-routine';
 import {newNoShowCaseControl,noShowObservationDetail} from '@/domain/front-desk-no-show';
 const s=vi.hoisted(()=>({authenticated:true,profile:null as AccessProfile|null,person:null as any,fail:false,established:true,requirements:[] as Requirement[],controls:{} as any,retained:[] as string[]}));
 const {population,directory,readLinks}=vi.hoisted(()=>({population:vi.fn(),directory:vi.fn(),readLinks:vi.fn()}));
@@ -20,6 +21,27 @@ const req=(id:string,assigned='person-a',extra:Partial<Requirement>={}):Requirem
 const transfer=(previous:string,next:string)=>({transfer:{previousPersonId:previous,nextPersonId:next,transferredAt:'2026-11-25T18:00:00Z',transferredBy:'PRIVATE-ACTOR',reason:'PRIVATE REASON'},dependencyIds:['PRIVATE-DEPENDENCY']});
 const snapshot=()=>({current:s.requirements,controls:s.controls,context:{guestCases:[],operatingDate:'2026-12-02',source:null,controls:s.controls,tasks:[]}});
 const read=(query='context=personal')=>GET(new Request('https://fixture.test/api/handover?'+query));
+
+it('uses one eligibility decision for House list/summary and later shifts while preserving genuine ownership and transfers',async()=>{
+ s.profile=profile('ALL');
+ for(const date of ['2026-12-03','2026-12-04']){
+  const turnover=routineRequirement('turnover',date),stayover=routineRequirement('stayover',date),named={...routineRequirement('turnover',date),assignedPersonId:'person-a'},incoming=routineRequirement('turnover',date),accepted=routineRequirement('stayover',date),uncertain=routineRequirement('turnover',date),blocker=req('real-blocker','person-a',{ownerFunction:'Front Desk',status:'BLOCKED'});
+  uncertain.policy={...uncertain.policy,deadlineIssue:{code:'AMBIGUOUS_HISTORICAL_DEADLINE',status:'UNRESOLVED',sourceRef:uncertain.sourceRef,rawDeadline:'Today'}};
+  s.requirements=[turnover,stayover,named,incoming,accepted,uncertain,blocker];s.retained=s.requirements.map(row=>row.id);
+  s.controls={[incoming.id]:{transfer:{previousPersonId:'person-b',nextPersonId:'person-a',transferredAt:date+'T18:00:00Z',transferredBy:'Synthetic manager',reason:'Next shift follow-up'},dependencyIds:[],updatedAt:date+'T18:00:00Z'},[accepted.id]:{transfer:{previousPersonId:'person-b',nextPersonId:'person-a',transferredAt:date+'T17:00:00Z',transferredBy:'Synthetic manager',reason:'Retain accepted follow-up',acceptedAt:date+'T18:00:00Z'},dependencyIds:[],updatedAt:date+'T18:00:00Z'}};
+  population.mockImplementation(async()=>({...snapshot(),context:{...routineContext(date),controls:s.controls},sourceEstablished:true,uncertain:[]}));
+  const before=JSON.stringify([s.requirements,s.controls]);
+  for(let refresh=0;refresh<3;refresh++){
+   const body=await(await read('context=house')).json(),summary=await(await read('context=house&summary=1')).json();
+   expect(body.rows.map((row:any)=>row.requirement.id).sort()).toEqual([named.id,incoming.id,accepted.id,uncertain.id,blocker.id].sort());expect(summary.summary).toMatchObject({current:5,pending:1,incoming:1});
+   expect(JSON.stringify([s.requirements,s.controls])).toBe(before);
+   const frontDesk=await(await read('context=front-desk')).json();expect(frontDesk.rows.map((row:any)=>row.requirement.id)).toEqual([blocker.id]);
+  }
+  s.controls[turnover.id]={transfer:{nextPersonId:'person-a',reason:'New genuine staff follow-up',transferredAt:date+'T18:10:00Z',transferredBy:'Synthetic manager'},dependencyIds:[],updatedAt:date+'T18:10:00Z'};
+  expect((await(await read('context=house&summary=1')).json()).summary).toMatchObject({current:6,pending:2,incoming:2});
+  expect((await(await read('context=personal')).json()).items.map((row:any)=>row.id)).toContain(turnover.id);
+ }
+});
 
 it.each(['front-desk','house'])('omits source-only checkout/occupancy rows from the %s list AND summary after rereading, preserving assigned follow-ups',async context=>{
  s.profile=profile('ALL');
