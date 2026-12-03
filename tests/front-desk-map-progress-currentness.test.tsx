@@ -17,6 +17,7 @@ import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
 import {establishClientSecurity,clearClientSecurity} from '@/lib/client-security-context';
 import {TurnoverTrainingNotice} from '@/components/TurnoverTrainingNotice';
+import {rolePermissions} from '@/config/access/permissions';
 let view:ReactTestRenderer|undefined;
 const queue={ok:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
@@ -40,6 +41,10 @@ const bar=()=>view!.root.findByProps({role:'progressbar'});
 const fill=()=>view!.root.findByProps({className:'turnover-progress-fill311'});
 const render=async()=>act(async()=>{view=create(<FrontDeskCommand311/>)});
 const refresh=async()=>act(async()=>{for(const fn of m.callbacks)fn()});
+const summaryText=()=>{
+ const text=(node:any):string=>typeof node==='string'||typeof node==='number'?String(node):node.children.map(text).join('');
+ return text(view!.root.findByProps({'data-testid':'inspection-day-summary'}));
+};
 function expectUnknown(){expect(fill().props.style.width).toBe('0%');expect(bar().props['aria-valuenow']).toBeUndefined();expect(bar().props['aria-valuemax']).toBeUndefined();expect(bar().props['aria-valuetext']).toContain('unconfirmed');expect(output()).not.toContain('9 / 11 READY');}
 it.each(['LOADING','OFFLINE','CONFLICT','RESTRICTED'])('retains saved records but removes visible and accessible progress during %s',async status=>{
  readinessFixture();await render();expect(fill().props.style.width).toBe('82%');expect(bar().props['aria-valuenow']).toBe(9);const before=JSON.stringify(m.work);
@@ -69,4 +74,30 @@ it('matching saved work without original Requirement confirmation stays unconfir
  source.turnover[0]={...unit} as any;m.work={[unit.id]:{status:'SUBMITTED',evidence:[],updatedAt:queue.asOf}};
  await render();const checks=view!.root.findAllByType('input').filter(n=>n.props.type==='checkbox');expect(checks).toHaveLength(12);await act(async()=>{for(const box of checks)box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-'+unit.id}).props.onClick());
  expect(output()).toContain('Requirement confirmation remains incomplete');expectUnknown();expect(output()).not.toContain('1 / 1 READY');expect(output()).not.toContain('100%');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props.title).toContain('Verified readiness unavailable');expect(tile.props.title).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
+});
+
+it('Reception sees fourteen saved inspections after beds leave turnover, separately from current Housekeeping progress, after refresh and reopen',async()=>{
+ const source=readinessFixture();m.state.role='Reception';m.permissions=rolePermissions.Reception;
+ establishClientSecurity({id:'synthetic-front-desk',role:'Reception'},{id:'synthetic-front-desk',label:'Synthetic Front Desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions});
+ const saved=Object.values(m.work)[0];
+ m.work=Object.fromEntries(Array.from({length:14},(_,n)=>[`turnover-${queue.date}-saved-bed-${n}`,structuredClone(saved)]));
+ source.turnover=source.turnover.slice(0,4);source.counts.turnoverItems=4;
+ for(const item of source.turnover.slice(0,2))m.work[item.id]=saved;
+ const before=JSON.stringify(m.work);await render();
+ expect(summaryText()).toContain('14 inspections completed today · 0 awaiting inspection');
+ expect(output()).toContain('Today · Housekeeping turnover progress');expect(output()).toContain('2 / 4 READY');
+ await refresh();expect(summaryText()).toContain('14 inspections completed today · 0 awaiting inspection');
+ await act(async()=>view!.unmount());view=undefined;await render();
+ expect(summaryText()).toContain('14 inspections completed today · 0 awaiting inspection');
+ expect(JSON.stringify(m.work)).toBe(before);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+});
+
+it('does not replace unavailable counts with zero, and saved inspection facts survive a queue failure',async()=>{
+ const source=readinessFixture();const saved=Object.values(m.work)[0];m.work={[`turnover-${queue.date}-saved-bed`]:saved};source.turnover=[];source.counts.turnoverItems=0;
+ await render();expect(summaryText()).toContain('1 inspection completed today · 0 awaiting inspection');
+ m.fail=true;await refresh();expect(summaryText()).toContain('1 inspection completed today · Awaiting inspection count unconfirmed');
+ m.workStatus='OFFLINE';await act(async()=>view!.update(<FrontDeskCommand311/>));
+ expect(summaryText()).toContain('Saved inspection count unavailable · Awaiting inspection count unconfirmed');
+ m.workStatus='SYNCED';m.fail=false;await refresh();expect(summaryText()).toContain('1 inspection completed today · 0 awaiting inspection');
+ m.state.operatingDate='2026-10-20';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(summaryText()).toContain('Saved inspection count unavailable');
 });
