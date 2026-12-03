@@ -160,7 +160,17 @@ test.describe.serial("House OS canonical operating loop",()=>{
 
     // W3.4 browser acceptance: operational restoration never manufactures guest recovery.
     await guestCare(page,{action:"START_CARE",id:bedbugId});
-    await guestCare(page,{action:"ROUTE_OPERATIONAL_CAUSE",id:bedbugId});
+    const recipientResponse=await page.request.post('/api/people',{data:{action:'CREATE',person:{name:'E2E operational cause recipient',primaryFunction:'Maintenance',functions:['Maintenance']}}});
+    expect(recipientResponse.ok(),await recipientResponse.text()).toBe(true);
+    const recipient=(await recipientResponse.json()).person;
+    const users=(await (await page.request.get('/api/auth/users')).json());
+    const recipientAccess=await page.request.post('/api/auth/users',{data:{personId:recipient.id,displayName:recipient.name,userCode:users.nextUserCode,pin:'7755',role:'Maintenance',permissions:'ROLE_DEFAULT',properties:['8335835769864192']}});
+    expect(recipientAccess.ok(),await recipientAccess.text()).toBe(true);
+    const routed=await guestCare(page,{action:"ROUTE_OPERATIONAL_CAUSE",id:bedbugId,recipientPersonId:recipient.id,instruction:'Investigate the recorded operational cause; retain containment and independent verification.'});
+    expect(routed.handoff.confirmed).toBe(true);
+    expect(routed.caseRecord.containment).toBe(true);
+    expect(routed.caseRecord.guestOwner).toBe('Reception');
+    expect(routed.caseRecord.operationalOutcome).toBe('UNCONFIRMED');
     const firstFollowUp=new Date(Date.now()+60*60_000).toISOString();
     await guestCare(page,{action:"MARK_OPERATIONAL_RESTORED",id:bedbugId,note:"E2E operational cause physically restored",followUpDue:firstFollowUp});
     control=await queue(page);

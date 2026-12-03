@@ -1,4 +1,5 @@
 import {commissioningRoomMoveHistory} from "@/domain/commissioning-room-move";
+import {operationalHandoffRequirement} from '@/domain/guest-operational-handoff';
 import {verificationAttribution} from '@/domain/verification-attribution';
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
@@ -99,8 +100,9 @@ export function guestCandidates(x:GuestCase,tools:Partial<ToolsState>){
  if(routineLateCheckout(x)&&(!standards.length||standards.every(s=>s.id==="std-frontdesk-late-checkout")))return [];
  const conductOutcome=conduct?.policyLevel===null?"Management classifies the unlisted conduct from observable facts before a policy action is recorded":conduct?conduct.requiredActions.join(" "):null;
  const base={source:"GUEST" as const,sourceRef:x.id,subjectType:"GUEST_CASE" as const,subjectId:x.id,observation:`${x.category} · ${x.guest} · ${x.detail}`,requiredOutcome:conductOutcome||"Guest recovery is explicitly confirmed by follow-up; operational restoration alone is not guest recovery",ownerFunction:conduct?(conduct.policyLevel===1?"Front Desk":"Management"):(x.guestOwner||"Front Desk"),priority:priorityFromSeverity(x.severity),deadline:x.followUpDue,roomId:x.roomId,guestCaseId:x.id,createdAt:x.time};
- if(!standards.length){const projection=guestCaseRequirementProjection(x,false);return[decorate(makeRequirement({...base,status:projection.status,verification:projection.verification}))];}
- return standards.map(standard=>{const projection=guestCaseRequirementProjection(x,Boolean(standard.execution?.checklistId));return decorate(makeRequirement({...base,status:projection.status,verification:projection.verification,standard,requiredOutcome:standard.execution!.requiredOutcome,deadline:deadlineFromPolicy(x.followUpDue,x.time,standard,x.id)}));});
+ const operational=operationalHandoffRequirement(x,PROPERTY_ID);
+ if(!standards.length){const projection=guestCaseRequirementProjection(x,false);return[decorate(makeRequirement({...base,status:projection.status,verification:projection.verification})),...(operational?[operational]:[])];}
+ return [...standards.map(standard=>{const projection=guestCaseRequirementProjection(x,Boolean(standard.execution?.checklistId));return decorate(makeRequirement({...base,status:projection.status,verification:projection.verification,standard,requiredOutcome:standard.execution!.requiredOutcome,deadline:deadlineFromPolicy(x.followUpDue,x.time,standard,x.id)}));}),...(operational?[operational]:[])];
 }
 function handoverCandidates(x:HandoverRecord,tools:Partial<ToolsState>){if(!x.nextAction?.trim())return[];const context:Record<string,unknown>={...x};return expandWithStandards({source:"HANDOVER",sourceRef:x.id,subjectType:"HANDOVER",subjectId:x.id,observation:x.facts||"Shift handover",requiredOutcome:x.nextAction,ownerFunction:x.fromRole,priority:"NORMAL",status:"OPEN",createdAt:x.time,sourceAt:x.time},matchingExecutableStandards(tools,"HANDOVER",context));}
 function maintenanceCandidates(x:MaintenanceTicket,tools:Partial<ToolsState>){const context:Record<string,unknown>={...x};return expandWithStandards({source:"MAINTENANCE",sourceRef:x.id,subjectType:"MAINTENANCE",subjectId:x.assetId||x.id,observation:`${x.title} · ${x.detail}`,requiredOutcome:`${x.title} is verified resolved`,ownerFunction:x.owner,priority:priorityFromSeverity(x.severity),status:sourceStatus(x.status),deadline:x.due||undefined,maintenanceId:x.id,evidenceIds:x.evidence,verification:terminalSourceStatus(x.status)?{result:"VERIFIED",verifiedAt:now(),verifiedBy:x.verification,...verificationAttribution(x)}:undefined,createdAt:x.reportedAt,sourceAt:x.reportedAt},matchingExecutableStandards(tools,"MAINTENANCE_TICKET",context));}
@@ -269,6 +271,14 @@ export async function reconcileRequirements(){return (await reconcileRequirement
 // still decide its obligations. Source-specific or historical exceptions continue
 // through the full reconciler, which has their other required source facts.
 export async function reconcileVerbalWarningRequirements(caseId:string):Promise<void>{
+ return reconcileOneGuestCase(caseId,'warning');
+}
+/** Ordinary routing changes only this case's source-bound obligations. Physical,
+ * historical and independently linked work retain the complete reconciler. */
+export async function reconcileRoutedGuestCaseRequirements(caseId:string):Promise<void>{
+ return reconcileOneGuestCase(caseId,'routing');
+}
+async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'):Promise<void>{
  const [house,toolsDoc,known]=await Promise.all([
   readCurrentHouseFields(['guestCases']),
   readToolsFields(['standards','checklists','scheduleAssignments','people']),
@@ -278,8 +288,10 @@ export async function reconcileVerbalWarningRequirements(caseId:string):Promise<
  const matches=runtime?.guestCases?.filter(row=>row.id===caseId);
  if(!matches||matches.length!==1)throw new Error('Cannot confirm one saved case for warning reconciliation.');
  const selected=matches[0],conduct=currentConduct(selected);
- if(!runtime?.operatingDate||!toolsDoc||selected.status!=='OPEN'||conduct?.policyLevel!==1||conduct.outcome!=='VERBAL_WARNING_RECORDED'
-  ||selected.containment||selected.blockedUnitIds?.length||selected.noShow||selected.followUpStatus==='DUE'||conduct.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED'){
+ const eligible=kind==='warning'?selected.status==='OPEN'&&conduct?.policyLevel===1&&conduct.outcome==='VERBAL_WARNING_RECORDED'
+  :selected.status==='WAITING_OPS'&&!selected.conduct&&Boolean(selected.operationalHandoff)&&!selected.commissioningDisposition;
+ if(!runtime?.operatingDate||!toolsDoc||!eligible
+  ||selected.containment||selected.blockedUnitIds?.length||selected.noShow||selected.followUpStatus==='DUE'||conduct?.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED'){
   await reconcileRequirements();return;
  }
  const tools=safeTools(toolsDoc.state);
@@ -291,7 +303,7 @@ export async function reconcileVerbalWarningRequirements(caseId:string):Promise<
  // must use their own authoritative sources, even when tied to this case ID.
  const caseOnly=(row:Requirement)=>row.propertyId===PROPERTY_ID&&row.source==='GUEST'&&row.sourceRef===caseId
   &&row.subjectType==='GUEST_CASE'&&row.subjectId===caseId&&row.guestCaseId===caseId
-  &&requirementLifecycleCategory(row)==='UNKNOWN_LIFECYCLE_POLICY'
+  &&(requirementLifecycleCategory(row)==='UNKNOWN_LIFECYCLE_POLICY'||kind==='routing'&&requirementLifecycleCategory(row)==='GUEST_OPERATIONAL_HANDOFF')
   &&!row.policy.creationIssue&&!row.relatedRequirementIds?.length&&!row.eventId&&!row.maintenanceId
   &&row.policy.standardId!=='std-stayover-clean'&&row.policy.standardId!=='std-cloudbeds-turnover';
  if(!candidates.length||![...known,...candidates].every(caseOnly)){await reconcileRequirements();return;}

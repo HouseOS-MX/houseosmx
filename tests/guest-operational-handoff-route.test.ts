@@ -1,0 +1,41 @@
+import {beforeAll,beforeEach,afterAll,it,expect,vi} from 'vitest';
+import {operatingDateFor} from '@/domain/operating-day';
+const session=vi.hoisted(()=>({user:null as import('@/server/house-store').StoredUser|null}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
+vi.mock('@/server/house-store',async importOriginal=>{const actual=await importOriginal<typeof import('@/server/house-store')>();return {...actual,sessionUser:async()=>{const {captureAuthenticatedActor}=await import('@/server/human-attribution-context');return captureAuthenticatedActor(session.user);}};});
+import {createUser,getSharedDocument,saveSharedDocument,type StoredUser} from '@/server/house-store';
+import {GET as handoffGET} from '@/app/api/guest-care/handoff/route';
+import {POST,GET as caseGET} from '@/app/api/guest-care/route';
+import {PATCH as requirementPATCH} from '@/app/api/requirements/[id]/route';
+import {house} from './helpers/front-desk-bounded-save-fixture';
+import {listAllRequirements} from '@/server/binding-store';
+let desk:StoredUser,receiver:StoredUser,other:StoredUser,id:string;
+beforeAll(async()=>{
+ for(const name of ['SUPABASE_URL','SUPABASE_SECRET_KEY','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','VERCEL','HOUSEOS_REQUIRE_MANAGED_DB'])vi.stubEnv(name,'');vi.stubEnv('HOUSEOS_DB_PATH',':memory:');
+ desk=await createUser('Synthetic route Reception','Reception','1234','71');receiver=await createUser('Synthetic route Recipient','Maintenance','1234','72');other=await createUser('Synthetic route Unrelated','Maintenance','1234','73');
+ const tools=await getSharedDocument('tools');await saveSharedDocument('tools',{people:[desk,receiver,other].map((u,i)=>({id:'person-'+u.id,name:u.displayName,authUserId:u.id,userCode:u.userCode,primaryFunction:i?'Maintenance':'Front Desk',functions:[i?'Maintenance':'Front Desk'],active:true})),scheduleAssignments:[],standards:[],checklists:[]},tools?.revision||0,'SYSTEM · Fixture');
+});
+beforeEach(async()=>{id=crypto.randomUUID();session.user=desk;const before=await getSharedDocument('house');await saveSharedDocument('house',{...house(),operatingDate:operatingDateFor(),guestCases:[{id,time:new Date().toISOString(),guest:'PRIVATE SYNTHETIC GUEST',reservationID:'PRIVATE-SYNTHETIC-RESERVATION',category:'Guest complaint',detail:'PRIVATE FULL NARRATIVE',guestOwner:'Reception',opsOwner:'Reception',status:'RECOVERY_IN_PROGRESS',severity:'medium'}],tasks:[],roomControls:{},exceptions:[],handovers:[],eventItems:[],standardAudits:[]},before?.revision||0,'SYSTEM · Fixture');});
+afterAll(()=>vi.unstubAllEnvs());
+const req=(data:unknown)=>new Request('http://localhost/api/guest-care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
+const send=()=>POST(req({id,action:'ROUTE_OPERATIONAL_CAUSE',recipientPersonId:'person-'+receiver.id,instruction:'Check the synthetic service setup.',expectedVersion:0,operationId:'op-'+id}));
+it('authenticates, validates the named command, and exposes only eligible recipient labels',async()=>{
+ session.user=null;expect((await handoffGET(new Request('http://localhost/api/guest-care/handoff'))).status).toBe(401);expect((await send()).status).toBe(401);
+ session.user=other;expect((await handoffGET(new Request('http://localhost/api/guest-care/handoff'))).status).toBe(403);
+ session.user=desk;const list=await (await handoffGET(new Request('http://localhost/api/guest-care/handoff'))).json();expect(list.ok).toBe(true);expect(Object.keys(list.people[0]).sort()).toEqual(['id','name','primaryFunction']);
+ const invalid=await POST(req({id,action:'ROUTE_OPERATIONAL_CAUSE',operationId:'empty',expectedVersion:0}));expect(invalid.status).toBe(400);
+ expect((await listAllRequirements({propertyId:'8335835769864192',source:'GUEST',sourceRefs:[id]}))).toHaveLength(0);
+ const sent=await send();expect(sent.status).toBe(200);const body=await sent.json();expect(body.handoff).toMatchObject({confirmed:true,acceptancePending:true});
+ const read=await (await caseGET(new Request('http://localhost/api/guest-care?caseId='+id))).json();expect(read.handoff.confirmed).toBe(true);
+});
+it('authorizes only the assigned recipient for operational detail and acceptance, without granting full guest access',async()=>{
+ const sent=await (await send()).json(),taskId=sent.handoff.requirementId;
+ const read=()=>handoffGET(new Request('http://localhost/api/guest-care/handoff?taskId='+taskId));
+ session.user=other;const denied=await read();expect(denied.status).toBe(403);expect(await denied.text()).not.toContain('PRIVATE');
+ session.user=receiver;const work=await (await read()).json();expect(work.handoff).toMatchObject({instruction:'Check the synthetic service setup.',canAccept:true});expect(JSON.stringify(work)).not.toContain('PRIVATE');
+ expect((await caseGET(new Request('http://localhost/api/guest-care?caseId='+id))).status).toBe(403);
+ const patch=()=>requirementPATCH(new Request('http://localhost/api/requirements/'+taskId,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({type:'ACCEPT_TRANSFER'})}),{params:Promise.resolve({id:taskId})});
+ session.user=other;expect((await patch()).status).toBe(409);
+ session.user=receiver;expect((await patch()).status).toBe(200);expect((await patch()).status).toBe(200);
+ session.user=desk;const final=await (await handoffGET(new Request('http://localhost/api/guest-care/handoff?caseId='+id))).json();expect(final.handoff).toMatchObject({acceptanceConfirmed:true,acceptedByUserId:receiver.id,status:'WAITING_OPS',guestFollowUpOwner:'Reception',operationalOutcome:'UNCONFIRMED'});
+});

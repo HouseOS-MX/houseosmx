@@ -56,8 +56,11 @@ export function deskCaseActions(row:GuestCase,profile:AccessProfile|null):DeskAc
  if(deskCaseCanClose(row)&&permitted('GUEST_CASE_CLOSE','GUEST_FOLLOWUP_RESOLVE','SERVICE_RECOVERY_RECORD'))steps.push('CLOSE_GUEST_CASE');
  if(permitted('GUEST_CASE_EDIT','SHIFT_EXECUTION')){
   if(row.status==='OPEN')steps.push('START_CARE');
-  if(row.status==='RECOVERY_IN_PROGRESS')steps.push('ROUTE_OPERATIONAL_CAUSE');
-  if(row.status==='WAITING_OPS')steps.push('MARK_OPERATIONAL_RESTORED');
+  if(row.status==='RECOVERY_IN_PROGRESS'&&permitted('FRONT_DESK_VIEW'))steps.push('ROUTE_OPERATIONAL_CAUSE');
+  if(row.status==='WAITING_OPS'){
+   if(!row.operationalHandoff&&row.operationalOutcome!=='RESTORED'&&permitted('FRONT_DESK_VIEW'))steps.push('ROUTE_OPERATIONAL_CAUSE');
+   steps.push('MARK_OPERATIONAL_RESTORED');
+  }
  }
  return steps;
 }

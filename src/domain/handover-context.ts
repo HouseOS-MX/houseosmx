@@ -27,13 +27,14 @@ export function scopedHandoverRows<T extends ContextRow>(rows:T[],context:Handov
  const departmentPeople=new Set(people.filter(p=>frontDeskFunction(p.primaryFunction)).map(p=>p.id));
  return rows.filter(row=>frontDeskFunction(row.requirement.ownerFunction)||Boolean(row.requirement.assignedPersonId&&departmentPeople.has(row.requirement.assignedPersonId))||Boolean(row.transfer?.pending&&departmentPeople.has(row.transfer.nextPersonId)));
 }
-export type PersonalHandoverItem={id:string;priority:Requirement['priority'];status:Requirement['status'];relation:'INCOMING'|'OUTGOING'|'OWNED';createdAt:string;deadline:string|null;requestedAt:string|null;receivedAt:string|null;acceptedAt:string|null;canAcceptTransfer:boolean;canonicalHref:string|null};
+export type PersonalHandoverItem={id:string;priority:Requirement['priority'];status:Requirement['status'];relation:'INCOMING'|'OUTGOING'|'OWNED';createdAt:string;deadline:string|null;requestedAt:string|null;receivedAt:string|null;acceptedAt:string|null;canAcceptTransfer:boolean;canonicalHref:string|null;operationalWorkHref?:string};
 /** An allowlist, never a spread: private task text, source subjects, people and evidence stay server-side. */
 export function personalHandoverItems(rows:Array<ContextRow&{clocks:{currentDeadline:string|null;currentOwnerReceivedAt:string;currentOwnerAcceptedAt:string|null};transfer:{pending:boolean;nextPersonId:string;transferredAt?:string}|null}>,personId:string,canAccept:boolean,canOpenRequirement:boolean):PersonalHandoverItem[]{
  return scopedHandoverRows(rows,'personal',personId,[]).map(row=>({id:row.requirement.id,priority:row.requirement.priority,status:row.requirement.status,
   relation:row.transfer?.pending&&row.transfer.nextPersonId===personId?'INCOMING':row.transfer?.pending?'OUTGOING':'OWNED',
   createdAt:row.requirement.createdAt,deadline:row.clocks.currentDeadline,requestedAt:row.transfer?.transferredAt||null,receivedAt:row.clocks.currentOwnerReceivedAt,acceptedAt:row.clocks.currentOwnerAcceptedAt,
-  canAcceptTransfer:Boolean(canAccept&&row.transfer?.pending&&row.transfer.nextPersonId===personId),canonicalHref:canOpenRequirement?`/operations/requirements/${encodeURIComponent(row.requirement.id)}`:null}));
+  canAcceptTransfer:Boolean(canAccept&&row.transfer?.pending&&row.transfer.nextPersonId===personId),canonicalHref:canOpenRequirement?`/operations/requirements/${encodeURIComponent(row.requirement.id)}`:null,
+  ...(row.requirement.policy.guestOperationalHandoff?{operationalWorkHref:`/operations/staff-overview/handoff/${encodeURIComponent(row.requirement.id)}`}:{})}));
 }
 export function summarizeHandover(rows:ContextRow[],context:HandoverContext,personId:string|null,readiness:'COMPLETE'|'INCOMPLETE',coverage:string):HandoverSummary{
  if(context==='personal'&&!personId)return{context,current:null,pending:null,incoming:null,outgoing:null,owned:null,readiness:'INCOMPLETE',coverage:'Personal coverage is unavailable until this account is explicitly linked to a Person.',personBound:false};

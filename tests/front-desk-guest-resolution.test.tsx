@@ -108,3 +108,32 @@ it('confirms an interrupted verbal warning only from its independent matching ca
   expect(fetcher.mock.calls.filter(([,options])=>options?.method==='POST')).toHaveLength(1);
  }finally{session.profile=previous;}
 });
+it('keeps one original named-handoff intent through visible saving, checking, uncertainty and explicit same-body completion',async()=>{
+ const previous=session.profile;session.profile={...previous,permissions:['GUEST_CASE_VIEW','SHIFT_EXECUTION','FRONT_DESK_VIEW']};
+ try{
+  establishClientSecurity(session.user,session.profile);await act(async()=>view!.update(render('2026-12-02')));
+  const initial={...row('route'),status:'RECOVERY_IN_PROGRESS' as const},request={type:'ROUTE_OPERATIONAL_CAUSE' as const,recipientPersonId:'recipient',instruction:'Check the service setup.'};
+  let releasePost!:(r:Response)=>void,releaseRead!:(r:Response)=>void,saved!:GuestCase,proved=false;
+  const posts:any[]=[];let reads=0;
+  const proof=()=>Response.json({ok:true,propertyId:guestCaseProperty,caseRecord:saved,handoff:{confirmed:proved,recipientPersonId:'recipient',requirementId:'task'}});
+  const fetcher=vi.fn(async(_url:string,options?:RequestInit)=>{
+   if(options?.method==='POST'){
+    const body=JSON.parse(String(options.body));posts.push(body);
+    saved={...applyCaseTransition(initial,request,body,{id:'reception',displayName:'Reception'},'2026-12-02T18:00:00Z'),operationalHandoff:{operationId:body.operationId,expectedVersion:0,requirementId:'task',recipientPersonId:'recipient',recipientName:'Synthetic recipient',senderUserId:'reception',senderName:'Reception',requestedAt:'2026-12-02T18:00:00Z',instruction:request.instruction}};
+    if(posts.length===1)return new Promise<Response>(resolve=>{releasePost=resolve;});proved=true;return proof();
+   }
+   reads++;if(reads===1)return new Promise<Response>(resolve=>{releaseRead=resolve;});return proof();
+  });vi.stubGlobal('fetch',fetcher);
+  let saving!:Promise<boolean>;await act(async()=>{saving=api.apply(initial,request);});expect(api.feedback[0].phase).toBe('saving');expect(api.locked(initial.id)).toBe(true);
+  await act(async()=>{await api.apply(initial,request);});expect(posts).toHaveLength(1);
+  await act(async()=>{releasePost(proof());});expect(api.feedback[0].phase).toBe('checking');expect(api.locked(initial.id)).toBe(true);
+  await act(async()=>{releaseRead(proof());await saving;});expect(api.feedback[0].phase).toBe('unconfirmed');expect(api.savedCases[initial.id].status).toBe('WAITING_OPS');expect(posts).toHaveLength(1);
+  await act(async()=>{await api.finishHandoff(saved);});expect(api.feedback[0].phase).toBe('confirmed');expect(posts).toHaveLength(2);expect(posts[1]).toEqual(posts[0]);
+ }finally{session.profile=previous;}
+});
+it('does not send an unnamed operational handoff',async()=>{
+ const previous=session.profile;session.profile={...previous,permissions:['GUEST_CASE_VIEW','SHIFT_EXECUTION','FRONT_DESK_VIEW']};
+ try{establishClientSecurity(session.user,session.profile);await act(async()=>view!.update(render('2026-12-02')));const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);
+ await act(async()=>{await api.apply({...row('route'),status:'RECOVERY_IN_PROGRESS'},{type:'ROUTE_OPERATIONAL_CAUSE'});});expect(fetcher).not.toHaveBeenCalled();
+ }finally{session.profile=previous;}
+});
