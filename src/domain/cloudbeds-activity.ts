@@ -1,6 +1,8 @@
 /** Front Desk population truth derived from Cloudbeds accommodation segments. */
 export type CloudbedsActivityDiagnostics={state:"COMPLETE"|"INCOMPLETE";unresolvedRecords:number;unassignedUnits:number;excludedReservations:number};
 export type CloudbedsActivity={
+ /** One physical ID per pending accommodation segment. Repeated IDs indicate competing assignments. */
+ pendingArrivalUnitIds?:string[]|null;
  arrivalGuests:number|null;pendingArrivalGuests:number|null;departureGuests:number|null;pendingDepartureGuests:number|null;
  arrivalUnits:number|null;pendingArrivalUnits:number|null;departureUnits:number|null;pendingDepartureUnits:number|null;
  extendedDepartureGuests:number|null;extendedDepartureUnits:number;inHouseUnits:number|null;inHouseGuests:number|null;
@@ -64,7 +66,10 @@ export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unk
  const extended=pendingDepartures.filter(segment=>continuationFor(segment,current.segments,today));
  const extendedKeys=new Set(extended.map(segment=>segment.key)),remaining=pendingDepartures.filter(segment=>!extendedKeys.has(segment.key));
  const departureComplete=departure.diagnostics.state==="COMPLETE"&&current.diagnostics.state==="COMPLETE";
+ const pendingArrivals=arrival.segments.filter(segment=>pending("arrival",segment.status));
+ const assignedIds=pendingArrivals.flatMap(segment=>segment.roomID?.trim()&&segment.end>today?[segment.roomID]:[]);
  return{
+  pendingArrivalUnitIds:assignedIds.length===arrival.pendingUnits?assignedIds:null,
   arrivalGuests:arrival.guests,pendingArrivalGuests:arrival.pendingGuests,departureGuests:departure.guests,
   pendingDepartureGuests:departureComplete?remaining.reduce((sum,segment)=>sum+(segment.guests??0),0):null,
   arrivalUnits:arrival.units,pendingArrivalUnits:arrival.pendingUnits,departureUnits:departure.units,pendingDepartureUnits:departureComplete?remaining.length:null,

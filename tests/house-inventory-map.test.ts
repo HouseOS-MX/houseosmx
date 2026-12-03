@@ -1,4 +1,5 @@
 import {awaitingBedInspections} from '@/domain/inspection-day-summary';
+import {cloudbedsActivity} from '@/domain/cloudbeds-activity';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {trainingContextForQueue} from '@/domain/turnover-training';
 import {describe,it,expect} from 'vitest';
@@ -16,6 +17,24 @@ function fixture(){const today={ok:true,source:'SYNTHETIC_PREVIEW',property:{id:
  return{today,confirmedAt:today.asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),turnover:[item],work,requirementIds:new Map([[workId,'synthetic-requirement']]),unconfirmed:new Set<string>(),proofs:[proof],now};}
 const first=(f:ReturnType<typeof fixture>)=>buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units[0];
 describe('common inventory exact-unit evidence',()=>{
+ it('colors a verified unit from its own arrival segment when another booking has partly checked in',()=>{
+  const f=fixture();
+  const segment=(id:string,roomStatus:string)=>({reservationRoomID:id,roomID:id,roomCheckIn:date,roomCheckOut:'2026-12-04',roomStatus,adults:1,children:0});
+  const raw=[{reservationID:'incoming',status:'confirmed',rooms:[segment(unitId,'not_checked_in')]},
+   {reservationID:'group',status:'checked_in',rooms:[segment('other-a','in_house'),segment('other-b','not_checked_in')]}];
+  const project=()=>{f.today.activity=cloudbedsActivity(date,raw,[],[]);return first(f)};
+  f.today.arrivals=[stay('incoming','confirmed'),stay('group','checked_in','other-a')];
+  expect(project()).toMatchObject({state:'INCOMING',inspectedToday:true});
+  raw[1].rooms[1].roomID=unitId;
+  expect(project().state).toBe('UNKNOWN');
+  raw[0].rooms[0].roomID='other-c';
+  expect(project().state).toBe('INCOMING');
+  raw[1].rooms[1].roomID='other-b';
+  f.today.arrivals[0]=stay('incoming','confirmed','other-c');
+  expect(project().state).toBe('VACANT');
+  raw[1].rooms[1].roomID='';
+  expect(project().state).toBe('UNKNOWN');
+ });
  it('renders inspected free only with matching current turnover, original audit and last-use identity',()=>{const f=fixture(),before=JSON.stringify(f);expect(first(f).state).toBe('VACANT');expect(first(f).inspectedToday).toBe(true);expect(JSON.stringify(f)).toBe(before)});
  it('uses exact active incoming unit only after inspection',()=>{const f=fixture();f.today.arrivals=[stay('incoming','confirmed')];f.today.activity!.pendingArrivalUnits=1;expect(first(f).state).toBe('INCOMING');f.today.arrivals[0].assignedRooms=[{roomID:'other-unit',roomName:'2 - bed 2'}];expect(first(f).state).toBe('VACANT')});
  it.each(['canceled','cancelled','no_show','checked_out'])('does not retain %s assignment',status=>{const f=fixture();f.today.arrivals=[stay('incoming',status)];expect(first(f).state).toBe('VACANT')});
