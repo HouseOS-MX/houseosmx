@@ -7,7 +7,7 @@ const m=vi.hoisted(()=>({state:{operatingDate:'2026-12-03',guestCases:[]} as any
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,addGuestCase:vi.fn(),addAudit:vi.fn()})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'}})}));
 vi.mock('@/lib/use-late-checkout-state',()=>({useLateCheckoutState:()=>({state:m.controls,sync:{status:'SYNCED'}})}));
-vi.mock('@/lib/front-desk-source-read',()=>({readFrontDeskSource:async(url:string)=>({ok:true,status:200,body:url.endsWith('/today')?structuredClone(m.pms):{ok:true,date:m.state.operatingDate,turnover:[]}})}));
+vi.mock('@/lib/front-desk-source-read',async original=>({...await original<typeof import('@/lib/front-desk-source-read')>(),readFrontDeskSource:async(url:string)=>({ok:true,status:200,body:url.endsWith('/today')?structuredClone(m.pms):{ok:true,date:m.state.operatingDate,turnover:[]}})}));
 import {FrontDeskExceptionControls} from '@/components/FrontDeskExceptionControls311';
 const resolution={savedCases:{},feedback:[],profile:{permissions:'ALL',properties:'ALL'},paused:false,locked:()=>false,scope:'synthetic'} as any;
 const stay=(id:string)=>({reservationID:id,guestName:'Synthetic '+id,status:'checked_in',checkIn:'2026-12-01',checkOut:'2026-12-03',assignedRooms:[]});
