@@ -223,7 +223,7 @@ export default function HousekeepingPage(){
     <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → departure release → Requirement → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
     {error&&<section className="card"><div className="cardhead"><h3>Housekeeping source unavailable</h3><span>SOURCE UNAVAILABLE</span></div><p className="policy">{error} Current turnover demand and verification counts are unknown.</p></section>}
 
-    <TurnoverGovernanceNotice queue={queue}/>
+    <TurnoverGovernanceNotice queue={queue} current={sourceKnown}/>
     <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{quantity(cleaning.length)}</b></div><div className="hk-kpi311"><span>Release holds</span><b>{quantity(held.length)}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{quantity(roomGroups.length)}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{quantity(pendingSameDay.length)}</b></div><div className="hk-kpi311"><span>At risk ≤90m</span><b>{quantity(riskRows.length)}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{quantity(submitted.length)}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{quantity(verified.length)}</b></div></div>
 
     <div className="hk-stage-switch311" aria-label="Housekeeping workflow stages">

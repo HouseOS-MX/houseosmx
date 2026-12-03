@@ -1,0 +1,40 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {describe,it,expect,vi} from 'vitest';
+import {TurnoverGovernanceNotice} from '@/components/TurnoverGovernanceNotice';
+import {incompleteTurnoverGovernance,degradedTurnoverGovernance} from '@/server/turnover-three-s';
+import type {CloudbedsWorkItem,CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
+import type {TurnoverGovernance,TurnoverGovernanceIssue} from '@/domain/turnover-governance';
+import type {Requirement} from '@/domain/requirement';
+
+const item=(id:string,room=8,bed=2):CloudbedsWorkItem=>({id,kind:'TURNOVER',reservationID:'synthetic-'+id,guestName:'Do not display this guest',roomID:'physical-'+id,roomName:`${room} - bed ${bed}`,houseRoomId:'room-'+room,houseRoomNumber:room,bedNumber:bed,floor:1,mappingConfidence:'EXACT_LABEL',roomOccupied:false,roomBlocked:false,workReleased:true,units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Verify the bed',evidence:'Saved source'});
+const queue=():CloudbedsWorkQueue=>({ok:true,date:'2026-12-03',asOf:'2026-12-03T19:31:00Z',sourceFreshness:'LIVE',housekeepingAvailable:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},counts:{turnoverItems:12,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:Array.from({length:12},(_,i)=>item('work-'+i,8+i,2)),arrivalReadiness:[]});
+const issue=(id:string,reason:TurnoverGovernanceIssue['reason']='MISSING_GOVERNED_REQUIREMENT'):TurnoverGovernanceIssue=>({workId:id,sourceRef:id,reason,requirementIds:[]});
+const governance=(issues:TurnoverGovernanceIssue[]=[],extra:Partial<TurnoverGovernance>={}):TurnoverGovernance=>({status:'INCOMPLETE',reason:'INCOMPLETE_GOVERNED_LINKAGE',eligibleTurnovers:12,linkedTurnovers:12-issues.length,issues,...extra});
+const render=(q:CloudbedsWorkQueue|null,current?:boolean)=>renderToStaticMarkup(<TurnoverGovernanceNotice queue={q} current={current}/>);
+
+describe('readiness notice presentation, not readiness authority',()=>{
+ it('omits the entire card for the actual fully linked 0-of-12 producer result',()=>{
+  const q=queue(),requirements=q.turnover.map(i=>({id:'r-'+i.id,key:'synthetic-'+i.id,propertyId:'8335835769864192',source:'CLOUDBEDS',sourceRef:i.id,subjectType:'ROOM',subjectId:i.houseRoomId!,roomId:i.houseRoomId!,observation:'Saved bed work',requiredOutcome:'Verified ready',priority:'NORMAL',status:'VERIFIED',ownerFunction:'Cleaning',policy:{source:'PUBLISHED_STANDARD',standardId:'std-cloudbeds-turnover',standardVersion:1,automaticAssignment:false,evidencePolicy:['INSPECTION'],verificationPolicy:'INDEPENDENT',independentVerification:true,deadlinePolicy:'SOURCE',escalationPolicy:[]},evidenceIds:[],createdAt:q.asOf,updatedAt:q.asOf} satisfies Requirement));
+  q.turnoverGovernance=incompleteTurnoverGovernance(q,requirements);expect(q.turnoverGovernance).toMatchObject({status:'INCOMPLETE',eligibleTurnovers:12,linkedTurnovers:12,issues:[]});const before=JSON.stringify(q);expect(render(q,true)).toBe('');expect(JSON.stringify(q)).toBe(before);
+ });
+ it('omits a genuinely confirmed empty population without a wrapper or placeholder',()=>{const q=queue();q.turnover=[];q.turnoverGovernance=governance([],{eligibleTurnovers:0,linkedTurnovers:0});expect(render(q,true)).toBe('')});
+ it('names the known room and bed with a concrete next step, and no policy paragraph or guest details',()=>{
+  const q=queue();q.turnoverGovernance=governance([issue('work-0'),issue('work-1','TERMINAL_REQUIREMENT')]);const before=JSON.stringify(q),html=render(q,true);
+  expect(html).toContain('Room 08 · Bed 2');expect(html).toContain('Room 09 · Bed 2');expect(html).toContain('Ask Management to confirm the current bed task');expect(html).toContain('Closed work link');expect(html).not.toContain('of 12');expect(html).not.toContain('Physical inspection and approved Requirement');expect(html).not.toContain('VERIFIED READY');expect(html).not.toContain('Do not display this guest');expect(html).not.toContain('<button');expect(JSON.stringify(q)).toBe(before);
+ });
+ it('retains the approved legacy-link review meaning without implying the bed can be released',()=>{const q=queue();q.turnoverGovernance=governance([issue('work-0','LEGACY_POLICY')]);const html=render(q,true);expect(html).toContain('reconcile it with the current standard');expect(html).not.toContain('Ready')});
+ it('shows one compact unavailable message for a real failed governance source, even with zero eligible rows',()=>{
+  for(const rows of [queue().turnover,[]]){const q={...queue(),turnover:rows};q.turnoverGovernance=degradedTurnoverGovernance(q,new Error('Synthetic source unavailable'));const html=render(q,true);expect(html.match(/Bed readiness temporarily unavailable/g)).toHaveLength(1);expect(html).not.toContain('<ul');expect(html).not.toContain('0 of');expect(html).not.toContain('No beds');}
+ });
+ it.each([{linkedTurnovers:null},{linkedTurnovers:11},{linkedTurnovers:13},{eligibleTurnovers:NaN},{eligibleTurnovers:-1},{linkedTurnovers:1.5}])('does not equate incomplete count proof %j with no exceptions',patch=>{const q=queue();q.turnoverGovernance=governance([],patch);expect(render(q,true)).toContain('temporarily unavailable')});
+ it.each(['STALE','UNAVAILABLE',undefined])('does not show clear or actionable rows under %s source evidence',freshness=>{const q=queue();q.sourceFreshness=freshness;q.turnoverGovernance=governance([issue('work-0')]);const html=render(q,true);expect(html).toContain('temporarily unavailable');expect(html).not.toContain('Ask Management')});
+ it('does not treat a failed-source reason with an empty list as a clear result',()=>{const q=queue();q.turnoverGovernance=governance([],{reason:'SYNCHRONIZATION_FAILED'});expect(render(q,true)).toContain('temporarily unavailable')});
+ it('does not lend retained queue contents current display authority after the caller loses its current proof',()=>{const q=queue();q.turnoverGovernance=governance([issue('work-0')]);expect(render(q,true)).toContain('Room 08');expect(render(q,false)).toContain('temporarily unavailable');expect(render(q,false)).not.toContain('Room 08');expect(render(q,true)).toContain('Room 08')});
+ it('keeps unavailable housekeeping evidence unknown rather than hiding a zero-issue notice',()=>{const q=queue();q.housekeepingAvailable=false;q.turnoverGovernance=governance();expect(render(q,true)).toContain('temporarily unavailable')});
+ it('does not invent a physical bed for an unmatched issue or missing location',()=>{const q=queue();q.turnoverGovernance=governance([issue('missing')]);expect(render(q,true)).toContain('temporarily unavailable');q.turnoverGovernance=governance([issue('work-0')]);q.turnover[0]={...q.turnover[0],houseRoomNumber:undefined,roomName:null};expect(render(q,true)).toContain('temporarily unavailable');expect(render(q,true)).not.toContain('physical-work-0')});
+ it('preserves known affected beds while making a partial location gap explicit',()=>{const q=queue();q.turnoverGovernance=governance([issue('work-0'),issue('unlocated')]);const html=render(q,true);expect(html).toContain('Room 08 · Bed 2');expect(html).toContain('Other affected bed locations are unconfirmed');expect(html).not.toContain('unlocated');});
+ it('does not hide malformed or duplicate issue evidence as a clear state',()=>{const q=queue();for(const issues of [null,[issue('work-0'),issue('work-0')],[{...issue('work-0'),reason:'toString'}]]){q.turnoverGovernance={...governance(),issues:issues as any,linkedTurnovers:issues?.length===2?10:11};expect(render(q,true)).toContain('temporarily unavailable')}});
+ it('keeps optional inactive governance and an absent queue with their existing caller feedback',()=>{expect(render(null)).toBe('');expect(render(queue())).toBe('')});
+ it('renders without any read, action or write request',()=>{const fetch=vi.spyOn(globalThis,'fetch');try{const q=queue();q.turnoverGovernance=governance([issue('work-0')]);render(q,true);expect(fetch).not.toHaveBeenCalled()}finally{fetch.mockRestore()}});
+});
