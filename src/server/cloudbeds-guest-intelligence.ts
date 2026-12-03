@@ -3,6 +3,7 @@ import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {summarizeReturningGuests} from '@/domain/returning-guests';
 import type {GuestNationalityTruth} from "./cloudbeds-nationalities";
 import type {CanonicalCountryContextGaps} from "./cloudbeds-nationalities";
+import {recoverArrivalProfiles,type ArrivalProfileRecovery} from './cloudbeds-arrival-profiles';
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const BIRTHDAY_HORIZON_DAYS=7;
@@ -16,7 +17,7 @@ export type GuestTruthCounts={KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMP
 export type GuestSignal={reservationID:string;guestID:string|null;guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string;birthdayToday:boolean;birthdayDate:string|null;birthdayInDays:number|null;balance:number|null;currency:string|null;stayCount:number|null;returning:boolean|null;lastStayDate:string|null;returningHistory?:{checkedAt:string;confirmedAt:string|null;retained?:true};nationalityCode:string|null;nationalityName:string|null};
 export type GuestStay={reservationID:string;checkIn:string|null;checkOut:string|null;status:string};
 export type GuestStayHistory={ok:true;guestID:string;stayCount:number;returning:boolean;stays:GuestStay[];source:"CLOUDBEDS_PMS";asOf:string};
-export type CloudbedsGuestIntelligence={ok:true;date:string;asOf:string;source:"CLOUDBEDS_PMS"|"SYNTHETIC_PREVIEW";guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY";residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY";guestCountriesRepresented?:GuestCountriesRepresented;countryContextGaps?:CanonicalCountryContextGaps;countryContextEvidence?:GuestNationalityTruth[];guests:GuestSignal[];birthdays:GuestSignal[];upcomingBirthdays:GuestSignal[];birthdayHorizonDays:number;birthdayHorizonEnd:string;returningGuests:number|null;returningGuestsBasis?:"COMPLETED_PRIOR_GUEST_ID_STAYS";returningGuestsStatus:"LIVE"|"PARTIAL"|"UNAVAILABLE";historyEnriched:number;returningHistoryPropertyID?:string;arrivalOutstanding:number|null;currency:string|null;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;nationalityDiagnostics:GuestNationalityDiagnostics};
+export type CloudbedsGuestIntelligence={ok:true;date:string;asOf:string;source:"CLOUDBEDS_PMS"|"SYNTHETIC_PREVIEW";guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY";residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY";guestCountriesRepresented?:GuestCountriesRepresented;countryContextGaps?:CanonicalCountryContextGaps;countryContextEvidence?:GuestNationalityTruth[];guests:GuestSignal[];birthdays:GuestSignal[];upcomingBirthdays:GuestSignal[];birthdayHorizonDays:number;birthdayHorizonEnd:string;returningGuests:number|null;returningGuestsBasis?:"COMPLETED_PRIOR_GUEST_ID_STAYS";returningGuestsStatus:"LIVE"|"PARTIAL"|"UNAVAILABLE";historyEnriched:number;returningHistoryPropertyID?:string;arrivalOutstanding:number|null;currency:string|null;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;nationalityDiagnostics:GuestNationalityDiagnostics;arrivalProfileRecovery?:ArrivalProfileRecovery};
 const rec=(v:unknown):Row|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Row:null;
 const rows=(v:unknown):Row[]=>{if(Array.isArray(v))return v.map(rec).filter(Boolean) as Row[];const r=rec(v);if(!r)return[];if(Array.isArray(r.data))return r.data.map(rec).filter(Boolean) as Row[];const d=rec(r.data);if(d&&Array.isArray(d.reservations))return d.reservations.map(rec).filter(Boolean) as Row[];if(Array.isArray(r.reservations))return r.reservations.map(rec).filter(Boolean) as Row[];return[]};
 const str=(r:Row|null,keys:string[])=>{if(!r)return null;for(const k of keys){const v=r[k];if(typeof v==="string"&&v.trim())return v.trim();if(typeof v==="number")return String(v)}return null};
@@ -109,12 +110,13 @@ const dedupe=(guestRows:GuestSignal[])=>{const seen=new Set<string>();return gue
 type RetainedGuestHistory=GuestStayHistory&{complete:boolean};
 const HISTORY_CACHE_MS=15*60*1000;
 const historyCache=new Map<string,{expires:number;value:RetainedGuestHistory}>();
-async function readGuestStayHistory(guestID:string):Promise<RetainedGuestHistory|null>{
+async function readGuestStayHistory(guestID:string,stopAt?:number):Promise<RetainedGuestHistory|null>{
  const clean=guestID.trim();if(!clean)throw new Error("guestID is required.");
  const tail=committedRevenueGuestHistoryActive();
- const cached=historyCache.get(clean);if(cached&&cached.expires>Date.now()&&(!tail||cached.value.complete))return cached.value;
+ const cached=historyCache.get(clean);if(cached&&cached.expires>Date.now()&&(!(tail||stopAt!==undefined)||cached.value.complete))return cached.value;
  const found:Row[]=[];let complete=false;
  for(let pageNumber=1;pageNumber<=5;pageNumber++){
+  if(stopAt!==undefined&&Date.now()>=stopAt){if(pageNumber===1)return null;break;}
   if((tail||pageNumber>1)&&!returningGuestHistoryAllowed()){if(pageNumber===1)return null;break;}
   const payload=await request({propertyID:PROPERTY_ID,guestID:clean,includeGuestsDetails:false,includeAllRooms:false,pageNumber,pageSize:100,sortByRecent:true});
   const root=rec(payload),data=root?.data;
@@ -130,7 +132,7 @@ async function readGuestStayHistory(guestID:string):Promise<RetainedGuestHistory
  const value={ok:true as const,guestID:clean,stayCount:stays.length,returning:stays.length>1,stays,complete,source:"CLOUDBEDS_PMS" as const,asOf:new Date().toISOString()};
  // A tail that ran out of time must be eligible for a genuine retry, not reused
  // as a completed negative for fifteen minutes. Its checkedAt still orders fairness.
- if(!tail||complete)historyCache.set(clean,{expires:Date.now()+HISTORY_CACHE_MS,value});return value;
+ if((!tail&&stopAt===undefined)||complete)historyCache.set(clean,{expires:Date.now()+HISTORY_CACHE_MS,value});return value;
 }
 export async function getCloudbedsGuestStayHistory(guestID:string):Promise<GuestStayHistory>{
  const history=await readGuestStayHistory(guestID);if(!history)throw new Error('Guest history was not admitted; confirmation is unavailable.');
@@ -151,11 +153,13 @@ function returningPopulationRepresented(reservations:Row[],guests:GuestSignal[])
   return expected!==null&&Number.isInteger(expected)&&expected>0&&represented.size>=expected;
  });
 }
-export type DeferredGuestHistory={source:CloudbedsGuestIntelligence;enrich:(lookupLimit?:number)=>Promise<CloudbedsGuestIntelligence>};
+export type DeferredGuestHistory={source:CloudbedsGuestIntelligence;enrich:(lookupLimit?:number,stopAt?:number)=>Promise<CloudbedsGuestIntelligence>};
 export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:boolean;previous?:CloudbedsGuestIntelligence|null;deferHistory?:(phase:DeferredGuestHistory)=>void}={}):Promise<CloudbedsGuestIntelligence>{
   const date=localDate(),birthdayHorizonEnd=addDays(date,BIRTHDAY_HORIZON_DAYS-1);const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
   const [upcomingReservations,inHouseReservations]=await Promise.all([requestAll({...common,checkInFrom:date,checkInTo:birthdayHorizonEnd}),requestAll({...common,status:"checked_in"})]);
-  const upcomingSignals=dedupe(upcomingReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));const inHouseSignals=dedupe(inHouseReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd))).filter(g=>isCurrentInHouseGuest(g,date));
+  let upcomingSignals=dedupe(upcomingReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));
+  const recovered=await recoverArrivalProfiles(upcomingReservations,upcomingSignals,date,PROPERTY_ID);
+  if(recovered.additional.size)upcomingSignals=dedupe(upcomingReservations.flatMap(r=>{const id=str(r,["reservationID","reservationId","id"]),extra=id?recovered.additional.get(id):undefined;return normalize(extra?{...r,guests:[...guestRows(r),...extra]}:r,date,birthdayHorizonEnd)}));const inHouseSignals=dedupe(inHouseReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd))).filter(g=>isCurrentInHouseGuest(g,date));
   let nationalities=summarizeGuestNationalities(inHouseSignals),residenceCountries=summarizeGuestNationalities([]),guestCountriesRepresented:GuestCountriesRepresented={...nationalities,uniqueCountries:nationalities.countries.length,fromExplicitNationality:nationalities.representedGuests,fromResidenceFallback:0};
   let nationalityTruth:GuestTruthCounts={KNOWN:nationalities.representedGuests,UNKNOWN:nationalities.unknownGuests,CONFLICT:0,INCOMPLETE:0,total:nationalities.totalGuests},residenceCountryTruth:GuestTruthCounts={KNOWN:0,UNKNOWN:inHouseSignals.length,CONFLICT:0,INCOMPLETE:0,total:inHouseSignals.length};
   let countryContextGaps:CanonicalCountryContextGaps|undefined;
@@ -181,13 +185,13 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
   const history=await enrichReturningHistory(guests,date,populationRepresented,options.previous,enrich,!options.deferHistory);
   guests=history.guests;
   const arrivalsToday=guests.filter(g=>dateOnly(g.checkIn)===date);const balances=arrivalsToday.map(g=>g.balance).filter((x):x is number=>x!==null);const arrivalOutstanding=balances.length?Math.round(balances.reduce((a,b)=>a+b,0)*100)/100:null;const currency=arrivalsToday.map(g=>g.currency).find(Boolean)||null;
-  const value:CloudbedsGuestIntelligence={ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY",residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY",guestCountriesRepresented,...history,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuestsBasis:"COMPLETED_PRIOR_GUEST_ID_STAYS",returningHistoryPropertyID:PROPERTY_ID,arrivalOutstanding,currency,nationalities,residenceCountries,nationalityTruth,residenceCountryTruth,nationalityDiagnostics,...(countryContextGaps?{countryContextGaps,countryContextEvidence}:{})};
-  if(enrich&&options.deferHistory)options.deferHistory({source:value,enrich:async(lookupLimit)=>({...value,...await enrichReturningHistory(value.guests,date,populationRepresented,value,true,true,lookupLimit)})});
+  const value:CloudbedsGuestIntelligence={arrivalProfileRecovery:recovered.result,ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY",residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY",guestCountriesRepresented,...history,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuestsBasis:"COMPLETED_PRIOR_GUEST_ID_STAYS",returningHistoryPropertyID:PROPERTY_ID,arrivalOutstanding,currency,nationalities,residenceCountries,nationalityTruth,residenceCountryTruth,nationalityDiagnostics,...(countryContextGaps?{countryContextGaps,countryContextEvidence}:{})};
+  if(enrich&&options.deferHistory)options.deferHistory({source:value,enrich:async(lookupLimit,stopAt)=>({...value,...await enrichReturningHistory(value.guests,date,populationRepresented,value,true,true,lookupLimit,stopAt)})});
   return value;
 }
 
 /** Same classification/expiry/fairness rules; only new lookups may be deferred. */
-async function enrichReturningHistory(guests:GuestSignal[],date:string,populationRepresented:boolean,previous:CloudbedsGuestIntelligence|null|undefined,enrich:boolean,lookups:boolean,lookupLimit=20){
+async function enrichReturningHistory(guests:GuestSignal[],date:string,populationRepresented:boolean,previous:CloudbedsGuestIntelligence|null|undefined,enrich:boolean,lookups:boolean,lookupLimit=20,stopAt?:number){
   const eligible=(g:GuestSignal)=>{const start=dateOnly(g.checkIn),end=dateOnly(g.checkOut);return Boolean(g.guestID&&g.reservationID&&g.reservationID!=='unknown'&&start&&end&&validDate(start)&&validDate(end)&&end>=start&&start<=date&&end>=date&&(g.status==='checked_in'||start===date&&['confirmed','not_confirmed'].includes(g.status)));};
   const allIds=[...new Set(guests.filter(eligible).map(g=>g.guestID).filter((x):x is string=>Boolean(x)))];
   let historyEnriched=0;
@@ -213,7 +217,7 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
         &&Number.isFinite(snapshotAt)&&snapshotAt<=Date.now();
     };
     const reusable=(g:GuestSignal)=>fresh(g.returningHistory?.checkedAt)&&fresh(g.returningHistory?.confirmedAt);
-    const apply=(g:GuestSignal,h:RetainedGuestHistory,checkedAt:string):GuestSignal=>{const summary=summarizeStayHistoryForCurrent(h.stays,g,date,h.complete);return{...g,...summary,returningHistory:{checkedAt,confirmedAt:committedRevenueGuestHistoryActive()&&!h.complete&&summary.returning!==true?null:h.asOf}};};
+    const apply=(g:GuestSignal,h:RetainedGuestHistory,checkedAt:string):GuestSignal=>{const summary=summarizeStayHistoryForCurrent(h.stays,g,date,h.complete);return{...g,...summary,returningHistory:{checkedAt,confirmedAt:(committedRevenueGuestHistoryActive()||stopAt!==undefined)&&!h.complete&&summary.returning!==true?null:h.asOf}};};
     guests=guests.map(g=>{
       if(!eligible(g))return g;
       const old=g.guestID?prior.get(key(g)):undefined;
@@ -232,10 +236,10 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
     const ids=candidates.slice(0,Number.isSafeInteger(lookupLimit)?Math.max(0,Math.min(20,lookupLimit)):0).map(item=>item.id);
     // The post-commit tail checks every guest/page sequentially; other callers
     // keep their original SECONDARY reserve and four-guest fan-out.
-    const width=committedRevenueGuestHistoryActive()?1:4;
+    const width=committedRevenueGuestHistoryActive()||stopAt!==undefined?1:4;
     for(let offset=0;lookups&&offset<ids.length;offset+=width){
-      if(!returningGuestHistoryAllowed())break;
-      const batch=ids.slice(offset,offset+width),results=await Promise.allSettled(batch.map(id=>readGuestStayHistory(id)));
+      if(stopAt!==undefined&&Date.now()>=stopAt||!returningGuestHistoryAllowed())break;
+      const batch=ids.slice(offset,offset+width),results=await Promise.allSettled(batch.map(id=>readGuestStayHistory(id,stopAt)));
       const map=new Map(batch.map((id,index)=>[id,results[index]]));
       guests=guests.map(g=>{
         if(!eligible(g))return g;

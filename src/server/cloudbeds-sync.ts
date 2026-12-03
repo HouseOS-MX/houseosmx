@@ -49,7 +49,7 @@ export async function getCanonicalCloudbedsFinance(force=false){
   return result;
 }
 
-export type GuestHistoryPhase={run?:(lookupLimit?:number)=>Promise<boolean>;coverage?:'PARTIAL';attempted?:boolean;ok?:boolean};
+export type GuestHistoryPhase={run?:(lookupLimit?:number,maxElapsedMs?:number)=>Promise<boolean>;coverage?:'PARTIAL';attempted?:boolean;ok?:boolean};
 export async function getCanonicalCloudbedsGuests(force=false,historyPhase?:GuestHistoryPhase){
   const fixture=await readPreviewGuestSource();
   if(fixture)return{data:fixture.intelligence,sync:{...fixture.sync,domain:GUEST_DOMAIN}};
@@ -58,9 +58,10 @@ export async function getCanonicalCloudbedsGuests(force=false,historyPhase?:Gues
   if(historyPhase&&deferred&&result.sync.freshness==='LIVE'&&result.data===deferred.source){
     const prepared=deferred;let used=false;
     const eligible=()=>liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)&&result.data.source==='CLOUDBEDS_PMS'&&result.data.returningHistoryPropertyID===PROPERTY_ID&&result.data.date===new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())&&sourceAge(result.data.asOf)<=LIVE_REFRESH_MS&&result.data.asOf===result.sync.syncedAt;
-    historyPhase.run=async(lookupLimit)=>{
+    historyPhase.run=async(lookupLimit,maxElapsedMs)=>{
       if(used||!eligible())return false;used=true;
-      const next=await prepared.enrich(lookupLimit);
+      const stopAt=typeof maxElapsedMs==='number'&&Number.isFinite(maxElapsedMs)?Date.now()+Math.max(0,Math.min(6000,maxElapsedMs)):undefined;
+      const next=await prepared.enrich(lookupLimit,stopAt);
       if(!eligible())return false;
       historyPhase.coverage=next.returningGuestsStatus==='PARTIAL'?'PARTIAL':undefined;
       if(JSON.stringify(next)===JSON.stringify(result.data))return next.historyEnriched>0&&next.returningGuestsStatus!=='UNAVAILABLE';
