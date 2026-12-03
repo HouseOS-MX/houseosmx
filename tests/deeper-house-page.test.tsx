@@ -9,7 +9,7 @@ let tree:ReactTestRenderer|undefined,visibility='visible',fetcher:ReturnType<typ
 const listeners=new Set<()=>void>();
 const times=new Map<number,()=>void>();let timer=0;
 const model={ok:true,asOf:'2026-12-03T02:00:00Z',currentRelevance:{status:'ESTABLISHED',uncertain:0},requirementPopulation:{total:0,visible:0,status:'COMPLETE'},
- metrics:{needsAttention:0,atRisk:0,awaitingVerification:0,withoutStandard:0},requirements:[],changes:[],doing:[],understands:[],patterns:[],guestConsequenceVerification:{counts:{verificationRequired:0,unassigned:0,genuinelyOpen:0,ambiguous:0},items:[]}};
+ metrics:{needsAttention:0,atRisk:0,awaitingVerification:0,withoutStandard:0},attentionSummary:{needsAttention:0,atRisk:0},requirements:[],changes:[],doing:[],understands:[],patterns:[],guestConsequenceVerification:{counts:{verificationRequired:0,unassigned:0,genuinelyOpen:0,ambiguous:0},items:[]}};
 const revenue={ok:true,asOf:model.asOf,status:'LIVE',policy:null,upgradeOpportunities:[],eventCheckpoints:[],warnings:[]};
 const screen=()=>JSON.stringify(tree!.toJSON());
 const load=async()=>act(async()=>{tree=create(<AutomationPage/>);});
@@ -45,6 +45,15 @@ describe('Deeper House',()=>{
   expect(screen()).toContain('7 requirements need source confirmation');expect(screen()).toContain('Current action totals are unconfirmed');
   expect(screen()).not.toContain('No current requirements need attention');expect(screen()).not.toContain('No displayed verification records');
   fetcher.mockResolvedValueOnce(Response.json(model));await tick();expect(screen()).toContain('No current requirements need attention');
+ });
+ it('shows paused alert counts separately from the retained work and never reconstructs alerts from the operational total',async()=>{
+  const retained={...model,metrics:{...model.metrics,needsAttention:7,atRisk:7,awaitingVerification:2}};
+  fetcher.mockResolvedValueOnce(Response.json(retained));await load();
+  const labels=()=>tree!.root.findAllByType('p').map(htmlText);
+  expect(labels()).toContain('Alerts · 0 need attention · 0 at risk');
+  expect(labels()).toContain('2 awaiting verification');
+  fetcher.mockResolvedValueOnce(Response.json({...retained,attentionSummary:undefined}));await tick();
+  expect(labels()).toContain('Alerts · — need attention · — at risk');
  });
  it('retains the timestamp and evidence on a temporary outage and clears private rows after a denial',async()=>{
   const item={requirementId:'case/a',requiredOutcome:'Check the guest outcome',observation:'Saved evidence',owner:'Reception',deadline:'2026-12-04T02:00:00Z',priority:'HIGH',status:'IN_PROGRESS'};

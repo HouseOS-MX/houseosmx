@@ -91,7 +91,7 @@ export default function AutomationPage(){
  const {saved:model,error,retry}=useVisibleRead<Model>("/api/deeper-house",60_000,enabled);
  const [revenueOpen,setRevenueOpen]=useState(false);
  const complete=Boolean(model?.currentRelevance?.status==="ESTABLISHED"&&model.currentRelevance.uncertain===0);
- const metric=(value:number)=>value||complete?String(value):"—";
+ const metric=(value:number|undefined)=>value!==undefined&&(value>0||complete)?String(value):"—";
  const work=model?.requirements??[],actionable=work.filter(item=>item.actionableNow!==false),other=work.filter(item=>item.actionableNow===false);
  return <div className={styles.page}>
   <header className={styles.head}><h1>Deeper House</h1><span>{model?`${error||!enabled?"Last confirmed":"Updated"} ${time(model.asOf)} · Mexico City`:error?"Unavailable":"Loading…"}</span></header>
@@ -100,7 +100,8 @@ export default function AutomationPage(){
   <div className={styles.primary}>
    <section className={styles.panel}><h2>Required outcomes</h2>
     {!model?<p className={styles.body}>{error?"Current work is unavailable.":"Reading current work…"}</p>:<>
-     <p className={styles.counts}>{metric(model.metrics.needsAttention)} need attention · {metric(model.metrics.atRisk)} at risk · {metric(model.metrics.awaitingVerification)} awaiting verification</p>
+     <p className={styles.counts}>Alerts · {metric(model.attentionSummary?.needsAttention)} need attention · {metric(model.attentionSummary?.atRisk)} at risk</p>
+     {model.metrics.awaitingVerification>0&&<p className={styles.counts}>{model.metrics.awaitingVerification} awaiting verification</p>}
      {actionable.slice(0,5).map(item=><RequirementRow key={item.requirementId} item={item}/>)}
      {!actionable.length&&<p className={styles.body}>{!complete?"Current action totals are unconfirmed.":error||!enabled?"The last confirmed read contained no actionable requirements.":"No current requirements need attention."}</p>}
      {actionable.length>5&&<details className={styles.more}><summary>More required outcomes ({actionable.length-5})</summary>{actionable.slice(5).map(item=><RequirementRow key={item.requirementId} item={item}/>)}</details>}
