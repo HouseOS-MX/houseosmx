@@ -12,7 +12,7 @@ vi.mock('@/server/access-control',async()=>{const p=await import('@/config/acces
 vi.mock('@/server/person-model',()=>({canonicalPersonForUser:async()=>s.person,listCanonicalPeople:directory}));
 vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulation:population}));
 vi.mock('@/server/binding-store',()=>({listAllRequirements:readLinks}));
-vi.mock('@/server/control-engine',()=>({getRetainedControlQueue:async()=>({items:s.retained.map(requirementId=>({requirementId}))})}));
+vi.mock('@/server/control-engine',()=>({getRetainedControlQueue:async()=>({items:s.retained.map(requirementId=>({requirementId,escalation:{acknowledged:requirementId==='acknowledged'}}))})}));
 vi.mock('@/server/operating-mode',()=>({readOperatingMode:async()=>({state:{mode:'LIVE'}})}));
 import {GET} from '@/app/api/handover/route';
 const profile=(permissions:AccessProfile['permissions']=rolePermissions.Bar,properties:AccessProfile['properties']=[HANDOVER_PROPERTY]):AccessProfile=>({id:'fixture',label:'Fixture',mode:'USER',permissions,properties});
@@ -20,6 +20,43 @@ const req=(id:string,assigned='person-a',extra:Partial<Requirement>={}):Requirem
 const transfer=(previous:string,next:string)=>({transfer:{previousPersonId:previous,nextPersonId:next,transferredAt:'2026-11-25T18:00:00Z',transferredBy:'PRIVATE-ACTOR',reason:'PRIVATE REASON'},dependencyIds:['PRIVATE-DEPENDENCY']});
 const snapshot=()=>({current:s.requirements,controls:s.controls,context:{guestCases:[],operatingDate:'2026-12-02',source:null,controls:s.controls,tasks:[]}});
 const read=(query='context=personal')=>GET(new Request('https://fixture.test/api/handover?'+query));
+
+it.each(['front-desk','house'])('leaves unattended property monitors in their source while preserving %s work and counts',async context=>{
+ const {buildDobCaptureRequirement,evaluateDobThreeS}=await import('@/server/dob-three-s');
+ const {buildNationalityCaptureRequirement,evaluateNationalityThreeS}=await import('@/server/nationality-three-s');
+ const {buildGuestDataCompletenessRequirement,calculateGuestDataCoverage}=await import('@/server/guest-data-completeness-control');
+ const {dobGuest,dobSnapshot,dobToday,at,date}=await import('./fixtures/dob-population');
+ const {projectCurrentDobCoverage}=await import('@/server/cloudbeds-dob-coverage');
+ const guests=[dobGuest('fixture',null)],source=dobSnapshot(guests);
+ const dob=buildDobCaptureRequirement(evaluateDobThreeS(source,at,projectCurrentDobCoverage(dobToday(guests),source)));
+ const empty={KNOWN:0,UNKNOWN:0,CONFLICT:0,INCOMPLETE:0,total:0};
+ const nationality=buildNationalityCaptureRequirement(evaluateNationalityThreeS({
+  population:{guests:[],date,expectedGuests:1,asOf:at,freshness:'LIVE'},currentEnumerated:0,guests:[],profiles:[],
+  nationalityTruth:empty,residenceCountryTruth:empty,
+ },at));
+ const dated=buildGuestDataCompletenessRequirement(date,calculateGuestDataCoverage({
+  expectedGuests:1,guests:[],nationalities:{countries:[],representedGuests:0,unknownGuests:0,totalGuests:1},
+ }))!;
+ expect([dob,nationality,dated].map(row=>row.status)).toEqual(['OPEN','OPEN','OPEN']);
+ expect(dob.evidenceIds[0]).toMatch(/^[0-9a-f]{64}$/);expect(nationality.evidenceIds[0]).toMatch(/^[0-9a-f]{64}$/);
+ const real=req('real-complaint','person-a',{ownerFunction:'Front Desk',relatedRequirementIds:['linked-by-case']});
+ const kept=[
+  real,{...dob,id:'named',assignedPersonId:'person-a'},{...dob,id:'transfer'},{...dob,id:'acknowledged'},
+  {...dob,id:'independent',policy:{...dob.policy,independentVerification:true}},{...dob,id:'task-linked'},
+  {...dob,id:'extra-evidence',evidenceIds:[...dob.evidenceIds,'manual-photo']},{...nationality,id:'manual-evidence',evidenceIds:['staff-note']},
+  {...dated,id:'person-action'},{...dated,id:'promised',deadline:at},{...dated,id:'linked-case',guestCaseId:'guest-case-id'},{...dated,id:'linked-by-case'},
+  {...dated,id:'other-subject',subjectId:'a-room'},{...dated,id:'other-source',source:'TASK' as const},
+  {...dated,id:'not-a-date',sourceRef:'guest-data-completeness:2026-02-31',subjectId:'guest-data-completeness:2026-02-31'},
+ ];
+ s.profile=profile('ALL');s.requirements=[dob,nationality,dated,...kept];s.retained=s.requirements.map(row=>row.id);
+ s.controls={transfer:transfer('person-b','person-a'),'person-action':{requirementId:'person-action',firstActionAt:at,dependencyIds:[]}};
+ const data=snapshot();population.mockResolvedValue({...data,sourceEstablished:true,uncertain:[],context:{...data.context,tasks:[{requirementId:'task-linked'}]}});
+ const before=JSON.stringify(data),body=await(await read('context='+context)).json();
+ expect(body.rows.map((r:{requirement:Requirement})=>r.requirement.id).sort()).toEqual(kept.map(r=>r.id).sort());
+ const summary=await(await read('context='+context+'&summary=1')).json();
+ expect(summary.summary).toMatchObject({current:kept.length,pending:1,incoming:1});
+ expect(readLinks).not.toHaveBeenCalled();expect(JSON.stringify(data)).toBe(before);
+});
 
 function automaticMove(date:string,reservationID:string):GuestCase{
  return {id:`FD-AUTO-MOVE-${reservationID}-123-56-${date}`,reservationID,category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',

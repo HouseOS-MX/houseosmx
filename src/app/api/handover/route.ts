@@ -1,4 +1,5 @@
 import {HANDOVER_PROPERTY,parseHandoverContext,personalHandoverAccess,personalHandoverItems,scopedHandoverRows,summarizeHandover} from '@/domain/handover-context';
+import {passiveProfileMonitor} from '@/domain/handover-profile-monitor';
 import {handoverGuestHistory} from '@/server/handover-guest-reminders';
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {cookies} from "next/headers";
@@ -34,15 +35,16 @@ export async function GET(request:Request){
  const controls=population.controls;
  const current=population.current.filter(row=>row.propertyId===HANDOVER_PROPERTY).map(row=>applyRequirementLifecycle(row,controls[row.id]));
  const {historicalIds,unconfirmedIds}=context==='personal'?{historicalIds:new Set<string>(),unconfirmedIds:new Set<string>()}:await handoverGuestHistory(current,population.context);
- const requirements=current.filter(row=>!historicalIds.has(row.id)),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
+ const queue=await getRetainedControlQueue({population});
+ const currentItems=new Map(queue.items.map(item=>[item.requirementId,item]));
+ const linkedIds=new Set(current.flatMap(row=>row.relatedRequirementIds||[]));
+ const requirements=current.filter(row=>!historicalIds.has(row.id)&&(linkedIds.has(row.id)||!passiveProfileMonitor(row,population.context,currentItems.get(row.id)?.escalation?.acknowledged))),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
  const visibleIds=new Set(requirements.map(row=>row.id));
  const uncertainIds=new Set([...unconfirmedIds,...population.uncertain.filter(row=>visibleIds.has(row.requirement.id)).map(row=>row.requirement.id)]);
  const readiness=issues.length||uncertainIds.size||!population.sourceEstablished?'INCOMPLETE':'COMPLETE';
  const personNames=new Map(people.map(person=>[person.id,person.displayName]));
  const activePeople=people.filter(person=>person.active&&person.operational).map(person=>({id:person.id,name:person.displayName,primaryFunction:person.primaryFunction||null})).sort((a,b)=>a.name.localeCompare(b.name));
- const queue=await getRetainedControlQueue({population});
- const currentIds=new Set(queue.items.map(item=>item.requirementId));
- const rows=requirements.filter(row=>currentIds.has(row.id)).map(requirement=>{const control=controls[requirement.id]||null,transfer=control?.transfer||null,pending=requirementTransferPending(transfer);return{requirement,canonicalHref:`/operations/requirements/${encodeURIComponent(requirement.id)}`,control,clocks:requirementClockSummary(requirement,control),ownerName:requirement.assignedPersonId?personNames.get(requirement.assignedPersonId)||requirement.assignedPersonId:requirement.ownerFunction,transfer:transfer?{...transfer,pending,previousPersonName:transfer.previousPersonId?personNames.get(transfer.previousPersonId)||transfer.previousPersonId:null,nextPersonName:personNames.get(transfer.nextPersonId)||transfer.nextPersonId}:null,canAcceptTransfer:Boolean(hasPermission(profile,'SHIFT_EXECUTION')&&pending&&currentPerson?.id===transfer?.nextPersonId)}}).sort((a,b)=>priorityRank[a.requirement.priority]-priorityRank[b.requirement.priority]||(a.requirement.deadline||"9999").localeCompare(b.requirement.deadline||"9999")||a.requirement.createdAt.localeCompare(b.requirement.createdAt));
+ const rows=requirements.filter(row=>currentItems.has(row.id)).map(requirement=>{const control=controls[requirement.id]||null,transfer=control?.transfer||null,pending=requirementTransferPending(transfer);return{requirement,canonicalHref:`/operations/requirements/${encodeURIComponent(requirement.id)}`,control,clocks:requirementClockSummary(requirement,control),ownerName:requirement.assignedPersonId?personNames.get(requirement.assignedPersonId)||requirement.assignedPersonId:requirement.ownerFunction,transfer:transfer?{...transfer,pending,previousPersonName:transfer.previousPersonId?personNames.get(transfer.previousPersonId)||transfer.previousPersonId:null,nextPersonName:personNames.get(transfer.nextPersonId)||transfer.nextPersonId}:null,canAcceptTransfer:Boolean(hasPermission(profile,'SHIFT_EXECUTION')&&pending&&currentPerson?.id===transfer?.nextPersonId)}}).sort((a,b)=>priorityRank[a.requirement.priority]-priorityRank[b.requirement.priority]||(a.requirement.deadline||"9999").localeCompare(b.requirement.deadline||"9999")||a.requirement.createdAt.localeCompare(b.requirement.createdAt));
  const selected=scopedHandoverRows(rows,context,currentPerson?.id||null,people),coverage="Relevant current Requirements only; this is not a complete inventory of every House OS workflow.";
  const selectedIssues=selected.flatMap(row=>[row.requirement.policy.creationIssue,row.requirement.policy.deadlineIssue].filter(Boolean)),selectedUncertain=selected.filter(row=>uncertainIds.has(row.requirement.id)).length,selectedReadiness=selectedIssues.length||selectedUncertain||!population.sourceEstablished?'INCOMPLETE':'COMPLETE';
  const summary=summarizeHandover(selected,context,currentPerson?.id||null,context==='house'?readiness:selectedReadiness,coverage);
