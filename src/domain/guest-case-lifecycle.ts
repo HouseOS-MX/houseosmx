@@ -41,10 +41,10 @@ export function applyCaseTransition(row:GuestCase,action:CaseTransition,mutation
  if(assertCaseMutation(row,mutation,action,actor.id)==='REPLAY')return row;
  let next:GuestCase;const conduct=currentConduct(row);
  const reason='reason' in action?action.reason:'note' in action?action.note:'';
- if(action.type==='START_CARE'||action.type==='ROUTE_OPERATIONAL_CAUSE'||action.type==='MARK_OPERATIONAL_RESTORED'||action.type==='COMPLETE_FOLLOW_UP'){
+ if(action.type==='CLOSE_GUEST_CASE'||action.type==='START_CARE'||action.type==='ROUTE_OPERATIONAL_CAUSE'||action.type==='MARK_OPERATIONAL_RESTORED'||action.type==='COMPLETE_FOLLOW_UP'){
   if(conduct||row.category===CONDUCT_CATEGORY||row.category==='Guest behavior'||(row.conduct&&!row.lifecycleHistory?.some(h=>h.action==='RECLASSIFY_CASE'&&h.to.category==='Safety')))throw new Error('Conduct evidence requires governed classification and lifecycle controls.');
   if(row.category==='No-show')throw new Error('No-show is source-owned.');
-  next=applyGuestRecoveryAction(row,action,actor.displayName,at);
+  next=applyGuestRecoveryAction(row,action,actor.displayName,at,actor.id);
  }else if(action.type==='REOPEN_CASE'){
   concrete(action.note,'Reopening reason');if(row.status!=='RESOLVED')throw new Error('Only a resolved case can be reopened.');
   if(!conduct&&row.category!=='Safety'&&row.category!=='Guest behavior')throw new Error('This category does not support this transition.');

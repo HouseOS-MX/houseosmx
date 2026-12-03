@@ -10,12 +10,24 @@ vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()
 
 import {GET as getCases,POST} from "@/app/api/guest-care/route";
 const GET=(request=new Request('http://localhost/api/guest-care'))=>getCases(request);
-import {GuestCaseFollowUpPending} from '@/server/guest-case-service';
+import {actOnGuestCase,GuestCaseFollowUpPending} from '@/server/guest-case-service';
 const report={action:"CREATE_CONDUCT",guest:"Synthetic Guest",reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest threatened another person.",occurredAt:"2026-09-15T06:00:00.000Z",roomId:"ROOM-1",location:"Room 01"};
 const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({operationId:"test-action",expectedVersion:0,...body as object})}));
 const allow=(...permissions:string[])=>mocks.profile.mockResolvedValue({permissions,properties:["8335835769864192"]});
 
 describe("Guest Conduct & Safety route authorization",()=>{
+ it('checks view, closure rights, property and version, and attributes a complaint to the signed-in person',async()=>{
+  const action={id:'exact-case',action:'CLOSE_GUEST_CASE',outcome:'HANDLED_AT_DESK',note:'Replacement supplied',actorId:'spoofed',actorName:'Unrelated person'};
+  allow('GUEST_CASE_CLOSE');expect((await post(action)).status).toBe(403);
+  allow('GUEST_CASE_VIEW');expect((await post(action)).status).toBe(403);
+  mocks.profile.mockResolvedValue({permissions:['GUEST_CASE_VIEW','GUEST_CASE_CLOSE'],properties:['different']});expect((await post(action)).status).toBe(403);
+  allow('GUEST_CASE_VIEW','GUEST_CASE_CLOSE');
+  expect((await post({...action,expectedVersion:null})).status).toBe(400);
+  expect((await post({...action,outcome:'unspecified'})).status).toBe(400);
+  expect(actOnGuestCase).not.toHaveBeenCalled();
+  expect((await post(action)).status).toBe(200);
+  expect(actOnGuestCase).toHaveBeenCalledWith('exact-case',{type:'CLOSE_GUEST_CASE',outcome:'HANDLED_AT_DESK',note:'Replacement supplied'},{id:'U-1',displayName:'Synthetic Operator'},{operationId:'test-action',expectedVersion:0});
+ });
  it('reads the selected case without loading or exposing other cases and requirements',async()=>{
   const row={id:'GI-1',guest:'Same title',status:'OPEN'};
   mocks.list.mockResolvedValue([row,{...row,id:'GI-2'}]);

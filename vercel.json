@@ -319,6 +319,7 @@
       "perf/control-visible-panel-reads-20261202": false,
       "fix/control-remove-front-desk-move-lists-20261202": false,
       "fix/front-desk-guest-actions-standalone-20261202": false,
+      "fix/front-desk-case-actions-20261202": false,
       "fix/standalone-retained-arrivals-20261202": false,
       "fix/control-fd-destination-panel-20261202": false
     }

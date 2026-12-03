@@ -15,6 +15,7 @@ export default function GuestCaseLifecycleControls({row,canManage,canResolve,bus
   {row.conduct&&!conduct&&<p>Retained conduct evidence is historical. Current category: {row.category}.</p>}
   {row.conduct&&<><p>Evidence: {row.conduct.evidenceReferences.join(' · ')||'None recorded'}</p><p>Witnesses: {row.conduct.witnessReferences.join(' · ')||'None recorded'}</p><details><summary>Recorded policy actions ({row.conduct.actionsTaken.length})</summary>{row.conduct.actionsTaken.map((a,i)=><p key={i}>{a.at} · {a.actorName} · {a.type}: {a.note}</p>)}</details></>}
   {row.conductResolution&&<p>Prior resolution: {row.conductResolution.at} · {row.conductResolution.actorName} · {row.conductResolution.note}</p>}
+  {row.caseClosure&&<p><b>{row.caseClosure.outcome==='HANDLED_AT_DESK'?'Handled at Front Desk':'Guest confirmed recovery'}</b> · Closed by {row.caseClosure.actorName} · {row.caseClosure.at} · {row.caseClosure.note}</p>}
   <div className="buttonrow">
    {conduct&&row.status!=='RESOLVED'&&canResolve&&<button disabled={busy} onClick={()=>noteAction('RESOLVE_CONDUCT','Record evidence that the required policy response is complete and no conduct action remains. This does not clear independent Safety or inventory protections.')}>Record conduct resolution</button>}
    {row.status==='RESOLVED'&&canManage&&<button disabled={busy} onClick={()=>noteAction('REOPEN_CASE','Why is renewed action required? Record new facts or reassessment evidence.')}>Reopen for reassessment</button>}

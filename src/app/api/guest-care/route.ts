@@ -68,6 +68,14 @@ async function postUntimed(request:Request){
    if(!any(access.profile,["GUEST_CASE_EDIT","SHIFT_EXECUTION"]))return permissionDenied("SHIFT_EXECUTION");
    const lifecycleAction:GuestRecoveryAction=action==="START_CARE"?{type:"START_CARE"}:action==="ROUTE_OPERATIONAL_CAUSE"?{type:"ROUTE_OPERATIONAL_CAUSE"}:{type:"MARK_OPERATIONAL_RESTORED",note:text(row.note),followUpDue:text(row.followUpDue)};const caseRecord=await actOnGuestCase(id,lifecycleAction,access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
+  if(action==="CLOSE_GUEST_CASE"){
+   if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");
+   if(!any(access.profile,["GUEST_FOLLOWUP_RESOLVE","SERVICE_RECOVERY_RECORD","GUEST_CASE_CLOSE"]))return permissionDenied("GUEST_CASE_CLOSE");
+   if(row.outcome!=="HANDLED_AT_DESK"&&row.outcome!=="GUEST_CONFIRMED_RECOVERY")return Response.json({ok:false,error:"Choose the actual case outcome."},{status:400});
+   if(!Number.isSafeInteger(row.expectedVersion)||Number(row.expectedVersion)<0||!text(row.operationId))return Response.json({ok:false,error:"Refresh the case before closing it."},{status:400});
+   const saved=await actOnGuestCase(id,{type:"CLOSE_GUEST_CASE",outcome:row.outcome,note:text(row.note)},access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});
+   return Response.json({ok:true,caseRecord:saved},{headers:{"cache-control":"no-store"}});
+  }
   if(action==="COMPLETE_FOLLOW_UP"){
    if(!any(access.profile,["GUEST_FOLLOWUP_RESOLVE","SERVICE_RECOVERY_RECORD","GUEST_CASE_CLOSE"]))return permissionDenied("GUEST_FOLLOWUP_RESOLVE");
    const outcome=text(row.outcome) as "RECOVERED"|"NOT_RECOVERED";const caseRecord=await actOnGuestCase(id,{type:"COMPLETE_FOLLOW_UP",outcome,note:text(row.note),nextFollowUpDue:text(row.nextFollowUpDue)||undefined},access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});

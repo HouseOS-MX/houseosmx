@@ -55,7 +55,7 @@ import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
 import {turnoverGovernanceIssue} from "@/domain/turnover-governance";
 import {turnoverProgressStats} from "@/domain/turnover-progress";
 import {missingTurnoverAcceptanceCriteria,TURNOVER_ACCEPTANCE_CRITERIA,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
-import type {OperationalException,TaskInstance} from "@/domain/types";
+import type {GuestCase,OperationalException,TaskInstance} from "@/domain/types";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {FrontDeskCleaningObstructions} from './FrontDeskCleaningObstructions';
@@ -76,7 +76,7 @@ const normalizeChecks=(value:unknown)=>{if(!value||typeof value!=="object"||Arra
 const programmingChecklist=[["details","Know the time, location and guest promise"],["brief","Brief the Front Desk team before guests ask"],["owner","Confirm the activity / event owner and escalation contact"],["readiness","Confirm current readiness before promoting it to guests"],["guest-impact","Monitor guest impact and log any failed promise or issue"]] as const;
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog":code<=57?"Drizzle":code<=67?"Rain":code<=82?"Rain showers":"Thunderstorms";
 
-export default function FrontDeskCommand311(){
+export default function FrontDeskCommand311({savedGuestCases={}}:{savedGuestCases?:Record<string,GuestCase>}={}){
  const {profile,user,verification}=useAccessSession();
  const trainingNow=useTurnoverTrainingClock();
  const trainingAt=new Date(trainingNow);
@@ -163,7 +163,9 @@ export default function FrontDeskCommand311(){
  const programming=useMemo(()=>tools.calendarEvents.filter(item=>item.date===state.operatingDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,state.operatingDate]);
  const activeActivity=programming.find(item=>item.type==="ACTIVITY");const activeEvent=programming.find(item=>item.type==="EVENT");
  const arrivalContext={operatingDate:state.operatingDate,source:noShowSourceFromToday(pms,state.operatingDate,undefined,Boolean(pmsError))};
- const guestCases=state.guestCases.filter(item=>!item.cleaningObstruction&&item.status!=="RESOLVED"&&!roomMoveGuestHistory(item)&&!retainedNoShowFollowUp(item,arrivalContext)).sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]);
+ const guestCases=state.guestCases.map(item=>{
+  const saved=savedGuestCases[item.id];return saved&&(saved.lifecycleVersion??0)>(item.lifecycleVersion??0)?saved:item;
+ }).filter(item=>!item.cleaningObstruction&&item.status!=="RESOLVED"&&!roomMoveGuestHistory(item)&&!retainedNoShowFollowUp(item,arrivalContext)).sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]);
  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>exceptionSeverityRank[b.severity]-exceptionSeverityRank[a.severity]),[state.exceptions]);
  const blockedUnitIDs=useMemo(()=>new Set([...openBedBlockUnitIds(state.guestCases,queue?roomMoveBlockContext(queue,work):undefined),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:queue?.physicalBlocks?.status==='UNAVAILABLE'?queue.turnover.flatMap(item=>item.roomID?[item.roomID]:[]):[]),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId),...(queue?.turnover||[]).filter(item=>item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>state.rooms[item.houseRoomId!]===hold||state.roomControls[item.houseRoomId!]?.status===hold)).flatMap(item=>item.roomID?[item.roomID]:[])]),[state.guestCases,state.cleaningObstructions,state.rooms,state.roomControls,queue,work]);
  useEffect(()=>{
