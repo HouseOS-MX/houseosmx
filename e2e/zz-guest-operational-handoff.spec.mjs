@@ -54,7 +54,8 @@ for(const viewport of [{width:1280,height:950},{width:390,height:844}])test(`nam
   console.log('HANDOFF_STAGE','recipient notification visible');
   await recipient.getByRole('link',{name:/Review your handover/}).click();await expect(recipient.getByText('Guest case operational handoff',{exact:true})).toBeVisible();await recipient.locator(`a[href="/operations/staff-overview/handoff/${taskId}"]`).click();
   console.log('HANDOFF_STAGE','assigned work open');
-  await expect(recipient.getByText('Check the service setup and tell Front Desk what has been corrected.',{exact:true})).toBeVisible();
+  await expect(recipient).toHaveURL(new RegExp('/operations/staff-overview/handoff/'+taskId+'$')); 
+  try{await expect(recipient.getByText('Check the service setup and tell Front Desk what has been corrected.',{exact:true})).toBeVisible();}catch(error){console.log('HANDOFF_WORK_DIAGNOSTIC',JSON.stringify({url:recipient.url(),visible:await recipient.locator('main').innerText().catch(()=>''),saved:await (await recipient.request.get('/api/guest-care/handoff?taskId='+taskId)).json()}));throw error;}
   const acceptStart=Date.now();await recipient.getByRole('button',{name:'Accept handoff',exact:true}).click();await expect(recipient.getByText(/Acceptance confirmed\./)).toBeVisible();samples.acceptanceConfirmedMs=Date.now()-acceptStart;
   await recipient.reload();await expect(recipient.getByText(new RegExp('Accepted by '+target.user.displayName))).toBeVisible();
   await page.reload();await expect(card.getByText(new RegExp('Accepted by '+target.user.displayName))).toBeVisible();await expect(card).toContainText('Mexico City time');
