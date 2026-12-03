@@ -8,6 +8,7 @@ export type EscalationLevel="ATTENTION"|"MANAGER"|"GM"|"OWNER";
 
 export interface RequirementEscalationStep{afterMinutes:number;level:EscalationLevel;notify:string[];}
 export interface RequirementPolicySnapshot{
+  guestOperationalHandoff?:{operationId:string;caseId:string};
   guestCaseReopenedAt?:string;
   guestCaseVersion?:number;
   guestCaseWorkEpoch?:number;

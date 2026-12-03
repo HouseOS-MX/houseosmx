@@ -399,6 +399,26 @@ export async function readHouseForVerbalWarning(caseId:string){
  }};
 }
 type PreserveCanonicalRecords=(before:unknown,submitted:unknown,attributed:unknown)=>unknown;
+/** Request-local complete source for one trusted guest-domain mutation. Never
+ * accepts a client preimage; final attribution, physical protection and CAS stay
+ * in the ordinary writer. This avoids rereading the same giant House state. */
+export async function readHouseForGuestCaseAction(caseId:string){
+ const document=await getSharedDocument('house');
+ return {document,save:async(caseRecord:GuestCase,actor:string)=>{
+  const before=document?.state as RuntimeState|undefined;
+  if(document?.scope!=='house'||!Array.isArray(before?.guestCases)||before.guestCases.filter(row=>row.id===caseId).length!==1||caseRecord.id!==caseId)throw Error('One canonical guest case is required.');
+  let expected=caseRecord;
+  const result=await writeSharedDocument('house',{...before,guestCases:before.guestCases.map(row=>row.id===caseId?caseRecord:row)},document.revision,actor,(_old,_submitted,attributed)=>{
+   expected=(attributed as RuntimeState).guestCases.find(row=>row.id===caseId)!;return attributed;
+  },false,false,document);
+  if(result.ok){
+   const rows=(result.document.state as RuntimeState)?.guestCases?.filter(row=>row.id===caseId);
+   if(result.document.scope!=='house'||result.document.revision!==document.revision+1||rows?.length!==1
+    ||!isDeepStrictEqual(JSON.parse(JSON.stringify(rows[0])),JSON.parse(JSON.stringify(expected))))throw Error('The saved guest action receipt is unconfirmed.');
+  }
+  return result;
+ }};
+}
 export function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:PreserveCanonicalRecords,indexToolsRows=false,physicalTools=false){
  return writeSharedDocument(scope,state,expectedRevision,updatedBy,preserveCanonicalRecords,indexToolsRows,physicalTools);
 }

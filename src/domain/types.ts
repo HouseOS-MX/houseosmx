@@ -41,6 +41,8 @@ export interface PaymentRecord{id:string;vendor:string;purpose:string;amount:num
 /** Additive server-owned commissioning history; original case truth is retained. */
 export interface GuestCase{commissioningDisposition?:import('./commissioning-room-move').RoomMoveCommissioningDisposition;}
 export interface GuestCase {caseClosure?:{at:string;actorId:string;actorName:string;note:string;outcome:import('./guest-recovery').DeskClosureOutcome};}
+/** One server-validated operational assignment; guest recovery remains separate. */
+export interface GuestCase {operationalHandoff?:{operationId:string;expectedVersion:number;requirementId:string;recipientPersonId:string;recipientName:string;senderPersonId?:string;senderUserId:string;senderName:string;requestedAt:string;instruction:string};}
 export interface GuestCase{cleaningObstruction?:import('./cleaning-obstruction').CleaningObstruction;}
 export interface GuestCase{roomMovePhysicalReconciliations?:import('./room-move-physical-reconciliation').RoomMovePhysicalReconciliation[];}
 export interface GuestCase{roomMoveHoldClearances?:import('./room-move-hold-clearance').RoomMoveHoldClearance[];}

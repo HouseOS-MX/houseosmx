@@ -1,0 +1,117 @@
+import {beforeAll,beforeEach,afterAll,it,expect,vi} from 'vitest';
+import {operatingDateFor} from '@/domain/operating-day';
+import type {GuestCase} from '@/domain/types';
+import {captureAuthenticatedActor,withHumanAttribution} from '@/server/human-attribution-context';
+import {createUser,getSharedDocument,saveSharedDocument,type StoredUser} from '@/server/house-store';
+import {routeGuestCaseCause,guestHandoffProof,acceptGuestHandoffRequirement,eligibleGuestHandoffRecipients} from '@/server/guest-case-handoff';
+import {listAllRequirements,listOperationalEvents} from '@/server/binding-store';
+import {listRequirementLifecycleControls} from '@/server/requirement-lifecycle-store';
+import {applyRequirementLifecycle} from '@/domain/requirement-lifecycle';
+import {personalHandoverItems} from '@/domain/handover-context';
+import {house} from './helpers/front-desk-bounded-save-fixture';
+import * as binding from '@/server/binding-store';
+import * as engine from '@/server/requirement-engine';
+import {applyCaseTransition} from '@/domain/guest-case-lifecycle';
+let desk:StoredUser,receiver:StoredUser,other:StoredUser;
+let first:GuestCase;
+const instruction='Check the service setup and report what needs correcting.';
+const actor=<T>(user:StoredUser,run:()=>Promise<T>)=>withHumanAttribution(async()=>{captureAuthenticatedActor(user);return run();})();
+beforeAll(async()=>{
+ for(const name of ['SUPABASE_URL','SUPABASE_SECRET_KEY','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','VERCEL','HOUSEOS_REQUIRE_MANAGED_DB'])vi.stubEnv(name,'');
+ vi.stubEnv('HOUSEOS_DB_PATH',':memory:');
+ desk=await createUser('Synthetic Front Desk','Reception','1234','71');receiver=await createUser('Synthetic Receiver','Maintenance','1234','72');other=await createUser('Synthetic Other','Maintenance','1234','73');
+});
+beforeEach(async()=>{
+ vi.restoreAllMocks();
+ const tools=await getSharedDocument('tools');
+ await saveSharedDocument('tools',{people:[desk,receiver,other].map((u,i)=>({id:'person-'+u.id,name:u.displayName,authUserId:u.id,userCode:u.userCode,primaryFunction:i?'Maintenance':'Front Desk',functions:[i?'Maintenance':'Front Desk'],active:true})),scheduleAssignments:[],standards:[],checklists:[]},tools?.revision||0,'SYSTEM · Synthetic fixture');
+ first={id:crypto.randomUUID(),time:new Date().toISOString(),guest:'Synthetic Guest',category:'Guest complaint',detail:'Synthetic service complaint',guestOwner:'Reception',opsOwner:'Reception',status:'RECOVERY_IN_PROGRESS',severity:'medium',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',followUpStatus:'NOT_REQUIRED'};
+ const before=await getSharedDocument('house');
+ await saveSharedDocument('house',{...house(),operatingDate:operatingDateFor(),guestCases:[first,{...first,id:'sibling'}],auditTrail:Array.from({length:550},(_,i)=>({id:'audit-'+i,record:'Original history '+i})),rooms:{r1:'BLOCKED'},tasks:[],roomControls:{},exceptions:[],handovers:[],eventItems:[],standardAudits:[]},before?.revision||0,'SYSTEM · Synthetic fixture');
+});
+afterAll(()=>{vi.unstubAllEnvs();});
+const send=(operationId='op-'+first.id)=>actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction},desk,{operationId,expectedVersion:0}));
+it('creates one linked operational task and incoming notification, then accepts as the recipient without closing guest recovery',async()=>{
+ const before=(await getSharedDocument('house'))!,start=performance.now();
+ const saved=await send();const saveMs=performance.now()-start;
+ expect(saved).toMatchObject({status:'WAITING_OPS',opsOwner:receiver.displayName,guestOwner:'Reception',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED'});
+ const proof=await guestHandoffProof(saved);expect(proof).toMatchObject({confirmed:true,acceptancePending:true,acceptedAt:null});
+ const rows=(await listAllRequirements({propertyId:'8335835769864192',source:'GUEST',sourceRefs:[first.id]}));
+ const tasks=rows.filter(row=>row.policy.guestOperationalHandoff);expect(tasks).toHaveLength(1);
+ expect(rows.some(row=>!row.policy.guestOperationalHandoff&&row.ownerFunction==='Reception')).toBe(true);
+ const controls=await listRequirementLifecycleControls(),task=tasks[0],control=controls[task.id];
+ const incoming=personalHandoverItems([{requirement:applyRequirementLifecycle(task,control),transfer:{...control.transfer!,pending:true},clocks:{currentDeadline:null,currentOwnerReceivedAt:task.createdAt,currentOwnerAcceptedAt:null}}],'person-'+receiver.id,true,false);
+ expect(incoming).toHaveLength(1);expect(incoming[0]).toMatchObject({relation:'INCOMING',canAcceptTransfer:true,operationalWorkHref:'/operations/staff-overview/handoff/'+task.id});
+ await expect(actor(other,()=>acceptGuestHandoffRequirement(task.id,other))).rejects.toThrow(/named recipient/);
+ const accepted=await actor(receiver,()=>acceptGuestHandoffRequirement(task.id,receiver));
+ expect(accepted).toMatchObject({acceptanceConfirmed:true,acceptedBy:receiver.displayName,acceptedByUserId:receiver.id});
+ await actor(receiver,()=>acceptGuestHandoffRequirement(task.id,receiver));
+ await send();
+ const reopened=(await getSharedDocument('house'))!;
+ expect((reopened.state as any).guestCases[0]).toMatchObject({status:'WAITING_OPS',guestOwner:'Reception',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED'});
+ expect((reopened.state as any).guestCases[0].lifecycleHistory).toHaveLength(1);
+ for(const field of ['auditTrail','payments','developmentTaskArchive','rooms'])expect((reopened.state as any)[field]).toEqual((before.state as any)[field]);
+ expect((reopened.state as any).guestCases[1]).toEqual((before.state as any).guestCases[1]);
+ const events=await listOperationalEvents({requirementId:task.id});
+ expect(events.filter(e=>e.eventType==='GUEST_OPERATIONAL_HANDOFF_SENT')).toHaveLength(1);
+ expect(events.filter(e=>e.eventType==='GUEST_OPERATIONAL_HANDOFF_ACCEPTED')).toHaveLength(1);
+ expect(await guestHandoffProof((reopened.state as any).guestCases[0])).toMatchObject({confirmed:true,acceptanceConfirmed:true,acceptedByUserId:receiver.id});
+ console.log('SYNTHETIC_ROUTE_SAVE_MS',saveMs);
+});
+it('rejects missing recipient, missing instruction, inactive identity, stale version and a changed same-operation request without changing the case',async()=>{
+ await expect(actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'',instruction},desk,{operationId:'bad',expectedVersion:0}))).rejects.toThrow();
+ await expect(actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction:''},desk,{operationId:'bad',expectedVersion:0}))).rejects.toThrow();
+ await expect(actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'missing',instruction},desk,{operationId:'bad',expectedVersion:0}))).rejects.toThrow();
+ await expect(actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction},desk,{operationId:'bad',expectedVersion:4}))).rejects.toThrow(/changed/);
+ const saved=await send();
+ await expect(actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+other.id,instruction},desk,{operationId:saved.operationalHandoff!.operationId,expectedVersion:0}))).rejects.toThrow(/different action/);
+ const doc=(await getSharedDocument('house'))!;expect((doc.state as any).guestCases[0].lifecycleHistory).toHaveLength(1);
+});
+it('never offers an unbound or inactive Person as a recipient',async()=>{
+ const doc=(await getSharedDocument('tools'))!;const state=doc.state as any;
+ await saveSharedDocument('tools',{...state,people:state.people.map((p:any)=>p.authUserId===receiver.id?{...p,active:false}:p).concat([{id:'unbound',name:'Unbound Synthetic',primaryFunction:'Activities',active:true}])},doc.revision,'SYSTEM · Synthetic fixture');
+ expect((await eligibleGuestHandoffRecipients()).some(p=>p.id==='person-'+receiver.id||p.id==='unbound')).toBe(false);
+ await expect(send()).rejects.toThrow(/active/);
+ expect(((await getSharedDocument('house'))!.state as any).guestCases[0].status).toBe('RECOVERY_IN_PROGRESS');
+});
+it.each(['reconciliation','notification'] as const)('retains the original operation after incomplete %s and explicitly finishes it once',async phase=>{
+ const method=phase==='reconciliation'?vi.spyOn(engine,'reconcileRoutedGuestCaseRequirements'):vi.spyOn(binding,'appendOperationalEventOnce');
+ method.mockRejectedValueOnce(Error('Synthetic required downstream failure'));
+ await expect(send()).rejects.toMatchObject({name:'GuestCaseFollowUpPending'});
+ const committed=(await getSharedDocument('house'))!,saved=(committed.state as any).guestCases[0] as GuestCase;
+ expect(saved.status).toBe('WAITING_OPS');expect((await guestHandoffProof(saved))?.confirmed).toBe(false);
+ await send();await send();
+ const reopened=(await getSharedDocument('house'))!;expect(reopened.revision).toBe(committed.revision);
+ expect((await guestHandoffProof((reopened.state as any).guestCases[0]))?.confirmed).toBe(true);
+ expect((await listAllRequirements({propertyId:'8335835769864192',source:'GUEST',sourceRefs:[first.id]})).filter(r=>r.policy.guestOperationalHandoff)).toHaveLength(1);
+ expect((await listOperationalEvents({entityId:first.id})).filter(e=>e.eventType==='GUEST_OPERATIONAL_HANDOFF_SENT')).toHaveLength(1);
+});
+it('keeps acceptance unconfirmed when its audit fails and explicitly completes the original acceptance without moving its clock',async()=>{
+ const saved=await send(),id=saved.operationalHandoff!.requirementId;
+ vi.spyOn(binding,'appendOperationalEventOnce').mockRejectedValueOnce(Error('Acceptance audit unavailable'));
+ await expect(actor(receiver,()=>acceptGuestHandoffRequirement(id,receiver))).rejects.toThrow();
+ const firstAccepted=(await listRequirementLifecycleControls())[id].transfer!.acceptedAt;
+ expect(await guestHandoffProof(saved)).toMatchObject({confirmed:true,acceptanceConfirmed:false,acceptanceUnconfirmed:true,acceptedAt:null});
+ const proof=await actor(receiver,()=>acceptGuestHandoffRequirement(id,receiver));
+ expect(proof).toMatchObject({acceptanceConfirmed:true,acceptedAt:firstAccepted,acceptedByUserId:receiver.id});
+ expect((await listOperationalEvents({requirementId:id})).filter(e=>e.eventType==='GUEST_OPERATIONAL_HANDOFF_ACCEPTED')).toHaveLength(1);
+});
+it('coalesces racing same-intent submissions into one case action, task, transfer and notification',async()=>{
+ const results=await Promise.all([send(),send()]);expect(results[0].operationalHandoff!.requirementId).toBe(results[1].operationalHandoff!.requirementId);
+ const current=((await getSharedDocument('house'))!.state as any).guestCases[0];expect(current.lifecycleHistory).toHaveLength(1);
+ expect((await listAllRequirements({propertyId:'8335835769864192',source:'GUEST',sourceRefs:[first.id]})).filter(r=>r.policy.guestOperationalHandoff)).toHaveLength(1);
+ expect((await listOperationalEvents({entityId:first.id})).filter(e=>e.eventType==='GUEST_OPERATIONAL_HANDOFF_SENT')).toHaveLength(1);
+});
+it('explicitly assigns a legacy Waiting Ops case without resetting or rewriting its original routing history',async()=>{
+ const legacy=applyCaseTransition(first,{type:'ROUTE_OPERATIONAL_CAUSE'},{operationId:'old-route',expectedVersion:0},desk,'2026-12-02T18:00:00Z');
+ const before=(await getSharedDocument('house'))!,state=before.state as any;
+ await saveSharedDocument('house',{...state,guestCases:[legacy,state.guestCases[1]]},before.revision,'SYSTEM · Synthetic fixture');
+ const result=await actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction},desk,{operationId:'explicit-named-assignment',expectedVersion:1}));
+ expect(result.status).toBe('WAITING_OPS');expect(result.guestOwner).toBe('Reception');expect(result.guestOutcome).toBe('UNKNOWN');expect(result.operationalOutcome).toBe('UNCONFIRMED');
+ expect(result.lifecycleHistory).toHaveLength(2);expect(result.lifecycleHistory![0]).toEqual(legacy.lifecycleHistory![0]);expect(result.operationalHandoff?.recipientPersonId).toBe('person-'+receiver.id);expect((await guestHandoffProof(result))?.confirmed).toBe(true);
+});
+it('preserves existing authorized unbound Front Desk senders while requiring a bound named recipient',async()=>{
+ const unbound=await createUser('Synthetic unbound Front Desk '+first.id,'Reception','1234');
+ const result=await actor(unbound,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction},unbound,{operationId:'unbound-sender',expectedVersion:0}));
+ expect(result.operationalHandoff?.senderUserId).toBe(unbound.id);expect(result.operationalHandoff?.senderPersonId).toBeUndefined();expect(result.guestOwner).toBe('Reception');expect((await guestHandoffProof(result))?.confirmed).toBe(true);
+});

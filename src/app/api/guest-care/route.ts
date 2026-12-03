@@ -1,4 +1,5 @@
 import {readCurrentHouseFields} from '@/server/operational-read-projections';
+import {guestHandoffProof,routeGuestCaseCause} from '@/server/guest-case-handoff';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {CONDUCT_CATEGORY,type CaseTransition} from "@/domain/guest-case-lifecycle";
 import {conductResolutionPermission} from '@/domain/front-desk-guest-resolution';
@@ -58,7 +59,7 @@ export async function GET(request:Request){
    const matches=(await listGuestCases()).filter(row=>row.id===caseId);
    if(!caseId||matches.length!==1)return Response.json({ok:false,error:'The requested case could not be identified.'},{status:matches.length>1?409:404,headers});
    const caseRecord=matches[0];
-   if(params.get('view')!=='detail')return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord},{headers});
+   if(params.get('view')!=='detail')return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord,...(caseRecord.operationalHandoff?{handoff:await guestHandoffProof(caseRecord)}:{})},{headers});
    const [linked,context]=await Promise.all([listAllRequirements({propertyId:PROPERTY_ID,linkedGuestCaseId:caseId}),arrivalContext(matches)]);
    return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord,queueEntry:queueEntry(caseRecord,linked,context),conductCapabilities:conductCapabilities(access.profile)},{headers});
   }
@@ -99,7 +100,14 @@ async function postUntimed(request:Request){
   }
   if(action==="START_CARE"||action==="ROUTE_OPERATIONAL_CAUSE"||action==="MARK_OPERATIONAL_RESTORED"){
    if(!any(access.profile,["GUEST_CASE_EDIT","SHIFT_EXECUTION"]))return permissionDenied("SHIFT_EXECUTION");
-   const lifecycleAction:GuestRecoveryAction=action==="START_CARE"?{type:"START_CARE"}:action==="ROUTE_OPERATIONAL_CAUSE"?{type:"ROUTE_OPERATIONAL_CAUSE"}:{type:"MARK_OPERATIONAL_RESTORED",note:text(row.note),followUpDue:text(row.followUpDue)};const caseRecord=await actOnGuestCase(id,lifecycleAction,access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
+   if(action==='ROUTE_OPERATIONAL_CAUSE'){
+    if(!hasPermission(access.profile,'FRONT_DESK_VIEW')||!hasPermission(access.profile,'SHIFT_EXECUTION'))return permissionDenied('FRONT_DESK_VIEW');
+    if(!any(access.profile,['GUEST_CASE_VIEW','GUEST_VIEW']))return permissionDenied('GUEST_CASE_VIEW');
+    if(!Number.isSafeInteger(row.expectedVersion)||Number(row.expectedVersion)<0||!text(row.operationId)||!text(row.recipientPersonId)||text(row.instruction).length<5)return Response.json({ok:false,error:'Choose an eligible recipient, describe the work, and refresh the case before sending.'},{status:400});
+    const caseRecord=await routeGuestCaseCause(id,{recipientPersonId:text(row.recipientPersonId),instruction:text(row.instruction)},access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});
+    return Response.json({ok:true,caseRecord,handoff:await guestHandoffProof(caseRecord)},{headers:{'cache-control':'no-store'}});
+   }
+   const lifecycleAction:GuestRecoveryAction=action==="START_CARE"?{type:"START_CARE"}:{type:"MARK_OPERATIONAL_RESTORED",note:text(row.note),followUpDue:text(row.followUpDue)};const caseRecord=await actOnGuestCase(id,lifecycleAction,access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   if(action==="CLOSE_GUEST_CASE"){
    if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");
