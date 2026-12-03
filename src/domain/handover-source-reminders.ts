@@ -3,6 +3,8 @@ import type {Requirement} from './requirement';
 import type {RequirementCurrentContext} from './requirement-current-demand';
 import {isHousekeepingAlertPaused} from './housekeeping-alerts';
 import {requirementKey} from './requirement';
+import {frontDeskGuestFollowUp} from './front-desk-guest-follow-up';
+import {commissioningRoomMoveHistory} from './commissioning-room-move';
 
 const routinePolicyKeys=new Set(['source','standardId','standardVersion','standardTitle','checklistId','assignmentCapability','automaticAssignment','evidencePolicy','verificationPolicy','independentVerification','deadlinePolicy','escalationPolicy','creationIssue','deadlineIssue']);
 
@@ -39,7 +41,30 @@ export function routineHousekeepingHandoverReminder(row:Requirement,context:Requ
  if(['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms[row.roomId])||context.source?.currentTurnovers?.[row.sourceRef]?.blocked)return false;
  const physical=unitId&&context.source?.physicalUnits?.[unitId];
  if(physical&&(physical.mappingConfidence==='UNMAPPED'||physical.houseRoomId!==row.roomId))return false;
- if(context.guestCases.some(item=>!item||typeof item!=='object'||item.status!=='RESOLVED'&&(item.roomId===row.roomId||item.blockedUnitIds?.includes(row.subjectId)||item.blockedUnitIds?.includes(unitId||''))))return false;
+ const guestContext={operatingDate:context.operatingDate,source:context.noShowSource,at:context.at};
+ if(context.guestCases.some(item=>{
+  if(!item||typeof item!=='object')return true;
+  if(item.status==='RESOLVED')return false;
+  const exactBlock=item.blockedUnitIds?.includes(row.subjectId)||item.blockedUnitIds?.includes(unitId||'');
+  if(!exactBlock&&item.roomId!==row.roomId)return false;
+  // An exact physical block stays protective even when its automatic guest
+  // reminder is not separate handoff work. A room match alone cannot spread
+  // that reminder to every unrelated Cleaning bed in the dorm.
+  const noShow=item.noShow;
+  const noShowRecorded=noShow&&(
+   [noShow.contactNote,noShow.paymentNote,noShow.inventoryNote,noShow.resolutionNote,noShow.resolutionSubmittedAt,noShow.resolutionSubmittedBy].some(Boolean)
+   ||[noShow.contactOutcome,noShow.paymentOutcome,noShow.inventoryOutcome,noShow.reservationOutcome].some(value=>value&&value!=='NOT_RECORDED')
+  );
+  const recorded=Boolean(item.cleaningObstruction||item.operationalHandoff||item.caseClosure
+   ||Object.keys(item.humanAttribution||{}).length||item.lifecycleVersion||item.lifecycleHistory?.length
+   ||item.followUpHistory?.length||item.followUpNote||item.followUpDue||item.operationalOutcomeNote
+   ||item.operationalOutcomeAt||item.guestOutcomeAt||item.guestOutcomeBy||item.operationalOutcomeBy||noShowRecorded);
+  // Reuse the existing audited history exclusion only while no later work is
+  // recorded. Original OPEN/block fields stay stored; this is never Ready proof.
+  if(!recorded&&commissioningRoomMoveHistory(item))return false;
+  if(exactBlock)return true;
+  return recorded||frontDeskGuestFollowUp(item,guestContext);
+ }))return false;
  return !context.tasks.some(task=>!task||typeof task!=='object'||task.requirementId===row.id||task.sourceRef===row.id||task.sourceRef===row.sourceRef||task.id?.startsWith(`requirement:${row.id}:`));
 }
 
