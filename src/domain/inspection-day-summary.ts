@@ -19,7 +19,8 @@ export function completedBedInspections(work:Record<string,CloudbedsWorkState>,d
 }
 
 // The existing Front Desk current-source proof, shared without changing its rules.
-const MAX_SOURCE_AGE=5*60_000;
+export const INSPECTION_SOURCE_MAX_AGE_MS=5*60_000;
+const MAX_SOURCE_AGE=INSPECTION_SOURCE_MAX_AGE_MS;
 export function currentInspectionQueue(queue: CloudbedsWorkQueue | null, date: string, now: number) {
   const age = now - Date.parse(queue?.asOf || '');
   const physical=queue?.physicalBlocks;

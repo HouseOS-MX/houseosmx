@@ -2,8 +2,8 @@
 import {InspectionDaySummary} from './InspectionDaySummary';
 import type {TurnoverProgressStats} from '@/domain/turnover-progress';
 import type {DailyInspectionSummary} from '@/domain/staff-overview';
-export function TurnoverProgressCard({stats,mode='overview',date,sourceState,failed=false,invalidatedVerified=0,loading=false,inspections,inspectionDate,inspectionPending=false,retained=false}:{stats:TurnoverProgressStats;mode?:'overview'|'housekeeping';date?:string;sourceState:string;failed?:boolean;invalidatedVerified?:number;loading?:boolean;inspections?:DailyInspectionSummary;inspectionDate?:string;inspectionPending?:boolean;retained?:boolean}){
- if(mode==='overview')return <section className="card turnover-progress311 turnover-progress-compact311" aria-label="Today's bed inspections"><InspectionDaySummary summary={inspections} date={inspectionDate} pending={inspectionPending} retained={retained} testId="overview-inspection-day-summary"/></section>;
+export function TurnoverProgressCard({stats,mode='overview',date,sourceState,failed=false,invalidatedVerified=0,loading=false,inspections,inspectionDate,inspectionPending=false,retained=false,now}:{stats:TurnoverProgressStats;mode?:'overview'|'housekeeping';date?:string;sourceState:string;failed?:boolean;invalidatedVerified?:number;loading?:boolean;inspections?:DailyInspectionSummary;inspectionDate?:string;inspectionPending?:boolean;retained?:boolean;now?:number}){
+ if(mode==='overview')return <section className="card turnover-progress311 turnover-progress-compact311" aria-label="Today's bed inspections"><InspectionDaySummary summary={inspections} date={inspectionDate} pending={inspectionPending} retained={retained} now={now} testId="overview-inspection-day-summary"/></section>;
  const queue=date?{date}:null,sync={status:sourceState};
  return (    <section className="card turnover-progress311 turnover-progress-expanded311">
       <div className="turnover-progress-head311">

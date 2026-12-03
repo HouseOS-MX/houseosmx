@@ -279,7 +279,7 @@ export default function FrontDeskCommand311({savedGuestCases={}}:{savedGuestCase
    <FrontDeskWorldGuestMap section={birthdaySource.countries}/>
 
    <TurnoverGovernanceNotice queue={queue}/>
-   <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311" aria-label="Today's bed inspections"><InspectionDaySummary date={state.operatingDate} summary={{date:state.operatingDate,completed:{state:completedInspections===null?'UNAVAILABLE':'CURRENT',data:completedInspections,asOf:workSync.updatedAt??null,source:'Complete saved 12-check inspections'},awaiting:{state:progressCurrent?'CURRENT':'UNAVAILABLE',data:progressCurrent?verificationBeds.length:null,asOf:queue?.asOf??null,source:'Current eligible inspection queue'}}} testId="inspection-day-summary"/>{queueError&&<p className="policy" role="alert">Current inspection queue is unconfirmed. {queueError}</p>}</section>
+   <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311" aria-label="Today's bed inspections"><InspectionDaySummary now={trainingNow} date={state.operatingDate} summary={{date:state.operatingDate,completed:{state:completedInspections===null?'UNAVAILABLE':'CURRENT',data:completedInspections,asOf:workSync.updatedAt??null,source:'Complete saved 12-check inspections'},awaiting:{state:progressCurrent?'CURRENT':'UNAVAILABLE',data:progressCurrent?verificationBeds.length:null,asOf:queue?.asOf??null,source:'Current eligible inspection queue'}}} testId="inspection-day-summary"/>{queueError&&<p className="policy" role="alert">Current inspection queue is unconfirmed. {queueError}</p>}</section>
 
    <FrontDeskExceptionControls311/>
 
