@@ -34,13 +34,14 @@ export default function RoomsPage(){
   const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [pmsFailed,setPmsFailed]=useState(false);
   const [workFailed,setWorkFailed]=useState(false);
+  const [mapReadGap,setMapReadGap]=useState(false);
   const [filter,setFilter]=useState<"all"|"turnover"|"risk"|"ready">("all");
 
   useEffect(()=>{
     let active=true;
     const load=()=>{
       fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const j=await r.json() as LivePms|{ok:false};if(!r.ok||!j.ok)throw new Error("Cloudbeds PMS unavailable");return j as LivePms}).then(data=>{if(active){setPms(data);setPmsFailed(false)}}).catch(()=>{if(active){setPms(null);setPmsFailed(true)}});
-      fetch("/api/integrations/cloudbeds/operations?view=inventory-map",{cache:"no-store"}).then(async r=>{const j=await r.json() as CloudbedsWorkQueue|{ok:false};if(!r.ok||!j.ok)throw new Error("Cloudbeds work feed unavailable");return j as CloudbedsWorkQueue}).then(data=>{if(active){setWorkQueue(data);setWorkFailed(false)}}).catch(()=>{if(active){setWorkQueue(null);setWorkFailed(true)}});
+      fetch("/api/integrations/cloudbeds/operations?view=inventory-map",{cache:"no-store"}).then(async r=>{if(r.status===401||r.status===403)throw Object.assign(new Error("Map access unavailable"),{status:r.status});const j=await r.json() as CloudbedsWorkQueue|{ok:false};if(!r.ok||!j.ok)throw Object.assign(new Error("Cloudbeds work feed unavailable"),{status:r.status});return j as CloudbedsWorkQueue}).then(data=>{if(active){setWorkQueue(data);setWorkFailed(false);setMapReadGap(false)}}).catch(error=>{if(active){setWorkQueue(null);setWorkFailed(true);setMapReadGap(error?.status!==401&&error?.status!==403)}});
     };
     load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
   },[]);
@@ -169,7 +170,7 @@ export default function RoomsPage(){
         {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{scheduleTimeLabel(a)}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">Roster values are House OS published data for {rosterDate}; they are not Cloudbeds data.</p></>:<p className="policy"><b>N/A — no published assignments for {rosterDate}.</b> House OS will not display a hard-coded staffing schedule.</p>}
       </Card>
 
-      <Card title="Room + bed truth" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blockedUnitIDs.size} physically blocked`:`N/A · Cloudbeds housekeeping required`} className="rooms-card"><HouseInventoryMap map={workQueue?.inventoryMap} now={trainingNow}/></Card>
+      <Card title="Room + bed truth" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blockedUnitIDs.size} physically blocked`:`N/A · Cloudbeds housekeeping required`} className="rooms-card"><HouseInventoryMap map={workQueue?.inventoryMap} refreshUnavailable={mapReadGap} now={trainingNow}/></Card>
 
       <Card title="Ownership + escalation" meta="live exceptions only" className="ownership-live"><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div>{workQueue?pendingTurnovers.filter(item=>["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))||workStatus(item)==="SUBMITTED"||item.mappingConfidence==="UNMAPPED"||(item.roomID&&blockedUnitIDs.has(item.roomID))).slice(0,6).map(item=><Fragment key={item.id}><div className="strong atrisk">{item.roomID&&blockedUnitIDs.has(item.roomID)?"BLOCKED":workRisk(item,workStatus(item)).replaceAll("_"," ")}</div><div>{item.outcome||workTitle(item)}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"Front Desk reconciliation":item.ownerFunction}{workStatus(item)==="SUBMITTED"?" + verifier":""}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"NOW":item.dueAt||"N/A"}</div><div className={workStatus(item)==="VERIFIED"?"":"atrisk"}>{item.roomID&&blockedUnitIDs.has(item.roomID)?"WRONG BED":workStatus(item).replaceAll("_"," ")}</div></Fragment>):<><div>N/A</div><div>Cloudbeds work queue unavailable</div><div>N/A</div><div>N/A</div><div>N/A</div></>}</div></Card>
 

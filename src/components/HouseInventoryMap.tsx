@@ -36,20 +36,21 @@ function Rooftop({areas}:{areas?:RoofArea[]|null}) {
    return <article key={name}><b>{name}</b><span>{area?area.status.replaceAll('_',' ')+' · '+area.note:'Area state unconfirmed'}</span></article>;
   })}</div></section>;
 }
-export function HouseInventoryMap({map,now,rooftop}:{map:InventoryMap|null|undefined;now:number;rooftop?:RoofArea[]|null}) {
+export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{refreshUnavailable?:boolean;map:InventoryMap|null|undefined;now:number;rooftop?:RoofArea[]|null}) {
  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
  const last=useRef<{generation:number;map:InventoryMap}|null>(null);
  const data=map?.propertyId===INVENTORY_MAP_PROPERTY&&security.phase!=='SIGNED_OUT'&&security.phase!=='PAUSED'?map:null;
- const prior=data&&last.current?.generation===security.generation?last.current.map:null;
+ const keepDuringGap=refreshUnavailable&&!map&&security.phase==='VERIFIED';
+ const prior=(data||keepDuringGap)&&last.current?.generation===security.generation?last.current.map:null;
  const older=Boolean(data&&prior&&prior.date===data.date&&(
   Date.parse(data.asOf)<Date.parse(prior.asOf)||
-  prior.workRevision!==undefined&&data.workRevision!==undefined&&data.workRevision<prior.workRevision
+  prior.workRevision!==undefined&&(data.workRevision===undefined||data.workRevision<prior.workRevision)
  ));
  const current=Boolean(data?.current&&!older&&inventoryMapCurrent(data,now));
  useEffect(()=>{
-  if(!data)last.current=null;
-  else if(current)last.current={generation:security.generation,map:data};
- },[data,current,security.generation]);
+  if(!data&&!keepDuringGap)last.current=null;
+  else if(data&&current)last.current={generation:security.generation,map:data};
+ },[data,current,security.generation,keepDuringGap]);
  const stamp=Date.parse(data?.asOf||''),confirmation=Date.parse(data?.confirmedAt||'');
  const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  const sameDay=(date:string)=>date===calendar||date===operatingDateFor(new Date(now));

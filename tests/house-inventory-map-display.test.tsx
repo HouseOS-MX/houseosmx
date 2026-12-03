@@ -14,7 +14,7 @@ describe('shared static inventory presentation',()=>{
   const bed=()=>view.root.findByProps({'data-unit-id':'synthetic-1'}).props;
   expect(bed()['data-state']).toBe('INCOMING');
   const pending=fixture();pending.workRevision=7;pending.rooms[0].units[0].state='INSPECTION';
-  for(const sample of [{...pending,current:false},pending]){
+  for(const sample of [{...pending,current:false},pending,{...pending,workRevision:undefined}]){
    await act(async()=>view.update(<HouseInventoryMap map={sample} now={now}/>));
    expect(view.root.findAll(n=>n.type==='article'&&n.props['data-room-id'])).toHaveLength(27);
    expect(bed()['data-state']).toBe('LAST_CONFIRMED');
