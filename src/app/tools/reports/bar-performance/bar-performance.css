@@ -10,6 +10,9 @@
 .bar-performance-date-grid>p{margin:0}
 .bar-performance-period{margin:0;padding:14px;min-width:0;border:1px solid var(--line);border-radius:8px}
 .bar-performance-period legend{padding:0 6px;font-weight:700;font-size:14px}
+.bar-performance-mode{display:grid;gap:6px;max-width:280px;font-size:14px}
+.bar-performance-mode select{font:14px var(--sans,Arial,sans-serif);min-height:44px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)}
+.bar-night-input{max-width:360px;margin-bottom:12px}
 .bar-period-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:12px}
 .bar-date-field{position:relative;min-width:0}
 .bar-date-field>label{display:block;font-size:14px;margin-bottom:6px}
@@ -39,6 +42,9 @@
 .bar-performance-period-labels>div{padding:10px;border:1px solid var(--line);border-radius:8px}
 .bar-performance-table{max-width:100%;overflow-x:auto;margin:12px 0}
 .bar-performance-table table{min-width:660px;width:100%}
+.bar-performance-comparison-table table{min-width:0;table-layout:fixed}
+.bar-performance-comparison-table th,.bar-performance-comparison-table td{width:29%;overflow-wrap:anywhere;white-space:normal}
+.bar-performance-comparison-table th:first-child{width:42%}
 .bar-performance-table td,.bar-performance-table th{vertical-align:top}
 .bar-performance-table small{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin-top:3px}
 .bar-performance-body details{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
