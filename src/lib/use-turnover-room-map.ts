@@ -18,5 +18,5 @@ export function useTurnoverRoomMap() {
     useRoomMapChanges({enabled:enabled&&changeAccess,identity:clientSecurityIdentity(user,profile),date:value?.date,revision:value?.workRevision,loading:source.loading,refresh:source.refresh});
     useRoomMapVerificationRecovery({identity:clientSecurityIdentity(user,profile),date:value?.date,revision:value?.workRevision,asOf:value?.asOf,pending:enabled&&value?.verificationPending===true,current:enabled&&value?.current===true&&source.state==='CURRENT',loading:source.loading,refresh:source.refresh});
     const section = value ? { state: source.state, asOf: value.asOf, data: value.rooms } : undefined;
-    return { source,inventory:value?.inventory, rows: displayRoomMap(section, now), units: value?.units.map(unit => displayCanonicalMapUnit(unit, now, value.asOf)) || [] };
+    return { source,inventory:value?.inventory && source.state!=='CURRENT'?{...value.inventory,current:false}:value?.inventory, rows: displayRoomMap(section, now), units: value?.units.map(unit => displayCanonicalMapUnit(unit, now, value.asOf)) || [] };
 }

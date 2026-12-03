@@ -1,5 +1,5 @@
 import {canonicalHousekeepingActionDateAllowed} from './housekeeping-day-view';
-import {trainingContextForQueue,trainingInspectionAllowed,trainingTurnoverLabel} from './turnover-training';
+import {trainingContextForQueue,bedAwaitsInspection} from './turnover-training';
 import type {CloudbedsWorkQueue,CloudbedsWorkState} from './cloudbeds-work';
 import {operatingDateFor} from './operating-day';
 import {turnoverAcceptanceRecord} from './turnover-acceptance';
@@ -39,8 +39,5 @@ export function currentInspectionQueue(queue: CloudbedsWorkQueue | null, date: s
 export function awaitingBedInspections(queue:CloudbedsWorkQueue|null,work:Record<string,CloudbedsWorkState>,blocked:ReadonlySet<string>,date:string,now:number):number|null{
  if(!currentInspectionQueue(queue,date,now))return null;
  const at=new Date(now),training=trainingContextForQueue(queue);
- return queue!.turnover.filter(item=>item.kind==='TURNOVER'&&item.workReleased!==false&&item.roomOccupied!==true&&(
-  (work[item.id]?.status??'OPEN')==='SUBMITTED'&&trainingTurnoverLabel(item,work[item.id]??{status:'OPEN',evidence:[]},training,at,Boolean(item.roomID&&blocked.has(item.roomID)))!=='TURNOVER'||
-  trainingInspectionAllowed(item,work[item.id]??{status:'OPEN',evidence:[]},training,at,Boolean(item.roomID&&blocked.has(item.roomID)))
- )).length;
+ return queue!.turnover.filter(item=>bedAwaitsInspection(item, work[item.id]??{status:'OPEN',evidence:[]}, training, at, Boolean(item.roomID&&blocked.has(item.roomID)))).length;
 }

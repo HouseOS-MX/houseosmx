@@ -3,6 +3,7 @@ import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import type {CloudbedsTodaySnapshot,CloudbedsStay} from '@/server/cloudbeds';
 import type {CloudbedsWorkItem,CloudbedsWorkState} from './cloudbeds-work';
 import {turnoverAcceptanceRecord} from './turnover-acceptance';
+import {bedAwaitsInspection,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from './turnover-training';
 import {operatingDateFor} from './operating-day';
 import {physicalOccupancyState} from './room-physical-state';
 import {cloudbedsRequirementSourceRef} from './cloudbeds-work';
@@ -17,7 +18,7 @@ const active=new Set(['checked_in','in_house','inhouse']);
 const sourceStatus=(stay:CloudbedsStay)=>status(stay.sourceStatus??stay.status);
 const onUnit=(s:CloudbedsStay,id:string)=>Array.isArray(s.assignedRooms)&&s.assignedRooms.some(u=>u.roomID===id);
 const date=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
-export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;confirmedAt:string|null;current:boolean;workCurrent:boolean;holds:ReadonlySet<string>;holdsKnown:boolean;roomHolds:ReadonlySet<string>;turnover:CloudbedsWorkItem[];work:Record<string,CloudbedsWorkState>;requirementIds:ReadonlyMap<string,string>;unconfirmed:ReadonlySet<string>;proofs:MapInspectionProof[];now:number}):InventoryMap{
+export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;confirmedAt:string|null;current:boolean;workCurrent:boolean;training?:TurnoverTrainingContext|null;governanceIssues?:ReadonlySet<string>;holds:ReadonlySet<string>;holdsKnown:boolean;roomHolds:ReadonlySet<string>;turnover:CloudbedsWorkItem[];work:Record<string,CloudbedsWorkState>;requirementIds:ReadonlyMap<string,string>;unconfirmed:ReadonlySet<string>;proofs:MapInspectionProof[];now:number}):InventoryMap{
  const p=input.today,base={propertyId:INVENTORY_MAP_PROPERTY as typeof INVENTORY_MAP_PROPERTY,date:p?.date||'',asOf:p?.asOf||'',confirmedAt:input.confirmedAt||''};
  const current=Boolean(p?.property?.id===INVENTORY_MAP_PROPERTY&&p.counts?.housekeepingAvailable===true&&input.current&&inventoryMapCurrent(base,input.now));
  // Inspection today is a saved fact, independent of continued queue membership.
@@ -39,13 +40,13 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
   // An ambiguous private-room mapping cannot manufacture multiple assignable units.
   const exact=room.kind==='PRIVATE'&&rows.length!==1?[]:rows;
   const units=exact.map(({unit:u,mapping}):InventoryMapUnit=>{
+   const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:physicalOccupancyState(u);
    const cloudbedsBlock=u.roomBlocked===true,houseHold=input.holds.has(u.roomID)||input.roomHolds.has(room.id);
-   const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,state,cloudbedsBlock,houseHold,inspectedToday,reason});
+   const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,state,cloudbedsBlock,houseHold,inspectedToday,occupancy,reason});
    if(houseHold)return result('BLOCKED','House OS hold · assignment prohibited');
    if(!current)return result('UNKNOWN','Current property/date/source evidence unavailable');
    if(cloudbedsBlock)return result('BLOCKED','Cloudbeds block · assignment prohibited');
    if(mappingUnknown||byId.get(u.roomID)!==1)return result('UNKNOWN','Physical unit mapping ambiguous');
-   const occupancy=physicalOccupancyState(u);
    const items=input.turnover.filter(t=>t.roomID===u.roomID&&t.kind==='TURNOVER'),item=items.length===1?items[0]:undefined,w=item?input.work[item.id]:undefined;
    const acceptance=w?.status==='VERIFIED'?turnoverAcceptanceRecord(w.acceptance):null;
    const proofs=acceptance&&item?input.proofs.filter(e=>e.propertyId===INVENTORY_MAP_PROPERTY&&e.unitId===u.roomID&&e.workId===item.id&&e.sourceRef===cloudbedsRequirementSourceRef(item)&&e.reservationId===item.reservationID&&e.verifiedAt===acceptance.verifiedAt&&e.requirementId===input.requirementIds.get(item.id)&&e.roomMoveId===(item.roomMoveId||null)):[];
@@ -53,17 +54,27 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    if(occupancy==='OCCUPIED')return result('OCCUPIED','Current checked-in occupancy',inspectedToday);
    if(occupancy!=='VACANT')return result('UNKNOWN','Occupancy unresolved',inspectedToday);
    if(!input.workCurrent||p!.date!==operatingDateFor(new Date(input.now)))return result('UNKNOWN','Dated inspection/readiness source unavailable',inspectedToday);
-   if(!input.holdsKnown||typeof u.roomBlocked!=='boolean'||input.unconfirmed.has(u.roomID))return result('UNKNOWN','Hold or governed readiness evidence unconfirmed',inspectedToday);
+   if(!input.holdsKnown||typeof u.roomBlocked!=='boolean')return result('UNKNOWN','Hold or governed readiness evidence unconfirmed',inspectedToday);
    if(!item||item.workReleased!==true||item.roomOccupied===true||item.roomBlocked===true||items.length!==1)return result('UNKNOWN','Exact released turnover unavailable',inspectedToday);
-   if(w?.status==='SUBMITTED')return result('INSPECTION','Cleaning complete; independent inspection pending');
-   if(!w||['OPEN','IN_PROGRESS','REJECTED'].includes(w.status))return result('CLEANING',w?.status==='REJECTED'?'Inspection failed; cleaning/rework required':'Cleaning pending or underway');
-   if(!acceptance||!currentInspection)return result('UNKNOWN','Exact current turnover inspection proof unavailable');
+   if(input.governanceIssues?.has(item.id))return result('UNKNOWN','Current turnover linkage unavailable',inspectedToday);
+   if(!Array.isArray(p!.inHouse)||p!.inHouse.some(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s))))return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);
+   if (!w || ['OPEN','IN_PROGRESS','REJECTED','SUBMITTED'].includes(w.status)) {
+    const saved=w??{status:'OPEN',evidence:[]};
+    const awaiting=(time:number)=>bedAwaitsInspection(item,saved,input.training,new Date(time),false);
+    const inspection=awaiting(input.now);
+    const row=inspection?result('INSPECTION','Awaiting physical inspection'):result('CLEANING',saved.status==='REJECTED'?'Inspection failed; rework required':'Turnover pending or underway');
+    // Keep an open panel in step with Reception through a handoff while the same source is current.
+    const boundary=input.training&&nextTurnoverTrainingBoundary(new Date(input.now));
+    if (boundary && inventoryMapCurrent(base,boundary) && boundary-Date.parse(input.training!.asOf)<=300000 && awaiting(boundary)!==inspection) {
+     return {...row,inspectionChange:{at:boundary,state:inspection?'CLEANING':'INSPECTION'}};
+    }
+    return row;
+   }
+   if(input.unconfirmed.has(u.roomID)||!acceptance||!currentInspection)return result('UNKNOWN','Exact current turnover inspection proof unavailable');
    const departures=p!.departures.filter(s=>onUnit(s,u.roomID)&&!['canceled','cancelled','no_show'].includes(sourceStatus(s)));
    const useKnown=item.readinessReason==='DEPARTURE'?departures.length===1&&departures[0].reservationID===item.reservationID&&sourceStatus(departures[0])==='checked_out'&&departures[0].checkOut===p!.date:
     item.readinessReason==='ROOM_MOVE'&&Boolean(item.roomMoveId)&&Number.isFinite(stamp(item.assignmentChangedAt))&&stamp(item.assignmentChangedAt)<=verifiedAt;
    if(!useKnown)return result('UNKNOWN','Inspection cannot be tied to the latest unit use',inspectedToday);
-   const occupants=p!.inHouse.filter(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s)));
-   if(occupants.length)return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);
    if(!arrivalCoverage)return result('UNKNOWN','Incoming assignment coverage incomplete',inspectedToday);
    const assigned=p!.arrivals.filter(s=>onUnit(s,u.roomID)&&!terminal.has(sourceStatus(s)));
    const incoming=assigned.filter(s=>pending.has(sourceStatus(s))&&s.checkIn===p!.date&&date(s.checkOut)&&s.checkOut!>p!.date);
@@ -72,5 +83,17 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
   }).sort((a,b)=>(a.bedNumber??999)-(b.bedNumber??999));
   return{roomId:room.id,units,mappingUnknown,...(input.roomHolds.has(room.id)?{houseHold:true as const}:{})};
  });
- return{...base,current,rooms,unplacedUnits:mapped.filter(x=>!x.mapping.houseRoomId).length};
+ const located=new Set(rooms.flatMap(room=>room.units.map(unit=>unit.unitId)));
+ const unlocatedHolds=[...input.holds].filter(id=>!located.has(id)).length;
+ const observedOccupancy={occupied:0,vacant:0,unknown:0};
+ for(const unit of all) {
+  const count=byId.get(unit.roomID);
+  if(!count)continue;
+  const occupancy=count===1?physicalOccupancyState(unit):'INCOMPLETE';
+  byId.delete(unit.roomID);
+  if(occupancy==='OCCUPIED')observedOccupancy.occupied++;
+  else if(occupancy==='VACANT')observedOccupancy.vacant++;
+  else observedOccupancy.unknown++;
+ }
+ return{...base,...(unlocatedHolds?{unlocatedHolds}:{}),...(p?.property?.id===INVENTORY_MAP_PROPERTY&&p.counts?.housekeepingAvailable&&all.length?{observedOccupancy}:{}),current,rooms,unplacedUnits:mapped.filter(x=>!x.mapping.houseRoomId).length};
 }

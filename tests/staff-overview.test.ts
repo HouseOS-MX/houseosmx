@@ -358,10 +358,10 @@ describe('House map across the independent PMS calendar and operating dates',()=
   mapFixture();mocks.canonical.delete('pms-today');const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
   expect(v.map.data).toHaveLength(27);expect(v.map.state).toBe('UNAVAILABLE');expect(v.map.asOf).toBeNull();expect(v.map.data?.every(r=>r.status==='UNKNOWN'&&r.readiness==='UNKNOWN')).toBe(true);
  });
- it('renders 27 unknown tiles during an unavailable page read instead of empty floors',()=>{
+ it('shows one inventory notice on a whole-source outage',()=>{
   mocks.renderPermissions=['STAFF_OVERVIEW_VIEW','HOUSE_MAP_VIEW'];
   const html=renderToStaticMarkup(React.createElement(OverviewOperationalSurface,{data:undefined,source:{state:'UNAVAILABLE',value:null} as never,weather:{state:'UNAVAILABLE',value:null} as never}));
-  expect((html.match(/data-room-id="room-/g)||[]).length).toBe(27);expect(html).toContain('UNKNOWN · inventory mapping unconfirmed');
+  expect(html).not.toContain('data-room-id=');expect(html.match(/Current unit evidence is unconfirmed/g)).toHaveLength(1);
  });
  it.each(['house','staff'] as const)('%s respects midnight and the existing 07:00 House rollover',async surface=>{
   for(const [at,houseDate,calendar] of [['2026-11-04T05:59:59Z','2026-11-03','2026-11-03'],['2026-11-04T06:00:01Z','2026-11-03','2026-11-04'],['2026-11-04T12:59:59Z','2026-11-03','2026-11-04'],['2026-11-04T13:00:00Z','2026-11-04','2026-11-04']]){

@@ -44,7 +44,7 @@ describe('C503 operator feed failure and recovery',()=>{
   expect(output()).not.toContain('Review historical physical holds');
   expect(view!.root.findAllByProps({'data-routine-room-moves':true})).toHaveLength(0);
   expectNoTurnoverPercentage();expect(inspectionSummary()).toContain('0 inspections completed today');
-  expect(view!.root.findByProps({'data-room-id':'room-25'}).props['aria-label']).not.toContain('verified ready');expect(view!.root.findByProps({'data-room-id':'room-25'}).props['aria-label']).toContain('UNKNOWN');expect(m.state.guestCases[0].blockedUnitIds).toEqual(['123-3']);
+  expect(view!.root.findAllByProps({'data-state':'VACANT'})).toHaveLength(0);expect(output()).toContain('Current unit evidence is unconfirmed');expect(m.state.guestCases[0].blockedUnitIds).toEqual(['123-3']);
   expect(m.work[source.turnover[0].id].status).toBe('VERIFIED');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
  it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
@@ -151,7 +151,7 @@ it('retains the same six-check draft during a normal stream reconnect, allows lo
 it('does not show Ready on the Front Desk map when work persisted but its original Requirement confirmation is incomplete',async()=>{
  const source=inspectionFixture(),unit=source.turnover[0],ordinary=vi.mocked(fetch).getMockImplementation()!;source.turnover=[unit];source.counts.turnoverItems=1;
  const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)};
- vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?Promise.resolve(Response.json({ok:false,committed:true,workRevision:2,workState:state,error:'Requirement confirmation incomplete'},{status:503})):String(url).startsWith('/api/housekeeping/work?')?Promise.resolve(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{[unit.id]:state},removedIds:[]})):String(url).split('?')[0].endsWith('/today')?Promise.resolve(Response.json({ok:true,date:queue.date,asOf:queue.asOf,property:source.property,arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:[{roomID:unit.roomID,roomName:unit.roomName,roomOccupied:false,roomBlocked:false,roomCondition:'dirty',occupancyState:'VACANT'}],sync:{syncedAt:queue.asOf}})):ordinary(url,init));
+ vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?Promise.resolve(Response.json({ok:false,committed:true,workRevision:2,workState:state,error:'Requirement confirmation incomplete'},{status:503})):String(url).startsWith('/api/housekeeping/work?')?Promise.resolve(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{[unit.id]:state},removedIds:[]})):String(url).split('?')[0].endsWith('/today')?Promise.resolve(Response.json({ok:true,date:queue.date,asOf:queue.asOf,property:source.property,arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:[{roomID:unit.roomID,roomName:unit.roomName,roomOccupied:false,roomBlocked:false,roomCondition:'dirty',occupancyState:'VACANT'}],sync:{syncedAt:queue.asOf,freshness:'LIVE'}})):ordinary(url,init));
  await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks())box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.onClick());
  expect(output()).toContain('Requirement confirmation remains incomplete');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props['aria-label']).toContain('UNKNOWN');expect(tile.props['aria-label']).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
 });
@@ -168,3 +168,31 @@ it('distinguishes Reception loading, a failed queue and recovered source from sa
   expect(output()).toContain('RECEPTION AUTHORIZED');expect(output()).not.toContain('Inspection queue unavailable');expect(view!.root.findAllByType('button').find(b=>String(b.props['data-testid']||'').startsWith('turnover-verify-'))?.props.disabled).toBe(true);
   expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
  });
+
+it('renders Room 01 in the same inspection state on the real Front Desk map and checklist and recovers after a failed read',async()=>{
+ const {buildHouseInventoryMap}=await import('@/domain/house-inventory-map');
+ const {trainingContextForQueue}=await import('@/domain/turnover-training');
+ const date='2026-12-03',stamp=date+'T19:31:00Z',id='45579439718538-0',workId='turnover-'+date+'-'+id;
+ vi.setSystemTime(new Date(stamp));m.state.operatingDate=date;m.permissions='ALL';
+ const unit={roomID:id,roomName:'1 PR el aqua melon f1',roomOccupied:false,roomBlocked:false,occupancyState:'VACANT',roomCondition:'dirty'};
+ const today={ok:true,property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp,freshness:'LIVE'},arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:[unit]};
+ const item={...queue.turnover[0],...unit,id:workId,houseRoomId:'room-1',readinessReason:'DEPARTURE',releaseState:'RELEASED',mappingConfidence:'EXACT_ID',nextGuest:'Synthetic arrival'};
+ const source={...queue,date,asOf:stamp,turnover:[item],turnoverTraining:{propertyId:queue.property.id,enabled:true,available:true,revision:1},physicalBlocks:{status:'CURRENT',unitIds:[]}};
+ let mapReadAvailable=true;const inventoryMap=buildHouseInventoryMap({today:today as unknown as import('@/server/cloudbeds').CloudbedsTodaySnapshot,confirmedAt:stamp,current:true,workCurrent:true,turnover:source.turnover as import('@/domain/cloudbeds-work').CloudbedsWorkItem[],training:trainingContextForQueue(source as unknown as import('@/domain/cloudbeds-work').CloudbedsWorkQueue),holdsKnown:true,roomHolds:new Set(),holds:new Set(),unconfirmed:new Set(),requirementIds:new Map(),proofs:[],work:{},now:Date.now()});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(m.fail)return Response.json({ok:false},{status:503});
+  if(url.split('?')[0].endsWith('/operations'))return Response.json({...source,inventoryMap:mapReadAvailable?inventoryMap:null});
+  if(url.split('?')[0].endsWith('/today'))return Response.json(today);
+  return Response.json({ok:false},{status:503});
+ }));
+ await act(async()=>{view=create(<FrontDeskCommand311/>)});
+ const check=()=>{
+  expect(view!.root.findByProps({'data-unit-id':id}).props['data-state']).toBe('INSPECTION');
+  const summary=view!.root.findByProps({'data-testid':'inspection-summary-'+workId});
+  expect(summary.findByType('span').children.join('')).toContain('Awaiting inspection · 0/12');
+ };
+ check();mapReadAvailable=false;await act(async()=>{for(const refresh of m.callbacks)refresh()});check();m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh()});
+ expect(output()).toContain('Current unit evidence is unconfirmed');expect(view!.root.findAllByProps({'data-state':'VACANT'})).toHaveLength(0);
+ m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh()});check();
+ expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+});

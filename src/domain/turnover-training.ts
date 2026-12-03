@@ -79,3 +79,10 @@ export function nextTurnoverTrainingBoundary(at = new Date()) {
         clock.minute < TURNOVER_TRAINING_INSPECTION_MINUTE ? TURNOVER_TRAINING_INSPECTION_MINUTE : 24 * 60;
     return Date.parse(`${clock.date}T00:00:00-06:00`) + minute * 60000;
 }
+
+/** Reception and the inventory map describe the same physical inspection queue. */
+export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean) {
+    if (item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
+    if (state.status === 'SUBMITTED') return trainingTurnoverLabel(item, state, context, at, blocked) !== 'TURNOVER';
+    return trainingInspectionAllowed(item, state, context, at, blocked);
+}
