@@ -17,6 +17,20 @@ function fixture(){const today={ok:true,source:'SYNTHETIC_PREVIEW',property:{id:
  return{today,confirmedAt:today.asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),turnover:[item],work,requirementIds:new Map([[workId,'synthetic-requirement']]),unconfirmed:new Set<string>(),proofs:[proof],now};}
 const first=(f:ReturnType<typeof fixture>)=>buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units[0];
 describe('common inventory exact-unit evidence',()=>{
+ it('resolves overlapping reservation room lists only with one current segment on that bed',()=>{
+  const f=fixture();
+  Object.assign(f.today.housekeeping[0],{occupancyState:'INCOMPLETE',occupancyBasis:'CONTRADICTORY',roomOccupied:true});
+  const segment=(roomID:string,roomStatus:string)=>({reservationRoomID:roomID,roomID,roomCheckIn:date,roomCheckOut:'2026-12-05',roomStatus,adults:1,children:0});
+  const bookings=[{reservationID:'one',status:'checked_in',rooms:[segment(unitId,'in_house')]},
+   {reservationID:'two',status:'checked_in',rooms:[segment(unitId,'checked_out'),segment('other','in_house')]}];
+  const project=()=>{f.today.activity=cloudbedsActivity(date,[],[],bookings);return first(f).state};
+  expect(first(f).state).toBe('UNKNOWN');
+  expect(project()).toBe('OCCUPIED');
+  f.holds.add(unitId);expect(project()).toBe('BLOCKED');f.holds.clear();
+  bookings[1].rooms[0].roomStatus='in_house';expect(project()).toBe('UNKNOWN');
+  bookings[1].rooms[0].roomID='';expect(project()).toBe('UNKNOWN');
+  bookings[0].rooms[0].roomStatus='checked_out';bookings[1].rooms[0].roomStatus='checked_out';expect(project()).toBe('UNKNOWN');
+ });
  it('colors a verified unit from its own arrival segment when another booking has partly checked in',()=>{
   const f=fixture();
   const segment=(id:string,roomStatus:string)=>({reservationRoomID:id,roomID:id,roomCheckIn:date,roomCheckOut:'2026-12-04',roomStatus,adults:1,children:0});

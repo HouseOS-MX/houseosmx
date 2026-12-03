@@ -9,8 +9,8 @@ function unitState(unit:InventoryMapUnit,now:number) {
  return unit.inspectionChange && now>=unit.inspectionChange.at ? unit.inspectionChange.state : unit.state;
 }
 function Figure({state}:{state:InventoryMapState}) {
- if(state==='UNKNOWN')return <span className={styles.unknown} aria-hidden="true">?</span>;
- return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(state==='CLEANING'?'hollow':'solid')}/></svg>;
+ const hollow=state==='CLEANING'||state==='UNKNOWN';
+ return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(hollow?'hollow':'solid')}/></svg>;
 }
 function UnconfirmedRoomHold({row}:{row:InventoryMapRoom}) {
  const beds=row.units.filter(unit=>unit.houseHold).map(bedNumber).filter(Boolean);
