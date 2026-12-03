@@ -6,16 +6,17 @@ import type {GuestCase} from '@/domain/types';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
 import {roomMoveBlockContext,roomMoveHandledByTurnover} from '@/domain/room-move-handoff';
 import {getSharedDocumentRaw,readSharedDocumentFields} from './house-store';
+import type {MapSavedSources} from './house-inventory-map';
 
 /** Saved-only operational projection. Cleaning receives unit IDs, never Guest
  * records, reservation IDs, reconciliation notes, or actor identities. */
-export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue):Promise<NonNullable<CloudbedsWorkQueue['physicalBlocks']>>{
+export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue,sources?:MapSavedSources):Promise<NonNullable<CloudbedsWorkQueue['physicalBlocks']>>{
  try{
   const training=queue.turnoverTraining?.enabled&&queue.turnoverTraining.available;
   const [projection,workRecord,tools]=await Promise.all([
-   readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),
-   getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),
-   training?readSharedDocumentFields('tools',['maintenanceTickets']):null,
+   sources?.house??readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),
+   sources?.work??getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),
+   training?(sources?.tools??readSharedDocumentFields('tools',['maintenanceTickets'])):null,
   ]);
   let house=projection?.state as {guestCases?:GuestCase[];operatingDate?:string;rooms?:Record<string,string>;roomControls?:Record<string,{status?:string}>}|undefined;
   // Older documents rely on the full reader's collection normalization.
@@ -29,7 +30,7 @@ export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue):Promise<No
   if(training||handoffs.length){
    // The automatic case is no longer a duplicate gate. Preserve every separate
    // House/Maintenance hold in the read view, just as the atomic action does.
-   const guardTools=training?tools:await readSharedDocumentFields('tools',['maintenanceTickets']);
+   const guardTools=training?tools:await(sources?.tools??readSharedDocumentFields('tools',['maintenanceTickets']));
    const maintenance=(guardTools?.state as Partial<ToolsState>|undefined)?.maintenanceTickets;
    if(training&&house.operatingDate!==queue.date||!Array.isArray(maintenance))return{status:'UNAVAILABLE',unitIds:null};
    const guarded=[...(training?queue.turnover.filter(item=>item.roomID).map(item=>({unitId:item.roomID!,houseRoomId:item.houseRoomId,workId:item.id})):[]),

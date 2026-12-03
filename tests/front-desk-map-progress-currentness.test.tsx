@@ -61,7 +61,7 @@ it('an exact current empty queue is distinct from loading or unknown',async()=>{
 });
 it('source age alone does not recreate awaiting work on the same saved bed, and expiry becomes unknown',async()=>{
  const source=readinessFixture();source.turnover=source.turnover.slice(0,1);source.counts.turnoverItems=1;const before=JSON.stringify(m.work);await render();
- for(const age of [30000,30001,60000,300000]){vi.setSystemTime(Date.parse(queue.asOf)+age);await act(async()=>view!.update(<FrontDeskCommand311/>));const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props.title).toContain('verified ready');expect(tile.props.title).not.toContain('awaiting inspection');}
+ for(const age of [30000,30001,60000,300000]){vi.setSystemTime(Date.parse(queue.asOf)+age);await act(async()=>view!.update(<FrontDeskCommand311/>));const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props['aria-label']).toContain('UNKNOWN');expect(tile.props['aria-label']).not.toContain('awaiting inspection');}
  vi.setSystemTime(Date.parse(queue.asOf)+300001);await act(async()=>view!.update(<FrontDeskCommand311/>));expectUnknown();expect(JSON.stringify(m.work)).toBe(before);
 });
 
@@ -72,7 +72,7 @@ it('matching saved work without original Requirement confirmation stays unconfir
  vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?Promise.resolve(Response.json({ok:false,committed:true,workRevision:2,workState:saved,error:'Requirement confirmation incomplete'},{status:503})):String(url).startsWith('/api/housekeeping/work?')?Promise.resolve(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{[unit.id]:saved},removedIds:[]})):ordinary(url,init));
  source.turnover[0]={...unit} as any;m.work={[unit.id]:{status:'SUBMITTED',evidence:[],updatedAt:queue.asOf}};
  await render();const checks=view!.root.findAllByType('input').filter(n=>n.props.type==='checkbox');expect(checks).toHaveLength(12);await act(async()=>{for(const box of checks)box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-'+unit.id}).props.onClick());
- expect(output()).toContain('Requirement confirmation remains incomplete');expectUnknown();expect(output()).not.toContain('1 / 1 READY');expect(output()).not.toContain('100%');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props.title).toContain('Verified readiness unavailable');expect(tile.props.title).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
+ expect(output()).toContain('Requirement confirmation remains incomplete');expectUnknown();expect(output()).not.toContain('1 / 1 READY');expect(output()).not.toContain('100%');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props['aria-label']).toContain('UNKNOWN');expect(tile.props['aria-label']).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
 });
 
 it('Reception sees fourteen saved inspections after beds leave turnover, inside the inspection-only card after refresh and reopen',async()=>{

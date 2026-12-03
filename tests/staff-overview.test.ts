@@ -342,7 +342,7 @@ describe('House map across the independent PMS calendar and operating dates',()=
  it('renders 27 unknown tiles during an unavailable page read instead of empty floors',()=>{
   mocks.renderPermissions=['STAFF_OVERVIEW_VIEW','HOUSE_MAP_VIEW'];
   const html=renderToStaticMarkup(React.createElement(OverviewOperationalSurface,{data:undefined,source:{state:'UNAVAILABLE',value:null} as never,weather:{state:'UNAVAILABLE',value:null} as never}));
-  expect((html.match(/data-room-id="room-/g)||[]).length).toBe(27);expect(html).toContain('occupancy unknown');
+  expect((html.match(/data-room-id="room-/g)||[]).length).toBe(27);expect(html).toContain('UNKNOWN · inventory mapping unconfirmed');
  });
  it.each(['house','staff'] as const)('%s respects midnight and the existing 07:00 House rollover',async surface=>{
   for(const [at,houseDate,calendar] of [['2026-11-04T05:59:59Z','2026-11-03','2026-11-03'],['2026-11-04T06:00:01Z','2026-11-03','2026-11-04'],['2026-11-04T12:59:59Z','2026-11-03','2026-11-04'],['2026-11-04T13:00:00Z','2026-11-04','2026-11-04']]){

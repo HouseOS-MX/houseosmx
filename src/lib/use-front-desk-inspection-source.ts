@@ -34,7 +34,7 @@ export function useFrontDeskInspectionSource(date: string, authorityScope: strin
     const apply = (next: Snapshot) => { accepted.current = next; setSnapshot(next); };
     const promise = (async () => {
       try {
-        const response = await readFrontDeskSource<CloudbedsWorkQueue>('/api/integrations/cloudbeds/operations',controller.signal,force);
+        const response = await readFrontDeskSource<CloudbedsWorkQueue>('/api/integrations/cloudbeds/operations?view=inventory-map',controller.signal,force);
         const body = response.body;
         if (!current()) return;
         if (response.status === 401 || response.status === 403) {
