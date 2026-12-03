@@ -36,6 +36,11 @@ export function useFrontDeskGuestResolution(date:string){
     }
     throw Error('Case update is unconfirmed. Check the saved case again.');
    }
+   if(intent.action==='ROUTE_OPERATIONAL_CAUSE'&&intent.request?.type==='ROUTE_OPERATIONAL_CAUSE'&&intent.request.recipientPersonId){
+    setSavedCases(rows=>({...rows,[row!.id]:row!}));
+    if(!body.handoff?.confirmed||body.handoff.recipientPersonId!==intent.request.recipientPersonId||body.handoff.requirementId!==row?.operationalHandoff?.requirementId)throw Error('The case is saved, but its task and handoff are not confirmed. Check again or finish the original handoff.');
+    pending.current.delete(intent.id);report(intent,'confirmed',body.handoff.acceptancePending===false?'Handoff confirmed. '+(body.handoff.acceptedAt?'Recipient acceptance recorded.':'Task state: '+body.handoff.taskStatus+'.')+' Guest follow-up stays with Front Desk.':'Handoff confirmed. Recipient acceptance pending; guest follow-up stays with Front Desk.');return true;
+   }
    setSavedCases(rows=>({...rows,[row.id]:row}));pending.current.delete(intent.id);
    if(warning){
     report(intent,'confirmed',attempt.failure?'Verbal warning recorded. Additional processing is unconfirmed.':'Verbal warning recorded.');
@@ -49,6 +54,7 @@ export function useFrontDeskGuestResolution(date:string){
   if(locks.current.has(row.id)||pending.current.has(row.id)||!authorized())return false;
   const minimum=deskCaseNoteMinimum(request.type);
   if(!deskCaseActions(row,profile).includes(request.type)||('note' in request&&request.note.trim().length<minimum)||('reason' in request&&request.reason.trim().length<minimum))return false;
+  if(request.type==='ROUTE_OPERATIONAL_CAUSE'&&(!request.recipientPersonId||!request.instruction||request.instruction.trim().length<5))return false;
   const captured=getClientSecuritySnapshot(),generation=epoch.current,mounted=()=>active.current===scope&&epoch.current===generation,current=()=>mounted()&&isClientSecurityCurrent(captured);
   const intent:ResolutionIntent={id:row.id,action:request.type,request,expectedVersion:row.lifecycleVersion??0,operationId:crypto.randomUUID(),actorId:user.id};
   const attempt:Pending={intent,rejected:false};pending.current.set(row.id,attempt);locks.current.add(row.id);
@@ -78,5 +84,30 @@ export function useFrontDeskGuestResolution(date:string){
   try{return await check(attempt,current);}finally{if(mounted()){locks.current.delete(id);if(!current())report(attempt.intent,'unconfirmed','Check the saved case after access returns.');}}
  };
  const locked=(id:string)=>['saving','checking','unconfirmed'].includes(feedback[id]?.phase);
- return {resolve,apply,checkSaved,savedCases,feedback:Object.values(feedback),profile,scope,paused:verification!=='AUTHENTICATED',locked};
+ const finishHandoff=async(row:GuestCase)=>{
+  if(locks.current.has(row.id)||!authorized())return false;
+  let attempt=pending.current.get(row.id);const h=row.operationalHandoff;
+  if(!attempt&&h&&h.senderUserId===user.id){
+   const request={type:'ROUTE_OPERATIONAL_CAUSE' as const,recipientPersonId:h.recipientPersonId,instruction:h.instruction};
+   const intent:ResolutionIntent={id:row.id,action:request.type,request,operationId:h.operationId,expectedVersion:h.expectedVersion,actorId:user.id};
+   if(!confirmsResolution(row,intent))return false;
+   attempt={intent,rejected:false};pending.current.set(row.id,attempt);
+  }
+  if(!attempt||attempt.rejected||attempt.intent.action!=='ROUTE_OPERATIONAL_CAUSE'||attempt.intent.actorId!==user.id)return false;
+  const captured=getClientSecuritySnapshot(),generation=epoch.current,mounted=()=>active.current===scope&&epoch.current===generation,current=()=>mounted()&&isClientSecurityCurrent(captured);
+  locks.current.add(row.id);report(attempt.intent,'checking','Checking the original handoff…');
+  try{
+   if(await check(attempt,current))return true;if(!current()||!pending.current.has(row.id))return false;
+   report(attempt.intent,'saving','Finishing the original handoff…');
+   const {type,...fields}=attempt.intent.request!;
+   const response=await fetch('/api/guest-care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:row.id,action:type,...fields,expectedVersion:attempt.intent.expectedVersion,operationId:attempt.intent.operationId})});
+   const result=await response.json();if(!current())return false;
+   if(response.status===401||response.status===403){attempt.rejected=true;report(attempt.intent,'error','Access to this case was denied.');return false;}
+   attempt.failure=!response.ok||!result.ok?result.error:undefined;
+   attempt.rejected=response.status>=400&&response.status<500;
+   return await check(attempt,current);
+  }catch{if(current())report(attempt.intent,'unconfirmed','Original handoff remains unconfirmed. Check the saved handoff; do not send a new assignment.');return false;}
+  finally{if(mounted())locks.current.delete(row.id);}
+ };
+ return {resolve,apply,checkSaved,finishHandoff,canFinishHandoff:(row:GuestCase)=>row.operationalHandoff?.senderUserId===user.id,savedCases,feedback:Object.values(feedback),profile,scope,paused:verification!=='AUTHENTICATED',locked};
 }

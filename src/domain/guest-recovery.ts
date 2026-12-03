@@ -5,7 +5,7 @@ import {closeRoutineLateCheckout,routineLateCheckout} from "./late-checkout-work
 export type GuestRecoveryAction=
  |{type:"CLOSE_GUEST_CASE";outcome:DeskClosureOutcome;note:string}
  |{type:"START_CARE"}
- |{type:"ROUTE_OPERATIONAL_CAUSE"}
+ |{type:"ROUTE_OPERATIONAL_CAUSE";recipientPersonId?:string;instruction?:string}
  |{type:"MARK_OPERATIONAL_RESTORED";note:string;followUpDue:string}
  |{type:"COMPLETE_FOLLOW_UP";outcome:Exclude<GuestOutcome,"UNKNOWN">;note:string;nextFollowUpDue?:string};
 
