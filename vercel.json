@@ -342,12 +342,9 @@
       "fix/c-remove-front-desk-coverage-20261203": false,
       "fix/d-bar-report-date-controls-20261203": false,
       "fix/c-empty-cleaning-investigations-20261203": false,
-<<<<<<< HEAD
-      "feat/b-common-house-map-20261203": false
-=======
       "fix/c-hide-front-desk-closing-20261203": false,
-      "fix/d-bar-report-night-pair-20261203": false
->>>>>>> cdb5bfcdbce65477674b06bb4ac5dbb8618b12d4
+      "fix/d-bar-report-night-pair-20261203": false,
+      "feat/b-common-house-map-20261203": false
     }
   },
   "crons": [
