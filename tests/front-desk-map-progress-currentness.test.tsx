@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {seedRuntime} from '@/simulator/seed';
 const m=vi.hoisted(()=>({state:{} as any,work:{} as any,permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'] as any,callbacks:[] as Array<()=>void>,fail:false,workStatus:'SYNCED'}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',label:'Synthetic Front Desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,sync:{status:'SYNCED',revision:1},addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
@@ -23,14 +23,14 @@ const output=()=>JSON.stringify(view!.toJSON());
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(queue.asOf));
  m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;m.workStatus='SYNCED';m.work={};m.permissions=['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'];
- clearClientSecurity();establishClientSecurity({id:'synthetic-front-desk',role:'Reception'},{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions});vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ clearClientSecurity();establishClientSecurity({id:'synthetic-front-desk',role:'Reception'},{id:'synthetic-front-desk',label:'Synthetic Front Desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions});vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('window',{setInterval:vi.fn((fn:()=>void)=>{m.callbacks.push(fn);return m.callbacks.length}),clearInterval:vi.fn(),requestAnimationFrame:vi.fn((fn:any)=>fn())});
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
 
 function readinessFixture(){
- m.permissions='ALL';establishClientSecurity({id:'synthetic-front-desk',role:'Reception'},{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:'ALL'});
+ m.permissions='ALL';establishClientSecurity({id:'synthetic-front-desk',role:'Reception'},{id:'synthetic-front-desk',label:'Synthetic Front Desk',mode:'ROLE',properties:['8335835769864192'],permissions:'ALL'});
  const source={...structuredClone(queue),counts:{...queue.counts,turnoverItems:11},turnover:Array.from({length:11},(_,n)=>({...queue.turnover[0],id:'verified-'+n,roomID:'synthetic-'+n,roomName:'8 - bed '+(n+1),roomOccupied:false,roomBlocked:false}))};
  m.work=Object.fromEntries(source.turnover.slice(0,9).map(item=>[item.id,{status:'VERIFIED',evidence:[],updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)}]));
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({error:'Transient source unavailable'},{status:503}):Response.json(source):url.split('?')[0].endsWith('/today')?Response.json({ok:true,date:queue.date,asOf:queue.asOf,property:source.property,arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:source.turnover.map(item=>({roomID:item.roomID,roomName:item.roomName,roomOccupied:item.roomOccupied,roomBlocked:item.roomBlocked,roomCondition:'dirty',occupancyState:item.roomOccupied?'OCCUPIED':'VACANT'})),sync:{syncedAt:queue.asOf}}):Response.json({ok:false},{status:503})));
