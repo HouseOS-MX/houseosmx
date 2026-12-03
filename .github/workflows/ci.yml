@@ -7,8 +7,7 @@ on:
     branches: [main, house-os-3-11-parity]
 
 jobs:
-  test-build-and-browser:
-    # Playwright 1.55 ships Chromium for Ubuntu 24.04.
+  unit-workloads:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +24,17 @@ jobs:
       - name: Summarize modeled workload evidence
         if: ${{ always() }}
         run: node scripts/summarize-performance-workloads.mjs "$HOUSEOS_PERF_RESULTS"
+
+  build-browser:
+    # Playwright 1.55 ships Chromium for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npm run build
       - name: Check initial JavaScript on everyday screens
         run: node scripts/check-route-bundles.mjs
@@ -38,3 +48,17 @@ jobs:
         run: npx playwright test --config playwright.login-security.config.mjs
       - name: Run isolated historical House transport E2E
         run: npx playwright test --config playwright.house-transport.config.mjs
+
+  test-build-and-browser:
+    needs: [unit-workloads, build-browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both jobs to pass
+        env:
+          UNIT_RESULT: ${{ needs.unit-workloads.result }}
+          BROWSER_RESULT: ${{ needs.build-browser.result }}
+        run: |
+          echo "Unit tests and modeled workloads: $UNIT_RESULT"
+          echo "Build and browser tests: $BROWSER_RESULT"
+          [[ "$UNIT_RESULT" == "success" && "$BROWSER_RESULT" == "success" ]]

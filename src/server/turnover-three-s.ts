@@ -69,7 +69,7 @@ async function remote<T>(resource:string,init:RequestInit={}){const {url,key,opa
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function deterministicUuid(value:string){const bytes=Buffer.from(createHash("sha256").update(value).digest("hex").slice(0,32),"hex");bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80;const hex=bytes.toString("hex");return`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;}
 
-function governedRequirement(item:CloudbedsWorkItem,requirements:Requirement[]){const sourceRef=cloudbedsRequirementSourceRef(item);return requirements.find(row=>row.source==="CLOUDBEDS"&&row.sourceRef===sourceRef&&row.policy.standardId===TURNOVER_STANDARD_KEY&&row.policy.standardVersion===1&&row.status!=="CANCELLED"&&row.status!=="SUPERSEDED")||null;}
+export function governedRequirement(item:CloudbedsWorkItem,requirements:Requirement[]){const sourceRef=cloudbedsRequirementSourceRef(item);return requirements.find(row=>row.source==="CLOUDBEDS"&&row.sourceRef===sourceRef&&row.policy.standardId===TURNOVER_STANDARD_KEY&&row.policy.standardVersion===1&&row.status!=="CANCELLED"&&row.status!=="SUPERSEDED")||null;}
 function eligibleTurnovers(queue:CloudbedsWorkQueue){return queue.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.mappingConfidence!=="UNMAPPED"&&item.workReleased!==false&&item.roomOccupied!==true);}
 
 export class TurnoverLinkageIncompleteError extends Error{

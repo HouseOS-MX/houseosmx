@@ -12,10 +12,6 @@ import HandoverPage from '@/app/operations/handover/page';
 import {useHandoverRead} from '@/lib/use-handover-read';
 import {isHandoverSummary,type HandoverContext,type HandoverSummary} from '@/domain/handover-context';
 const summary=(context:HandoverContext='personal',count=1):HandoverSummary=>({context,current:count,pending:count,incoming:count,outgoing:0,owned:0,readiness:'INCOMPLETE',coverage:'Available saved projection; source coverage remains incomplete.',personBound:true});
-it('keeps compact handover counts, source uncertainty and incoming action outside quiet details',()=>{
- const html=renderToStaticMarkup(<HandoverContextCard compact context="front-desk" data={{...summary('front-desk',11),pending:0,incoming:2}} onRefresh={()=>{}}/>);
- const beforeDetails=html.split('<details')[0];expect(beforeDetails).toContain('11');expect(beforeDetails).toContain('transfers awaiting acceptance');expect(beforeDetails).toContain('2 handovers');expect(beforeDetails).toContain('Review handover');expect(beforeDetails).toContain('Partial coverage');expect(html).toContain('Handover details and saved source');expect(html).toContain('Refresh saved view');
-});
 const response=(count=1)=>({ok:true,context:'personal',summary:summary('personal',count),items:count?[{id:'REQ-SYNTHETIC',priority:'HIGH',status:'OPEN',relation:'INCOMING',createdAt:'2026-11-24T23:55:00Z',deadline:'2026-11-26T00:00:00Z',requestedAt:'2026-11-25T05:55:00Z',receivedAt:'2026-11-24T23:55:00Z',acceptedAt:null,canAcceptTransfer:true,canonicalHref:null}]:[]});
 const deferred=()=>{let resolve!:(r:Response)=>void;const promise=new Promise<Response>(r=>{resolve=r});return{promise,resolve}};
 let renderer:ReactTestRenderer|undefined,current:ReturnType<typeof useHandoverRead<{ok:true;summary:HandoverSummary}>>;
@@ -58,4 +54,9 @@ it('resumes the authorized Handover read once and cancels it on navigation',asyn
   await act(async()=>renderer!.unmount());renderer=undefined;
   expect(signal?.aborted).toBe(true);
   pending.resolve(Response.json({ok:false}));
+});
+
+it('keeps compact handover counts, source uncertainty and incoming action outside quiet details',()=>{
+ const html=renderToStaticMarkup(<HandoverContextCard compact context="front-desk" data={{...summary('front-desk',11),pending:0,incoming:2}} onRefresh={()=>{}}/>);
+ const beforeDetails=html.split('<details')[0];expect(beforeDetails).toContain('11');expect(beforeDetails).toContain('transfers awaiting acceptance');expect(beforeDetails).toContain('2 handovers');expect(beforeDetails).toContain('Review handover');expect(beforeDetails).toContain('Partial coverage');expect(html).toContain('Handover details and saved source');expect(html).toContain('Refresh saved view');
 });

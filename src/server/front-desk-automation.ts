@@ -12,7 +12,7 @@ import {getSharedDocument,saveSharedDocument,saveFrontDeskHouseChanges} from "@/
 import {listAllRequirements,appendOperationalEvent} from "@/server/binding-store";
 import {reconcileRequirementsWithReadiness} from "@/server/requirement-engine";
 import {closingVariance,currentAssignments,detectRoomMoves,lateCheckoutSignals,type AssignmentRecord,type ClosingReconciliationRecord,type LateCheckoutOverride} from "@/domain/front-desk-live-controls";
-import {mergeNoShowSource,newNoShowCaseControl,noShowSourceObservation,type NoShowCaseControl} from "@/domain/front-desk-no-show";
+import {noShowObservationDetail,noShowPathLabel,mergeNoShowSource,newNoShowCaseControl,noShowSourceObservation,type NoShowCaseControl} from "@/domain/front-desk-no-show";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const ASSIGNMENT_SCOPE="frontdesk-assignment-history";
@@ -74,10 +74,9 @@ export async function runFrontDeskAutomation(){
     for(const {stay,observation} of noShowObservations){
       const unit=stay.assignedRooms[0],mapped=unit?mapCloudbedsUnit(unit.roomID,unit.roomName):null,id=`${noShowPrefix}${stay.reservationID}`,index=cases.findIndex(item=>item.id===id),existing=index>=0?cases[index]:undefined;
       const control=existing?.noShow?mergeNoShowSource(existing.noShow,observation):newNoShowCaseControl(observation);
-      const pathLabel=control.path==="UNDETERMINED"?"reservation length unavailable":control.path==="ONE_NIGHT"?"one-night booking":`${control.nights} nights`;
-      const detail=observation.detectionKind==="EXPLICIT_NO_SHOW"?`Cloudbeds explicitly reports this reservation as no-show · ${pathLabel}. Resolve guest contact, payment, inventory and truthful reservation outcomes under the published No-show Standard. House OS never charges or mutates the PMS automatically.`:`The Cloudbeds check-in date has passed and the recorded reservation status is not checked in, checked out or cancelled · ${pathLabel}. This is not proof of physical absence. Review arrival or extension history, then explicitly resolve guest contact, payment, inventory and reservation outcomes.`;
+      const detail=noShowObservationDetail(control);
       const next=autoCase({id,guest:stay.guestName,category:"No-show",reservationID:stay.reservationID,roomId:mapped?.houseRoomId||undefined,location:mapped?.houseRoomNumber?`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`:unit?.roomName,opsOwner:"Reception",detail,noShow:control});
-      if(index<0){cases.unshift(next);created++;changed=true;audits.push(audit(`${guestCaseEvidenceLabel(next)} · ${stay.guestName} · ${observation.detectionKind} · ${pathLabel} · governed resolution opened`));}
+      if(index<0){cases.unshift(next);created++;changed=true;audits.push(audit(`${guestCaseEvidenceLabel(next)} · ${stay.guestName} · ${observation.detectionKind} · ${noShowPathLabel(control)} · governed resolution opened`));}
       else if(existing&&existing.status!=="RESOLVED"&&(JSON.stringify(existing.noShow)!==JSON.stringify(control)||existing.detail!==detail)){cases[index]={...existing,...next,status:existing.status,noShow:control};changed=true;}
     }
     for(const move of moves){const mapped=mapCloudbedsUnit(move.oldUnit.roomID,move.oldUnit.roomName);if(!mapped.houseRoomId)continue;const newLabel=move.newUnits.map(unit=>unit.roomName).join(", ");const id=`${movePrefix}${move.reservationID}-${move.oldUnit.roomID}-${snapshot.date}`;const row=autoCase({id,guest:move.guestName,category:"Room move turnover",reservationID:move.reservationID,roomId:mapped.houseRoomId,location:`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`,opsOwner:"Cleaning",blockedUnitIds:[move.oldUnit.roomID],detail:`Cloudbeds assignment moved from ${move.oldUnit.roomName} to ${newLabel}. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.`});const before=cases.length;ensure(row);if(cases.length>before)moveCreated++;}

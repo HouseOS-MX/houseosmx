@@ -13,27 +13,14 @@ let view:ReactTestRenderer|undefined;
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-01T20:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);});
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
 
-it('counts cases rather than beds and leaves every original row reachable without changing records',async()=>{
+it('retains the original history records when the Front Desk summary has no actionable cases',async()=>{
  const rows=[move(),move('B'),move('C','100-2','2026-11-25',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
- await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
- expect(view!.root.findAllByType('details')).toHaveLength(1);
- expect(text(view!.root.findByType('summary'))).toContain('3 routine room-move records');
+ const {actionable,history}=partitionGuestCare(rows);
+ expect(history.map(row=>row.id)).toEqual(rows.map(row=>row.id));
+ expect(actionable).toHaveLength(0);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={actionable}/>);});
+ expect(view!.root.findAllByType('details')).toHaveLength(0);
  expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(0);
- await act(async()=>view!.root.findByType('details').props.onToggle({currentTarget:{open:true}}));
- expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(3);
- expect(text(view!.toJSON())).toContain('not guest follow-ups or a count of beds awaiting inspection');expect(JSON.stringify(rows)).toBe(before);
-});
-it('discloses only exact repeated narratives while every safety case and recorded follow-up stays visible',async()=>{
- const detail='Medical assistance and an independently checked lower bed are still required. '.repeat(5);
- const first=move('safety','100-1','2026-12-01',{id:'safety-one',category:'Guest Conduct & Safety',detail,immediateAction:'Contact medical support',followUpStatus:'DUE',followUpNote:'Confirm safe handover'});
- const rows=[first,{...first,id:'safety-two'},{...first,id:'different-person',guest:'A different guest'},{...first,id:'new-information',detail:detail+'New unresolved promise'},{...first,id:'different-physical-hold',blockedUnitIds:['another-bed']}],before=JSON.stringify(rows);
- await act(async()=>{view=create(<GuestCareSummaryRows rows={rows} compactNarratives/>)});
- expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(5);
- expect(view!.root.findAllByType('details')).toHaveLength(1);
- expect(text(view!.root.findByType('summary'))).toContain('safety-two');
- for(const row of rows)expect(text(view!.toJSON())).toContain(row.id);
- expect(text(view!.toJSON()).match(/Contact medical support/g)).toHaveLength(5);
- expect(text(view!.toJSON()).match(/Confirm safe handover/g)).toHaveLength(5);
  expect(JSON.stringify(rows)).toBe(before);
 });
 it.each([
@@ -50,12 +37,11 @@ it.each([
 });
 it('does not hide individually important cases beyond the former seven-row limit',async()=>{
  const rows=[...Array.from({length:9},(_,i)=>move('C'+i,'100-1','2026-12-01',{detail:'Complaint '+i})),move()];
- await act(async()=>{view=create(<GuestCareSummaryRows rows={rows}/>);});
- const individual=view!.root.findAll(n=>Boolean(n.props['data-guest-case'])&&!n.parent?.props['data-routine-room-moves']);
- expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(9);
- await act(async()=>view!.root.findByType('details').props.onToggle({currentTarget:{open:true}}));
- expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case']))).toHaveLength(10);
- expect(text(view!.toJSON())).toContain('Complaint 8');expect(individual.length).toBeGreaterThanOrEqual(9);
+ const {actionable}=partitionGuestCare(rows);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={actionable}/>);});
+ expect(view!.root.findAll(n=>Boolean(n.props['data-guest-case'])).map(n=>n.props['data-guest-case'])).toEqual(rows.slice(0,9).map(row=>row.id));
+ expect(view!.root.findAllByType('details')).toHaveLength(0);
+ expect(text(view!.toJSON())).toContain('Complaint 8');
 });
 it('groups identical source bed identities across dated moves, preserving order and distinct records',()=>{
  const rows=[move(),move('B','100-1','2026-11-29',{status:'WAITING_OPS'}),move('C','100-2','2026-12-01',{location:'Room 02 · Bed 2'})],before=JSON.stringify(rows);
@@ -82,6 +68,20 @@ it.each(['waiting','promise','lifecycle','wrong-actor','wrong-unit','fingerprint
  const row:GuestCase=clearedHistory();if(kind==='waiting')row.status='WAITING_OPS';if(kind==='promise')row.followUpNote='Promised a call';if(kind==='lifecycle')row.lifecycleVersion=1;
  if(kind==='wrong-actor')row.humanAttribution!.updated.actorUserId='different';if(kind==='wrong-unit')row.roomMoveHoldClearances![0].unitId='100-2';if(kind==='fingerprint')row.roomMoveHoldClearances![0].originalCaseFingerprint='changed';if(kind==='missing-receipt')row.roomMoveHoldClearances=[];
  expect(roomMoveGuestHistory(row)).toBe(false);
+});
+
+it('discloses only exact repeated narratives while every safety case and recorded follow-up stays visible',async()=>{
+ const detail='Medical assistance and an independently checked lower bed are still required. '.repeat(5);
+ const first=move('safety','100-1','2026-12-01',{id:'safety-one',category:'Guest Conduct & Safety',detail,immediateAction:'Contact medical support',followUpStatus:'DUE',followUpNote:'Confirm safe handover'});
+ const rows=[first,{...first,id:'safety-two'},{...first,id:'different-person',guest:'A different guest'},{...first,id:'new-information',detail:detail+'New unresolved promise'},{...first,id:'different-physical-hold',blockedUnitIds:['another-bed']}],before=JSON.stringify(rows);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={rows} compactNarratives/>)});
+ expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(5);
+ expect(view!.root.findAllByType('details')).toHaveLength(1);
+ expect(text(view!.root.findByType('summary'))).toContain('safety-two');
+ for(const row of rows)expect(text(view!.toJSON())).toContain(row.id);
+ expect(text(view!.toJSON()).match(/Contact medical support/g)).toHaveLength(5);
+ expect(text(view!.toJSON()).match(/Confirm safe handover/g)).toHaveLength(5);
+ expect(JSON.stringify(rows)).toBe(before);
 });
 
 it('retains distinct older cases with a missing narrative without crashing the summary',async()=>{

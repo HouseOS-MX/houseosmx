@@ -4,12 +4,22 @@ import {applyGuestConductAction,guestConductDefinition,guestConductNotification,
 
 export const CONDUCT_CATEGORY='Guest Conduct & Safety';
 export const currentConduct=(row:GuestCase|undefined)=>row?.category===CONDUCT_CATEGORY?row.conduct:undefined;
+export function conductResolutionPrerequisite(row:GuestCase){
+ const conduct=currentConduct(row);
+ if(!conduct||row.status==='RESOLVED')return 'Only an active governed conduct incident can be resolved.';
+ if(!conduct.policyLevel||![1,2,3,4].includes(conduct.policyLevel))return 'Management classification is required before resolution.';
+ const response={1:['VERBAL_WARNING_RECORDED','verbal warning'],2:['FINAL_WARNING_RECORDED','final warning'],3:['REMOVAL_OUTCOME_RECORDED','removal outcome'],4:['EMERGENCY_RESPONSE_RECORDED','emergency response']} as const;
+ const [outcome,label]=response[conduct.policyLevel];
+ if(conduct.outcome!==outcome)return `Record the required policy response (${label}) before resolving this incident.`;
+ if(row.containment||row.blockedUnitIds?.length||row.followUpStatus==='DUE'||conduct.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED')return 'Independent containment, follow-up or management review remains outstanding.';
+ return null;
+}
 export type CaseTransition=GuestConductAction|GuestRecoveryAction
  |{type:'RESOLVE_CONDUCT';note:string}
  |{type:'REOPEN_CASE';note:string}
  |{type:'RECLASSIFY_CASE';category:typeof CONDUCT_CATEGORY|'Safety';reason:string;evidenceReference:string;offense?:GuestConductOffense;occurredAt?:string};
 export type CaseMutation={operationId:string;expectedVersion:number};
-export type CaseHistory={operationId:string;request:string;actorId:string;actorName:string;at:string;action:string;reason:string;evidenceReference?:string;from:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null};to:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null}};
+export type CaseHistory={operationId:string;request:string;actorId:string;actorName:string;at:string;action:string;reason:string;evidenceReference?:string;warningAudit?:{reservationID?:string;occurredAt:string;blacklistReview:string};from:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null};to:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null}};
 const snapshot=(row:GuestCase)=>({category:row.category,status:row.status,level:currentConduct(row)?.policyLevel??null,offense:currentConduct(row)?.offense??null,outcome:currentConduct(row)?.outcome??null});
 const concrete=(value:string|undefined,label:string)=>{const text=value?.trim()||'';if(text.length<5)throw new Error(`${label} requires concrete evidence (at least five characters).`);return text};
 export function assertCaseMutation(row:GuestCase,mutation:CaseMutation,action:CaseTransition,actorId:string){
@@ -31,20 +41,17 @@ export function applyCaseTransition(row:GuestCase,action:CaseTransition,mutation
  if(assertCaseMutation(row,mutation,action,actor.id)==='REPLAY')return row;
  let next:GuestCase;const conduct=currentConduct(row);
  const reason='reason' in action?action.reason:'note' in action?action.note:'';
- if(action.type==='START_CARE'||action.type==='ROUTE_OPERATIONAL_CAUSE'||action.type==='MARK_OPERATIONAL_RESTORED'||action.type==='COMPLETE_FOLLOW_UP'){
+ if(action.type==='CLOSE_GUEST_CASE'||action.type==='START_CARE'||action.type==='ROUTE_OPERATIONAL_CAUSE'||action.type==='MARK_OPERATIONAL_RESTORED'||action.type==='COMPLETE_FOLLOW_UP'){
   if(conduct||row.category===CONDUCT_CATEGORY||row.category==='Guest behavior'||(row.conduct&&!row.lifecycleHistory?.some(h=>h.action==='RECLASSIFY_CASE'&&h.to.category==='Safety')))throw new Error('Conduct evidence requires governed classification and lifecycle controls.');
   if(row.category==='No-show')throw new Error('No-show is source-owned.');
-  next=applyGuestRecoveryAction(row,action,actor.displayName,at);
+  next=applyGuestRecoveryAction(row,action,actor.displayName,at,actor.id);
  }else if(action.type==='REOPEN_CASE'){
   concrete(action.note,'Reopening reason');if(row.status!=='RESOLVED')throw new Error('Only a resolved case can be reopened.');
   if(!conduct&&row.category!=='Safety'&&row.category!=='Guest behavior')throw new Error('This category does not support this transition.');
   next={...row,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',followUpStatus:row.followUpStatus==='DUE'?'DUE':'NOT_REQUIRED',followUpDue:row.followUpStatus==='DUE'?row.followUpDue:undefined,conduct:conduct?{...conduct,outcome:guestConductOutcome(conduct.policyLevel)}:row.conduct};
  }else if(action.type==='RESOLVE_CONDUCT'){
-  concrete(action.note,'Resolution evidence');if(!conduct||row.status==='RESOLVED')throw new Error('Only an active governed conduct incident can be resolved.');
-  if(conduct.policyLevel===null)throw new Error('Management classification is required before resolution.');
-  const required={1:'VERBAL_WARNING_RECORDED',2:'FINAL_WARNING_RECORDED',3:'REMOVAL_OUTCOME_RECORDED',4:'EMERGENCY_RESPONSE_RECORDED'}[conduct.policyLevel];
-  if(conduct.outcome!==required)throw new Error('Record the required policy response before resolving the incident.');
-  if(row.containment||row.blockedUnitIds?.length||row.followUpStatus==='DUE'||conduct.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED')throw new Error('Independent containment, follow-up or management review remains outstanding.');
+  concrete(action.note,'Resolution evidence');
+  const prerequisite=conductResolutionPrerequisite(row);if(prerequisite)throw new Error(prerequisite);
   next={...row,status:'RESOLVED',conductResolution:{at,actorId:actor.id,actorName:actor.displayName,note:action.note.trim()}};
  }else if(action.type==='RECLASSIFY_CASE'){
   concrete(action.reason,'Classification reason');concrete(action.evidenceReference,'Classification evidence');
@@ -72,5 +79,8 @@ export function applyCaseTransition(row:GuestCase,action:CaseTransition,mutation
  }
  if(currentConduct(next))next={...next,immediateAction:next.conduct!.policyLevel===null?'MANAGEMENT REVIEW REQUIRED':`POLICY LEVEL ${next.conduct!.policyLevel} · ${next.conduct!.requiredActions[0]}`};
  const history:CaseHistory={...mutation,request:JSON.stringify(action),actorId:actor.id,actorName:actor.displayName,at,action:action.type,reason,evidenceReference:'evidenceReference' in action?action.evidenceReference.trim():undefined,from:snapshot(row),to:snapshot(next)};
+ if(action.type==='RECORD_VERBAL_WARNING'&&next.conduct){
+  history.warningAudit={reservationID:next.reservationID,occurredAt:next.conduct.occurredAt,blacklistReview:next.conduct.blacklistReview};
+ }
  return{...next,lifecycleVersion:(row.lifecycleVersion??0)+1,lifecycleHistory:[...(row.lifecycleHistory||[]),history]};
 }

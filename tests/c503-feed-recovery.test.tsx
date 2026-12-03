@@ -1,8 +1,8 @@
+import {rolePermissions} from '@/config/access/permissions';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {seedRuntime} from '@/simulator/seed';
-import {rolePermissions} from '@/config/access/permissions';
 const m=vi.hoisted(()=>({state:{} as any,work:{} as any,permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'] as any,callbacks:[] as Array<()=>void>,fail:false}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,sync:{status:'SYNCED',revision:1},addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
@@ -29,23 +29,16 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
 describe('C503 operator feed failure and recovery',()=>{
- it('distinguishes Reception loading, a failed queue and recovered source from saved-work sync',async()=>{
-  m.permissions=rolePermissions.Reception;m.state.role='Reception';m.work={[queue.turnover[0].id]:{status:'SUBMITTED',evidence:['Synthetic Cleaning'],updatedAt:queue.asOf}};let finish!:(r:Response)=>void;
-  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>{finish=resolve}):Response.json({ok:false},{status:503})));
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});
-  expect(output()).toContain('Saved bed work');expect(output()).toContain('Loading inspection queue');expect(output()).not.toContain('Inspection queue unavailable');expect(output()).toContain('ACTIONS PAUSED');
-  await act(async()=>finish(Response.json({ok:false},{status:503})));
-  expect(output()).toContain('Inspection queue unavailable');expect(output()).toContain('UNCONFIRMED');expect(output()).not.toContain('Loading inspection queue');
-  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json({...queue,physicalBlocks:{status:'CURRENT',unitIds:[]}}):Response.json({ok:false},{status:503})));
-  await act(async()=>{for(const callback of [...m.callbacks])callback()});
-  expect(output()).toContain('RECEPTION AUTHORIZED');expect(output()).not.toContain('Inspection queue unavailable');expect(view!.root.findAllByType('button').find(b=>String(b.props['data-testid']||'').startsWith('turnover-verify-'))?.props.disabled).toBe(true);
-  expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
- });
- it('mounts the explicit physical bridge control and never counts blocked historical VERIFIED work as READY',async()=>{
+ it('keeps blocked historical work out of READY without displaying a room-move list',async()=>{
   m.permissions='ALL';m.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',blockedUnitIds:['123-3'],roomId:'room-25'}];
   const source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25'}]};m.work={[source.turnover[0].id]:{status:'VERIFIED',evidence:[],updatedAt:'2026-10-17T18:00:00Z'}};
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move exceptions');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  expect(output()).not.toContain('Room-move exceptions');
+  expect(output()).not.toContain('Review historical physical holds');
+  expect(view!.root.findAllByProps({'data-routine-room-moves':true})).toHaveLength(0);
+  expect(output()).toContain('0 / 1 READY');
+  expect(output()).not.toContain('1 / 1 READY');
  });
  it('Front Desk marks retained readiness unavailable, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
@@ -96,3 +89,16 @@ describe('C503 operator feed failure and recovery',()=>{
   expect(optional).toBeTypeOf('function');expect(checks()[0].props.disabled).toBe(false);expect(disclosures()).toHaveLength(30);await act(async()=>optional());expect(checks()[0].props.checked).toBe(true);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
 });
+
+it('distinguishes Reception loading, a failed queue and recovered source from saved-work sync',async()=>{
+  m.permissions=rolePermissions.Reception;m.state.role='Reception';m.work={[queue.turnover[0].id]:{status:'SUBMITTED',evidence:['Synthetic Cleaning'],updatedAt:queue.asOf}};let finish!:(r:Response)=>void;
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?new Promise<Response>(resolve=>{finish=resolve}):Response.json({ok:false},{status:503})));
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  expect(output()).toContain('Saved bed work');expect(output()).toContain('Reading the inspection queue');expect(output()).not.toContain('Inspection queue unavailable');expect(output()).toContain('READING SOURCE');
+  await act(async()=>finish(Response.json({ok:false},{status:503})));
+  expect(output()).toContain('Inspection queue unavailable');expect(output()).toContain('UNCONFIRMED');expect(output()).not.toContain('Reading the inspection queue');
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?Response.json({...queue,physicalBlocks:{status:'CURRENT',unitIds:[]}}):Response.json({ok:false},{status:503})));
+  await act(async()=>{for(const callback of [...m.callbacks])callback()});
+  expect(output()).toContain('RECEPTION AUTHORIZED');expect(output()).not.toContain('Inspection queue unavailable');expect(view!.root.findAllByType('button').find(b=>String(b.props['data-testid']||'').startsWith('turnover-verify-'))?.props.disabled).toBe(true);
+  expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+ });

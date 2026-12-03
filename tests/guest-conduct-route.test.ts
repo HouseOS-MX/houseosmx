@@ -8,13 +8,42 @@ vi.mock("@/server/guest-case-service",async importOriginal=>({GuestCaseFollowUpP
 vi.mock("@/server/binding-store",()=>({listAllRequirements:mocks.requirements}));
 vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()}));
 
-import {GET,POST} from "@/app/api/guest-care/route";
-import {GuestCaseFollowUpPending} from '@/server/guest-case-service';
+import {GET as getCases,POST} from "@/app/api/guest-care/route";
+const GET=(request=new Request('http://localhost/api/guest-care'))=>getCases(request);
+import {actOnGuestCase,GuestCaseFollowUpPending} from '@/server/guest-case-service';
 const report={action:"CREATE_CONDUCT",guest:"Synthetic Guest",reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest threatened another person.",occurredAt:"2026-09-15T06:00:00.000Z",roomId:"ROOM-1",location:"Room 01"};
 const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({operationId:"test-action",expectedVersion:0,...body as object})}));
 const allow=(...permissions:string[])=>mocks.profile.mockResolvedValue({permissions,properties:["8335835769864192"]});
 
 describe("Guest Conduct & Safety route authorization",()=>{
+ it('checks view, closure rights, property and version, and attributes a complaint to the signed-in person',async()=>{
+  const action={id:'exact-case',action:'CLOSE_GUEST_CASE',outcome:'HANDLED_AT_DESK',note:'Replacement supplied',actorId:'spoofed',actorName:'Unrelated person'};
+  allow('GUEST_CASE_CLOSE');expect((await post(action)).status).toBe(403);
+  allow('GUEST_CASE_VIEW');expect((await post(action)).status).toBe(403);
+  mocks.profile.mockResolvedValue({permissions:['GUEST_CASE_VIEW','GUEST_CASE_CLOSE'],properties:['different']});expect((await post(action)).status).toBe(403);
+  allow('GUEST_CASE_VIEW','GUEST_CASE_CLOSE');
+  expect((await post({...action,expectedVersion:null})).status).toBe(400);
+  expect((await post({...action,outcome:'unspecified'})).status).toBe(400);
+  expect(actOnGuestCase).not.toHaveBeenCalled();
+  expect((await post(action)).status).toBe(200);
+  expect(actOnGuestCase).toHaveBeenCalledWith('exact-case',{type:'CLOSE_GUEST_CASE',outcome:'HANDLED_AT_DESK',note:'Replacement supplied'},{id:'U-1',displayName:'Synthetic Operator'},{operationId:'test-action',expectedVersion:0});
+ });
+ it('reads the selected case without loading or exposing other cases and requirements',async()=>{
+  const row={id:'GI-1',guest:'Same title',status:'OPEN'};
+  mocks.list.mockResolvedValue([row,{...row,id:'GI-2'}]);
+  const response=await GET(new Request('http://localhost/api/guest-care?caseId=GI-1'));
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toEqual({ok:true,propertyId:'8335835769864192',caseRecord:row});
+  expect(mocks.requirements).not.toHaveBeenCalled();
+ });
+ it('refuses missing, ambiguous and unauthorized exact-case reads',async()=>{
+  const req=new Request('http://localhost/api/guest-care?caseId=GI-1');
+  expect((await GET(req)).status).toBe(404);
+  mocks.list.mockResolvedValue([{id:'GI-1'},{id:'GI-1'}]);expect((await GET(req)).status).toBe(409);
+  allow('SHIFT_EXECUTION');mocks.list.mockClear();expect((await GET(req)).status).toBe(403);
+  mocks.profile.mockResolvedValue({permissions:['GUEST_CASE_VIEW'],properties:['elsewhere']});expect((await GET(req)).status).toBe(403);
+  mocks.session.mockResolvedValue(null);expect((await GET(req)).status).toBe(401);expect(mocks.list).not.toHaveBeenCalled();
+ });
  beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"U-1",displayName:"Synthetic Operator"});mocks.list.mockResolvedValue([]);mocks.requirements.mockResolvedValue([]);mocks.create.mockResolvedValue({id:"GI-1"});mocks.act.mockResolvedValue({id:"GI-1"});allow("GUEST_CASE_VIEW","GUEST_CONDUCT_REPORT")});
  it("accepts offense-first reporting without trusting client-selected identity or severity",async()=>{const response=await post(report);expect(response.status).toBe(200);expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({offense:"AGGRESSION_OR_THREATS",reservationID:"R-1"}),expect.objectContaining({id:"U-1"}));expect(mocks.create.mock.calls[0][0]).not.toHaveProperty("severity");expect(mocks.create.mock.calls[0][0]).not.toHaveProperty("guest")});
  it("rejects attempts to supply a severity or policy level",async()=>{expect((await post({...report,severity:"low"})).status).toBe(400);expect((await post({...report,policyLevel:1})).status).toBe(400);expect(mocks.create).not.toHaveBeenCalled()});

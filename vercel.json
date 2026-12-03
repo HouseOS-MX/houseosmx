@@ -2,6 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "ci/control-parallel-release-checks-20261202": false,
+      "perf/a-staff-photo-roster-20261202": false,
       "fix/a-routine-room-move-care-20261201": false,
       "fix/c-house-legacy-retry-20261127": false,
       "fix/a-maintenance-coverage-slot-20261126": false,
@@ -315,6 +317,14 @@
       "feat/b-nationality-report-dates-20261202": false,
       "ui/c-room-map-icons-20261202": false,
       "fix/a-front-desk-black-card-20261202": false,
+      "perf/control-visible-panel-reads-20261202": false,
+      "fix/control-remove-front-desk-move-lists-20261202": false,
+      "fix/front-desk-guest-actions-standalone-20261202": false,
+      "fix/front-desk-case-actions-20261202": false,
+      "fix/standalone-retained-arrivals-20261202": false,
+      "fix/control-fd-destination-panel-20261202": false,
+      "fix/c-map-readiness-only-20261202": false,
+      "fix/front-desk-warning-save-20261202": false,
       "fix/a-front-desk-action-clarity-20261202": false
     }
   },
