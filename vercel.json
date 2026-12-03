@@ -335,7 +335,8 @@
       "perf/a-route-cause-save-20261202": false,
       "fix/c-overview-inspection-summary-20261202": false,
       "fix/b-front-desk-routine-departures-20261203": false,
-      "fix/c-readiness-notice-20261203": false
+      "fix/c-readiness-notice-20261203": false,
+      "fix/c-remove-front-desk-coverage-20261203": false
     }
   },
   "crons": [
