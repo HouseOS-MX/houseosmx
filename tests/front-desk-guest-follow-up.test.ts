@@ -1,3 +1,4 @@
+import {HOLD_CLEARANCE_MEANING} from '@/domain/room-move-hold-clearance';
 import {expect,it} from 'vitest';
 import type {GuestCase} from '@/domain/types';
 import {frontDeskGuestFollowUp} from '@/domain/front-desk-guest-follow-up';
@@ -12,7 +13,7 @@ const move:GuestCase={
 const observation=newNoShowCaseControl({reservationID:'BOOKING',guestName:'Synthetic arrival',detectionKind:'OVERDUE_NON_ARRIVAL',path:'MULTI_NIGHT',nights:5,checkIn:'2026-12-01',checkOut:'2026-12-06',sourceStatus:'confirmed',operatingDate:'2026-12-02',observedAt:'2026-12-02T17:00:00Z'});
 const arrival:GuestCase={...move,id:'FD-AUTO-NOSHOW-BOOKING',reservationID:'BOOKING',category:'No-show',detail:noShowObservationDetail(observation),status:'OPEN',immediateAction:'AUTO_DETECTED · No-show',opsOwner:'Reception',blockedUnitIds:[],noShow:observation};
 it('omits only the Reception reminder and preserves the same saved records',()=>{
- const cleared={...move,blockedUnitIds:[],roomMoveHoldClearances:[{caseId:move.id,originalBlockedUnitIds:['123-56']}]} as GuestCase;
+ const cleared:GuestCase={...move,blockedUnitIds:[],roomMoveHoldClearances:[{caseId:move.id,originalBlockedUnitIds:['123-56'],operationId:'OP',auditId:'AUDIT',requestFingerprint:'receipt',propertyId:'8335835769864192',unitId:'123-56',sourceDate:'2026-09-07',originalCaseFingerprint:'record',recordedAt:'2026-09-08T15:00:00Z',actorId:'staff',actorName:'Test staff',note:'Checked bed',ownerPhysicallyConfirmed:true,sourceAt:'2026-09-07T10:00:00Z',sourceRevision:1,meaning:HOLD_CLEARANCE_MEANING}]};
  for(const row of [move,cleared,arrival]){
   const before=JSON.stringify(row);
   expect(frontDeskGuestFollowUp(row,ctx)).toBe(false);expect(JSON.stringify(row)).toBe(before);
