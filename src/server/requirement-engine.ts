@@ -1,6 +1,8 @@
 import {commissioningRoomMoveHistory} from "@/domain/commissioning-room-move";
 import {verificationAttribution} from '@/domain/verification-attribution';
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
+import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
+import {requirementLifecycleCategory} from '@/domain/requirement-current-demand';
 import {currentConduct} from "@/domain/guest-case-lifecycle";
 import {requirementJson} from "@/server/requirement-json";
 import {measureActionPhase} from "@/server/action-timing";
@@ -262,6 +264,61 @@ export interface RequirementEscalationDecision{level:"NONE"|"ATTENTION"|"MANAGER
 export function evaluateRequirementEscalation(requirement:Requirement,acknowledged=false):RequirementEscalationDecision{if(!activeRequirement(requirement))return{level:"NONE",reason:"Outcome closed",notify:[],overdueMinutes:null,acknowledged};if(requirement.policy.creationIssue)return{level:"NONE",reason:`Creation timestamp unresolved · ${requirement.sourceRef}`,notify:[],overdueMinutes:null,acknowledged};if(requirement.policy.deadlineIssue)return{level:"NONE",reason:`Deadline unresolved · ${requirement.sourceRef}`,notify:[],overdueMinutes:null,acknowledged};const overdue=overdueMinutes(requirement.deadline);const steps=[...requirement.policy.escalationPolicy].sort((a,b)=>a.afterMinutes-b.afterMinutes);if(overdue===null||!steps.length)return{level:"NONE",reason:steps.length?"Waiting for a source deadline that can be evaluated":"No published escalation policy",notify:[],overdueMinutes:overdue===null?null:Math.max(0,overdue),acknowledged};if(overdue<0)return{level:"NONE",reason:"Before published deadline",notify:[],overdueMinutes:0,acknowledged};const matched=steps.filter(step=>overdue>=step.afterMinutes).at(-1);if(!matched)return{level:"NONE",reason:"Within published escalation window",notify:[],overdueMinutes:overdue,acknowledged};return{level:matched.level,reason:`Published escalation policy · ${overdue} min overdue`,notify:[...new Set(matched.notify)],overdueMinutes:overdue,acknowledged};}
 
 export async function reconcileRequirements(){return (await reconcileRequirementsWithReadiness()).requirements;}
+
+// An ordinary Level 1 warning changes one guest case. Published guest standards
+// still decide its obligations. Source-specific or historical exceptions continue
+// through the full reconciler, which has their other required source facts.
+export async function reconcileVerbalWarningRequirements(caseId:string):Promise<void>{
+ const [house,toolsDoc,known]=await Promise.all([
+  readCurrentHouseFields(['guestCases']),
+  readToolsFields(['standards','checklists','scheduleAssignments','people']),
+  listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'GUEST',sourceRefs:[caseId],fresh:true}),
+ ]);
+ const runtime=house?.state as Partial<RuntimeState>|undefined;
+ const matches=runtime?.guestCases?.filter(row=>row.id===caseId);
+ if(!matches||matches.length!==1)throw new Error('Cannot confirm one saved case for warning reconciliation.');
+ const selected=matches[0],conduct=currentConduct(selected);
+ if(!runtime?.operatingDate||!toolsDoc||selected.status!=='OPEN'||conduct?.policyLevel!==1||conduct.outcome!=='VERBAL_WARNING_RECORDED'
+  ||selected.containment||selected.blockedUnitIds?.length||selected.noShow||selected.followUpStatus==='DUE'||conduct.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED'){
+  await reconcileRequirements();return;
+ }
+ const tools=safeTools(toolsDoc.state);
+ let candidates:Requirement[];
+ try{candidates=guestCandidates(selected,tools);}
+ catch(error){if(!(error instanceof RequirementCreationTimeError))throw error;await reconcileRequirements();return;}
+ // Only ordinary guest-case policies have source-independent current demand.
+ // In particular, reclassified no-shows/physical work and governance migrations
+ // must use their own authoritative sources, even when tied to this case ID.
+ const caseOnly=(row:Requirement)=>row.propertyId===PROPERTY_ID&&row.source==='GUEST'&&row.sourceRef===caseId
+  &&row.subjectType==='GUEST_CASE'&&row.subjectId===caseId&&row.guestCaseId===caseId
+  &&requirementLifecycleCategory(row)==='UNKNOWN_LIFECYCLE_POLICY'
+  &&!row.policy.creationIssue&&!row.relatedRequirementIds?.length&&!row.eventId&&!row.maintenanceId
+  &&row.policy.standardId!=='std-stayover-clean'&&row.policy.standardId!=='std-cloudbeds-turnover';
+ if(!candidates.length||![...known,...candidates].every(caseOnly)){await reconcileRequirements();return;}
+ const byKey=new Map(known.map(row=>[row.key,row]));
+ const controls=await listRequirementLifecycleControls();
+ for(const raw of candidates){
+  const assigned=assignFromPublishedRoster(raw,tools,runtime.operatingDate);
+  await syncRequirement(assigned,byKey.get(assigned.key),undefined,controls);
+ }
+ const requirements=await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'GUEST',sourceRefs:[caseId],fresh:true,activeOnly:true});
+ if(!requirements.every(row=>caseOnly(row)&&(row.policy.guestCaseVersion??0)<=(selected.lifecycleVersion??0))){await reconcileRequirements();return;}
+ if(!requirements.length)return;
+ const {current}=await getCurrentRequirementPopulation({requirements,runtime:{operatingDate:runtime.operatingDate,guestCases:[selected]},tools,controls,queue:null,today:null});
+ if(!current.length)return;
+ // A checklist can create tasks and an unresolved deadline can clear task due
+ // dates. Both need the full revision-checked materializer. Otherwise only the
+ // existing task evidence is needed, including work from an older standard.
+ let tasks:TaskInstance[];
+ if(current.some(row=>row.policy.checklistId||row.policy.deadlineIssue)){
+  tasks=await materializeRequirementWork(current,tools);
+ }else{
+  const taskState=(await readCurrentHouseFields(['tasks']))?.state as Partial<RuntimeState>|undefined;
+  if(!Array.isArray(taskState?.tasks))throw new Error('Cannot confirm saved work for warning reconciliation.');
+  tasks=taskState.tasks;
+ }
+ for(const requirement of current)await applyWorkProgress(requirement,tasks);
+}
 export async function getRequirementQueueWithReadiness(){const {requirements:_,...readiness}=await reconcileRequirementsWithReadiness();const [rows,controls]=await Promise.all([listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true}),listRequirementLifecycleControls()]);const population=await getCurrentRequirementPopulation({requirements:rows,controls});return {requirements:population.current.filter(row=>!row.policy.creationIssue),...readiness};}
 export async function getRequirementQueue(){return (await getRequirementQueueWithReadiness()).requirements;}
 export async function getRequirementDetail(id:string,options:{currentDemand?:boolean}={}){const row=await getRequirementById(id);if(!row||row.propertyId!==PROPERTY_ID)return null;if(options.currentDemand!==false&&row.source==="CLOUDBEDS"&&row.sourceRef.startsWith("turnover-")){const population=await getCurrentRequirementPopulation({requirements:[row],sourceRefs:[row.sourceRef]});return population.decisions.find(decision=>decision.requirement.id===id)?.requirement||row;}return applyRequirementLifecycle(row,await getRequirementLifecycleControl(id));}
