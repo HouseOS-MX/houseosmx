@@ -1,0 +1,33 @@
+import {test,expect} from '@playwright/test';
+import {createRequire} from 'node:module';
+import {overviewFixture} from './overview-fixture.mjs';
+const {apapacho}=createRequire(import.meta.url)('../src/config/properties/apapacho.ts');
+const counts={1:1,2:6,3:1,4:6,5:4,6:6,7:4,8:6,9:4,10:6,11:0,12:6,13:4,14:6,15:4,16:6,17:4,18:1,19:6,20:4,21:6,22:1,23:6,24:8,25:6,26:1,27:1};
+const states=['OCCUPIED','INCOMING','VACANT','CLEANING','INSPECTION','BLOCKED','UNKNOWN'];
+function inventory(date,stamp){return{propertyId:'8335835769864192',date,asOf:stamp,confirmedAt:stamp,current:true,unplacedUnits:2,rooms:apapacho.rooms.map(room=>({roomId:room.id,mappingUnknown:counts[+room.id.slice(5)]===0,units:Array.from({length:counts[+room.id.slice(5)]},(_,i)=>({unitId:'synthetic-'+room.id+'-'+i,bedNumber:room.kind==='PRIVATE'?null:i+1,state:states[(+room.id.slice(5)+i)%7],cloudbedsBlock:states[(+room.id.slice(5)+i)%7]==='BLOCKED',houseHold:room.id==='room-20'&&i===2,inspectedToday:i===0,reason:'Synthetic isolated exact-unit evidence'}))}))};}
+for(const width of[1440,1180,820,390])test('common static inventory across all five URLs, refresh and expiry at '+width,async({page,baseURL},testInfo)=>{
+ const stamp=new Date().toISOString(),date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp));
+ await page.clock.setFixedTime(new Date(stamp));await page.setViewportSize({width,height:1000});
+ const glyph=await page.request.get('/icons/house-inventory-person.svg');expect(glyph.ok()).toBe(true);expect(await glyph.text()).toContain('id="hollow"');
+ let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});expect(login.ok()).toBe(true);
+ const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();await page.context().addCookies([{name:'houseos_session',value:token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
+ const map=inventory(date,stamp),queue={ok:true,property:{id:map.propertyId,name:'Synthetic'},date,asOf:stamp,sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[],arrivalReadiness:[],physicalBlocks:{status:'CURRENT',unitIds:[]},inventoryMap:map};
+ const pms={ok:true,source:'SYNTHETIC_PREVIEW',property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp},counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,occupancyPct:0,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},housekeeping:[],rooms:[],arrivals:[],departures:[],inHouse:[]};
+ await page.route('**/api/operations/staff-overview*',r=>r.fulfill({json:overviewFixture(date,stamp,{map:{state:'CURRENT',asOf:stamp,source:'Synthetic saved inventory',date,data:[],inventory:map}})}));
+ let operationsReads=0;await page.route('**/api/integrations/cloudbeds/operations*',r=>{operationsReads++;return r.fulfill({json:queue})});
+ await page.route('**/api/integrations/cloudbeds/today*',r=>r.fulfill({json:pms}));
+ await page.route('**/api/housekeeping/room-map',r=>r.fulfill({json:{ok:true,propertyId:map.propertyId,date,asOf:stamp,current:true,rooms:[],units:[],inventory:map}}));
+ const section=page.getByRole('region',{name:'House inventory map',exact:true});let original;
+ for(const [name,url]of[['overview','/operations/overview'],['staff-overview','/operations/staff-overview'],['front-desk','/app'],['living-house','/operations/rooms'],['dedicated-map','/operations/rooms/map']]){
+  operationsReads=0;await page.goto(url);await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
+  if(name==='front-desk')expect(operationsReads,'Map, inspection and existing exception controls share the original queue read').toBe(1);
+  const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
+  await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
+  expect(await section.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await section.screenshot({path:testInfo.outputPath(name+'-'+width+'.png')});
+  const crowded=await section.locator('[data-room-id]').evaluateAll(rooms=>rooms.flatMap(room=>{const figures=Array.from(room.querySelectorAll('[data-unit-id] svg use')).map(e=>e.getBoundingClientRect());return figures.some((a,i)=>figures.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2))?[room.getAttribute('data-room-id')]:[]}));
+  expect(crowded,'Individual dotted figures must remain distinguishable within the actual page container').toEqual([]);
+  await page.reload();await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
+ }
+ await page.clock.setFixedTime(new Date(Date.parse(stamp)+300001));await page.reload();await expect(section.locator('[data-state="VACANT"]')).toHaveCount(0);await expect(section.locator('[data-state="INCOMING"]')).toHaveCount(0);await expect(section).toContainText('Current unit evidence is unconfirmed');
+});

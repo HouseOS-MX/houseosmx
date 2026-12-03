@@ -1,9 +1,11 @@
 import {authorizeDataAccess,unavailableDataResponse,cloudbedsWorkReadPermissions} from '@/server/data-access';
-import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {getCloudbedsOperationsQueue,getCloudbedsOperationsContext} from "@/server/cloudbeds-operations";
+import {readTurnoverRoomMap} from '@/server/turnover-room-map';
 import {incompleteTurnoverGovernance,turnoverThreeSActivated,degradedTurnoverGovernance} from "@/server/turnover-three-s";
 import {listRequirementsBySourceRefs} from '@/server/binding-store';
-import {cloudbedsRequirementSourceRef} from '@/domain/cloudbeds-work';
-import {hasPermission} from '@/config/access/permissions';
+import {cloudbedsRequirementSourceRef,cloudbedsWorkScope} from '@/domain/cloudbeds-work';
+import {readSharedDocumentFields,getSharedDocumentRaw} from '@/server/house-store';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 import {withCanonicalSourceRequest} from "@/server/canonical-refresh-diagnostics";
 import {currentPhysicalBlocks} from '@/server/current-physical-blocks';
@@ -13,14 +15,19 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  const auth=await authorizeDataAccess(cloudbedsWorkReadPermissions);if('response' in auth)return auth.response;
  let component="OPERATIONS_QUEUE";
  try{
-  const [queue,mode]=await Promise.all([getCloudbedsOperationsQueue(),readOperatingMode().catch(()=>null)]);
+  const mapView=new URL(request.url).searchParams.get('view')==='inventory-map';
+  const context=mapView?await getCloudbedsOperationsContext():null;
+  const [queue,mode]=await Promise.all([context?.queue??getCloudbedsOperationsQueue(),readOperatingMode().catch(()=>null)]);
   const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
   if(queue.property?.id&&queue.property.id!==propertyId)throw new Error('Saved operational property mismatch.');
-  const physicalBlocksRead=currentPhysicalBlocks(queue);
+  const mapAllowed=hasPropertyAccess(auth.profile,propertyId)&&(['HOUSE_MAP_VIEW','LIVING_HOUSE_VIEW','FRONT_DESK_VIEW'] as const).some(p=>hasPermission(auth.profile,p));
+  const sources=mapView&&context&&mapAllowed?{house:readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),tools:readSharedDocumentFields('tools',['maintenanceTickets']),work:getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),requirements:listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})}:undefined;
+  const inventoryRead=mapView&&context&&mapAllowed?readTurnoverRoomMap(context,sources).then(r=>r.inventory).catch(()=>null):Promise.resolve(undefined);
+  const physicalBlocksRead=currentPhysicalBlocks(queue,sources);
   component="TURNOVER_THREE_S";
   let turnoverGovernance;
   try{
-   const requirements=await turnoverThreeSActivated()?await listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}):null;
+   const requirements=await turnoverThreeSActivated()?await(sources?.requirements??listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})):null;
    turnoverGovernance=requirements?incompleteTurnoverGovernance(queue,requirements):undefined;
   }catch(error){turnoverGovernance=degradedTurnoverGovernance(queue,error);}
   if(turnoverGovernance)console.error(JSON.stringify({event:'turnover_readiness_degraded',component,reason:turnoverGovernance.reason}));
@@ -31,7 +38,7 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
    const redact=(text:string)=>[item.guestName,item.nextGuest].reduce<string>((value,name)=>name?.trim()?value.replaceAll(name,'Guest'):value,text);
    return{...item,guestName:'Guest',nextGuest:undefined,lateCheckoutNote:undefined,outcome:redact(item.outcome),evidence:redact(item.evidence)};
   };
-  const authorized={...queue,physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),roomMoveDestinations:guestAccess?queue.roomMoveDestinations:undefined,...(turnoverGovernance?{turnoverGovernance}:{})};
+  const authorized={...queue,...(mapView?{inventoryMap:await inventoryRead}:{}),physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),roomMoveDestinations:guestAccess?queue.roomMoveDestinations:undefined,...(turnoverGovernance?{turnoverGovernance}:{})};
   return Response.json(new URL(request.url).searchParams.get('view')==='housekeeping'?housekeepingQueueView(authorized):authorized,{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){
   // Keep guest data and arbitrary upstream messages out of diagnostic logs.

@@ -30,3 +30,8 @@
   min-height: 4.5em;
   resize: vertical;
 }
+
+/* This final Front Desk section is outside the .page safe-area wrapper. */
+@media(max-width:780px){
+  .openActions{margin-bottom:calc(104px + env(safe-area-inset-bottom))}
+}
