@@ -341,7 +341,8 @@
       "fix/b-handover-source-reminders-20261203": false,
       "fix/c-remove-front-desk-coverage-20261203": false,
       "fix/d-bar-report-date-controls-20261203": false,
-      "fix/c-empty-cleaning-investigations-20261203": false
+      "fix/c-empty-cleaning-investigations-20261203": false,
+      "fix/d-bar-report-night-pair-20261203": false
     }
   },
   "crons": [
