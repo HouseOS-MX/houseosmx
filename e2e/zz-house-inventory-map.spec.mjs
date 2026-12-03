@@ -18,7 +18,10 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
  const sampleStates=['OCCUPIED','OCCUPIED','INSPECTION','INSPECTION','VACANT','VACANT'];
  sampleRoom.units.forEach((unit,index)=>{unit.state=sampleStates[index];unit.cloudbedsBlock=false;unit.inspectedToday=unit.state==='VACANT'});
  const pms={ok:true,source:'SYNTHETIC_PREVIEW',property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp},counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,occupancyPct:0,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},housekeeping:[],rooms:[],arrivals:[],departures:[],inHouse:[]};
- await page.route('**/api/operations/staff-overview*',r=>r.fulfill({json:overviewFixture(date,stamp,{map:{state:'CURRENT',asOf:stamp,source:'Synthetic saved inventory',date,data:[],inventory:map}})}));
+ // A fresh PMS-only Overview read can lack the work that the dedicated map still has.
+ const partial=structuredClone(map);
+ partial.rooms.find(room=>room.roomId==='room-2').units[0].state='UNKNOWN';
+ await page.route('**/api/operations/staff-overview*',r=>r.fulfill({json:overviewFixture(date,stamp,{map:{state:'CURRENT',asOf:stamp,source:'Synthetic saved inventory',date,data:[],inventory:partial,readinessUnavailable:true}})}));
  let operationsReads=0;await page.route('**/api/integrations/cloudbeds/operations*',r=>{operationsReads++;return r.fulfill({json:queue})});
  await page.route('**/api/integrations/cloudbeds/today*',r=>r.fulfill({json:pms}));
  await page.route('**/api/housekeeping/room-map',r=>r.fulfill({json:{ok:true,propertyId:map.propertyId,date,asOf:stamp,current:true,rooms:[],units:[],inventory:map}}));

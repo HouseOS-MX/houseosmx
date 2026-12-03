@@ -9,9 +9,9 @@ import { displayCanonicalMapUnit, type TurnoverRoomMapSnapshot } from '@/domain/
 import { TURNOVER_TRAINING_PROPERTY } from '@/domain/turnover-training';
 import {useRoomMapChanges} from './use-room-map-changes';
 import {useRoomMapVerificationRecovery} from './use-room-map-verification-recovery';
-export function useTurnoverRoomMap() {
+export function useTurnoverRoomMap(requested = true) {
     const { profile, user, verification } = useAccessSession(), now = useTurnoverTrainingClock();
-    const enabled = verification === 'AUTHENTICATED' && Boolean(profile && hasPropertyAccess(profile, TURNOVER_TRAINING_PROPERTY) && (['HOUSE_MAP_VIEW', 'LIVING_HOUSE_VIEW', 'FRONT_DESK_VIEW'] as const).some(permission => hasPermission(profile, permission)));
+    const enabled = requested && verification === 'AUTHENTICATED' && Boolean(profile && hasPropertyAccess(profile, TURNOVER_TRAINING_PROPERTY) && (['HOUSE_MAP_VIEW', 'LIVING_HOUSE_VIEW', 'FRONT_DESK_VIEW'] as const).some(permission => hasPermission(profile, permission)));
     const source = useOverviewSource<TurnoverRoomMapSnapshot>({ key: 'canonical-turnover-room-map', url: '/api/housekeeping/room-map', refreshMs: 60000, enabled, accessScope: clientSecurityIdentity(user, profile) });
     const value = enabled && source.value?.propertyId === TURNOVER_TRAINING_PROPERTY ? source.value : undefined;
     const changeAccess=Boolean(profile&&(hasPermission(profile,'HOUSEKEEPING_VIEW')||hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'BED_READY_VERIFY')));
