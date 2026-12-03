@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 const mocks=vi.hoisted(()=>({overview:vi.fn(),id:'synthetic-reader',corrected:false}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:mocks.id}})}));
-vi.mock('@/server/three-s-read',()=>({getThreeSOverview:mocks.overview}));
+vi.mock('@/server/three-s-read',()=>({getThreeSAlerts:mocks.overview}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=>createElement('a',props,children)}));
 import ManualSignals from '@/app/operations/signals/ManualSignals';
 import SignalsPage from '@/app/operations/signals/page';

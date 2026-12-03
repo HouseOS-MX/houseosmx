@@ -1,4 +1,5 @@
 import type {DiscountReview,OverviewRevenuePeriod,OverviewRevenueSection,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
+import {isHousekeepingAlertPaused, type HousekeepingAlertSource} from './housekeeping-alerts';
 import type {GuestCase} from "@/domain/types";
 
 export type ManagementAlertSeverity="CRITICAL"|"HIGH_PRIORITY"|"AT_RISK"|"WATCH"|"INFO";
@@ -23,7 +24,7 @@ export type ManagementAlertProjection={
 };
 
 type ReputationInput={propertyId:string;freshness:"CURRENT"|"AGING"|"STALE"|"UNAVAILABLE";observedDate:string|null;rating:number|null;reviewCount:number|null};
-type ControlInput={requirementId:string;sourceRef?:string;priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";observation:string;requiredOutcome:string;owner:string;status:string;operatingMode:string;management:{level:string;required:boolean;reason:string}};
+type ControlInput=HousekeepingAlertSource&{requirementId:string;sourceRef?:string;priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";observation:string;requiredOutcome:string;owner:string;status:string;operatingMode:string;management:{level:string;required:boolean;reason:string}};
 type ProjectionInput={
   asOf:string;
   bed:OverviewRevenueSection;
@@ -83,7 +84,7 @@ export function projectSecondaryManagementAlerts(input:SecondaryManagementAlertI
     alerts.push({id:`guest-conduct:${item.id}`,source:"GUEST_CONDUCT",severity,fact:`Guest conduct · ${level} · ${conduct.offenseLabel}.`,impact:conduct.policyLevel===null?"The reported facts do not map to a listed offense. The incident remains unclassified until management reviews it.":`${item.guest} · ${item.location||"location not recorded"} · occurred ${conduct.occurredAt}.`,action:conduct.requiredActions.join(" "),href:"/operations/guest-care",freshness:`${conduct.classificationState.replaceAll("_"," ")} · ${conduct.outcome.replaceAll("_"," ")}`,owner:"Management"});
   }
   if(input.visibility.operational)for(const item of input.controls){
-    if(item.sourceRef&&conductIds.has(item.sourceRef))continue;
+    if(isHousekeepingAlertPaused(item)||(item.sourceRef&&conductIds.has(item.sourceRef)))continue;
     if(item.priority!=="CRITICAL"&&!item.management.required)continue;
     const severity:ManagementAlertSeverity=item.priority==="CRITICAL"||["OWNER","GM"].includes(item.management.level)?"CRITICAL":"WATCH";
     alerts.push({id:`requirement:${item.requirementId}`,source:"REQUIREMENT",severity,fact:item.observation,impact:item.management.required?item.management.reason:`Current CRITICAL Requirement · ${item.status} · ${item.operatingMode} mode does not create staff-accountability enforcement.`,action:item.requiredOutcome,href:`/operations/requirements/${encodeURIComponent(item.requirementId)}`,freshness:`${item.status} · ${item.operatingMode}`,owner:item.owner});

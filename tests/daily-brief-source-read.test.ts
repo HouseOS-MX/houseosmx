@@ -5,7 +5,7 @@ vi.mock('@/server/house-store',()=>({getSharedDocument:async()=>null,saveSharedD
 vi.mock('@/server/room-move-store',()=>({getCloudbedsRoomMoveLedger:async()=>({version:1,assignments:{},moves:[]}),reconcileCloudbedsRoomMoves:mocks.reconcile}));
 vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulation:mocks.population}));
 vi.mock('@/server/control-engine',()=>({getRetainedControlQueue:mocks.controls}));
-vi.mock('@/server/three-s-read',()=>({getThreeSOverview:async()=>({signals:[]})}));
+vi.mock('@/server/three-s-read',()=>({getThreeSAlerts:async()=>({signals:[]})}));
 import {readDailyBriefSources} from '@/server/daily-brief-source-read';
 describe('Brief read-only source boundary',()=>{
  it('injects the same canonical queue into demand and retained control without room-move or Requirement reconciliation',async()=>{

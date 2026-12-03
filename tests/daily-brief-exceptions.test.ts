@@ -57,6 +57,12 @@ describe("Daily Brief actionable exception truth",()=>{
   const normal=work({id:"turnover-1",kind:"TURNOVER",priority:"STANDARD",ownerFunction:"Cleaning"});
   expect(projectDailyBriefExceptions({signals:[signal({polarity:"STRENGTH"})],controls:[control({source:"HOUSEKEEPING",observation:"Normal turnover"})],cloudbedsWork:[normal]})).toEqual([]);
  });
+ it("pauses categorized Housekeeping alerts while preserving guest and Front Desk reconciliation",()=>{
+  const controls=[control({source:'STANDARD',standardId:'std-bathroom',sourceRef:'bathroom-condition:101'}),control({id:'guest',owner:'Cleaning'})];
+  const signals=[signal({id:'hk',domain:'HOUSEKEEPING'}),signal({id:'guest',domain:'GUEST_EXPERIENCE'})];
+  const cases=projectDailyBriefExceptions({signals,controls,cloudbedsWork:[work()]});
+  expect(cases.map(row=>row.id)).toEqual(['signal:guest','control:guest','cloudbeds:departure-reconcile-1']);
+ });
  it("counts the full current actionable set and removes resolved controls",()=>{
   const result=projectDailyBriefExceptions({signals:[signal(),signal({id:"signal-2"})],controls:[control(),control({id:"resolved",status:"RESOLVED"})],cloudbedsWork:[work()]});
   expect(result).toHaveLength(4);

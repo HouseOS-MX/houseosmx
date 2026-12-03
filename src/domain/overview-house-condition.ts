@@ -10,6 +10,7 @@ export type OverviewRequirementRiskItem={
   policySource:RequirementPolicySource;
   escalated:boolean;
   overdue:boolean;
+  pausedAlert?:boolean;
   creationIncomplete?:boolean;
   deadlineIncomplete?:boolean;
 };
@@ -26,6 +27,7 @@ export type OverviewRequirementSummary={
   sourceTruth:number;
   governanceGaps:number;
   ambiguous:number;
+  alertCounts?:{atRisk:number;verificationRequired:number;escalated:number;overdue:number};
 };
 
 export type OverviewHouseConditionInput={
@@ -44,12 +46,20 @@ export type OverviewHouseConditionResult={
 const materialStatus=new Set<RequirementStatus>(["REJECTED","BLOCKED","DISPUTED"]);
 const badSource=(state:OverviewInputState)=>state==="INCOMPLETE"||state==="UNAVAILABLE";
 
-export function summarizeOverviewRequirements(items:OverviewRequirementRiskItem[]):OverviewRequirementSummary{
+export function summarizeOverviewRequirements(items:OverviewRequirementRiskItem[],includeAlertCounts=false):OverviewRequirementSummary{
   const atRisk=items.filter(item=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalated||materialStatus.has(item.status));
   return{
     population:"COMPLETE",
     active:items.length,
     atRisk:atRisk.length,
+    ...(includeAlertCounts?{alertCounts:items.reduce((counts,item)=>{
+      if(!item.pausedAlert){
+        if(item.status==='WAITING_VERIFICATION')counts.verificationRequired++;
+        if(item.overdue)counts.overdue++;
+        if(item.escalated)counts.escalated++;
+      }
+      return counts;
+    },{atRisk:atRisk.filter(item=>!item.pausedAlert).length,overdue:0,escalated:0,verificationRequired:0})}:{}),
     criticalAtRisk:atRisk.filter(item=>item.priority==="CRITICAL").length,
     overdue:items.filter(item=>item.overdue).length,
     escalated:items.filter(item=>item.escalated).length,

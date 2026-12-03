@@ -1,3 +1,4 @@
+import {HOUSEKEEPING_ALERTS_PAUSED,isHousekeepingAlertPaused} from '@/domain/housekeeping-alerts';
 import {restrictManualSignalDetails} from '@/domain/manual-signal-visibility';
 import {projectStaffGuestSignals,type StaffSignalRow,type StaffSignalStandard} from '@/domain/staff-guest-signals';
 import {SIGNAL_PROPERTY} from '@/domain/manual-signals';
@@ -81,16 +82,32 @@ async function request<T>(path:string):Promise<T>{
   }finally{clearTimeout(timer)}
 }
 
+const activeStandards=(propertyFilter:string)=>request<HouseStandard[]>(`houseos_standards?select=id,standard_key,domain,title,statement,standard_type,verification_policy,owner_function,status,measurement_json&${propertyFilter}&status=eq.ACTIVE&order=domain.asc,title.asc`);
+const activeSignals=(propertyFilter:string,alertFilter='')=>request<HouseSignal[]>(`houseos_signals?select=id,signal_key,detected_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json&${propertyFilter}&status=in.(WATCHING,ACTIVE)&order=detected_at.desc${alertFilter}`);
+const linkedRequirements=(propertyFilter:string)=>request<SignalRequirement[]>(`houseos_requirements?select=id,signal_id,status,priority,required_outcome&${propertyFilter}&signal_id=not.is.null&order=created_at.desc&limit=50`);
+
+export async function getThreeSAlerts(view:'signals'|'brief'|'publication'){
+  const propertyFilter=`property_id=eq.${encodeURIComponent(propertyId())}`;
+  // Filter the alert-only read at its source. Strengths and uncategorized records stay visible.
+  const alertFilter=HOUSEKEEPING_ALERTS_PAUSED?'&or=(domain.is.null,domain.neq.HOUSEKEEPING,polarity.eq.STRENGTH)':'';
+  const [standards,signals,signalRequirements]=await Promise.all([
+    view==='publication'?Promise.resolve([]):activeStandards(propertyFilter),
+    activeSignals(propertyFilter,alertFilter),
+    view==='signals'?linkedRequirements(propertyFilter):Promise.resolve([]),
+  ]);
+  return restrictManualSignalDetails({standards,signals:signals.filter(row=>!isHousekeepingAlertPaused(row)),signalRequirements});
+}
+
 export async function getThreeSOverview(options:{manualDetails?:boolean}={}):Promise<ThreeSOverview>{
   const pid=propertyId();
   const propertyFilter=`property_id=eq.${encodeURIComponent(pid)}`;
   const [standards,signals,devices,recentObservations,recentMusic,signalRequirements,standardAudits]=await Promise.all([
-    request<HouseStandard[]>(`houseos_standards?select=id,standard_key,domain,title,statement,standard_type,verification_policy,owner_function,status,measurement_json&${propertyFilter}&status=eq.ACTIVE&order=domain.asc,title.asc`),
-    request<HouseSignal[]>(`houseos_signals?select=id,signal_key,detected_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json&${propertyFilter}&status=in.(WATCHING,ACTIVE)&order=detected_at.desc`),
+    activeStandards(propertyFilter),
+    activeSignals(propertyFilter),
     request<SenseDevice[]>(`houseos_sense_devices?select=id,zone,name,sense_type,status,last_heartbeat_at,last_observation_at,last_error&${propertyFilter}&order=name.asc`),
     request<SenseObservation[]>(`houseos_sense_observations?select=id,device_id,occurred_at,observation_type,numeric_value,text_value,unit,confidence,payload_json&${propertyFilter}&order=occurred_at.desc&limit=100`),
     request<MusicDetection[]>(`houseos_music_detections?select=id,detected_at,artist,title,confidence,level_dbfs&${propertyFilter}&order=detected_at.desc&limit=12`),
-    request<SignalRequirement[]>(`houseos_requirements?select=id,signal_id,status,priority,required_outcome&${propertyFilter}&signal_id=not.is.null&order=created_at.desc&limit=50`),
+    linkedRequirements(propertyFilter),
     request<ThreeSStandardAudit[]>(`houseos_operational_events?select=id,occurred_at,entity_id,payload_json&${propertyFilter}&event_type=eq.STANDARD_AUDIT_RECORDED&order=occurred_at.desc&limit=50`),
   ]);
   return restrictManualSignalDetails({propertyId:pid,senses:{devices,recentObservations,recentMusic},signals,standards,signalRequirements,standardAudits},options.manualDetails===true);

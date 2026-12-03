@@ -1,3 +1,4 @@
+import {isHousekeepingAlertPaused, type HousekeepingAlertSource} from './housekeeping-alerts';
 import {workTitle,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 
 export type DailyBriefException={
@@ -9,8 +10,8 @@ export type DailyBriefException={
  deadline:string|null;
 };
 
-type SignalLike={id:string;title:string;summary:string;severity:string;polarity:string};
-type ControlLike={id:string;source:string;observation:string;requiredOutcome:string;owner:string;deadline:string|null;priority:string;status:string;escalation:{level:string}};
+type SignalLike=HousekeepingAlertSource&{id:string;title:string;summary:string;severity:string;polarity:string};
+type ControlLike=HousekeepingAlertSource&{id:string;source:string;observation:string;requiredOutcome:string;owner:string;deadline:string|null;priority:string;status:string;escalation:{level:string}};
 
 const realDeadline=(value:string|null|undefined)=>value&&value.trim()&&value.trim().toLowerCase()!=="not configured"?value:null;
 
@@ -34,11 +35,11 @@ export function cloudbedsReconciliationTitle(item:CloudbedsWorkItem){
 export function projectDailyBriefExceptions(input:{signals:SignalLike[];controls:ControlLike[];cloudbedsWork:CloudbedsWorkItem[]}):DailyBriefException[]{
  const rows:DailyBriefException[]=[];
  for(const signal of input.signals){
-  if(signal.polarity==="STRENGTH"||!['ATTENTION','CRITICAL'].includes(signal.severity))continue;
+  if(isHousekeepingAlertPaused(signal)||signal.polarity==="STRENGTH"||!['ATTENTION','CRITICAL'].includes(signal.severity))continue;
   rows.push({id:`signal:${signal.id}`,kind:"SIGNAL",title:signal.title,summary:signal.summary||null,owner:null,deadline:null});
  }
  for(const item of input.controls){
-  if(item.source==="HOUSEKEEPING"||["VERIFIED","RESOLVED","REJECTED"].includes(item.status))continue;
+  if(isHousekeepingAlertPaused(item)||item.source==="HOUSEKEEPING"||["VERIFIED","RESOLVED","REJECTED"].includes(item.status))continue;
   if(item.priority!=="CRITICAL"&&item.priority!=="HIGH"&&item.escalation.level==="NONE")continue;
   rows.push({id:`control:${item.id}`,kind:"CONTROL",title:item.observation,summary:item.requiredOutcome||null,owner:item.owner||null,deadline:realDeadline(item.deadline)});
  }

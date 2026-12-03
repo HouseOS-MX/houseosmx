@@ -1,5 +1,7 @@
 import {describe,expect,it} from "vitest";
 import type {Requirement} from "@/domain/requirement";
+import {isHousekeepingAlertPaused} from '@/domain/housekeeping-alerts';
+import {projectSecondaryManagementAlerts} from '@/domain/management-alerts';
 import {turnoverArrivalAssessment} from "@/domain/turnover-arrival-risk";
 import {controlQueueFromRequirements} from "@/server/control-engine";
 
@@ -9,6 +11,26 @@ const requirement:Requirement={
 const coverage={state:"AVAILABLE" as const,reason:"Assigned cleaner is on shift",onShiftPersonIds:["cleaner-1"],assignedPersonId:"cleaner-1",confirmed:true};
 
 describe("turnover arrival risk in management control",()=>{
+  it("keeps all saved work and hides only source-identified Housekeeping alerts on the management surface",()=>{
+    const records:Requirement[]=[
+      requirement,
+      {...requirement,id:'reconcile',ownerFunction:'Front Desk',sourceRef:'arrival-ready-synthetic'},
+      {...requirement,id:'guest',source:'GUEST'},
+      {...requirement,id:'maintenance',source:'MAINTENANCE'},
+      {...requirement,id:'bathroom',source:'STANDARD',sourceRef:'bathroom-condition:fixture',policy:{...requirement.policy,standardId:'std-bathroom'}},
+      {...requirement,id:'clean-task',source:'TASK',ownerFunction:'CLEANING'},
+      {...requirement,id:'housekeeping',source:'HOUSEKEEPING',ownerFunction:'Other'},
+    ].map(row=>({...row,priority:'CRITICAL'} as Requirement));
+    const queue=controlQueueFromRequirements(records,{operatingMode:'LIVE',asOf:'2026-09-05T16:05:00Z'});
+    expect(queue.items).toHaveLength(records.length);
+    const alerts=projectSecondaryManagementAlerts({asOf:queue.asOf,controls:queue.items,visibility:{operational:true},reputation:{propertyId:'property',freshness:'CURRENT',observedDate:null,rating:null,reviewCount:null}});
+    expect(alerts.alerts.map(row=>row.id).sort()).toEqual(['requirement:guest','requirement:maintenance','requirement:reconcile']);
+    expect(queue.items.filter(isHousekeepingAlertPaused).map(row=>row.requirementId).sort()).toEqual(['bathroom','clean-task','housekeeping','turnover-req-1']);
+    expect(isHousekeepingAlertPaused({source:'SYSTEM',owner:'Cleaning'})).toBe(false);
+    expect(isHousekeepingAlertPaused({source:'STANDARD',sourceRef:'not-a-bathroom-condition',standardId:'std-bathroom'})).toBe(false);
+    expect(isHousekeepingAlertPaused({source:'CLOUDBEDS',standardId:'std-stayover-clean'})).toBe(true);
+    expect(isHousekeepingAlertPaused({domain:'HOUSEKEEPING',polarity:'STRENGTH'})).toBe(false);
+  });
   it("routes AT RISK to the department/shift lead in LIVE",()=>{
     const queue=controlQueueFromRequirements([requirement],{operatingMode:"LIVE",coverageById:{[requirement.id]:coverage},arrivalRiskById:{[requirement.id]:turnoverArrivalAssessment(90,false,"LIVE")},asOf:"2026-09-05T16:05:00.000Z"});
     expect(queue.items[0].arrivalRisk?.risk).toBe("AT_RISK");

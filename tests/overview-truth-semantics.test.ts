@@ -27,6 +27,12 @@ describe("Overview truth semantics",()=>{
     expect(condition([item()]).condition).toBe("STABLE");
   });
 
+  it("removes Housekeeping from proactive totals without reducing held, overdue or pending-verification work",()=>{
+    const risk=item({priority:'CRITICAL',status:'WAITING_VERIFICATION',escalated:true,overdue:true});
+    const rows=[{...risk,pausedAlert:true},risk];
+    expect(summarizeOverviewRequirements(rows,true)).toMatchObject({active:2,atRisk:2,verificationRequired:2,escalated:2,overdue:2,alertCounts:{atRisk:1,verificationRequired:1,escalated:1,overdue:1}});
+    expect(condition([{...risk,pausedAlert:true}]).condition).toBe('ACTION_REQUIRED');
+  });
   it("counts governed risk and critical risk without inventing weights",()=>{
     const summary=complete([item({priority:"HIGH"}),item({priority:"CRITICAL"}),item()]);
     expect(summary).toMatchObject({active:3,atRisk:2,criticalAtRisk:1,governed:3});

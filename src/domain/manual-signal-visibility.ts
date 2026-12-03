@@ -3,7 +3,7 @@ import {MANUAL_PREFIX} from './manual-signals';
 
 // Broad summaries retain real count inputs, never source identity, allegations or actors.
 // Automatic records and their calculations pass through byte-for-byte.
-export function restrictManualSignalDetails(model:ThreeSOverview,canReadDetails=false):ThreeSOverview{
+export function restrictManualSignalDetails<T extends Pick<ThreeSOverview,'signals'|'signalRequirements'>>(model:T,canReadDetails=false):T{
  if(canReadDetails)return model;
  const manualIds=new Set(model.signals.filter(s=>s.signal_key.startsWith(MANUAL_PREFIX)||s.metrics_json.manual!==undefined).map(s=>s.id));
  return {...model,signals:model.signals.map((signal,index)=>manualIds.has(signal.id)?{

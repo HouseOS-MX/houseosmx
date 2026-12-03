@@ -14,7 +14,7 @@ export async function getSecondaryManagementAlerts(user:StoredUser){
   const canOperational=canAudit||canExceptions;
   const [reputationResult,controlResult]=await Promise.allSettled([
     readHostelworldReputation(),
-    canOperational?getRetainedControlQueue():Promise.resolve(null),
+    canOperational?getRetainedControlQueue({forManagementAlerts:true}):Promise.resolve(null),
   ]),reputation=reputationResult.status==="fulfilled"?reputationResult.value:null,control=controlResult.status==="fulfilled"?controlResult.value:null;
   const projection=projectSecondaryManagementAlerts({
     asOf:new Date().toISOString(),
