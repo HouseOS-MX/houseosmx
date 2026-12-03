@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "perf/control-deeper-house-20261203": false,
       "ci/control-parallel-release-checks-20261202": false,
       "perf/a-staff-photo-roster-20261202": false,
       "fix/a-routine-room-move-care-20261201": false,
