@@ -196,15 +196,23 @@ export async function listRequirementsBySourceRefs(input:CompleteRequirementInpu
 
 export async function appendOperationalEvent(input:Parameters<typeof appendOperationalEventUntimed>[0]){return measureActionPhase("event_audit",async()=>appendOperationalEventUntimed(await attributedOperationalEvent(input)));}
 /** Immutable event ID makes a creation follow-up safe after a lost response. */
-export async function appendOperationalEventOnce(input:Parameters<typeof appendOperationalEventUntimed>[0]&{id:string}){
+export async function appendOperationalEventOnce(input:Parameters<typeof appendOperationalEventUntimed>[0]&{id:string},identity:'creation'|'new-operation'|'replayed-operation'='creation'){
  const event=await attributedOperationalEvent(input);
  const existing=async()=>{
-  const row=remoteConfig()?(await remoteRequest<EventRow[]>(`houseos_operational_events?select=*&property_id=eq.${encodeURIComponent(event.propertyId)}&event_type=eq.${encodeURIComponent(event.eventType)}&entity_type=eq.${encodeURIComponent(event.entityType)}&entity_id=eq.${encodeURIComponent(event.entityId)}&source=eq.${encodeURIComponent(event.source)}&limit=1`))[0]:localDb().prepare('SELECT * FROM houseos_operational_events WHERE property_id=? AND event_type=? AND entity_type=? AND entity_id=? AND source=? LIMIT 1').get(event.propertyId,event.eventType,event.entityType,event.entityId,event.source) as EventRow|undefined;
+  let row:EventRow|undefined;
+  if(identity!=='creation'){
+   row=remoteConfig()?(await remoteRequest<EventRow[]>(`houseos_operational_events?select=*&id=eq.${encodeURIComponent(event.id)}&limit=1`))[0]
+    :localDb().prepare('SELECT * FROM houseos_operational_events WHERE id=?').get(event.id) as EventRow|undefined;
+  }else{
+   row=remoteConfig()?(await remoteRequest<EventRow[]>(`houseos_operational_events?select=*&property_id=eq.${encodeURIComponent(event.propertyId)}&event_type=eq.${encodeURIComponent(event.eventType)}&entity_type=eq.${encodeURIComponent(event.entityType)}&entity_id=eq.${encodeURIComponent(event.entityId)}&source=eq.${encodeURIComponent(event.source)}&limit=1`))[0]:localDb().prepare('SELECT * FROM houseos_operational_events WHERE property_id=? AND event_type=? AND entity_type=? AND entity_id=? AND source=? LIMIT 1').get(event.propertyId,event.eventType,event.entityType,event.entityId,event.source) as EventRow|undefined;
+  }
   if(!row)return null;
+  const saved=eventFromRow(row);
+  if(identity!=='creation'&&(saved.id!==event.id||saved.personId!==event.personId||saved.payload.operationId!==event.payload.operationId))throw new Error('Audit operation conflicts with the saved case action.');
   if(row.property_id!==event.propertyId||row.event_type!==event.eventType||row.entity_type!==event.entityType||row.entity_id!==event.entityId||row.source!==event.source)throw new Error('Creation audit identity conflicts with the saved case.');
-  return eventFromRow(row);
+  return saved;
  };
- const prior=await existing();if(prior)return prior;
+ if(identity!=='new-operation'){const prior=await existing();if(prior)return prior;}
  try{return await appendOperationalEventUntimed(event)}catch(error){const committed=await existing();if(committed)return committed;throw error;}
 }
 async function appendOperationalEventUntimed(input:Omit<OperationalEvent,"id"|"occurredAt">&{id?:string;occurredAt?:string}){const event:OperationalEvent={id:input.id||randomUUID(),occurredAt:input.occurredAt||new Date().toISOString(),propertyId:input.propertyId,eventType:input.eventType,source:input.source,sourceRef:input.sourceRef,entityType:input.entityType,entityId:input.entityId,requirementId:input.requirementId,personId:input.personId,actor:input.actor,correlationId:input.correlationId,payload:input.payload};const row={id:event.id,occurred_at:event.occurredAt,property_id:event.propertyId,event_type:event.eventType,source:event.source,source_ref:event.sourceRef||null,entity_type:event.entityType,entity_id:event.entityId,requirement_id:event.requirementId||null,person_id:event.personId||null,actor:event.actor,correlation_id:event.correlationId||null,payload_json:event.payload};if(remoteConfig()){await remoteRequest("houseos_operational_events",{method:"POST",body:JSON.stringify(row)});return event;}localDb().prepare("INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,person_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(row.id,row.occurred_at,row.property_id,row.event_type,row.source,row.source_ref,row.entity_type,row.entity_id,row.requirement_id,row.person_id,row.actor,row.correlation_id,JSON.stringify(row.payload_json));return event;}

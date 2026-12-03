@@ -8,8 +8,8 @@ import {applyGuestConductAction,guestConductDefinition,guestConductNotification,
 import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import {appendOperationalEvent,appendOperationalEventOnce} from "@/server/binding-store";
-import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {reconcileRequirements,guestCandidates} from "@/server/requirement-engine";
+import {getSharedDocument,readHouseForVerbalWarning,saveSharedDocument,type StoredUser} from "@/server/house-store";
+import {reconcileRequirements,reconcileVerbalWarningRequirements,guestCandidates} from "@/server/requirement-engine";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -80,11 +80,16 @@ function validateCreate(input:CreateGuestCaseInput){
  if(!["low","medium","high","critical"].includes(input.severity))throw new Error("Guest case severity is invalid.");
 }
 
-async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:RuntimeState;caseRecord:GuestCase}){
+async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:RuntimeState;caseRecord:GuestCase},warningCaseId?:string){
  for(let attempt=0;attempt<5;attempt++){
-  const doc=await getSharedDocument("house"),current=stateFrom(doc?.state);
+  const warning=warningCaseId?await readHouseForVerbalWarning(warningCaseId):undefined;
+  const doc=warning?warning.document:await getSharedDocument("house"),current=stateFrom(doc?.state);
   if(!current)throw new Error("House operating state is unavailable.");
-  const result=updater(current);if(result.state===current)return result.caseRecord;const saved=await saveSharedDocument("house",result.state,doc?.revision||0,actor);
+  const result=updater(current);if(result.state===current)return result.caseRecord;
+  // Keep the legacy normalizer when it supplies a missing collection/default.
+  const canonical=doc?.state as Partial<RuntimeState>|undefined;
+  const saved=warning&&canonical&&Object.keys(current).every(key=>current[key as keyof RuntimeState]===canonical[key as keyof RuntimeState])
+   ?await warning.save(result.caseRecord,actor):await saveSharedDocument("house",result.state,doc?.revision||0,actor);
   if(saved.ok)return result.caseRecord;
  }
  throw new Error("Guest care state changed on another device. Try again.");
@@ -164,7 +169,23 @@ export async function actOnGuestConductCase(id:string,action:CaseTransition,user
   }
   if(next===existing){changed=false;return{caseRecord:existing,state:current};}changed=true;
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
- });
+ },action.type==='RECORD_VERBAL_WARNING'?id:undefined);
+ if(action.type==='RECORD_VERBAL_WARNING'){
+  return finishCreation(saved,async()=>{
+   await reconcileVerbalWarningRequirements(saved.id);
+   const entry=saved.lifecycleHistory?.find(row=>row.operationId===mutation.operationId);
+   // Pre-deployment history used a random audit ID. Never synthesize a second
+   // audit for it or infer its original facts from a later case version.
+   if(!entry?.warningAudit)return;
+   const event={
+    id:creationEventId(saved.id,JSON.stringify([action.type,entry.operationId])),occurredAt:entry.at,
+    propertyId:PROPERTY_ID,eventType:'GUEST_CONDUCT_RECORD_VERBAL_WARNING',source:'GUEST_CONDUCT',sourceRef:saved.id,
+    entityType:'GUEST_CASE',entityId:saved.id,personId:entry.actorId,actor:entry.actorName,correlationId:saved.id,
+    payload:{guestCaseId:saved.id,operationId:entry.operationId,policyLevel:entry.to.level,offense:entry.to.offense,outcome:entry.to.outcome,...entry.warningAudit},
+   };
+   await appendOperationalEventOnce(event,changed?'new-operation':'replayed-operation');
+  });
+ }
  await reconcileRequirements();
  if(!changed)return saved;
  await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:`GUEST_CONDUCT_${action.type}`,source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:saved.conduct?.policyLevel??null,offense:saved.conduct?.offense,occurredAt:saved.conduct?.occurredAt,outcome:saved.conduct?.outcome,blacklistReview:saved.conduct?.blacklistReview}});

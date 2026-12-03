@@ -19,7 +19,7 @@ export type CaseTransition=GuestConductAction|GuestRecoveryAction
  |{type:'REOPEN_CASE';note:string}
  |{type:'RECLASSIFY_CASE';category:typeof CONDUCT_CATEGORY|'Safety';reason:string;evidenceReference:string;offense?:GuestConductOffense;occurredAt?:string};
 export type CaseMutation={operationId:string;expectedVersion:number};
-export type CaseHistory={operationId:string;request:string;actorId:string;actorName:string;at:string;action:string;reason:string;evidenceReference?:string;from:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null};to:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null}};
+export type CaseHistory={operationId:string;request:string;actorId:string;actorName:string;at:string;action:string;reason:string;evidenceReference?:string;warningAudit?:{reservationID?:string;occurredAt:string;blacklistReview:string};from:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null};to:{category:string;status:GuestCase['status'];level:number|null;offense:string|null;outcome:string|null}};
 const snapshot=(row:GuestCase)=>({category:row.category,status:row.status,level:currentConduct(row)?.policyLevel??null,offense:currentConduct(row)?.offense??null,outcome:currentConduct(row)?.outcome??null});
 const concrete=(value:string|undefined,label:string)=>{const text=value?.trim()||'';if(text.length<5)throw new Error(`${label} requires concrete evidence (at least five characters).`);return text};
 export function assertCaseMutation(row:GuestCase,mutation:CaseMutation,action:CaseTransition,actorId:string){
@@ -79,5 +79,8 @@ export function applyCaseTransition(row:GuestCase,action:CaseTransition,mutation
  }
  if(currentConduct(next))next={...next,immediateAction:next.conduct!.policyLevel===null?'MANAGEMENT REVIEW REQUIRED':`POLICY LEVEL ${next.conduct!.policyLevel} · ${next.conduct!.requiredActions[0]}`};
  const history:CaseHistory={...mutation,request:JSON.stringify(action),actorId:actor.id,actorName:actor.displayName,at,action:action.type,reason,evidenceReference:'evidenceReference' in action?action.evidenceReference.trim():undefined,from:snapshot(row),to:snapshot(next)};
+ if(action.type==='RECORD_VERBAL_WARNING'&&next.conduct){
+  history.warningAudit={reservationID:next.reservationID,occurredAt:next.conduct.occurredAt,blacklistReview:next.conduct.blacklistReview};
+ }
  return{...next,lifecycleVersion:(row.lifecycleVersion??0)+1,lifecycleHistory:[...(row.lifecycleHistory||[]),history]};
 }
