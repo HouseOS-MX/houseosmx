@@ -82,8 +82,12 @@ export async function routeGuestCaseCause(id:string,input:{recipientPersonId:str
  for(let attempt=0;attempt<5;attempt++){
   const source=await readHouseForGuestCaseAction(id),rows=(source.document?.state as {guestCases?:GuestCase[]})?.guestCases?.filter(row=>row.id===id);
   if(rows?.length!==1)throw Error('One canonical guest case is required.');const prior=rows[0];
-  if(prior.noShow||prior.conduct||prior.cleaningObstruction||prior.containment||prior.blockedUnitIds?.length||prior.category==='Room move turnover')throw Error('Use the case-specific protected workflow.');
-  if(!prior.lifecycleHistory?.some(entry=>entry.operationId===mutation.operationId)&&!deskCaseActions(prior,profile).includes('ROUTE_OPERATIONAL_CAUSE'))throw Error('This case requires its existing protected workflow.');
+  // The existing Bed Bugs recovery API permits routing while containment stays
+  // active. Naming its receiver must not clear, or block, that protected work;
+  // its source reconciliation still takes the complete physical-source path.
+  const protectedRecovery=prior.category==='Bed Bugs';
+  if(prior.noShow||prior.conduct||prior.cleaningObstruction||!protectedRecovery&&(prior.containment||prior.blockedUnitIds?.length||prior.category==='Room move turnover'))throw Error('Use the case-specific protected workflow.');
+  if(!protectedRecovery&&!prior.lifecycleHistory?.some(entry=>entry.operationId===mutation.operationId)&&!deskCaseActions(prior,profile).includes('ROUTE_OPERATIONAL_CAUSE'))throw Error('This case requires its existing protected workflow.');
   const next=applyCaseTransition(prior,request,mutation,{id:user.id,displayName:user.displayName},new Date().toISOString());
   if(next===prior){saved=prior;break;}
   const [currentPeople,currentUsers]=await Promise.all([eligibleGuestHandoffRecipients(),listAllUsers()]);
