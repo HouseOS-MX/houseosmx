@@ -5,6 +5,7 @@ import IntegrationsPage from '@/app/operations/integrations/page';
 import FrontDeskReturningGuests from '@/components/FrontDeskReturningGuests';
 import {useGuestMomentSource} from '@/lib/use-guest-moment-source';
 
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-reception'},profile:{permissions:'ALL',properties:'ALL'},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{auditTrail:[]}})}));
 vi.mock('@/components/FrontDeskBirthdaySource',()=>({useFrontDeskBirthdaySource:()=>({value:null,lastConfirmed:null})}));
 
@@ -23,12 +24,12 @@ class Visibility extends EventTarget {
 
 const paths=[
   '/api/audit/ledger?limit=300','/api/integrations/health',
-  '/api/integrations/cloudbeds/guest-intelligence','/api/operations/daily-brief?date=2026-12-02'
+  '/api/integrations/cloudbeds/guest-intelligence?view=returning-arrivals&date=2026-12-02','/api/operations/daily-brief?date=2026-12-02'
 ];
 let view:ReactTestRenderer|undefined,visibility:Visibility;
 const unavailable=()=>Response.json({ok:false,error:'Unavailable'},{status:503});
 beforeEach(()=>{
-  vi.useFakeTimers();
+  vi.useFakeTimers();vi.setSystemTime('2026-12-02T18:00:00Z');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
   visibility=new Visibility();
   vi.stubGlobal('document',visibility);
