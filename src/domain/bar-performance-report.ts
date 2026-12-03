@@ -1,12 +1,5 @@
-import type {Permission,AccessProfile} from '@/config/access/permissions';
-import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {shiftServiceDate} from '@/domain/reporting-period';
-
-export const BAR_REPORT_PROPERTY='8335835769864192';
-// This combined report includes money, guest aggregates, events and named plans.
-// Existing rights are intersected; no role or permission is added.
-export const BAR_REPORT_PERMISSIONS:readonly Permission[]=['TOOLS_REPORTS','REPORT_FINANCE_VIEW','REPORT_GUEST_VIEW','REPORT_OPERATIONS_VIEW','REPORT_EVENT_VIEW'];
-export const canReadBarPerformance=(profile:AccessProfile|null)=>Boolean(profile&&hasPropertyAccess(profile,BAR_REPORT_PROPERTY)&&BAR_REPORT_PERMISSIONS.every(p=>hasPermission(profile,p)));
+export {BAR_REPORT_PROPERTY,BAR_REPORT_PERMISSIONS,canReadBarPerformance} from './bar-performance-access';
 export type BarProduct={name:string;category:string|null;sku?:string;units:number;net:number;zeroUnits:number};
 export type BarReportHour={hour:number;calendarDate:string;net:number|null;checks:number|null;positiveChecks:number|null;zeroChecks:number|null;units:number|null;zeroUnits:number|null;discounts:number|null;taps:number|null;teams:number|null;bar:string|null;fd:string|null;weather:{reports:number;tempC:number|null;windKmh:number|null;codes:string|null;first:string|null;last:string|null}|null;products:BarProduct[]|null};
 export type BarRosterRow={date:string;start:string;end:string;endDate:string;person:string;function:string;position:string;status:string;knownIdentity:boolean;location?:string};

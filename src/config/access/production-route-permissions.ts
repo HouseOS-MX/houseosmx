@@ -1,6 +1,6 @@
 import {routePermission,hasPermission,hasPropertyAccess,type Permission,type AccessProfile} from "@/config/access/permissions";
 import {canReadMoneyData} from '@/domain/money-data-access';
-import {canReadBarPerformance} from '@/domain/bar-performance-report';
+import {canReadBarPerformance} from '@/domain/bar-performance-access';
 
 /**
  * Production page permissions that were added after the original navigation

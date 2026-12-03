@@ -2,7 +2,7 @@
 import {GuestCasesReport} from '@/components/GuestCasesReport';
 import Link from 'next/link';
 import {useAccessSession} from '@/components/AccessGate';
-import {canReadBarPerformance} from '@/domain/bar-performance-report';
+import {canReadBarPerformance} from '@/domain/bar-performance-access';
 import {ActorSnapshot} from '@/components/ActorSnapshot';
 
 import {COUNTRY_CONTEXT_CONFIRMED,type CountryContextGaps} from "@/domain/country-context-gaps";
