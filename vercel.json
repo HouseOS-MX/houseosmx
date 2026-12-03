@@ -352,7 +352,8 @@
       "fix/c-house-handover-cleanup-20261203": false,
       "fix/c-handover-case-boundary-20261203": false,
       "fix/control-map-evidence-20261203": false,
-      "fix/control-map-captions-20261203": false
+      "fix/control-map-captions-20261203": false,
+      "fix/control-map-unit-arrivals-20261203": false
     }
   },
   "crons": [

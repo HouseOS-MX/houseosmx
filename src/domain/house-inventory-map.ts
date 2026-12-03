@@ -31,6 +31,12 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  for(const s of p?.arrivals||[]){const st=sourceStatus(s);if(terminal.has(st)||active.has(st))continue;if(!pending.has(st)||s.checkIn!==p?.date||!date(s.checkOut)||s.checkOut!<=p.date||!Array.isArray(s.assignedRooms)||s.assignedRooms.length===0||!s.reservationID){assignmentShape=false;continue}for(const u of s.assignedRooms){if(!u.roomID)assignmentShape=false;else pendingPairs.add(JSON.stringify([s.reservationID,u.roomID]))}}
  // Unit coverage is independent of missing guest-level demographics/counts.
  const expected=p?.activity?.pendingArrivalUnits;
+ // New snapshots carry the physical units counted by the PMS activity calculation.
+ // A reservation can be checked in while another bed on it is still awaiting arrival.
+ const segmentIds=p?.activity?.pendingArrivalUnitIds;
+ const segmentCounts=new Map<string,number>();
+ const segmentsComplete=Array.isArray(segmentIds)&&segmentIds.length===expected&&segmentIds.every(id=>typeof id==='string'&&id.trim().length>0);
+ if(segmentsComplete)for(const id of segmentIds)segmentCounts.set(id,(segmentCounts.get(id)??0)+1);
  const arrivalCoverage=Boolean(assignmentShape&&Number.isSafeInteger(expected)&&expected!>=0&&pendingPairs.size===expected&&p?.activity?.diagnostics?.arrivals?.unassignedUnits===0);
  const all=p?.housekeeping||[],byId=new Map<string,number>();for(const u of all)byId.set(u.roomID,(byId.get(u.roomID)||0)+1);
  const mapped=all.map(unit=>({unit,mapping:mapCloudbedsUnit(unit.roomID,unit.roomName)}));
@@ -75,11 +81,20 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    const useKnown=item.readinessReason==='DEPARTURE'?departures.length===1&&departures[0].reservationID===item.reservationID&&sourceStatus(departures[0])==='checked_out'&&departures[0].checkOut===p!.date:
     item.readinessReason==='ROOM_MOVE'&&Boolean(item.roomMoveId)&&Number.isFinite(stamp(item.assignmentChangedAt))&&stamp(item.assignmentChangedAt)<=verifiedAt;
    if(!useKnown)return result('UNKNOWN','Inspection cannot be tied to the latest unit use',inspectedToday);
-   if(!arrivalCoverage)return result('UNKNOWN','Incoming assignment coverage incomplete',inspectedToday);
-   const assigned=p!.arrivals.filter(s=>onUnit(s,u.roomID)&&!terminal.has(sourceStatus(s)));
-   const incoming=assigned.filter(s=>pending.has(sourceStatus(s))&&s.checkIn===p!.date&&date(s.checkOut)&&s.checkOut!>p!.date);
-   if(assigned.length!==incoming.length||new Set(incoming.map(s=>s.reservationID)).size!==incoming.length||incoming.length>1)return result('UNKNOWN','Incoming assignment ambiguous or conflicting',inspectedToday);
-   return incoming.length===1?result('INCOMING','Exact incoming assignment; inspection passed since last use',inspectedToday):result('VACANT','Vacant; inspection passed since last use; no assignment/hold/block',inspectedToday);
+   let incomingCount:number;
+   if(segmentIds!==undefined){
+    if(!segmentsComplete)return result('UNKNOWN','Incoming assignment coverage incomplete',inspectedToday);
+    incomingCount=segmentCounts.get(u.roomID)??0;
+   }else{
+    // Older saved snapshots have reservation-level evidence only.
+    if(!arrivalCoverage)return result('UNKNOWN','Incoming assignment coverage incomplete',inspectedToday);
+    const assigned=p!.arrivals.filter(s=>onUnit(s,u.roomID)&&!terminal.has(sourceStatus(s)));
+    const incoming=assigned.filter(s=>pending.has(sourceStatus(s))&&s.checkIn===p!.date&&date(s.checkOut)&&s.checkOut!>p!.date);
+    if(assigned.length!==incoming.length||new Set(incoming.map(s=>s.reservationID)).size!==incoming.length)return result('UNKNOWN','Incoming assignment ambiguous or conflicting',inspectedToday);
+    incomingCount=incoming.length;
+   }
+   if(incomingCount>1)return result('UNKNOWN','Incoming assignment ambiguous or conflicting',inspectedToday);
+   return incomingCount===1?result('INCOMING','Exact incoming assignment; inspection passed since last use',inspectedToday):result('VACANT','Vacant; inspection passed since last use; no assignment/hold/block',inspectedToday);
   }).sort((a,b)=>(a.bedNumber??999)-(b.bedNumber??999));
   return{roomId:room.id,units,mappingUnknown,...(input.roomHolds.has(room.id)?{houseHold:true as const}:{})};
  });
