@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/control-bed-source-profile-name-20261202": false,
       "fix/control-handover-history-20261202": false,
       "perf/control-deeper-house-20261203": false,
       "ci/control-parallel-release-checks-20261202": false,

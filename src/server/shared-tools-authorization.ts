@@ -37,6 +37,19 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId,developmentAmendments);if(responsibilityError)return responsibilityError;
  const configurationSave=!templateEqual(old.scheduleResponsibilityDefinitions,next.scheduleResponsibilityDefinitions);
  const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave,developmentAmendments);if(templateError)return templateError;
+ const scheduleRows=(Array.isArray(next.scheduleAssignments)?next.scheduleAssignments:[]) as ScheduleAssignment[];
+ const people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[];
+ const previousPeople=(Array.isArray(old.people)?old.people:[]) as RosterPerson[];
+ const profileMetadataOnly=changed.includes('people')&&changed.every(key=>['people','scheduleAssignments'].includes(key))
+  &&templateEqual(previousPeople.map(personScheduleIdentity),people.map(personScheduleIdentity));
+ const canonicalNamePropagation=(row:ScheduleAssignment,previous?:ScheduleAssignment)=>{
+  if(!profileMetadataOnly||!previous||!row.personId||!templateEqual({...previous,person:row.person},row))return false;
+  const beforePerson=previousPeople.find(person=>person.id===row.personId),person=people.find(person=>person.id===row.personId);
+  return Boolean(beforePerson&&person&&typeof person.name==='string'&&person.name.trim()&&beforePerson.name!==person.name&&row.person===person.name);
+ };
+ const previousSchedule=(Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]) as ScheduleAssignment[];
+ const profileNamePropagationOnly=profileMetadataOnly&&scheduleRows.length===previousSchedule.length
+  &&scheduleRows.every((row,index)=>{const previous=previousSchedule[index];return previous?.id===row.id&&(equal(previous,row)||canonicalNamePropagation(row,previous));});
  for(const key of changed){
   if(key==='retiredUserCodes'||key==='recyclableUserCodes'||key==='pendingUserCodeReleases')return 'Code lifecycle classifications are server-owned. Use the governed access-code action.';
   if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks"||key==="scheduleResponsibilityDefinitions")continue;
@@ -98,7 +111,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==="scheduleAssignments"){
    for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(!previous)continue;const fields=Object.keys({...previous,...row}).filter(field=>!equal(previous[field],row[field]));if(fields.some(field=>!['personId','person','personName','humanAttribution'].includes(field))){const error=need('SHIFT_EDIT');if(error)return error;}}
    const scheduleRows=rows as unknown as ScheduleAssignment[],people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[];
-   for(const row of scheduleRows){if(equal(prior.find(value=>value.id===row.id),row))continue;const week=weekStartForDate(String(row.date||"")),invalid=validateScheduleCandidate(scheduleRows,people,week,row);if(invalid.length)return`Schedule integrity: ${invalid[0].message}`;}
+   for(const row of scheduleRows){if(profileNamePropagationOnly||equal(prior.find(value=>value.id===row.id),row))continue;const week=weekStartForDate(String(row.date||"")),invalid=validateScheduleCandidate(scheduleRows,people,week,row);if(invalid.length)return`Schedule integrity: ${invalid[0].message}`;}
    if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
    if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED"&&!(confirmedScheduleResetWeek&&weekStartForDate(String(row.date))===confirmedScheduleResetWeek&&!rows.some(p=>p.id===row.id)))){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
    if(rows.some(row=>!prior.some(p=>p.id===row.id))){const no=need("SHIFT_CREATE");if(no)return no;}
@@ -139,19 +152,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(!series||event.type!=='ACTIVITY'||event.id!==occurrenceId(series.id,event.recurrenceDate||event.date)||!event.recurrenceDate||!plan||plan.activityStandardId!==event.activityStandardId||plan.activityStandardVersion!==event.activityStandardVersion)return 'A recurring Activity requires its stable occurrence identity and matching canonical Event Plan.';
  }
  // Publication metadata is a mutation path too: validate stored, unchanged rows.
- const scheduleRows=(Array.isArray(next.scheduleAssignments)?next.scheduleAssignments:[]) as ScheduleAssignment[];
- const people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[],publishedWeeks=new Set<string>();
- const previousPeople=(Array.isArray(old.people)?old.people:[]) as RosterPerson[];
- const profileMetadataOnly=changed.includes('people')&&changed.every(key=>['people','scheduleAssignments'].includes(key))
-  &&templateEqual(previousPeople.map(personScheduleIdentity),people.map(personScheduleIdentity));
- const canonicalNamePropagation=(row:ScheduleAssignment,previous?:ScheduleAssignment)=>{
-  if(!profileMetadataOnly||!previous||!row.personId||!templateEqual({...previous,person:row.person},row))return false;
-  const beforePerson=previousPeople.find(person=>person.id===row.personId),person=people.find(person=>person.id===row.personId);
-  return Boolean(beforePerson&&person&&typeof person.name==='string'&&person.name.trim()&&beforePerson.name!==person.name&&row.person===person.name);
- };
- const previousSchedule=(Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]) as ScheduleAssignment[];
- const profileNamePropagationOnly=profileMetadataOnly&&scheduleRows.length===previousSchedule.length
-  &&scheduleRows.every((row,index)=>{const previous=previousSchedule[index];return previous?.id===row.id&&(equal(previous,row)||canonicalNamePropagation(row,previous));});
+ const publishedWeeks=new Set<string>();
  for(const [week,value] of Object.entries(object(next.schedulePublications))){
   const prior=object(object(old.schedulePublications)[week]),submitted=object(value);
   if(submitted.status==='PUBLISHED'&&!templateEqual(prior.openCoverage,submitted.openCoverage)&&!(reviewedPublication?.week===week&&templateEqual(reviewedPublication.openCoverage,submitted.openCoverage)))return 'Open coverage acknowledgement requires the reviewed Schedule publication command.';
