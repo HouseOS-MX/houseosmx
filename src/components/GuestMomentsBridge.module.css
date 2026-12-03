@@ -1,4 +1,21 @@
 .host{border-width:2px;display:grid;gap:12px;}
+.frontDesk{grid-column:1/-1;border-width:1px;gap:8px;align-content:start}
+.frontDesk>*{grid-column:1/-1}
+.frontDesk .list:empty{display:none}
+@media(min-width:781px){
+ .frontDesk:has(>.celebrations[data-celebration-inactive]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .frontDesk:has(>.celebrations[data-celebration-inactive])>[data-guest-moments-source]{grid-column:1}
+ .frontDesk>.celebrations[data-celebration-inactive]{grid-column:2}
+ .frontDesk:has(>.celebrations[data-celebration-inactive])>[data-guest-moments-source][open],.frontDesk>.celebrations[data-celebration-inactive]:has(>details[open]){grid-column:1/-1}
+}
+.frontDesk .source,.frontDesk .rule{font-weight:400;font-size:10px;line-height:1.5}
+.frontDesk .moment{padding:9px 0;gap:7px}.frontDesk .momentHead b{font-size:12px;font-weight:600}
+.frontDesk .momentHead span{font-size:10px}.frontDesk>details{font-size:10px;line-height:1.5}
+.frontDesk>details>summary{cursor:pointer;min-height:28px;align-content:center;font:9px/1.5 var(--mono);color:var(--muted)}
+.frontDesk .celebrations h3{margin:0;font:9px/1.5 var(--mono);letter-spacing:.04em;text-transform:uppercase}
+.frontDesk .celebrations p,.frontDesk .celebrations small{font-size:10px;font-weight:400;line-height:1.5}
+.frontDesk .celebrations>details>summary{cursor:pointer;font:9px/1.5 var(--mono);color:var(--muted);min-height:28px;align-content:center}
+@media(max-width:780px){.frontDesk .actions :global(.btn),.frontDesk>details>summary,.frontDesk .celebrations>details>summary{min-height:44px}}
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;}
 .head h3{margin:3px 0 0;font-size:18px;}
 .eyebrow{font-size:9px;letter-spacing:.12em;text-transform:uppercase;opacity:.58;}
