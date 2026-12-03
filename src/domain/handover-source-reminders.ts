@@ -1,6 +1,46 @@
 import {HANDOVER_PROPERTY} from './handover-context';
 import type {Requirement} from './requirement';
 import type {RequirementCurrentContext} from './requirement-current-demand';
+import {isHousekeepingAlertPaused} from './housekeeping-alerts';
+import {requirementKey} from './requirement';
+
+const routinePolicyKeys=new Set(['source','standardId','standardVersion','standardTitle','checklistId','assignmentCapability','automaticAssignment','evidencePolicy','verificationPolicy','independentVerification','deadlinePolicy','escalationPolicy','creationIssue','deadlineIssue']);
+
+/** Routine work stays in Cleaning and the physical-bed controls. It becomes
+ * handoff work immediately when a person, recorded action, link or exception
+ * is present. This never changes the Requirement or its safety authority. */
+export function routineHousekeepingHandoverReminder(row:Requirement,context:RequirementCurrentContext,acknowledged:boolean|undefined){
+ const policy=row.policy;
+ const turnover=policy.standardId==='std-cloudbeds-turnover'&&policy.standardVersion===1&&policy.checklistId==='cl-cloudbeds-turnover'
+  &&/^turnover-(\d{4}-\d{2}-\d{2})-([^:]+)$/.exec(row.sourceRef);
+ const stayover=policy.standardId==='std-stayover-clean'&&policy.standardVersion===2&&policy.checklistId==='cl-stayover-clean-v2'
+  &&/^stayover:[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef);
+ const match=turnover||stayover,day=match?new Date(match[1]+'T12:00:00Z'):null;
+ const unitId=turnover?turnover[2]:stayover?row.sourceRef.split(':')[2]:null;
+ if(!isHousekeepingAlertPaused(row)||!match||!day||!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==match[1]
+  ||match[1]!==context.operatingDate||row.propertyId!==HANDOVER_PROPERTY||row.source!=='CLOUDBEDS'||row.ownerFunction!=='Cleaning'
+  ||row.subjectType!=='ROOM'||!row.roomId||row.subjectId!==(turnover?row.roomId:unitId)||row.status!=='OPEN'
+  ||!['NORMAL','HIGH'].includes(row.priority)||row.currentDemand?.physicalExecutionBlocked||row.currentDemand&&row.currentDemand.storedStatus!=='OPEN'
+  ||policy.source!=='PUBLISHED_STANDARD'||policy.automaticAssignment!==false||policy.verificationPolicy!=='INDEPENDENT'||policy.independentVerification!==true
+  ||policy.deadlinePolicy!==(turnover?'SOURCE':'FIXED_OFFSET')||policy.assignmentCapability||policy.guestOperationalHandoff
+  ||Object.keys(policy).some(key=>!routinePolicyKeys.has(key))
+  ||policy.evidencePolicy?.length!==1||policy.evidencePolicy[0]!=='INSPECTION'||policy.creationIssue||policy.deadlineIssue
+  ||policy.escalationPolicy?.length!==1||policy.escalationPolicy[0].level!=='ATTENTION'||policy.escalationPolicy[0].afterMinutes!==0
+  ||policy.escalationPolicy[0].notify?.length!==1||policy.escalationPolicy[0].notify[0]!=='Cleaning')return false;
+ if(turnover&&!row.observation.startsWith('TURNOVER · '))return false;
+ if(stayover&&(!row.observation.startsWith('STAYOVER CONDITION · ')
+  ||/ · (?:DND|SERVICE REFUSED|ROOM BLOCKED)(?: · |$)/.test(row.observation)||row.observation.includes(' · source condition unknown')))return false;
+ if(row.key!==requirementKey({...row,standardId:policy.standardId,standardVersion:policy.standardVersion})
+  ||acknowledged!==false||!context.controls||typeof context.controls!=='object'||Array.isArray(context.controls)||!Array.isArray(context.tasks)
+  ||!Array.isArray(context.guestCases)||!context.rooms||typeof context.rooms!=='object'||Array.isArray(context.rooms)
+  ||Object.prototype.hasOwnProperty.call(context.controls,row.id)||row.assignedPersonId||row.evidenceIds?.length!==0
+  ||row.verification||row.satisfiedAt||row.guestCaseId||row.eventId||row.maintenanceId||row.relatedRequirementIds?.length)return false;
+ if(['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms[row.roomId])||context.source?.currentTurnovers?.[row.sourceRef]?.blocked)return false;
+ const physical=unitId&&context.source?.physicalUnits?.[unitId];
+ if(physical&&(physical.mappingConfidence==='UNMAPPED'||physical.houseRoomId!==row.roomId))return false;
+ if(context.guestCases.some(item=>!item||typeof item!=='object'||item.status!=='RESOLVED'&&(item.roomId===row.roomId||item.blockedUnitIds?.includes(row.subjectId)||item.blockedUnitIds?.includes(unitId||''))))return false;
+ return !context.tasks.some(task=>!task||typeof task!=='object'||task.requirementId===row.id||task.sourceRef===row.id||task.sourceRef===row.sourceRef||task.id?.startsWith(`requirement:${row.id}:`));
+}
 
 /** Handover presentation only. These diagnostics remain in their canonical
  * Requirements and physical-unit views, including all bed-release guards. */

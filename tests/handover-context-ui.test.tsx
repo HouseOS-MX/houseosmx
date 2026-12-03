@@ -60,3 +60,13 @@ it('keeps compact handover counts, source uncertainty and incoming action outsid
  const html=renderToStaticMarkup(<HandoverContextCard compact context="front-desk" data={{...summary('front-desk',11),pending:0,incoming:2}} onRefresh={()=>{}}/>);
  const beforeDetails=html.split('<details')[0];expect(beforeDetails).toContain('11');expect(beforeDetails).toContain('transfers awaiting acceptance');expect(beforeDetails).toContain('2 handovers');expect(beforeDetails).toContain('Review handover');expect(beforeDetails).toContain('Partial coverage');expect(html).toContain('Handover details and saved source');expect(html).toContain('Refresh saved view');
 });
+
+it('House carry-forward count matches only its cards and keeps policy guidance subordinate to current work',async()=>{
+ session.profile!.permissions='ALL';window.location.href='https://fixture.test/operations/handover?context=house&from=house';
+ const requirement=(id:string,assignedPersonId?:string)=>({id,observation:'Saved '+id,requiredOutcome:'Retain the original next action',source:'HANDOVER',ownerFunction:'Front Desk',priority:'HIGH',status:'OPEN',createdAt:'2026-12-03T17:00:00Z',assignedPersonId,policy:{}});
+ const rows=[{requirement:requirement('owned','person-a')},{requirement:requirement('carry-a')},{requirement:requirement('carry-b')}].map(row=>({...row,canonicalHref:'/operations/requirements/'+row.requirement.id,ownerName:'Synthetic owner',transfer:null,control:null,canAcceptTransfer:false,clocks:{}}));
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,context:'house',currentPerson:{id:'person-a'},canManage:false,people:[],operatingMode:'LIVE',readiness:'INCOMPLETE',readinessIssueCount:1,coverage:'Saved current work; partial source.',rows})));
+ await mount(<HandoverPage/>);const carry=renderer!.root.findAllByType('section').find(section=>section.findAllByType('h3').some(h=>h.props.children==='House carry-forward'))!;
+ expect(carry.findAllByType('span').map(node=>node.props.children)).toContain('2 RETAINED REQUIREMENTS');expect(text()).not.toContain('3 RETAINED REQUIREMENTS');expect(text()).toContain('Coverage incomplete · available handoff work is shown.');
+ expect(renderer!.root.findAllByType('summary').map(node=>node.props.children)).toContain('Coverage and continuity details');expect(renderer!.root.findAllByType('h3').some(node=>node.props.children==='Continuity rule')).toBe(false);
+});
