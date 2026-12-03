@@ -70,3 +70,10 @@ it('retains uncertainty without a stuck busy lock when same-account verification
  expect(result.confirmed).toEqual({});expect(result.feedback?.phase).toBe('UNCONFIRMED');expect(result.blocked('A')).toBe(true);expect(result.blocked('B')).toBe(false);
  await act(async()=>{await result.save('A','Bed A','VERIFY',undefined,criteria);});expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('permits local staging on a different bed while retaining the global one-request fence through readback',async()=>{
+ let finish!:(r:Response)=>void;vi.mocked(fetch).mockImplementationOnce(()=>new Promise(r=>finish=r));let done!:Promise<boolean>;
+ await act(async()=>{done=result.save('A','Bed A','VERIFY',undefined,criteria)});expect(result.blocked('A')).toBe(true);expect(result.blocked('B')).toBe(false);
+ await act(async()=>{expect(await result.save('B','Bed B','VERIFY',undefined,criteria)).toBe(false)});expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>{finish(Response.json({ok:true,committed:true,workRevision:4,workState:saved}));await done});expect(result.blocked('A')).toBe(false);expect(result.confirmed.A).toEqual(saved);expect(fetch).toHaveBeenCalledTimes(2);
+});
