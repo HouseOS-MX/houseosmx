@@ -20,7 +20,7 @@ export function sourceOnlyHandoverReminder(row:Requirement,context:RequirementCu
   ||row.policy.standardId||row.policy.checklistId||row.policy.creationIssue||issue&&!sourceLabelIssue)return false;
  // Missing work evidence cannot establish an unattended reminder. An own keyed
  // lifecycle entry remains protective even when its contents are malformed.
- if(acknowledged!==false||!context.controls||!Array.isArray(context.tasks)
+ if(acknowledged!==false||!context.controls||typeof context.controls!=='object'||Array.isArray(context.controls)||!Array.isArray(context.tasks)
   ||Object.prototype.hasOwnProperty.call(context.controls,row.id)||row.assignedPersonId||row.evidenceIds?.length!==0
   ||row.verification||row.satisfiedAt||row.guestCaseId||row.eventId||row.maintenanceId||row.relatedRequirementIds?.length)return false;
  return !context.tasks.some(task=>task.requirementId===row.id||task.sourceRef===row.id||task.sourceRef===row.sourceRef||task.id?.startsWith(`requirement:${row.id}:`));

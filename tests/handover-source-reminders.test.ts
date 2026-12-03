@@ -35,3 +35,6 @@ it.each(['requirementId','sourceRef','sourceOccurrence','taskId'])('keeps a staf
 it('keeps uncertain control/task/acknowledgment reads visible rather than interpreting them as no work',()=>{
  const row=candidate();expect(sourceOnlyHandoverReminder(row,{...context(),controls:undefined},false)).toBe(false);expect(sourceOnlyHandoverReminder(row,{...context(),tasks:undefined},false)).toBe(false);expect(sourceOnlyHandoverReminder(row,context(),undefined)).toBe(false);expect(sourceOnlyHandoverReminder(row,context(),true)).toBe(false);
 });
+it.each([[], 'unavailable'])('does not interpret malformed outer lifecycle evidence as an empty registry: %j',controls=>{
+ expect(sourceOnlyHandoverReminder(candidate(),{...context(),controls:controls as any},false)).toBe(false);
+});
