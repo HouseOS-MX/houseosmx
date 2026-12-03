@@ -178,7 +178,8 @@ export default function FrontDeskCommand311(){
  const canRejectBeds=Boolean(inspectionAuthority&&profile&&hasPermission(profile,'BED_READY_REJECT'));
  const canReportDefects=Boolean(inspectionAuthority&&profile&&(hasPermission(profile,'BED_READY_REJECT')||hasPermission(profile,'MAINTENANCE_CREATE')));
  const progress=useMemo(()=>turnoverProgressStats(queue,work,blockedUnitIDs,trainingAt),[queue,work,blockedUnitIDs,trainingNow]);
- const progressCurrent=inspectionReady&&!progress.unknown;
+ const progressUnconfirmed=(queue?.turnover||[]).some(item=>work[item.id]?.status==='VERIFIED'&&inspectionAction.feedbacks[item.id]&&inspectionAction.feedbacks[item.id].phase!=='CONFIRMED');
+ const progressCurrent=inspectionReady&&!progress.unknown&&!progressUnconfirmed;
  const progressHasRange=progressCurrent&&progress.total>0&&progress.percent!==null;
  const verificationBeds=useMemo(()=>((queue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&item.workReleased!==false&&item.roomOccupied!==true&&((work[item.id]?.status??"OPEN")==="SUBMITTED"&&trainingTurnoverLabel(item,work[item.id]??defaultCloudbedsWorkState(),trainingContextForQueue(queue),inspectionAt,Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))!=='TURNOVER'||trainingInspectionAllowed(item,work[item.id]??defaultCloudbedsWorkState(),trainingContextForQueue(queue),inspectionAt,Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))))).sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[queue,work,blockedUnitIDs,trainingNow,inspectionCurrent]);
  const nextInspectionBed=(afterId:string)=>{
