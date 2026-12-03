@@ -31,11 +31,13 @@ it('retains the entered observation on failed or lost response; no auto replay o
  const fetch=vi.fn(async()=>{throw Error('Network response lost');});vi.stubGlobal('fetch',fetch);await act(async()=>{view=create(<Cleaner/>);});await click('Cannot clean');await act(async()=>view!.root.findByType('textarea').props.onChange({target:{value:'Keep this observation'}}));await click('Send to Front Desk');
  expect(view!.root.findByType('textarea').props.value).toBe('Keep this observation');expect(output()).toContain('Network response lost');await act(async()=>view!.update(<Cleaner/>));expect(fetch).toHaveBeenCalledTimes(1);expect(m.accept).not.toHaveBeenCalled();
 });
-it('Front Desk clear feedback remains findable in retained history after active alert disappears',async()=>{
+it('keeps saved clearance feedback and history without leaving an empty investigation card',async()=>{
  m.state={cleaningObstructions:[issue]};const cleared={...issue,status:'CLEARED',version:2,clearedAt:'2026-11-11T16:02:00Z',clearedBy:'Synthetic FD',clearanceNote:'Investigated; physical obstruction removed'};vi.stubGlobal('fetch',vi.fn(async()=>reply(cleared)));
  await act(async()=>{view=create(<FrontDeskCleaningObstructions/>);});expect(output()).toContain('1 awaiting Front Desk');await act(async()=>view!.root.findByType('textarea').props.onChange({target:{value:cleared.clearanceNote}}));await click('Clear obstruction for Cleaning');
- expect(output()).toContain('0 awaiting Front Desk');expect(output()).toContain('Normal Cleaning and independent verification remain required');expect(output()).toContain(cleared.clearanceNote);expect(output()).toContain(issue.id);expect(output()).not.toContain('Verified ready');
- await act(async()=>{view!.unmount();view=create(<FrontDeskCleaningObstructions/>);});await click('Cleared obstruction history (1)');expect(output()).toContain(cleared.clearanceNote);
+ expect(view!.root.findAllByProps({'aria-label':'Cleaning investigations'})).toHaveLength(0);expect(output()).not.toContain('0 awaiting Front Desk');expect(output()).toContain('Normal Cleaning and independent verification remain required');expect(output()).toContain(cleared.clearanceNote);expect(output()).toContain(issue.id);expect(output()).not.toContain('Verified ready');
+ const saved=structuredClone(m.state);await click('Dismiss saved clearance');expect(view!.toJSON()).toBeNull();expect(m.state).toEqual(saved);expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>{view!.unmount();view=create(<FrontDeskCleaningObstructions/>);});expect(view!.toJSON()).toBeNull();expect(m.state).toEqual(saved);
+ await act(async()=>{view!.unmount();view=create(<Cleaner/>);});expect(output()).toContain(cleared.clearanceNote);expect(m.state).toEqual(saved);expect(fetch).toHaveBeenCalledTimes(1);
 });
 it('hides clearance from a reader lacking reconciliation authority',async()=>{m.profile.permissions=['FRONT_DESK_VIEW'];m.state={cleaningObstructions:[issue]};await act(async()=>{view=create(<FrontDeskCleaningObstructions/>);});expect(output()).toContain('Cleaning paused');expect(view!.root.findAllByType('textarea')).toHaveLength(0);});
 it('ignores an old-session response instead of restoring another user state',async()=>{
@@ -53,3 +55,21 @@ it('rejected receipt stays explicitly unconfirmed without replay or a false loca
 it('does not duplicate the Cleaning investigation in generic Front Desk exceptions or offer generic resolution',async()=>{m.state={operatingDate:issue.date,cleaningObstructions:[issue],guestCases:[{id:issue.id,status:'OPEN',category:'Cleaning obstruction',severity:'medium',guest:'Cleaning obstruction',detail:'Bag remains',blockedUnitIds:[issue.unitId],cleaningObstruction:{unitId:issue.unitId}}]};vi.stubGlobal('window',{setInterval:()=>1,clearInterval:()=>{}});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));await act(async()=>{view=create(<div><FrontDeskExceptionControls311 mode="actions"/><FrontDeskCleaningObstructions/></div>)});expect(output()).toContain('1 awaiting Front Desk');expect(view!.root.findAllByType('button').filter(b=>txt(b)==='Confirm resolved')).toHaveLength(0);expect(view!.root.findAllByType('textarea')).toHaveLength(1);});
 
 it('does not claim an empty Front Desk investigation queue when its canonical projection is missing',async()=>{m.state={};await act(async()=>{view=create(<FrontDeskCleaningObstructions/>)});expect(output()).toContain('Unavailable');expect(output()).not.toContain('No saved Cleaning obstruction');});
+
+it('omits the whole card on a known empty source, including after reopening, without reading or writing',async()=>{
+ vi.stubGlobal('fetch',vi.fn());const saved=structuredClone(m.state);
+ for(let reopen=0;reopen<2;reopen++){await act(async()=>{view=create(<FrontDeskCleaningObstructions/>)});expect(view!.toJSON()).toBeNull();await act(async()=>view!.unmount());view=undefined;}
+ expect(m.state).toEqual(saved);expect(fetch).not.toHaveBeenCalled();
+});
+it('keeps a fresh history-only source quiet without dropping its saved records',async()=>{
+ const cleared={...issue,status:'CLEARED',version:2,clearedAt:'2026-11-11T16:02:00Z',clearedBy:'Synthetic FD',clearanceNote:'Original physical clearance'};m.state={cleaningObstructions:[cleared]};const saved=structuredClone(m.state);vi.stubGlobal('fetch',vi.fn());
+ await act(async()=>{view=create(<FrontDeskCleaningObstructions/>)});expect(view!.toJSON()).toBeNull();expect(m.state).toEqual(saved);expect(fetch).not.toHaveBeenCalled();
+});
+it('keeps the affected physical bed, obstruction and authorized action with other retained history',async()=>{
+ m.state={cleaningObstructions:[issue,{...issue,id:'cleared-older',status:'CLEARED',clearanceNote:'Earlier saved physical clearance',clearedAt:'2026-11-10T16:00:00Z',clearedBy:'Synthetic FD'}]};const saved=structuredClone(m.state);vi.stubGlobal('fetch',vi.fn());
+ await act(async()=>{view=create(<FrontDeskCleaningObstructions/>)});expect(output()).toContain('1 awaiting Front Desk');expect(output()).toContain('Room 24 · Bed 5');expect(output()).toContain('Guest belongings on bed');expect(output()).toContain('Bag remains on bed');expect(view!.root.findAllByType('textarea')).toHaveLength(1);
+ expect(view!.root.findAllByType('button').find(b=>txt(b)==='Clear obstruction for Cleaning')!.props.disabled).toBe(true);await click('Cleared obstruction history (1)');expect(output()).toContain('Earlier saved physical clearance');expect(m.state).toEqual(saved);expect(fetch).not.toHaveBeenCalled();
+});
+it.each([null,{}])('keeps unavailable source feedback for a missing/malformed projection %j',async projection=>{
+ m.state={cleaningObstructions:projection};vi.stubGlobal('fetch',vi.fn());await act(async()=>{view=create(<FrontDeskCleaningObstructions/>)});expect(output()).toContain('Unavailable');expect(output()).toContain('No empty queue or physical clearance was inferred');expect(output()).not.toContain('0 awaiting Front Desk');expect(fetch).not.toHaveBeenCalled();
+});
