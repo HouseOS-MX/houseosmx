@@ -8,5 +8,5 @@ import {useFrontDeskGuestResolution} from "@/lib/use-front-desk-guest-resolution
 export default function FrontDeskPage(){
  const {state}=useHouseRuntime();
  const resolution=useFrontDeskGuestResolution(state.operatingDate);
- return <><FrontDeskCommand311 savedGuestCases={resolution.savedCases}/><FrontDeskExceptionControls mode="actions" resolution={resolution}/><FrontDeskClosingCapture/></>;
+ return <><FrontDeskCommand311 savedGuestCases={resolution.savedCases}/><FrontDeskExceptionControls mode="actions" resolution={resolution} summaryAlreadyVisible/><FrontDeskClosingCapture/></>;
 }

@@ -69,3 +69,23 @@ it.each(['waiting','promise','lifecycle','wrong-actor','wrong-unit','fingerprint
  if(kind==='wrong-actor')row.humanAttribution!.updated.actorUserId='different';if(kind==='wrong-unit')row.roomMoveHoldClearances![0].unitId='100-2';if(kind==='fingerprint')row.roomMoveHoldClearances![0].originalCaseFingerprint='changed';if(kind==='missing-receipt')row.roomMoveHoldClearances=[];
  expect(roomMoveGuestHistory(row)).toBe(false);
 });
+
+it('discloses only exact repeated narratives while every safety case and recorded follow-up stays visible',async()=>{
+ const detail='Medical assistance and an independently checked lower bed are still required. '.repeat(5);
+ const first=move('safety','100-1','2026-12-01',{id:'safety-one',category:'Guest Conduct & Safety',detail,immediateAction:'Contact medical support',followUpStatus:'DUE',followUpNote:'Confirm safe handover'});
+ const rows=[first,{...first,id:'safety-two'},{...first,id:'different-person',guest:'A different guest'},{...first,id:'new-information',detail:detail+'New unresolved promise'},{...first,id:'different-physical-hold',blockedUnitIds:['another-bed']}],before=JSON.stringify(rows);
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={rows} compactNarratives/>)});
+ expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(5);
+ expect(view!.root.findAllByType('details')).toHaveLength(1);
+ expect(text(view!.root.findByType('summary'))).toContain('safety-two');
+ for(const row of rows)expect(text(view!.toJSON())).toContain(row.id);
+ expect(text(view!.toJSON()).match(/Contact medical support/g)).toHaveLength(5);
+ expect(text(view!.toJSON()).match(/Confirm safe handover/g)).toHaveLength(5);
+ expect(JSON.stringify(rows)).toBe(before);
+});
+
+it('retains distinct older cases with a missing narrative without crashing the summary',async()=>{
+ const base=move('legacy','100-1','2026-12-01',{category:'Request',detail:undefined as unknown as string});
+ await act(async()=>{view=create(<GuestCareSummaryRows rows={[{...base,id:'legacy-one'},{...base,id:'legacy-two'}]} compactNarratives/>)});
+ expect(view!.root.findAll(n=>n.props['data-guest-case'])).toHaveLength(2);expect(text(view!.toJSON())).toContain('legacy-one');expect(text(view!.toJSON())).toContain('legacy-two');
+});
