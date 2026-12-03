@@ -23,18 +23,51 @@ const text=(value:unknown)=>typeof value==="string"?value.trim():"";
 async function auth(){const store=await cookies(),user=await sessionUser(store.get("houseos_session")?.value);if(!user)return{user:null,profile:null,response:Response.json({ok:false,error:"Authentication required."},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({ok:false,error:"Property access required."},{status:403})};return{user,profile,response:null};}
 const any=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,permissions:Permission[])=>permissions.some(permission=>hasPermission(profile,permission));
 
-export async function GET(request:Request){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{
-  const caseId=new URL(request.url).searchParams.get('caseId');
+function conductCapabilities(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>){
+ return {
+  report:hasPermission(profile,'GUEST_CONDUCT_REPORT'), evidence:hasPermission(profile,'GUEST_CONDUCT_EVIDENCE_ADD'),
+  level1:hasPermission(profile,'GUEST_CONDUCT_LEVEL1_ACTION'), finalWarning:hasPermission(profile,'GUEST_CONDUCT_FINAL_WARNING'),
+  classify:hasPermission(profile,'GUEST_CONDUCT_CLASSIFY'), removal:hasPermission(profile,'GUEST_CONDUCT_REMOVAL_OUTCOME'),
+  blacklistReview:hasPermission(profile,'GUEST_CONDUCT_BLACKLIST_REVIEW')
+ };
+}
+
+async function arrivalContext(cases:GuestCase[]){
+ if(!cases.some(row=>row.category==='No-show'))return {operatingDate:null,source:null};
+ const [house,today]=await Promise.all([
+  readCurrentHouseFields([]).catch(()=>null),
+  readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY_ID).catch(()=>null)
+ ]);
+ const operatingDate=(house?.state as {operatingDate?:string}|undefined)?.operatingDate||null;
+ return {operatingDate,source:noShowSourceFromToday(today?{...today.data,sync:today.sync}:null,operatingDate)};
+}
+
+function queueEntry(row:GuestCase,linked:Awaited<ReturnType<typeof listAllRequirements>>,context:Awaited<ReturnType<typeof arrivalContext>>){
+ return {sourceRef:row.id,...guestCareQueueTreatment(row,linked,context),
+  ...(row.category==='No-show'?{arrivalAssessment:noShowCurrentAssessment(row,context)}:{})};
+}
+
+export async function GET(request:Request){
+ const access=await auth();
+ if(access.response||!access.profile)return access.response!;
+ if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");
+ const headers={'cache-control':'no-store'};
+ try{
+  const params=new URL(request.url).searchParams,caseId=params.get('caseId');
   if(caseId!==null){
    const matches=(await listGuestCases()).filter(row=>row.id===caseId);
-   if(!caseId||matches.length!==1)return Response.json({ok:false,error:'The requested case could not be identified.'},{status:matches.length>1?409:404,headers:{'cache-control':'no-store'}});
-   return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord:matches[0]},{headers:{'cache-control':'no-store'}});
+   if(!caseId||matches.length!==1)return Response.json({ok:false,error:'The requested case could not be identified.'},{status:matches.length>1?409:404,headers});
+   const caseRecord=matches[0];
+   if(params.get('view')!=='detail')return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord},{headers});
+   const [linked,context]=await Promise.all([listAllRequirements({propertyId:PROPERTY_ID,linkedGuestCaseId:caseId}),arrivalContext(matches)]);
+   return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord,queueEntry:queueEntry(caseRecord,linked,context),conductCapabilities:conductCapabilities(access.profile)},{headers});
   }
   const [cases,requirements]=await Promise.all([listGuestCases(),listAllRequirements({propertyId:PROPERTY_ID})]);
-  // Conduct and unrelated care retain their existing read path. Arrival-source
-  // evidence is needed only when this saved case population contains no-shows.
-  const [house,today]=cases.some(row=>row.category==="No-show")?await Promise.all([readCurrentHouseFields([]).catch(()=>null),readCanonicalData<CloudbedsTodaySnapshot>("pms-today",PROPERTY_ID).catch(()=>null)]):[null,null];
-  const operatingDate=(house?.state as {operatingDate?:string}|undefined)?.operatingDate||null,context={operatingDate,source:noShowSourceFromToday(today?{...today.data,sync:today.sync}:null,operatingDate)};return Response.json({ok:true,cases,queue:cases.map(row=>({sourceRef:row.id,...guestCareQueueTreatment(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id),context),...(row.category==="No-show"?{arrivalAssessment:noShowCurrentAssessment(row,context)}:{})})),conductCapabilities:{report:hasPermission(access.profile,"GUEST_CONDUCT_REPORT"),evidence:hasPermission(access.profile,"GUEST_CONDUCT_EVIDENCE_ADD"),level1:hasPermission(access.profile,"GUEST_CONDUCT_LEVEL1_ACTION"),finalWarning:hasPermission(access.profile,"GUEST_CONDUCT_FINAL_WARNING"),classify:hasPermission(access.profile,"GUEST_CONDUCT_CLASSIFY"),removal:hasPermission(access.profile,"GUEST_CONDUCT_REMOVAL_OUTCOME"),blacklistReview:hasPermission(access.profile,"GUEST_CONDUCT_BLACKLIST_REVIEW")}},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
+  const context=await arrivalContext(cases);
+  const queue=cases.map(row=>queueEntry(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id),context));
+  return Response.json({ok:true,cases,queue,conductCapabilities:conductCapabilities(access.profile)},{headers});
+ }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503,headers});}
+}
 
 async function postUntimed(request:Request){
  const access=await auth();if(access.response||!access.user||!access.profile)return access.response!;
