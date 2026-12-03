@@ -8,13 +8,13 @@ for(const width of [1280,390])test(`Front Desk guest panels preserve qualified a
   const fixture=guestPanelFixture(kind),tracked=await installGuestPanelFixture(page,fixture,kind);await page.goto('/app');
   const moments=page.locator('[data-guest-moments-host]'),returning=page.getByRole('region',{name:'Returning guests',exact:true});
   await expect(page.getByRole('heading',{name:'Guest Moments',exact:true})).toBeVisible();await expect(returning).not.toContainText('Reading Cloudbeds');
-  await expect(moments).toContainText('Birthdays · next 7 days');await expect(returning).toContainText('Today · arrivals and in-house guests');
+  await expect(moments).toContainText('Birthdays · next 7 days');await expect(returning).toContainText('Today · arriving guests');
   await expect(page.locator('[data-guest-moments-host]')).toHaveCount(1);
   const a=await moments.boundingBox(),b=await returning.boundingBox();
   if(width===1280){expect(Math.abs(a.y-b.y)).toBeLessThan(3);expect(b.x).toBeGreaterThan(a.x);}else expect(b.y).toBeGreaterThanOrEqual(a.y+a.height);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
   if(kind==='partial'){
-   await expect(returning).toContainText('Unknown history for 107 guests.');await expect(returning).not.toContainText('0 confirmed returning');
+   await expect(returning).toContainText('107 guests remain unknown.');await expect(returning.getByRole('status')).not.toContainText('0 confirmed returning');
    await expect(moments.locator('[data-birthday-celebrations]>details:not([open])')).toHaveCount(1);
    const source=moments.getByText('Coverage and source',{exact:true});await source.focus();await source.press('Enter');
    await expect(moments.locator('[data-guest-moments-source] time')).toBeVisible();await expect(moments.locator('[data-guest-moments-source] time')).toHaveAttribute('datetime',fixture.at);await expect(moments.locator('[data-guest-moments-source] time')).toContainText('CDMX');
@@ -23,8 +23,8 @@ for(const width of [1280,390])test(`Front Desk guest panels preserve qualified a
    await expect(returning).toContainText('2+ CONFIRMED');await expect(returning).toContainText('Alex Example');await expect(returning).toContainText('Sam Example');
    await moments.getByRole('button',{name:'Review plan',exact:true}).click();const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();await expect(dialog.locator('textarea[name="plan"]')).toHaveValue('A small greeting at the agreed time.');await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);
   }
-  if(kind==='complete')await expect(returning).toContainText('0 confirmed returning guests today.');
-  if(kind==='unavailable'){await expect(returning).toContainText('Returning-guest status unknown.');await expect(returning).not.toContainText('0 confirmed returning');}
+  if(kind==='complete')await expect(returning).toContainText('0 confirmed returning guests still expected today.');
+  if(kind==='unavailable'){await expect(returning).toContainText('Returning-guest status unknown.');await expect(returning.getByRole('status')).not.toContainText('0 confirmed returning');}
   await returning.getByText('Source and definition',{exact:true}).click();await expect(returning.getByText(/Cloudbeds Repeat Guest Flag is not supplied/)).toBeVisible();
   await moments.getByText(/Retained \/ history ·/).click();await expect(moments.getByText(/^Historical Example 1 · .* · COMPLETED$/)).toBeVisible();
   expect(tracked.writes).toEqual([]);

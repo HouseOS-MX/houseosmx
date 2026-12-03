@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "feat/a-returning-arrivals-20261203": false,
       "ui/a-front-desk-guest-panels-20261203": false,
       "fix/control-bed-verification-display-20261202": false,
       "fix/control-bed-source-profile-name-20261202": false,

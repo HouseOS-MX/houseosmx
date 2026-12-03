@@ -8,6 +8,7 @@ import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloud
 import {readDailyBriefSources} from '@/server/daily-brief-source-read';
 import {evaluateEventReadiness} from '@/domain/event-readiness-three-s';
 import {composeDailyBrief,currentBriefNoShows,briefHumanText,type BriefReadiness,type BriefOperationalSources,type DailyBriefOperationalView} from '@/domain/daily-brief-operational-view';
+import {withReturningArrivalsBrief} from './returning-arrivals-brief';
 import {scheduleIssues,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import type {GuestCase} from '@/domain/types';
 import {projectDailyBriefExceptions,selectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
@@ -229,7 +230,7 @@ async function publishAtScope(date:string,actor:string,scope:string,republish?:{
    },
   },
  };
- published.operationalView=composeDailyBrief(published);
+ published.operationalView=withReturningArrivalsBrief(composeDailyBrief(published),published.data.guests?.returningArrivalsBaseline);
  if(republish&&startingDocument&&existing){
   const {publicationHistory:history,...prior}=startingDocument.state as PublishedDailyHouseBrief;
   published.publicationHistory=[...(Array.isArray(history)?history:[]),{revision:startingDocument.revision,republishedAt:published.generatedAt,republishedBy:actor,brief:prior}];
