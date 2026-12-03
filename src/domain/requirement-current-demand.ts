@@ -32,6 +32,9 @@ export type RequirementCurrentContext={
  operatingDate:string|null; source:RequirementSourceEvidence|null; guestCases:GuestCase[];
  controls?:Record<string,RequirementLifecycleControl>; at?:string;
  tasks?:TaskInstance[]; rooms?:Record<string,string>;
+ /** Read-only handoff protection from the already-loaded dated work document.
+  * Missing proof is distinct from a confirmed empty saved-work registry. */
+ recordedWorkSourceRefs?:ReadonlySet<string>;
  linkedRequirements?:Requirement[];
  commissioningBaselineRetiredIds?:ReadonlySet<string>;
  retainedServiceWindow?:RequirementServiceWindowEvidence|null;
