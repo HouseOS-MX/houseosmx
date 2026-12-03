@@ -41,8 +41,10 @@ for(const {viewport,navigationFault} of [{viewport:{width:1280,height:950},navig
   page.on('response',res=>{const req=res.request(),url=new URL(res.url());if(req.method()==='POST'&&url.pathname==='/api/guest-care'&&req.postDataJSON().action==='ROUTE_OPERATIONAL_CAUSE')postEnd=Date.now();if(req.method()==='GET'&&url.pathname==='/api/guest-care'&&url.searchParams.get('caseId')===row.id)readEnd=Date.now();});
   page.on('response',async res=>{if(new URL(res.url()).pathname==='/api/guest-care'&&res.request().method()==='POST'){const body=await res.json().catch(()=>({}));console.log('HANDOFF_POST_RESULT',JSON.stringify({status:res.status(),ok:body.ok,error:body.error,handoffConfirmed:body.handoff?.confirmed}));}});
   const send=card.getByRole('button',{name:'Send operational handoff',exact:true});
-  const visibleFeedback=card.getByRole('button',{name:'Sending handoff…'}).waitFor({state:'visible'});
-  started=Date.now();await send.click();await visibleFeedback;samples.immediateFeedbackMs=Date.now()-started;
+  // A fast save can finish before the runner observes the transient Sending label.
+  // Both states are truthful feedback; the durable confirmation is still required below.
+  const visibleFeedback=card.getByRole('button',{name:'Sending handoff…'}).or(page.getByText(/Handoff confirmed\. Recipient acceptance pending/)).first().waitFor({state:'visible',timeout:10000});
+  started=Date.now();await send.click();await visibleFeedback;samples.immediateFeedbackMs=Date.now()-started;samples.firstFeedbackBasis='Sending or canonically confirmed';
   console.log('HANDOFF_STAGE','save feedback');
   try{await expect(page.getByText(/Handoff confirmed\. Recipient acceptance pending/)).toBeVisible({timeout:15000});}catch(error){console.log('HANDOFF_CURRENT_UI',await card.innerText());throw error;}
   console.log('HANDOFF_STAGE','confirmed');samples.confirmedMs=Date.now()-started;samples.postMs=postEnd-postStart;samples.readbackMs=readEnd-readStart;samples.responseHoldIncluded=false;
