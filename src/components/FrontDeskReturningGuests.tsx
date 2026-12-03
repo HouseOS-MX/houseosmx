@@ -4,6 +4,7 @@ import {pollVisibleJson} from '@/lib/poll-visible-source';
 import {RETURNING_GUEST_BASIS,summarizeReturningGuests} from '@/domain/returning-guests';
 import {useEffect,useMemo,useState} from "react";
 import type {CloudbedsGuestIntelligence,GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+import styles from "./FrontDeskReturningGuests.module.css";
 import panels from "./FrontDeskGuestPanels.module.css";
 import {guestPanelTime} from "./guest-panel-presentation";
 
@@ -31,5 +32,5 @@ export default function FrontDeskReturningGuests({embedded=false}:{embedded?:boo
    <details className={panels.details}><summary>Source and definition</summary><p>{RETURNING_GUEST_BASIS}</p>{summary?.count===0&&<p>No completed prior stay was found in the complete matching guest-ID histories.</p>}{summary?.count==null&&<p>Available history does not confirm a complete zero.</p>}{summary?.status!=="LIVE"&&guests.length>0&&<p>Confirmed matches only; additional returning guests may be unconfirmed.</p>}{error&&<p>{error}</p>}<p>{intel?`${intel.historyEnriched} guest histories enriched · source ${intel.source}`:"Cloudbeds guest history"}</p></details>
    <div className={panels.footer}><span>Completed prior guest-ID stays</span><a href="/operations/guest-intelligence">Open Guest Intelligence →</a></div>
   </section></div>;
-  return embedded?panel:<div className={panels.wrap}>{panel}</div>;
+  return embedded?panel:<div className={styles.wrap}>{panel}</div>;
 }

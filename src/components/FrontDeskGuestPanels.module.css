@@ -1,5 +1,3 @@
-.wrap{margin:18px auto 0;max-width:1280px;padding:0 22px}
-@media(max-width:800px){.wrap{padding:0 12px}}
 .pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;min-width:0}
 /* Front Desk's inherited card span is for its 12-column parent, not this pair. */
 .pair>section.card{grid-column:auto}
