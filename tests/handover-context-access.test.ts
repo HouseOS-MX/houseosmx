@@ -21,6 +21,36 @@ const transfer=(previous:string,next:string)=>({transfer:{previousPersonId:previ
 const snapshot=()=>({current:s.requirements,controls:s.controls,context:{guestCases:[],operatingDate:'2026-12-02',source:null,controls:s.controls,tasks:[]}});
 const read=(query='context=personal')=>GET(new Request('https://fixture.test/api/handover?'+query));
 
+it.each(['front-desk','house'])('omits source-only checkout/occupancy rows from the %s list AND summary after rereading, preserving assigned follow-ups',async context=>{
+ s.profile=profile('ALL');
+ const source=(id:string,ref:string)=>req(id,'',{source:'CLOUDBEDS',sourceRef:ref,subjectType:'ROOM',subjectId:'room-05',roomId:'room-05',ownerFunction:'Front Desk',evidenceIds:[],policy:{source:'SOURCE_TRUTH',evidencePolicy:[],verificationPolicy:'HOUSE_OS_VERIFICATION',independentVerification:false,deadlinePolicy:'SOURCE',escalationPolicy:[]}});
+ const planned=source('planned','departure-reconcile-2026-12-03-R:unit');planned.observation='Checkout planned · synthetic location';
+ const conflict05=source('conflict05','occupancy-reconcile-2026-12-03-unit05');conflict05.observation='Conflicting current occupancy · Room 05 Bed 1';
+ conflict05.policy.deadlineIssue={code:'AMBIGUOUS_HISTORICAL_DEADLINE',status:'UNRESOLVED',sourceRef:conflict05.sourceRef,rawDeadline:'Resolve now'};
+ const conflict17={...source('conflict17','occupancy-reconcile-2026-12-03-unit17'),subjectId:'room-17',roomId:'room-17',observation:'Conflicting current occupancy · Room 17 Bed 4'};
+ conflict17.policy.deadlineIssue={code:'AMBIGUOUS_HISTORICAL_DEADLINE',status:'UNRESOLVED',sourceRef:conflict17.sourceRef,rawDeadline:'Resolve now'};
+ const named={...planned,id:'named',assignedPersonId:'person-a'},incoming={...conflict05,id:'incoming'},accepted={...planned,id:'accepted'},complaint=req('complaint','',{ownerFunction:'Front Desk'});
+ s.requirements=[planned,conflict05,conflict17,named,incoming,accepted,complaint];s.retained=s.requirements.map(r=>r.id);
+ s.controls={incoming:transfer('person-b','person-a'),accepted:{...transfer('person-b','person-a'),transfer:{...transfer('person-b','person-a').transfer,acceptedAt:'2026-12-03T14:00:00Z'}}};
+ const before=JSON.stringify([s.requirements,s.controls]);
+ for(const reload of [0,1]){
+  const body=await(await read('context='+context)).json();
+  expect(body.rows.map((r:{requirement:Requirement})=>r.requirement.id).sort()).toEqual(['accepted','complaint','incoming','named']);
+  expect(body.rows.find((r:{requirement:Requirement})=>r.requirement.id==='accepted').requirement.assignedPersonId).toBe('person-a');
+  const summary=await(await read('context='+context+'&summary=1')).json();
+  expect(summary.summary).toMatchObject({current:body.rows.length,pending:1,incoming:1});expect(readLinks).not.toHaveBeenCalled();
+ }
+ expect(JSON.stringify([s.requirements,s.controls])).toBe(before);
+ s.requirements=s.requirements.filter(row=>row.id!=='named');s.retained=s.requirements.map(row=>row.id);
+ expect((await(await read('context='+context+'&summary=1')).json()).summary.current).toBe(3);
+});
+
+it('qualifies an empty handover after excluding source reminders without pretending missing source coverage is complete',async()=>{
+ s.profile=profile('ALL');s.requirements=[req('planned','',{source:'CLOUDBEDS',sourceRef:'departure-reconcile-2026-12-03-R:unit',subjectType:'ROOM',subjectId:'room-05',ownerFunction:'Front Desk',evidenceIds:[],policy:{source:'SOURCE_TRUTH',evidencePolicy:[],verificationPolicy:'HOUSE_OS_VERIFICATION',independentVerification:false,deadlinePolicy:'SOURCE',escalationPolicy:[]}})];s.controls={};s.retained=['planned'];
+ s.established=false;let body=await(await read('context=front-desk')).json();expect(body.rows).toEqual([]);expect(body.readiness).toBe('INCOMPLETE');expect((await(await read('context=front-desk&summary=1')).json()).summary).toMatchObject({current:0,readiness:'INCOMPLETE'});
+ s.established=true;body=await(await read('context=front-desk')).json();expect(body.rows).toEqual([]);expect(body.readiness).toBe('COMPLETE');expect((await(await read('context=front-desk&summary=1')).json()).summary).toMatchObject({current:0,readiness:'COMPLETE'});
+});
+
 it.each(['front-desk','house'])('leaves unattended property monitors in their source while preserving %s work and counts',async context=>{
  const {buildDobCaptureRequirement,evaluateDobThreeS}=await import('@/server/dob-three-s');
  const {buildNationalityCaptureRequirement,evaluateNationalityThreeS}=await import('@/server/nationality-three-s');
