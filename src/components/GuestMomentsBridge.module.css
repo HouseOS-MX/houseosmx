@@ -1,4 +1,18 @@
 .host{border-width:2px;display:grid;gap:12px;}
+.frontDesk{min-width:0;margin:0}
+.frontDesk .head{align-items:flex-start;flex-direction:row;gap:12px}
+.frontDesk .head h3{margin:0;font:9px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.frontDesk .eyebrow,.frontDesk .count{font:8px/1.5 var(--mono);color:var(--muted);letter-spacing:.04em;text-transform:none}
+.frontDesk .eyebrow{display:block;margin-top:3px}.frontDesk .count{text-align:right;max-width:48%}
+.frontDesk .source{margin:0;font:11px/1.5 var(--sans);font-weight:400;color:var(--ink)}
+.coverageNote{display:block;color:var(--muted);font-size:10px;line-height:1.5;margin-top:3px}
+.panelDetails{border-top:1px solid var(--line);padding-top:6px;min-width:0;font-size:10px;line-height:1.5}
+.panelDetails summary{cursor:pointer;min-height:28px;display:list-item;align-content:center;color:var(--muted);font:9px/1.5 var(--mono)}
+.panelDetails p{margin:7px 0;font-size:10px;line-height:1.5;font-weight:400}.panelDetails time{overflow-wrap:anywhere}
+.frontDesk .footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:8px;font:8px/1.5 var(--mono);color:var(--muted)}
+.frontDesk .footer a{color:var(--ink);text-decoration:none;font-weight:400;min-height:24px;align-content:center}
+.frontDesk :global(.btn){white-space:normal}
+@media(max-width:780px){.panelDetails summary,.frontDesk .footer a{min-height:44px}}
 .frontDesk{grid-column:1/-1;border-width:1px;gap:8px;align-content:start}
 .frontDesk>*{grid-column:1/-1}
 .frontDesk .list:empty{display:none}
@@ -8,7 +22,7 @@
  .frontDesk>.celebrations[data-celebration-inactive]{grid-column:2}
  .frontDesk:has(>.celebrations[data-celebration-inactive])>[data-guest-moments-source][open],.frontDesk>.celebrations[data-celebration-inactive]:has(>details[open]){grid-column:1/-1}
 }
-.frontDesk .source,.frontDesk .rule{font-weight:400;font-size:10px;line-height:1.5}
+.frontDesk .rule{font-weight:400;font-size:10px;line-height:1.5}
 .frontDesk .moment{padding:9px 0;gap:7px}.frontDesk .momentHead b{font-size:12px;font-weight:600}
 .frontDesk .momentHead span{font-size:10px}.frontDesk>details{font-size:10px;line-height:1.5}
 .frontDesk>details>summary{cursor:pointer;min-height:28px;align-content:center;font:9px/1.5 var(--mono);color:var(--muted)}
