@@ -3,6 +3,8 @@ export type CloudbedsActivityDiagnostics={state:"COMPLETE"|"INCOMPLETE";unresolv
 export type CloudbedsActivity={
  /** One physical ID per pending accommodation segment. Repeated IDs indicate competing assignments. */
  pendingArrivalUnitIds?:string[]|null;
+ /** Current in-house segments by physical unit. A repeated ID retains a possible double assignment. */
+ inHouseUnitIds?:string[]|null;
  arrivalGuests:number|null;pendingArrivalGuests:number|null;departureGuests:number|null;pendingDepartureGuests:number|null;
  arrivalUnits:number|null;pendingArrivalUnits:number|null;departureUnits:number|null;pendingDepartureUnits:number|null;
  extendedDepartureGuests:number|null;extendedDepartureUnits:number;inHouseUnits:number|null;inHouseGuests:number|null;
@@ -68,7 +70,9 @@ export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unk
  const departureComplete=departure.diagnostics.state==="COMPLETE"&&current.diagnostics.state==="COMPLETE";
  const pendingArrivals=arrival.segments.filter(segment=>pending("arrival",segment.status));
  const assignedIds=pendingArrivals.flatMap(segment=>segment.roomID?.trim()&&segment.end>today?[segment.roomID]:[]);
+ const inHouseIds=current.segments.flatMap(segment=>segment.roomID?.trim()?[segment.roomID]:[]);
  return{
+  inHouseUnitIds:inHouseIds.length===current.units?inHouseIds:null,
   pendingArrivalUnitIds:assignedIds.length===arrival.pendingUnits?assignedIds:null,
   arrivalGuests:arrival.guests,pendingArrivalGuests:arrival.pendingGuests,departureGuests:departure.guests,
   pendingDepartureGuests:departureComplete?remaining.reduce((sum,segment)=>sum+(segment.guests??0),0):null,
