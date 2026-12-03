@@ -2,7 +2,7 @@ import {activeRequirement,type Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {listRequirements,listOperationalEvents,type OperationalEvent} from "@/server/binding-store";
-import {getSharedDocument} from "@/server/house-store";
+import {readCurrentDemandDocuments} from "@/server/operational-read-projections";
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {buildGuestConsequenceVerificationQueue,type GuestConsequenceQueueItem} from "@/domain/guest-consequence-verification";
 import type {RuntimeState} from "@/domain/types";
@@ -107,9 +107,14 @@ export async function getDeeperHouseReadModel(){
   // Reconciliation remains the job of the Requirement engine; this page reads
   // the Requirements and Operational Events already committed to history.
   const historyPromise=listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200});
-  const populationPromise=getCurrentRequirementPopulation();
-  const [queue,history,events,house,tools,population]=await Promise.all([populationPromise.then(population=>getRetainedControlQueue({population})),historyPromise,listOperationalEvents({limit:40}),getSharedDocument("house"),getSharedDocument("tools"),populationPromise]);
-  const model=buildDeeperHouseReadModel(queue,history,events,(house?.state||{}) as Partial<RuntimeState>,(tools?.state||{}) as Partial<ToolsState>,population.current);
+  const documents=readCurrentDemandDocuments();
+  const populationPromise=getCurrentRequirementPopulation({documents});
+  const [queue,history,events,tools,population]=await Promise.all([
+    populationPromise.then(population=>getRetainedControlQueue({population,documents})),
+    historyPromise,listOperationalEvents({limit:40}),documents.tools,populationPromise,
+  ]);
+  const runtime={guestCases:population.context.guestCases,tasks:population.context.tasks};
+  const model=buildDeeperHouseReadModel(queue,history,events,runtime,(tools?.state||{}) as Partial<ToolsState>,population.current);
   return {...model,currentRelevance:{status:population.sourceEstablished?'ESTABLISHED' as const:'INCOMPLETE' as const,uncertain:population.uncertain.length},patterns:model.patterns.map(row=>({...row,title:`Recent retained history · ${row.title}`,detail:`Recent retained history sample (up to 200 records). ${row.detail}`})),historyCoverage:{scope:"RECENT" as const,limit:200}};
 }
 
