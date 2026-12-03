@@ -5,6 +5,7 @@ import {listRequirements,listOperationalEvents,type OperationalEvent} from "@/se
 import {readCurrentDemandDocuments} from "@/server/operational-read-projections";
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {buildGuestConsequenceVerificationQueue,type GuestConsequenceQueueItem} from "@/domain/guest-consequence-verification";
+import {isHousekeepingAlertPaused} from "@/domain/housekeeping-alerts";
 import type {RuntimeState} from "@/domain/types";
 import type {ToolsState} from "@/domain/tools";
 
@@ -28,6 +29,7 @@ export type DeeperHouseReadModel={
   ok:true;
   asOf:string;
   metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};
+  attentionSummary:{needsAttention:number;atRisk:number};
   understands:DeeperHouseInsight[];
   doing:DeeperHouseInsight[];
   changes:DeeperHouseChange[];
@@ -48,8 +50,7 @@ function understanding(item:ControlQueueItem,requirement?:Requirement):DeeperHou
   return{id:item.requirementId,tone:toneFor(item),kicker:`${statusLabel(item.source)} · ${statusLabel(item.status)}`,title:item.requiredOutcome,detail:`${why} Owner: ${owner}.${deadline}`,href:hrefFor(item.requirementId)};
 }
 
-function executionSummary(queue:ControlQueue):DeeperHouseInsight[]{
-  const items=queue.items;
+function executionSummary(items:ControlQueueItem[]):DeeperHouseInsight[]{
   if(!items.length)return[{id:"quiet",tone:"normal",kicker:"Current execution",title:"No active Requirement needs execution right now.",detail:"House OS is still retaining operational history and will surface new Requirements when source truth and published Standards require work."}];
   const groups:Array<{id:string;count:number;title:string;detail:string;tone:DeeperHouseInsight["tone"]}>=[
     {id:"active",count:items.length,title:`${items.length} required outcome${items.length===1?"":"s"} currently active`,detail:"The canonical Requirement engine is holding these outcomes until they are actually satisfied.",tone:"normal"},
@@ -95,10 +96,32 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 
 export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
   const requirementMap=new Map([...history,...currentRequirements].map(requirement=>[requirement.id,requirement]));
-  const atRisk=queue.items.filter(item=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED").length;
-  const requirements=queue.items.slice(0,40);
-  const names=new Map((tools.people||[]).map(person=>[person.id,person.name])),guestConsequence=buildGuestConsequenceVerificationQueue({requirements:[...requirementMap.values()].filter(row=>queue.items.some(item=>item.requirementId===row.id)),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[]});
-  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.filter(item=>item.actionableNow!==false).length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource==="LEGACY_UNBOUND").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,guestConsequenceVerification:{counts:guestConsequence.counts,items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"}))}};
+  const alertItems=queue.items.filter(item=>!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
+  const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
+  const attentionSummary={needsAttention:alertItems.filter(item=>item.actionableNow!==false).length,atRisk:alertItems.filter(isAtRisk).length};
+  const requirements=queue.items.filter(item=>item.actionableNow!==false).slice(0,40);
+  if(requirements.length<40)requirements.push(...queue.items.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
+  const currentIds=new Set(queue.items.map(item=>item.requirementId));
+  const names=new Map((tools.people||[]).map(person=>[person.id,person.name]));
+  const guestConsequence=buildGuestConsequenceVerificationQueue({
+    requirements:[...requirementMap.values()].filter(row=>currentIds.has(row.id)),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],
+  });
+  const doing=alertItems.length||!queue.items.length?executionSummary(alertItems):[];
+  return{
+    ok:true,asOf:new Date().toISOString(),attentionSummary,
+    metrics:{
+      needsAttention:queue.items.filter(item=>item.actionableNow!==false).length,atRisk:queue.items.filter(isAtRisk).length,
+      awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,
+      withoutStandard:queue.items.filter(item=>item.policySource==="LEGACY_UNBOUND").length,
+    },
+    understands:alertItems.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing,
+    changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),
+    requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,
+    guestConsequenceVerification:{
+      counts:guestConsequence.counts,
+      items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"})),
+    },
+  };
 }
 
 export async function getDeeperHouseReadModel(){
