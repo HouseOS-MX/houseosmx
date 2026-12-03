@@ -149,7 +149,7 @@ export class RequirementPopulationIncompleteError extends Error{
  constructor(public readonly loadedCount:number,public readonly failedPage:number,message="Canonical Requirement population is incomplete."){super(message);this.name="RequirementPopulationIncompleteError";}
 }
 
-type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];sourceRefs?:string[];fresh?:boolean};
+type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];sourceRefs?:string[];linkedGuestCaseId?:string;fresh?:boolean};
 const completeRequirementReads=new Map<string,Promise<Requirement[]>>();
 const COMPLETE_REQUIREMENT_PAGE_SIZE=500;
 const COMPLETE_REQUIREMENT_MAX_PAGES=200;
@@ -160,13 +160,15 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
  const refs=input.sourceRefs?[...new Set(input.sourceRefs)].sort():undefined;
  if(refs?.length===0)return[];
  if(refs&&refs.length>80)throw new RequirementPopulationIncompleteError(0,1,'Scoped Requirement read exceeds its source-reference bound.');
- const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly),source:input.source||'',sourceRefs:refs}),pending=completeRequirementReads.get(key);
+ const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly),source:input.source||'',sourceRefs:refs,linkedGuestCaseId:input.linkedGuestCaseId}),pending=completeRequirementReads.get(key);
  if(pending&&!input.fresh)return pending;
  const read=(async()=>{
   if(remoteConfig()){
+   const literal=JSON.stringify(input.linkedGuestCaseId);
+   const linked=input.linkedGuestCaseId!==undefined?'or='+encodeURIComponent('(source_ref.eq.'+literal+',guest_case_id.eq.'+literal+')'):'';
    const rows:Requirement[]=[],seen=new Set<string>();let cursor="";
    for(let pageNumber=1;pageNumber<=COMPLETE_REQUIREMENT_MAX_PAGES;pageNumber++){
-    const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"",input.source?`source=eq.${encodeURIComponent(input.source)}`:'',refs?`source_ref=in.${encodeURIComponent('('+refs.map(ref=>JSON.stringify(ref)).join(',')+')')}`:'',cursor?`id=gt.${encodeURIComponent(cursor)}`:"","order=id.asc",`limit=${COMPLETE_REQUIREMENT_PAGE_SIZE}`].filter(Boolean).join("&");
+    const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"",input.source?`source=eq.${encodeURIComponent(input.source)}`:'',refs?`source_ref=in.${encodeURIComponent('('+refs.map(ref=>JSON.stringify(ref)).join(',')+')')}`:'',linked,cursor?`id=gt.${encodeURIComponent(cursor)}`:"","order=id.asc",`limit=${COMPLETE_REQUIREMENT_PAGE_SIZE}`].filter(Boolean).join("&");
     let page:Requirement[];
     try{page=(await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);}
     catch(error){throw new RequirementPopulationIncompleteError(rows.length,pageNumber,error instanceof Error?`Canonical Requirement population is incomplete: ${error.message}`:"Canonical Requirement population is incomplete.");}
@@ -176,7 +178,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
    }
    throw new RequirementPopulationIncompleteError(rows.length,COMPLETE_REQUIREMENT_MAX_PAGES+1,"Canonical Requirement population exceeded the pagination safety maximum.");
   }
-  const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");if(input.source){where.push('source=?');args.push(input.source)}if(refs){where.push(`source_ref IN (${refs.map(()=>'?').join(',')})`);args.push(...refs)}return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
+  const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");if(input.source){where.push('source=?');args.push(input.source)}if(refs){where.push(`source_ref IN (${refs.map(()=>'?').join(',')})`);args.push(...refs)}if(input.linkedGuestCaseId!==undefined){where.push('(source_ref=? OR guest_case_id=?)');args.push(input.linkedGuestCaseId,input.linkedGuestCaseId)}return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
  })();
  if(input.fresh)return read;
  completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}
