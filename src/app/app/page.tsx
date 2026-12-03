@@ -11,6 +11,6 @@ export default function FrontDeskPage(){
  return <>
   <FrontDeskCommand311 savedGuestCases={resolution.savedCases}/>
   <FrontDeskExceptionControls mode="actions" resolution={resolution} summaryAlreadyVisible/>
-  <ContextualHandover context="front-desk" compact/>
+  <div className="page"><ContextualHandover context="front-desk" compact/></div>
  </>;
 }
