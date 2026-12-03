@@ -35,7 +35,10 @@ for(const {viewport,navigationFault} of [{viewport:{width:1280,height:950},navig
   const routeLabel=viewport.width===390?'Assign operational recipient':'Route cause';
   const open=Date.now();await page.goto('/app');const card=page.locator(`[data-guest-action-id="${row.id}"]`);await expect(card.getByRole('button',{name:routeLabel,exact:true})).toBeVisible();samples.openUsableMs=Date.now()-open;
   console.log('HANDOFF_STAGE','open route form');
-  await card.getByRole('button',{name:routeLabel,exact:true}).click();await card.getByLabel('Send operational work to').selectOption(target.person.id);await card.getByLabel('Operational work required').fill('Check the service setup and tell Front Desk what has been corrected.');
+  const routeAction=card.getByRole('button',{name:routeLabel,exact:true});
+  await routeAction.scrollIntoViewIfNeeded();
+  expect(await routeAction.evaluate(button=>{const r=button.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return hit===button||button.contains(hit);}),'Normal pointer target must not be covered by fixed mobile chrome').toBe(true);
+  await routeAction.click();await card.getByLabel('Send operational work to').selectOption(target.person.id);await card.getByLabel('Operational work required').fill('Check the service setup and tell Front Desk what has been corrected.');
   let started=0,postStart=0,postEnd=0,readStart=0,readEnd=0;
   page.on('request',req=>{const url=new URL(req.url());if(req.method()==='POST'&&url.pathname==='/api/guest-care'&&req.postDataJSON().action==='ROUTE_OPERATIONAL_CAUSE'){samples.postCount++;postStart=Date.now();}if(req.method()==='GET'&&url.pathname==='/api/guest-care'&&url.searchParams.get('caseId')===row.id)readStart=Date.now();});
   page.on('response',res=>{const req=res.request(),url=new URL(res.url());if(req.method()==='POST'&&url.pathname==='/api/guest-care'&&req.postDataJSON().action==='ROUTE_OPERATIONAL_CAUSE')postEnd=Date.now();if(req.method()==='GET'&&url.pathname==='/api/guest-care'&&url.searchParams.get('caseId')===row.id)readEnd=Date.now();});

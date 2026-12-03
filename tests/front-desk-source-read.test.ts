@@ -1,8 +1,14 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {readFrontDeskSource} from '@/lib/front-desk-source-read';
+import {readFrontDeskSource,FRONT_DESK_QUEUE_SOURCE} from '@/lib/front-desk-source-read';
 import {clearClientSecurity,establishClientSecurity} from '@/lib/client-security-context';
 const url='/api/integrations/cloudbeds/operations' as const;
 const profile={id:'synthetic',mode:'USER',label:'Synthetic Owner',permissions:'ALL',properties:['8335835769864192']} as any;
+it('keeps map, inspection and exception consumers on one in-flight queue read, not another polling stream',async()=>{
+ let finish!:(r:Response)=>void;const fetcher=vi.fn((_url:string,_init?:RequestInit)=>new Promise<Response>(r=>finish=r));vi.stubGlobal('fetch',fetcher);
+ const reads=[readFrontDeskSource(FRONT_DESK_QUEUE_SOURCE),readFrontDeskSource(FRONT_DESK_QUEUE_SOURCE),readFrontDeskSource(FRONT_DESK_QUEUE_SOURCE)];
+ expect(fetcher).toHaveBeenCalledOnce();expect(fetcher.mock.calls[0][0]).toBe('/api/integrations/cloudbeds/operations?view=inventory-map');
+ const body={ok:true,asOf:'2026-12-03T18:00:00Z',inventoryMap:{current:false},turnover:[]};finish(Response.json(body));expect((await Promise.all(reads)).map(r=>r.body)).toEqual([body,body,body]);
+});
 beforeEach(()=>{clearClientSecurity();establishClientSecurity({id:'synthetic-owner',role:'Owner'},profile);});
 afterEach(()=>{clearClientSecurity();vi.useRealTimers();vi.unstubAllGlobals();});
 it('coalesces three simultaneous current reads, preserving the original body/clock, and never caches a completed read',async()=>{

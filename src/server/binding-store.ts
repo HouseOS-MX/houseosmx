@@ -24,6 +24,24 @@ export interface OperationalEvent{
   payload:Record<string,unknown>;
 }
 
+/** Fixed map-only audit projection. No actor, guest name, free text or whole payload. */
+export async function readMapInspectionProofs(propertyId:string,date:string,workIds:string[]):Promise<import('@/domain/house-inventory-map').MapInspectionProof[]>{
+ if(propertyId!=='8335835769864192'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toISOString().slice(0,10)!==date)throw Error('Invalid map proof scope.');
+ const ids=[...new Set(workIds)];if(ids.length>160||ids.some(id=>!id.startsWith('turnover-'+date+'-')||!/^[a-zA-Z0-9_-]+$/.test(id)))throw Error('Invalid map proof selection.');
+ if(!ids.length)return[];
+ type Row={propertyId:string;workId:string;unitId:string;reservationId:string;sourceRef:string;requirementId:string;verifiedAt:string;roomMoveId:string|null};
+ let rows:Row[];
+ if(remoteConfig()){
+  const select='propertyId:property_id,sourceRef:source_ref,workId:payload_json->>workId,unitId:payload_json->>roomID,reservationId:payload_json->>reservationID,requirementId:payload_json->>requirementId,verifiedAt:payload_json->>verifiedAt,roomMoveId:payload_json->>roomMoveId';
+  rows=await remoteRequest<Row[]>(`houseos_operational_events?select=${encodeURIComponent(select)}&property_id=eq.${propertyId}&event_type=eq.TURNOVER_VERIFIED_READY&occurred_at=gte.${date}T00:00:00Z&payload_json->>workId=in.(${ids.map(id=>encodeURIComponent(id)).join(',')})&order=occurred_at.desc&limit=501`);
+ }else{
+  const placeholders=ids.map(()=>'?').join(',');
+  rows=localDb().prepare(`SELECT property_id as propertyId,source_ref as sourceRef,json_extract(payload_json,'$.workId') as workId,json_extract(payload_json,'$.roomID') as unitId,json_extract(payload_json,'$.reservationID') as reservationId,json_extract(payload_json,'$.requirementId') as requirementId,json_extract(payload_json,'$.verifiedAt') as verifiedAt,json_extract(payload_json,'$.roomMoveId') as roomMoveId FROM houseos_operational_events WHERE property_id=? AND event_type='TURNOVER_VERIFIED_READY' AND occurred_at>=? AND json_extract(payload_json,'$.workId') IN (${placeholders}) ORDER BY occurred_at DESC LIMIT 501`).all(propertyId,date+'T00:00:00Z',...ids) as Row[];
+ }
+ if(!Array.isArray(rows)||rows.length>500)throw Error('Map inspection proof coverage incomplete.');
+ return rows.filter(r=>r&&r.propertyId===propertyId&&ids.includes(r.workId)&&[r.unitId,r.reservationId,r.sourceRef,r.requirementId,r.verifiedAt].every(x=>typeof x==='string'&&x.length>0)&&Number.isFinite(Date.parse(r.verifiedAt))&&(r.roomMoveId===null||typeof r.roomMoveId==='string'));
+}
+
 type RequirementRow={
   id:string;requirement_key:string;property_id:string;source:string;source_ref:string;subject_type:string;subject_id:string;observation:string;required_outcome:string;priority:string;status:string;owner_function:string;assigned_person_id:string|null;deadline:string|null;room_id:string|null;guest_case_id:string|null;event_id:string|null;maintenance_id:string|null;related_requirement_ids:unknown;policy_json:unknown;evidence_ids:unknown;verification_json:unknown;created_at:string;updated_at:string;satisfied_at:string|null;
 };

@@ -1,9 +1,7 @@
 "use client";
 import {OverviewCardSlot} from './OverviewCardSlot';
 import {HOUSEKEEPING_ALERTS_PAUSED} from '@/domain/housekeeping-alerts';
-import {RoomBedSummary} from './RoomBedSummary';
-import {HouseMapStatusIcon} from './HouseMapStatus';
-import mapStyles from './HouseMapStatus.module.css';
+import {HouseInventoryMap} from './HouseInventoryMap';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 
@@ -25,7 +23,7 @@ import {canAccessProductionPath} from '@/config/access/production-route-permissi
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {apapacho} from '@/config/properties/apapacho';
 import {useTurnoverTrainingClock} from '@/lib/use-turnover-training-clock';
-import {displayRoomMap,roomMapConfirmationValid} from '@/domain/overview-room-map';
+import {roomMapConfirmationValid} from '@/domain/overview-room-map';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {retainOverviewDisplay,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
@@ -42,7 +40,6 @@ import attentionStyles from './OverviewAttention.module.css';
 
 const WEATHER='https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1';
 const label=(value:string)=>value.replaceAll('_',' ');
-const floorDescriptors:Record<number,string>={1:'Reception · rooms · bathrooms',2:'Coworking · terrace · storage',3:'Rooms · bathrooms · storage',4:'Rooftop bar · terrace · bathrooms · kitchen'};
 
 /** Both pages read the same server allowlist; Staff never mounts Owner source hooks. */
 export function useOperationalOverview(surface:'house'|'staff'){
@@ -127,7 +124,7 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  const date=data?.operatingDateConfirmed?data.operatingDate:'Operating date unavailable';
  const mapSource=data?.propertyId==='8335835769864192'?data.map:undefined;
  const mapSection=mapSource&&['CURRENT','LAST_CONFIRMED'].includes(mapSource.state)&&!roomMapConfirmationValid(mapSource,Date.now())?{...mapSource,state:'UNAVAILABLE' as const}:mapSource;
- const rows=displayRoomMap(mapSection,trainingNow),roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
+ const roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
  const coverageProgramming=data&&access.programming?{propertyId:data.propertyId,date:data.operatingDateConfirmed?data.operatingDate:'',pending:pending('programming'),section:data.programming?{...data.programming,state:source.latestAttempt==='FAILED'&&data.programming.state==='CURRENT'?'LAST_CONFIRMED' as const:data.programming.state}:undefined}:undefined;
  // Operational and financial readers settle independently; never gate ready sources on a slow sibling.
  return <>
@@ -145,7 +142,7 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  {visible(data?.today)&&access.picture&&<OverviewCardSlot name="today" busy={pending('today')}> <Card key="today" title="Today" meta={`${date} · refresh 60s`} className={styles.today}><div data-overview-section="today"><p className={styles.periodIntro}><strong>Live operating pulse.</strong> The Overview keeps the numbers needed to orient the house; detailed analysis stays in the source modules.</p><OperatingMetricGrid picture={data?.today.data}/><OverviewSectionState section={data?.today}/><Fragment key="today-financial">{todayFinancial??(data?.categoryOccupancy?.today.data?<><OverviewMetricGroups items={data.categoryOccupancy.today.data}/><OverviewSectionState section={data.categoryOccupancy.today}/></>:null)}</Fragment></div></Card> </OverviewCardSlot>}
  {visible(data?.yesterday)&&access.picture&&<OverviewCardSlot name="yesterday" busy={pending('yesterday')}> <Card title="Yesterday" meta={data?.yesterday.data?.date||'Previous operating date'} className={styles.yesterday}><div data-overview-section="yesterday"><p className={styles.periodIntro}><strong>Retained operating comparison.</strong> Observed counts at the displayed confirmation time; not full-day totals.</p><OperatingMetricGrid picture={data?.yesterday.data}/><OverviewSectionState section={data?.yesterday}/>{yesterdayFinancial??(data?.categoryOccupancy?.yesterday.data?<><OverviewMetricGroups items={data.categoryOccupancy.yesterday.data}/><OverviewSectionState section={data.categoryOccupancy.yesterday}/></>:null)}</div></Card> </OverviewCardSlot>}
  {access.turnover&&<OverviewCardSlot name="turnover" busy={pending('inspections')}> <div className={layout.turnover} data-overview-section="turnover-progress"><TurnoverProgressCard now={trainingNow} inspections={data?.inspections} inspectionDate={data?.operatingDateConfirmed?data.operatingDate:undefined} inspectionPending={pending('inspections')} retained={source.latestAttempt==='FAILED'} stats={data?.turnoverProgress?.data?.stats??{total:0,waiting:0,cleaning:0,inspection:0,ready:0,atRisk:0,sameDay:0,percent:null}} date={data?.turnoverProgress?.data?.date} sourceState={data?.turnoverProgress?.state||'UNAVAILABLE'} loading={!data?.turnoverProgress?.data} failed={data?.turnoverProgress?.state==='UNAVAILABLE'} invalidatedVerified={data?.turnoverProgress?.data?.invalidatedVerified}/></div> </OverviewCardSlot>}
- {visible(data?.map)&&access.map&&<OverviewCardSlot name="map" busy={pending('map')}> <Card title="House map" meta={`${rows?.filter(r=>r.status!=='UNKNOWN'||r.readiness!=='UNKNOWN').length??0}/${apapacho.rooms.length} room states · ${roof?.filter(r=>r.status!=='UNKNOWN').length??0}/4 rooftop areas known`} className={styles.houseMap}><div data-overview-section="map"><div className={styles.mapToolbar}><p>Open a room for individual beds and holds.</p><AuthorizedLink href="/operations/rooms">Open living house →</AuthorizedLink></div><div className={styles.floorStack}>{[1,2,3].map(floor=><section className={styles.floorPanel} key={floor}><div className={styles.floorHead}><b>{floor}F</b><span>{floorDescriptors[floor]}</span></div><div className={styles.roomGrid}>{rows?.filter(r=>r.room.floor===floor).map(({room,status,readiness,occupancyLabel,readinessLabel,beds})=><div className={`${styles.roomTile} ${mapStyles.tile}`} title={`${room.name} · ${occupancyLabel} · ${label(readiness)} · ${readinessLabel}`} key={room.id} data-room-id={room.id}><RoomBedSummary room={room} beds={beds} hold={status==="BLOCKED"?readinessLabel:undefined}/></div>)}</div></section>)}<section className={`${styles.floorPanel} ${styles.floorPanelFour}`}><div className={styles.floorHead}><b>4F</b><span>{floorDescriptors[4]}</span></div><div className={styles.rooftopGrid}>{roof?.map(area=><div className={`${styles.roomTile} ${mapStyles.tile}`} title={`${area.name} · ${label(area.status)} · ${area.note}`} key={area.id}><div className={mapStyles.heading}><HouseMapStatusIcon status={area.status} area/><b className={mapStyles.roomName}>{area.name.toUpperCase()}</b></div><small className={mapStyles.detail}>{area.note}</small></div>)}</div></section></div><OverviewSectionState section={mapSection}/></div></Card> </OverviewCardSlot>}
+ {visible(data?.map)&&access.map&&<OverviewCardSlot name="map" busy={pending('map')}> <Card title="House map" meta="Physical inventory · exact-unit evidence" className={styles.houseMap}><div data-overview-section="map"><HouseInventoryMap map={mapSection?.inventory} now={trainingNow} rooftop={roof}/><OverviewSectionState section={mapSection}/></div></Card> </OverviewCardSlot>}
  <OverviewCardSlot name="note"> <div className={styles.sourceNote}><span>Sources · canonical Cloudbeds PMS + Guest Intelligence + House OS readiness + House Schedule + House Calendar + Open-Meteo</span><span>Existing property and data permissions apply</span></div></OverviewCardSlot>
  </div></>;
 }

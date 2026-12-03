@@ -23,6 +23,7 @@ export type CanonicalMapUnit = {
     };
 };
 export type TurnoverRoomMapSnapshot = {
+    inventory?: import('./house-inventory-map').InventoryMap;
     verificationPending?: true;
     workRevision?: number;
     ok: true;
