@@ -325,7 +325,8 @@
       "fix/control-fd-destination-panel-20261202": false,
       "fix/c-map-readiness-only-20261202": false,
       "fix/front-desk-warning-save-20261202": false,
-      "fix/a-front-desk-action-clarity-20261202": false
+      "fix/a-front-desk-action-clarity-20261202": false,
+      "perf/c-house-save-size-20261202": false
     }
   },
   "crons": [

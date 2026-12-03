@@ -1,10 +1,12 @@
 import {rolePermissions} from '@/config/access/permissions';
+import {establishClientSecurity,clearClientSecurity} from '@/lib/client-security-context';
+import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {seedRuntime} from '@/simulator/seed';
-const m=vi.hoisted(()=>({state:{} as any,work:{} as any,permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'] as any,callbacks:[] as Array<()=>void>,fail:false}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
+const m=vi.hoisted(()=>({state:{} as any,work:{} as any,permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'] as any,callbacks:[] as Array<()=>void>,fail:false,userId:'synthetic-front-desk',workStatus:'SYNCED'}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:m.userId,role:'Reception'},profile:{id:m.userId,mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,sync:{status:'SYNCED',revision:1},addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
@@ -12,7 +14,7 @@ vi.mock('@/components/FrontDeskExceptionControls311',()=>({default:()=>null}));
 vi.mock('@/components/NoShowSourceContext',()=>({default:()=>null}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=>React.createElement('a',props,children)}));
 vi.mock('@/components/StaffAvatar',()=>({StaffAvatar:()=>null}));
-vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:m.work,sync:{status:'SYNCED',revision:1},setWork:vi.fn()})}));
+vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:m.work,sync:{status:m.workStatus,revision:1},setWork:vi.fn()})}));
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},toggle:vi.fn(),status:'SYNCED',message:''})}));
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import HousekeepingPage from '@/app/operations/housekeeping/page';
@@ -22,7 +24,9 @@ const queue={ok:true,property:{id:'8335835769864192',name:'Synthetic Apapacho'},
 const output=()=>JSON.stringify(view!.toJSON());
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(queue.asOf));
+ m.userId='synthetic-front-desk';m.workStatus='SYNCED';clearClientSecurity();
  m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;m.work={};m.permissions=['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'];
+ establishClientSecurity({id:m.userId,role:'Reception'},{id:m.userId,label:'Synthetic',mode:'USER',properties:['8335835769864192'],permissions:m.permissions});
  vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('window',{setInterval:vi.fn((fn:()=>void)=>{m.callbacks.push(fn);return m.callbacks.length}),clearInterval:vi.fn(),requestAnimationFrame:vi.fn((fn:any)=>fn())});
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
@@ -88,6 +92,65 @@ describe('C503 operator feed failure and recovery',()=>{
   await act(async()=>checks()[0].props.onChange());await act(async()=>disclosures()[1].props.onToggle({currentTarget:{open:true}}));expect(checks()).toHaveLength(12);expect(checks()[0].props.checked).toBe(false);await act(async()=>disclosures()[0].props.onToggle({currentTarget:{open:true}}));expect(checks()[0].props.checked).toBe(true);
   expect(optional).toBeTypeOf('function');expect(checks()[0].props.disabled).toBe(false);expect(disclosures()).toHaveLength(30);await act(async()=>optional());expect(checks()[0].props.checked).toBe(true);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
+});
+
+const inspectionRows=()=>view!.root.findAllByType('details').filter(d=>d.findAllByType('summary').some(n=>String(n.props['data-testid']||'').startsWith('inspection-summary-')));
+const physicalChecks=()=>view!.root.findAllByType('input').filter(n=>String(n.props['data-testid']||'').startsWith('turnover-check-'));
+function inspectionFixture(){
+ m.permissions='ALL';const source={...structuredClone(queue),physicalBlocks:{status:'CURRENT',unitIds:[]},turnover:[0,1].map(n=>({...queue.turnover[0],id:'stage-'+n,roomID:'stage-unit-'+n,roomOccupied:false,roomBlocked:false}))};
+ m.work=Object.fromEntries(source.turnover.map(item=>[item.id,{status:'SUBMITTED',evidence:[],updatedAt:queue.asOf}]));
+ establishClientSecurity({id:m.userId,role:'Reception'},{id:m.userId,label:'Synthetic',mode:'USER',properties:['8335835769864192'],permissions:'ALL'});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({error:'Transient source unavailable'},{status:503}):Response.json(source):Response.json({ok:false},{status:503})));
+ return source;
+}
+it('six local checks survive a failed background read; local-only work continues, save waits and recovers without replay',async()=>{
+ inspectionFixture();await act(async()=>{view=create(<FrontDeskCommand311/>)});
+ await act(async()=>{for(const box of physicalChecks().slice(0,6))box.props.onChange()});
+ m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh()});
+ expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);
+ expect(output()).toContain('checks retained, save paused');expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(true);
+ await act(async()=>{for(const box of physicalChecks().slice(6))box.props.onChange()});expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);
+ await act(async()=>inspectionRows()[1].props.onToggle({currentTarget:{open:true}}));expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);
+ await act(async()=>inspectionRows()[0].props.onToggle({currentTarget:{open:true}}));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);
+ m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh()});expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(false);
+ expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+});
+it('pending POST and independent readback lock the original bed but let Reception prepare another, with one write only',async()=>{
+ inspectionFixture();await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks())box.props.onChange()});
+ const ordinary=vi.mocked(fetch).getMockImplementation()!;let finish!:(r:Response)=>void,readback!:(r:Response)=>void;
+ vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?new Promise(r=>finish=r):String(url).startsWith('/api/housekeeping/work?')?new Promise(r=>readback=r):ordinary(url,init));
+ let saved!:Promise<void>;await act(async()=>{saved=view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.onClick()});
+ expect(output()).toContain('Saving inspection');expect(physicalChecks().every(n=>n.props.disabled)).toBe(true);
+ await act(async()=>inspectionRows()[1].props.onToggle({currentTarget:{open:true}}));await act(async()=>{for(const box of physicalChecks().slice(0,6))box.props.onChange()});expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);
+ expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-1'}).props.disabled).toBe(true);
+ const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)};
+ await act(async()=>finish(Response.json({ok:true,committed:true,workRevision:2,workState:state})));
+ expect(output()).toContain('Checking saved inspection');await act(async()=>readback(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{'stage-0':state},removedIds:[]})));await act(async()=>{await saved});
+ expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(output()).toContain('Saved and confirmed');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
+});
+it.each(['hold','new-stay','occupied','access','account','date'] as const)('a real %s change invalidates local staging without submitting',async kind=>{
+ const source=inspectionFixture();await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks().slice(0,6))box.props.onChange()});
+ if(kind==='hold')source.turnover[0].roomBlocked=true;if(kind==='occupied')source.turnover[0].roomOccupied=true;if(kind==='new-stay')source.turnover[0].reservationID='changed-stay';
+ if(kind==='access')m.permissions=['FRONT_DESK_VIEW'];if(kind==='account')m.userId='another-user';if(kind==='date')m.state={...m.state,operatingDate:'2026-10-20'};
+ await act(async()=>{view!.update(<FrontDeskCommand311/>);for(const refresh of m.callbacks)refresh()});
+ expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(0);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+ if(kind==='hold'||kind==='access')expect(physicalChecks().every(n=>n.props.disabled)).toBe(true);
+});
+
+it('retains the same six-check draft during a normal stream reconnect, allows local checks and requires reconfirmed work before save',async()=>{
+ inspectionFixture();await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks().slice(0,6))box.props.onChange()});
+ m.workStatus='OFFLINE';await act(async()=>view!.update(<FrontDeskCommand311/>));
+ expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);expect(output()).toContain('checks retained, save paused');
+ await act(async()=>{for(const box of physicalChecks().slice(6))box.props.onChange()});expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(true);
+ m.workStatus='SYNCED';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+});
+
+it('does not show Ready on the Front Desk map when work persisted but its original Requirement confirmation is incomplete',async()=>{
+ const source=inspectionFixture(),unit=source.turnover[0],ordinary=vi.mocked(fetch).getMockImplementation()!;source.turnover=[unit];source.counts.turnoverItems=1;
+ const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)};
+ vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?Promise.resolve(Response.json({ok:false,committed:true,workRevision:2,workState:state,error:'Requirement confirmation incomplete'},{status:503})):String(url).startsWith('/api/housekeeping/work?')?Promise.resolve(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{[unit.id]:state},removedIds:[]})):String(url).split('?')[0].endsWith('/today')?Promise.resolve(Response.json({ok:true,date:queue.date,asOf:queue.asOf,property:source.property,arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:[{roomID:unit.roomID,roomName:unit.roomName,roomOccupied:false,roomBlocked:false,roomCondition:'dirty',occupancyState:'VACANT'}],sync:{syncedAt:queue.asOf}})):ordinary(url,init));
+ await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks())box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.onClick());
+ expect(output()).toContain('Requirement confirmation remains incomplete');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props.title).toContain('Verified readiness unavailable');expect(tile.props.title).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
 });
 
 it('distinguishes Reception loading, a failed queue and recovered source from saved-work sync',async()=>{
