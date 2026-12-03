@@ -16,6 +16,8 @@ import {nationalityFixture,nationalityDate,nationalityStamp} from "./helpers/nat
 
 vi.mock("@/components/Primitives",()=>({PageHeader:({title}:{title:string})=>createElement("h1",null,title)}));
 vi.mock("@/components/ToolsNav",()=>({ToolsNav:()=>null}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:'synthetic-report-owner',label:'Synthetic Owner',mode:'USER',permissions:'ALL',properties:'ALL'}})}));
+vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.PropsWithChildren<{prefetch?:boolean;href:string}>)=>createElement('a',props,children)}));
 vi.mock("@/components/BarHourlyMixChart",()=>({BarHourlyMixChart:()=>createElement("p",null,"Existing hourly mix")}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:house})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:tools,recordExport})}));
