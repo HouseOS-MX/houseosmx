@@ -30,7 +30,7 @@ beforeAll(async()=>{
  for(const key of ['SUPABASE_URL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','VERCEL'])vi.stubEnv(key,'');
  vi.stubEnv('HOUSEOS_REQUIRE_MANAGED_DB','false');vi.stubEnv('HOUSEOS_DB_PATH',path.join(mkdtempSync(path.join(tmpdir(),'houseos-profile-save-')),'isolated.sqlite'));expect(storageMode()).toBe('sqlite');
  owner=await createUser('Synthetic Owner','Owner','8642','21');second=await createUser('Synthetic Manager','General Manager','9753','22');denied=await createUser('Synthetic Viewer','Volunteer','1357','23');
- initial=profileFixture();initial.people.push(...[owner,second,denied].map((user,i)=>({id:'synthetic-actor-'+i,name:user.displayName,authUserId:user.id,userCode:user.userCode,active:true,primaryFunction:'Management' as const,functions:['Management' as const],phone:''})));
+ initial=profileFixture();initial.scheduleAssignments[0].end=initial.scheduleAssignments[0].start;initial.people.push(...[owner,second,denied].map((user,i)=>({id:'synthetic-actor-'+i,name:user.displayName,authUserId:user.id,userCode:user.userCode,active:true,primaryFunction:'Management' as const,functions:['Management' as const],phone:''})));
  for(const user of[owner,second])await setUserAccessAssignment(user.id,{permissions:'ALL',properties:['8335835769864192']},'Synthetic fixture');
  await setUserAccessAssignment(denied.id,{permissions:['SCHEDULE_PROPERTY_VIEW'],properties:['8335835769864192']},'Synthetic fixture');
 });

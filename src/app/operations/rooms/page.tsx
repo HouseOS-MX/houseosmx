@@ -65,7 +65,7 @@ export default function RoomsPage(){
   const atRiskTurnovers=turnoverItems.filter(item=>workStatus(item)!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))).length;
 
   const readinessQueue=workSync.status==='SYNCED'&&workQueue?.date===state.operatingDate&&workQueue?.date===pms?.date?workQueue:null;
-  const mapRows=overviewRoomMap(pms,turnoverItems,workState,state.roomControls,blockedUnitIDs,{verifiedOnly:true,readinessAvailable:Boolean(readinessQueue),unconfirmedUnitIds:unconfirmed,training:trainingContextForQueue(readinessQueue),trainingUnavailableWorkIds:new Set(workQueue?.turnoverGovernance?.issues.map(issue=>issue.workId)||[]),now:trainingNow});
+  const mapRows=overviewRoomMap(pms,turnoverItems,workState,state.roomControls,blockedUnitIDs,{houseHoldsUnavailable:workQueue?.physicalBlocks?.status==='UNAVAILABLE',verifiedOnly:true,readinessAvailable:Boolean(readinessQueue),unconfirmedUnitIds:unconfirmed,training:trainingContextForQueue(readinessQueue),trainingUnavailableWorkIds:new Set(workQueue?.turnoverGovernance?.issues.map(issue=>issue.workId)||[]),now:trainingNow});
   const roomRows=useMemo(()=>apapacho.rooms.map(room=>{
     const units=(pms?.housekeeping??[]).filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).houseRoomId===room.id);
     const roomWork=turnoverItems.filter(item=>item.houseRoomId===room.id&&item.kind==="TURNOVER");

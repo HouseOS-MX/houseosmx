@@ -8,7 +8,7 @@ import {CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity'
 export type RoomMapStatus='READY'|'VACANT'|'OCCUPIED'|'TURNOVER_DUE'|'CLEANING'|'INSPECTION_DUE'|'AT_RISK'|'BLOCKED'|'UNKNOWN';
 const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
 
-export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:string;roomOccupied:boolean;roomBlocked:boolean;roomCondition:string;occupancyState?:'OCCUPIED'|'VACANT'|'INCOMPLETE'}>}|null,turnoverUnits:CloudbedsWorkItem[],workState:Record<string,CloudbedsWorkState>,roomControls:Record<string,{status?:string}>,blockedUnitIDs:Set<string>,options:{readinessAvailable?:boolean;verifiedOnly?:boolean;unconfirmedUnitIds?:ReadonlySet<string>;training?:TurnoverTrainingContext|null;trainingUnavailableWorkIds?:ReadonlySet<string>;now?:number}={}){
+export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:string;roomOccupied:boolean;roomBlocked:boolean;roomCondition:string;occupancyState?:'OCCUPIED'|'VACANT'|'INCOMPLETE'}>}|null,turnoverUnits:CloudbedsWorkItem[],workState:Record<string,CloudbedsWorkState>,roomControls:Record<string,{status?:string}>,blockedUnitIDs:Set<string>,options:{houseHoldsUnavailable?:boolean;readinessAvailable?:boolean;verifiedOnly?:boolean;unconfirmedUnitIds?:ReadonlySet<string>;training?:TurnoverTrainingContext|null;trainingUnavailableWorkIds?:ReadonlySet<string>;now?:number}={}){
  const readinessAvailable=options.readinessAvailable!==false;
  const state={roomControls};return apapacho.rooms.map(room=>{
   const units=(pms?.housekeeping??[]).filter(u=>mapCloudbedsUnit(u.roomID,u.roomName).houseRoomId===room.id);
@@ -18,7 +18,18 @@ export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:
   const occupied=units.filter(u=>physicalOccupancyState(u)==="OCCUPIED").length;
   const incomplete=units.filter(u=>physicalOccupancyState(u)==="INCOMPLETE").length;
   const empty=Math.max(0,units.length-occupied);
-  const blocked=units.filter(u=>blockedUnitIDs.has(u.roomID)||u.roomBlocked).length;
+  const inventoryBlocks=new Set(units.filter(unit=>unit.roomBlocked).map(unit=>unit.roomID));
+  const houseHolds=new Map(units.filter(unit=>blockedUnitIDs.has(unit.roomID)).map(unit=>[unit.roomID,unit]));
+  const blocked=inventoryBlocks.size>0||houseHolds.size>0;
+  const blockDetails:string[]=[];
+  if(inventoryBlocks.size)blockDetails.push(inventoryBlocks.size+' Cloudbeds block'+(inventoryBlocks.size===1?'':'s'));
+  if(houseHolds.size&&!options.houseHoldsUnavailable){
+   const beds=[...houseHolds.values()].map(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).bedNumber);
+   const names=beds.every((bed):bed is number=>bed!==null)?' · '+(beds.length===1?'Bed ':'Beds ')+beds.sort((a,b)=>a-b).join(', '):'';
+   blockDetails.push('House OS hold'+(beds.length===1?'':'s')+names);
+  }
+  if(recorded==='BLOCKED')blockDetails.push('House OS room hold');
+  if(houseHolds.size&&options.houseHoldsUnavailable)blockDetails.push('House OS hold status unavailable');
   const houseBlocked=recorded==='BLOCKED'||units.some(u=>blockedUnitIDs.has(u.roomID));
   const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)),workState[item.id])}));
   const due=turnoverStates.filter(({status})=>status==="OPEN"||status==="REJECTED").length;
@@ -40,7 +51,7 @@ export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:
   if(blocked||houseBlocked)readiness='BLOCKED';
   const status:RoomMapStatus=options.verifiedOnly?(blocked||houseBlocked?'BLOCKED':incomplete?'AT_RISK':occupied?'OCCUPIED':units.length?(readiness==='UNKNOWN'?'VACANT':readiness):'UNKNOWN'):manual??(blocked?"BLOCKED":incomplete?"AT_RISK":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
   const occupancyLabel=units.length?(incomplete?`${incomplete} unit${incomplete===1?"":"s"} need occupancy reconciliation`:`${occupied}/${units.length} occupied`):"occupancy unknown";
-  const readinessLabel=readiness==="BLOCKED"?(blocked?`${blocked} blocked unit${blocked===1?"":"s"} · release prohibited`:'Recorded House hold · release prohibited'):readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:options.verifiedOnly?`Verified readiness unavailable${readinessAvailable?'':' · dated work unavailable'}`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
+  const readinessLabel=readiness==="BLOCKED"?[...blockDetails,'release prohibited'].join(' · '):readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:options.verifiedOnly?`Verified readiness unavailable${readinessAvailable?'':' · dated work unavailable'}`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
   const at=new Date(options.now??Date.now());
   const pendingTraining=turnoverStates.filter(({item,status})=>['OPEN','IN_PROGRESS','SUBMITTED'].includes(status)&&!options.trainingUnavailableWorkIds?.has(item.id)&&trainingCheckoutBed(item,options.training,at,Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))).length;
   const trainingHandoff=pendingTraining&&options.training?{context:options.training,count:pendingTraining,normalStatus:status,normalReadiness:readiness,normalReadinessLabel:readinessLabel,canOverride:!blocked&&!houseBlocked&&!incomplete&&recorded!=='AT_RISK'&&!turnoverStates.some(({item,status})=>status==='REJECTED'||!trainingCheckoutBed(item,options.training,at)&&['OVERDUE','CRITICAL','AT_RISK'].includes(workRisk(item,status)))}:undefined;
