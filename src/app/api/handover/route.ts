@@ -1,11 +1,11 @@
 import {HANDOVER_PROPERTY,parseHandoverContext,personalHandoverAccess,personalHandoverItems,scopedHandoverRows,summarizeHandover} from '@/domain/handover-context';
+import {handoverGuestHistory} from '@/server/handover-guest-reminders';
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
 import {applyRequirementLifecycle,requirementClockSummary,requirementTransferPending} from "@/domain/requirement-lifecycle";
 import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
 import {getCurrentRequirementPopulation} from "@/server/current-requirement-demand";
-import {listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
 import {sessionUser} from "@/server/house-store";
 import {canonicalPersonForUser,listCanonicalPeople} from "@/server/person-model";
 import {readOperatingMode} from "@/server/operating-mode";
@@ -30,9 +30,13 @@ export async function GET(request:Request){
  try {
  const currentPerson=await canonicalPersonForUser(user.id);
  if(context==='personal'&&(!currentPerson||!currentPerson.active||!currentPerson.operational||currentPerson.auth?.userId!==user.id||!currentPerson.auth.active))return Response.json({ok:false,error:'Personal coverage is unavailable until this account is explicitly linked to an active Person.'},{status:409,headers:{'cache-control':'no-store'}});
- const [population,controls,people,mode]=await Promise.all([getCurrentRequirementPopulation(),listRequirementLifecycleControls(),context==='personal'?Promise.resolve([]):listCanonicalPeople(),context==='personal'?Promise.resolve(null):readOperatingMode()]);
- const requirements=population.current.filter(row=>row.propertyId===HANDOVER_PROPERTY).map(row=>applyRequirementLifecycle(row,controls[row.id])),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
- const uncertainIds=new Set(population.uncertain.map(row=>row.requirement.id));
+ const [population,people,mode]=await Promise.all([getCurrentRequirementPopulation(),context==='personal'?Promise.resolve([]):listCanonicalPeople(),context==='personal'?Promise.resolve(null):readOperatingMode()]);
+ const controls=population.controls;
+ const current=population.current.filter(row=>row.propertyId===HANDOVER_PROPERTY).map(row=>applyRequirementLifecycle(row,controls[row.id]));
+ const {historicalIds,unconfirmedIds}=context==='personal'?{historicalIds:new Set<string>(),unconfirmedIds:new Set<string>()}:await handoverGuestHistory(current,population.context);
+ const requirements=current.filter(row=>!historicalIds.has(row.id)),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
+ const visibleIds=new Set(requirements.map(row=>row.id));
+ const uncertainIds=new Set([...unconfirmedIds,...population.uncertain.filter(row=>visibleIds.has(row.requirement.id)).map(row=>row.requirement.id)]);
  const readiness=issues.length||uncertainIds.size||!population.sourceEstablished?'INCOMPLETE':'COMPLETE';
  const personNames=new Map(people.map(person=>[person.id,person.displayName]));
  const activePeople=people.filter(person=>person.active&&person.operational).map(person=>({id:person.id,name:person.displayName,primaryFunction:person.primaryFunction||null})).sort((a,b)=>a.name.localeCompare(b.name));

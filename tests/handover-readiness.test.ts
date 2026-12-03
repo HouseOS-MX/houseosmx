@@ -5,9 +5,9 @@ vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>state.authenticated?{id:"synthetic"}:null}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async(_:unknown,p:string)=>state.permissions.includes(p),resolvedAccessProfileForUser:async()=>({}),permissionDenied:(p:string)=>Response.json({error:`${p} required`},{status:403})}));
 vi.mock("@/config/access/permissions",()=>({hasPermission:()=>false}));
-vi.mock("@/server/current-requirement-demand",()=>({getCurrentRequirementPopulation:async()=>{if(state.fail)throw new Error("private storage details");return{current:[{...row,policy:state.issue?{creationIssue:{sourceRef:'synthetic'}}:{}}],uncertain:[],sourceEstablished:true,context:{source:{freshness:'LIVE',complete:true,authoritative:true}}}}}));
+vi.mock("@/server/current-requirement-demand",()=>({getCurrentRequirementPopulation:async()=>{if(state.fail)throw new Error("private storage details");return{current:[{...row,policy:state.issue?{creationIssue:{sourceRef:'synthetic'}}:{}}],uncertain:[],sourceEstablished:true,controls:{},context:{guestCases:[],operatingDate:null,source:{freshness:'LIVE',complete:true,authoritative:true}}}}}));
 vi.mock("@/server/control-engine",()=>({getRetainedControlQueue:async()=>({items:state.current?[{requirementId:row.id}]:[]})}));
-vi.mock("@/server/requirement-lifecycle-store",()=>({listRequirementLifecycleControls:async()=>({})}));
+
 vi.mock("@/server/person-model",()=>({canonicalPersonForUser:async()=>null,listCanonicalPeople:async()=>[]}));
 vi.mock("@/server/operating-mode",()=>({readOperatingMode:async()=>({state:{mode:"DEVELOPMENT"}})}));
 vi.mock("@/domain/requirement-lifecycle",()=>({applyRequirementLifecycle:(requirement:unknown)=>requirement,requirementClockSummary:()=>({}),requirementTransferPending:()=>false}));
