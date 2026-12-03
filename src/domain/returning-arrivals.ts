@@ -109,11 +109,11 @@ export function projectReturningArrivals(input:ArrivalProjectionInput):Returning
  if(!current)for(const l of [arriving,house]){l.complete=false;if(l.confirmedReturning===0)l.confirmedReturning=null;}
  const publishedAt=stamp(input.publishedAt,now)!==null?input.publishedAt!:null,b=publishedAt?baseline(input.baseline,input.propertyId,day,now):null;
  const usable=b&&Date.parse(b.sourceAsOf)<=Date.parse(publishedAt!);
- if(usable&&current){
+ if(usable&&current&&Date.parse(p.asOf)>=Date.parse(b.sourceAsOf)){
   const original=new Map(b.members.map(m=>[m.key,m.history]));
   for(const row of arriving.returning){
    if(b.reservationsComplete&&!b.reservationIds.includes(row.reservationID))row.change='ADDED_SINCE_BRIEF';
-   else if(original.has(row.key)&&original.get(row.key)!=='RETURNING')row.change='HISTORY_NOW_CONFIRMED';
+   else if(original.has(row.key)&&original.get(row.key)!=='RETURNING'&&(Date.parse(g!.asOf)>=Date.parse(b.sourceAsOf)||Date.parse(row.confirmedAt||'')>=Date.parse(b.sourceAsOf)))row.change='HISTORY_NOW_CONFIRMED';
   }
  }
  arriving.returning.sort((a,b)=>Number(Boolean(b.change))-Number(Boolean(a.change))||(Date.parse(b.confirmedAt||'')||0)-(Date.parse(a.confirmedAt||'')||0)||a.guestName.localeCompare(b.guestName));
