@@ -41,6 +41,7 @@ import {exceptionAffectsHouseState} from '@/domain/exception-lifecycle';
 import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {dobPopulationFromToday} from '@/server/cloudbeds-dob-population';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
+import {completedBedInspections,awaitingBedInspections} from '@/domain/inspection-day-summary';
 import {turnoverProgressStats} from '@/domain/turnover-progress';
 import {governedRequirement,incompleteTurnoverGovernance,degradedTurnoverGovernance} from '@/server/turnover-three-s';
 import {listRequirementsBySourceRefs,listAllRequirements} from '@/server/binding-store';
@@ -89,7 +90,7 @@ function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof 
   condition:empty(access.condition),context:empty(access.weather||access.turnover||access.birthdays),programming:section(access.programming,planning.programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),coverage:{...section(access.schedule,planning.coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),date:birthdayCalendarDate(asOf)},
   today:section(access.picture,today?picture(today.data,today.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(today.sync.syncedAt))&&today.sync.ageMs<=30_000):null,today?.sync.syncedAt||null,'Canonical Cloudbeds PMS',Boolean(today&&today.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(today.sync.syncedAt))&&today.sync.ageMs<=30_000)),
   countries:empty(access.countries),map:empty(access.map),yesterday:empty(access.picture),experience:empty(access.experience),priorities:empty(access.priorities),
-  pendingSections:['condition','context','tomorrow','countries','map','rooftop','turnoverProgress','categoryOccupancy','yesterday','experience','priorities',...(toolsDocument===undefined?['programming','coverage'] as const:[]),...(retained===undefined?['today'] as const:[])]};
+  pendingSections:['condition','context','tomorrow','countries','map','rooftop','turnoverProgress','inspections','categoryOccupancy','yesterday','experience','priorities',...(toolsDocument===undefined?['programming','coverage'] as const:[]),...(retained===undefined?['today'] as const:[])]};
 }
 
 /** Allowlist over existing canonical operational sources. No raw shared state,
@@ -171,8 +172,12 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const availabilityCurrent=Boolean(availablePms&&availablePms.sync.freshness==='LIVE'&&confirmationAge<=30_000&&availablePms.sync.ageMs<=30_000);
  const availabilityTime=availablePms?.sync.syncedAt??null;
  const conditionSource='House OS · nonfinancial operational controls'+(availablePms&&availablePms.data.date!==operatingDate?` · PMS service date ${availablePms.data.date}; House operating date ${operatingDate} · date-scoped work unavailable`:'');
+ // A daily saved inspection fact does not depend on continued PMS turnover membership.
+ // Reuse the same dated work read; only an authorized, confirmed House day may
+ // read it independently when the current PMS queue is unavailable.
+ const inspectionWorkRead=today||access.turnover&&operatingDateConfirmed?settled(async()=>({document:await measureActionPhase('overview_work',()=>getSharedDocument(cloudbedsWorkScope(operatingDate)))})):Promise.resolve(null);
  const dependentRead=measureActionPhase('overview_dated_work',()=>Promise.all([
-  today?settled(async()=>({document:await measureActionPhase('overview_work',()=>getSharedDocument(cloudbedsWorkScope(operatingDate)))})):null,
+  today?inspectionWorkRead:null,
   today?settled(async()=>({document:await measureActionPhase('overview_late_checkout',()=>getSharedDocument(lateCheckoutScope(operatingDate)))})):null,
   today?settled(()=>measureActionPhase('overview_room_moves',()=>getCloudbedsRoomMoveLedger())):null,
 
@@ -261,6 +266,12 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   const rows=scoped?accommodationOverviewMetrics(model,date,model!.currency,!current).filter(row=>row.label==='Dorm occupancy'||row.label==='Private occupancy').map(row=>({label:row.label,value:row.value,meta:row.meta,assessment:assessments[row.label]})):null;
   return section(categoryAllowed,rows,scoped?model!.asOf:null,'Canonical Cloudbeds filtered category occupancy · existing report authority',current);
  };
+ const inspectionRead=await inspectionWorkRead,inspectionDocument=inspectionRead?.document;
+ const inspectionReadable=Boolean(operatingDateConfirmed&&inspectionRead&&(!inspectionDocument||inspectionDocument.scope===cloudbedsWorkScope(operatingDate)&&inspectionDocument.state&&typeof inspectionDocument.state==='object'&&!Array.isArray(inspectionDocument.state)));
+ const completed=inspectionReadable?completedBedInspections(normalizeCloudbedsWorkRecord(inspectionDocument?.state),operatingDate,Date.parse(asOf)):null;
+ const turnoverStats=queue&&linkedRequirements?turnoverProgressStats(queue,trustedWork,blocked):null;
+ const awaiting=inspectionReadable&&turnoverStats&&!turnoverStats.unknown&&!unconfirmedWorkIds.size?awaitingBedInspections(queue?{...queue,sourceFreshness:pms?.sync.freshness}:null,trustedWork,blocked,operatingDate,Date.parse(asOf)):null;
+ const inspections={date:operatingDate,completed:section(access.turnover,completed,inspectionDocument?.updatedAt??null,'Complete saved 12-check bed inspections for the House operating day'),awaiting:section(access.turnover,awaiting,queue?.asOf??null,'Current eligible inspection queue; same source rules as Front Desk')};
  const contextAllowed=access.weather||access.turnover||access.birthdays;
  const contextState=staffContextSourceState([turnoverEvidence.state,verificationEvidence.state,birthdayEvidence.state,...(contextAllowed?[operatingDateConfirmed?'CURRENT' as const:'UNAVAILABLE' as const]:[])]);
  return {ok:true,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate,operatingDateConfirmed,calendarDate:birthdayDate,asOf,weatherAllowed:access.weather,
@@ -272,7 +283,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   countries:countriesSection,
   map:{...section(access.map,roomMap,mapPms?.sync.syncedAt??null,`Cloudbeds physical truth${mapPms?` · PMS date ${mapPms.data.date}`:''} · House work date ${operatingDate}${today&&queue?'':' · dated readiness unavailable'}`,availabilityCurrent),date:mapPms?.data.date,state:!access.map?'RESTRICTED':!mapPms?'UNAVAILABLE':availabilityCurrent?'CURRENT':'LAST_CONFIRMED'},
   rooftop:section(access.map,tools&&house?overviewRooftopMap({maintenanceTickets:tools.maintenanceTickets||[]},{eventPreflight:house.eventPreflight||{}}).map(r=>({id:r.id,name:r.name,status:r.status,note:r.note==='No live area state'?'No live area state':'Recorded operational area state'})):null,toolsDocument?.updatedAt||null,'House OS area readiness'),
-  turnoverProgress:{...section(access.turnover,queue&&linkedRequirements?{date:operatingDate,stats:turnoverProgressStats(queue,trustedWork,blocked),invalidatedVerified:queue.turnover.filter(i=>work[i.id]?.status==='VERIFIED'&&trustedWork[i.id]?.status!=='VERIFIED').length}:null,sourceTime,'Canonical governed turnover progress',sourceCurrent),state:!access.turnover?'RESTRICTED':!queue||!linkedRequirements?'UNAVAILABLE':queue.turnoverGovernance?.issues.length?'INCOMPLETE':sourceCurrent?'CURRENT':'LAST_CONFIRMED'},
+  turnoverProgress:{...section(access.turnover,queue&&linkedRequirements?{date:operatingDate,stats:turnoverStats!,invalidatedVerified:queue.turnover.filter(i=>work[i.id]?.status==='VERIFIED'&&trustedWork[i.id]?.status!=='VERIFIED').length}:null,sourceTime,'Canonical governed turnover progress',sourceCurrent),state:!access.turnover?'RESTRICTED':!queue||!linkedRequirements?'UNAVAILABLE':queue.turnoverGovernance?.issues.length?'INCOMPLETE':sourceCurrent?'CURRENT':'LAST_CONFIRMED'},
+  inspections,
   categoryOccupancy:{today:categoryOccupancy(categoryDate,'TODAY'),yesterday:categoryOccupancy(categoryYesterday,'YESTERDAY')},
   today:section(access.picture,today?picture(today,sourceCurrent):null,sourceTime,'Canonical Cloudbeds PMS',sourceCurrent),
   yesterday:section(access.picture,yesterday?.data.today?.property.id===STAFF_OVERVIEW_PROPERTY&&yesterday.data.today.date===previousDate?picture(yesterday.data.today,false,'YESTERDAY'):null,yesterday?.data.today?.asOf||null,'Retained Daily Brief source snapshot · not a full-day total',false),
