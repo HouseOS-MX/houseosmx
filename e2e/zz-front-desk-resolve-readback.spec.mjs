@@ -181,5 +181,16 @@ test('Reception closes a complaint at Front Desk with its actual operator and ou
     await ownerPage.goto('/operations/guest-care?case='+first.id);
     await expect(ownerPage.locator('[data-linked-case="true"]')).toHaveAttribute('id','guest-case-'+first.id);
     await expect(ownerPage.locator('[data-linked-case="true"]')).toContainText('RESOLVED');
+    await ownerPage.goto('/tools/reports');
+    await ownerPage.getByLabel('Report type').selectOption('GUEST_CARE');
+    await ownerPage.getByLabel('Current status').selectOption('CLOSED');
+    await ownerPage.getByRole('button',{name:'Generate report'}).click();
+    const entry=ownerPage.getByRole('row').filter({has:ownerPage.getByRole('link',{name:first.id,exact:true})});
+    await expect(entry.getByText(operator.displayName,{exact:true})).toBeVisible();
+    await entry.getByText('Closure details',{exact:true}).click(); await expect(entry.getByText('handled at desk',{exact:true})).toBeVisible(); await expect(entry.getByText(note,{exact:true})).toBeVisible();
+    await ownerPage.reload();
+    await expect(entry.getByText(operator.displayName,{exact:true})).toBeVisible();
+    expect(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+
   } finally {await owner.close();}
 });

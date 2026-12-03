@@ -69,7 +69,7 @@ describe('Guest cases and complaints report',()=>{
   expect(report.rows[0]).toMatchObject({closed:null,activity:[{kind:'Closed',userId:'earlier-id',by:'Earlier user'}]});
  });
  it('labels direct desk handling without claiming guest recovery and uses its matching closure actor',()=>{
-  const direct={...make('direct',{status:'RESOLVED',guestOutcome:'UNKNOWN',lifecycleHistory:[event('OPEN','RESOLVED',closed,'Desk officer')]}),caseClosure:{at:closed,actorId:'staff-Desk officer',actorName:'Desk officer',note:'Synthetic',outcome:'HANDLED_AT_DESK'}};
+  const direct={...make('direct',{status:'RESOLVED',guestOutcome:'UNKNOWN',lifecycleHistory:[event('OPEN','RESOLVED',closed,'Desk officer')]}),caseClosure:{at:closed,actorId:'staff-Desk officer',actorName:'Desk officer',note:'Synthetic',outcome:'HANDLED_AT_DESK'}} satisfies GuestCase;
   const report=guestCasesReport([direct],filter,property);
   expect(report.rows[0]).toMatchObject({outcome:'UNKNOWN',disposition:'HANDLED_AT_DESK',closed:{note:'Synthetic'}});
   expect(caseReportCsv(report)).toContain('"HANDLED_AT_DESK","Synthetic"');

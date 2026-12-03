@@ -4,7 +4,6 @@ import {HOUSE_TIME_ZONE} from './operating-day';
 
 export type CaseReportStatus='ALL'|'OPEN'|'CLOSED';
 export type CaseReportSelection={startDate:string;endDate:string;status:CaseReportStatus};
-type CaseWithClosure=GuestCase&{caseClosure?:{at:string;actorId:string;actorName:string;note:string;outcome:string}};
 type Closure={at:string|null;by:string|null;userId:string|null;note:string|null};
 type CaseAction={kind:'Opened'|'Closed'|'Reopened';at:string;by:string|null;userId:string|null};
 export type CaseReportRow={
@@ -33,7 +32,7 @@ const savedText=(value:unknown)=>typeof value==='string'&&value.trim()?value.tri
 function closure(raw:unknown,by:unknown,userId?:unknown,note?:unknown):Closure{
  return {at:recordedTime(raw),by:savedText(by),userId:savedText(userId),note:savedText(note)};
 }
-function legacyClosure(row:CaseWithClosure):Closure|null{
+function legacyClosure(row:GuestCase):Closure|null{
  if(row.caseClosure&&row.status==='RESOLVED'){
   const direct=row.caseClosure;
   return closure(direct.at,direct.actorName,direct.actorId,direct.note);
@@ -97,7 +96,7 @@ export function guestCasesReport(cases:GuestCase[],selection:CaseReportSelection
   const sensitive=Boolean(row.conduct)||['Guest Conduct & Safety','Guest behavior','Safety'].includes(row.category);
   if(sensitive&&!canSeeSensitive&&closed)closed.note=null;
   // Direct closure may be recorded without the guest personally confirming recovery.
-  const direct=(row as CaseWithClosure).caseClosure;
+  const direct=row.caseClosure;
   const disposition=direct&&closed?.at&&closed.userId===direct.actorId&&closed.at===recordedTime(direct.at)
    &&['HANDLED_AT_DESK','GUEST_CONFIRMED_RECOVERY'].includes(direct.outcome)?direct.outcome:null;
   if(activity.length)rows.push({id:row.id,guest:row.guest,category:row.category,description:!sensitive||canSeeSensitive?row.detail:null,status:row.status,outcome:row.guestOutcome??null,disposition,openedAt,closed,activity});
