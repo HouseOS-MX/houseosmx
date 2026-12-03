@@ -57,7 +57,8 @@ function uniqueStays(rows:CloudbedsStay[],day:string,inHouse:boolean){
 function classify(g:GuestSignal,now:number):{history:ArrivalHistory;confirmedAt:string|null;retained:boolean}{
  const confirmed=stamp(g.returningHistory?.confirmedAt,now),checked=stamp(g.returningHistory?.checkedAt,now);
  if(confirmed===null||checked===null||checked<confirmed)return{history:'UNKNOWN',confirmedAt:null,retained:false};
- if(g.returning===true&&Number.isInteger(g.stayCount)&&g.stayCount!>=2)return{history:'RETURNING',confirmedAt:g.returningHistory!.confirmedAt,retained:g.returningHistory?.retained===true||now-confirmed>=freshHistoryMs};
+ const prior=date(g.lastStayDate),start=date(g.checkIn);
+ if(g.returning===true&&Number.isInteger(g.stayCount)&&g.stayCount!>=2&&prior&&start&&prior<start)return{history:'RETURNING',confirmedAt:g.returningHistory!.confirmedAt,retained:g.returningHistory?.retained===true||now-confirmed>=freshHistoryMs};
  if(g.returning===false&&now-confirmed<freshHistoryMs&&now-checked<freshHistoryMs&&g.stayCount===1)return{history:'FIRST_STAY',confirmedAt:g.returningHistory!.confirmedAt,retained:false};
  return{history:'UNKNOWN',confirmedAt:null,retained:false};
 }
@@ -81,7 +82,7 @@ function lane(stays:CloudbedsStay[],signals:GuestSignal[],membershipComplete:boo
   reservations.push({reservationID:stay.reservationID,guestName:stay.guestName,status:status(stay.status),guestCount:count,estimatedArrivalTime:stay.estimatedArrivalTime,missingProfiles:gap});
   for(const g of matches.values()){
    const member={reservationID:g.reservationID,guestID:g.guestID!,checkIn:date(g.checkIn)!,checkOut:date(g.checkOut)!};
-   members.push({...member,key:returningArrivalKey(member),guestName:g.guestName,...classify(g,now),stayCount:g.stayCount,lastStayDate:g.lastStayDate,change:null});
+   members.push({...member,key:returningArrivalKey(member),guestName:g.guestName,...classify(g,now),stayCount:g.stayCount,lastStayDate:date(g.lastStayDate),change:null});
   }
  }
  const returning=[...new Map(members.filter(g=>g.history==='RETURNING').map(g=>[g.guestID,g])).values()],pendingHistory=members.filter(g=>g.history==='UNKNOWN').length;
