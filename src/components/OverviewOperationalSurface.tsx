@@ -1,7 +1,6 @@
 "use client";
 import {OverviewCardSlot} from './OverviewCardSlot';
 import {HOUSEKEEPING_ALERTS_PAUSED} from '@/domain/housekeeping-alerts';
-import {HouseInventoryMap} from './HouseInventoryMap';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 
@@ -23,8 +22,7 @@ import {canAccessProductionPath} from '@/config/access/production-route-permissi
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {apapacho} from '@/config/properties/apapacho';
 import {useTurnoverTrainingClock} from '@/lib/use-turnover-training-clock';
-import {useRoomMapChanges} from '@/lib/use-room-map-changes';
-import {useRoomMapVerificationRecovery} from '@/lib/use-room-map-verification-recovery';
+import dynamic from 'next/dynamic';
 import {roomMapConfirmationValid} from '@/domain/overview-room-map';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {retainOverviewDisplay,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
@@ -40,6 +38,11 @@ import styles from '@/app/operations/overview/overview.module.css';
 import layout from './OverviewOperationalSurface.module.css';
 import attentionStyles from './OverviewAttention.module.css';
 
+const HouseInventoryMap=dynamic(()=>import('./HouseInventoryMap').then(module=>module.HouseInventoryMap),{
+ loading:()=><section aria-label="House inventory map"><p role="status">Current unit evidence is unconfirmed. Loading map…</p></section>,
+});
+const OverviewMapSubscription=dynamic(()=>import('./OverviewMapSubscription'),{ssr:false,loading:()=>null});
+
 const WEATHER='https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1';
 const label=(value:string)=>value.replaceAll('_',' ');
 
@@ -50,10 +53,6 @@ export function useOperationalOverview(surface:'house'|'staff'){
  const [calendarDate,setCalendarDate]=useState(()=>birthdayCalendarDate(new Date().toISOString())),[,expire]=useState(0);
  useEffect(()=>{let timer:ReturnType<typeof setTimeout>;const tick=()=>{clearTimeout(timer);const now=new Date(),date=birthdayCalendarDate(now.toISOString());setCalendarDate(date);timer=setTimeout(tick,Math.max(1,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime()))};tick();window.addEventListener?.('focus',tick);return()=>{clearTimeout(timer);window.removeEventListener?.('focus',tick)}},[]);
  const rawSource=useOverviewSource<StaffOverview>({key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house':'?sections=1'}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope,decodeResponse:readOperationalOverview,mergeProgress:mergeOperationalProgress});
- const mapRead=rawSource.value?.map;
- const changeAccess=Boolean(allowed&&access.map&&profile&&(hasPermission(profile,'HOUSEKEEPING_VIEW')||hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'BED_READY_VERIFY')));
- useRoomMapChanges({enabled:changeAccess,identity:scope,date:mapRead?.date,revision:mapRead?.workRevision,loading:rawSource.loading,refresh:rawSource.refresh});
- useRoomMapVerificationRecovery({identity:scope,date:mapRead?.date,revision:mapRead?.workRevision,asOf:mapRead?.inventory?.asOf,pending:changeAccess&&mapRead?.verificationPending===true,current:rawSource.state==='CURRENT'&&mapRead?.inventory?.current===true,loading:rawSource.loading,refresh:rawSource.refresh});
  const lifetime=JSON.stringify([scope,surface,calendarDate,allowed]),previous=useRef<{lifetime:string;value:StaffOverview}|null>(null);
  const [dobConfirmation,setDobConfirmation]=useState<{lifetime:string;value:OverviewDobConfirmation}|null>(null);
  useEffect(()=>{if(surface!=='house'||!allowed||!access.birthdays)return;const confirmed=(event:Event)=>{const value=(event as CustomEvent<OverviewDobConfirmation>).detail;if(confirmedOverviewDob(value,scope,calendarDate,Date.now()))setDobConfirmation({lifetime,value});};window.addEventListener(OVERVIEW_DOB_CONFIRMED,confirmed);return()=>window.removeEventListener(OVERVIEW_DOB_CONFIRMED,confirmed);},[surface,allowed,access.birthdays,scope,calendarDate,lifetime]);
@@ -134,6 +133,7 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  const coverageProgramming=data&&access.programming?{propertyId:data.propertyId,date:data.operatingDateConfirmed?data.operatingDate:'',pending:pending('programming'),section:data.programming?{...data.programming,state:source.latestAttempt==='FAILED'&&data.programming.state==='CURRENT'?'LAST_CONFIRMED' as const:data.programming.state}:undefined}:undefined;
  // Operational and financial readers settle independently; never gate ready sources on a slow sibling.
  return <>
+ {access.map&&mapSection?.workRevision!==undefined&&source.refresh&&profile&&(hasPermission(profile,'HOUSEKEEPING_VIEW')||hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'BED_READY_VERIFY'))&&<OverviewMapSubscription identity={clientSecurityIdentity(user,profile)} map={mapSection} current={source.state==='CURRENT'} loading={Boolean(source.loading)} refresh={source.refresh}/>}
  {briefDate&&<DailyBriefNarrative mode="modal" date={briefDate} onClose={()=>setBriefDate(null)}/>}
  <div className={layout.overviewStatus}><SourceFeedback source={source} label="Operational overview"/>{source.latestAttempt!=='FAILED'&&!source.loading&&<p role="status">{source.state==='LAST_CONFIRMED'?'LAST CONFIRMED · Retained information belongs only to this authorized session; original confirmation times remain in force.':data?'Saved operational sources loaded · original confirmation times shown on each card.':'Reading authorized saved operational sources…'}</p>}</div>
  <div key="overview-grid" data-overview-authority="CANONICAL_SERVER" className={`grid ${styles.overviewGrid} ${layout.grid} ${partialHeader?layout.partialHeader:''}`}>
