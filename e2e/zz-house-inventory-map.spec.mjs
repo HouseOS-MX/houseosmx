@@ -38,5 +38,5 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   expect(crowded,'Individual dotted figures must remain distinguishable within the actual page container').toEqual([]);
   await page.reload();await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
  }
- await page.clock.setFixedTime(new Date(Date.parse(stamp)+300001));await page.reload();await expect(section.locator('[data-state="VACANT"]')).toHaveCount(0);await expect(section.locator('[data-state="INCOMING"]')).toHaveCount(0);await expect(section).toContainText('Current unit evidence is unconfirmed');
+ await page.clock.setFixedTime(new Date(Date.parse(stamp)+300001));await page.reload();await expect(section.locator('[data-state="VACANT"]')).toHaveCount(0);await expect(section.locator('[data-state="INCOMING"]')).toHaveCount(0);await expect(section).toContainText('Current unit evidence is unconfirmed');await expect(section).toContainText('Last confirmed');await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.locator('[data-unit-id]')).toHaveCount(114);
 });

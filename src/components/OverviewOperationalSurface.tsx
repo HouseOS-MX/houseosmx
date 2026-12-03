@@ -1,7 +1,6 @@
 "use client";
 import {OverviewCardSlot} from './OverviewCardSlot';
 import {HOUSEKEEPING_ALERTS_PAUSED} from '@/domain/housekeeping-alerts';
-import {HouseInventoryMap} from './HouseInventoryMap';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 
@@ -23,6 +22,7 @@ import {canAccessProductionPath} from '@/config/access/production-route-permissi
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {apapacho} from '@/config/properties/apapacho';
 import {useTurnoverTrainingClock} from '@/lib/use-turnover-training-clock';
+import dynamic from 'next/dynamic';
 import {roomMapConfirmationValid} from '@/domain/overview-room-map';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {retainOverviewDisplay,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
@@ -37,6 +37,11 @@ import type {OverviewSourceResult} from '@/domain/overview-source-result';
 import styles from '@/app/operations/overview/overview.module.css';
 import layout from './OverviewOperationalSurface.module.css';
 import attentionStyles from './OverviewAttention.module.css';
+
+const HouseInventoryMap=dynamic(()=>import('./HouseInventoryMap').then(module=>module.HouseInventoryMap),{
+ loading:()=><section aria-label="House inventory map"><p role="status">Current unit evidence is unconfirmed. Loading map…</p></section>,
+});
+const OverviewMapSubscription=dynamic(()=>import('./OverviewMapSubscription'),{ssr:false,loading:()=>null});
 
 const WEATHER='https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1';
 const label=(value:string)=>value.replaceAll('_',' ');
@@ -111,7 +116,7 @@ export function OperationalAttention({data}:{data:StaffOverview|undefined}){
 export function OverviewOperationalSurface({data,source,weather,heroFinancial,financialPulses,businessPlan,todayFinancial,yesterdayFinancial,onViewCountryGaps,countrySection,onOpenDobDetails,tomorrowGuestIntel,surface='house'}:{data:StaffOverview|undefined;source:OverviewSourceResult<StaffOverview>&{loading?:boolean;refresh?:()=>void};weather:OverviewSourceResult<TodayForecast>;heroFinancial?:ReactNode;financialPulses?:ReactNode;businessPlan?:ReactNode;todayFinancial?:ReactNode;yesterdayFinancial?:ReactNode;onViewCountryGaps?:()=>void;countrySection?:StaffOverview['countries'];onOpenDobDetails?:()=>void;tomorrowGuestIntel?:LookAheadGuestIntel|null;surface?:'house'|'staff'}){
  const [briefDate,setBriefDate]=useState<string|null>(null);
  const trainingNow=useTurnoverTrainingClock();
- const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffSection<unknown>|undefined)=>section?.state!=='RESTRICTED';
+ const {profile,user}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffSection<unknown>|undefined)=>section?.state!=='RESTRICTED';
  const pending=(key:keyof Omit<StaffOverview,'pendingSections'>)=>source.latestAttempt!=='FAILED'&&(!data||Boolean(data.pendingSections?.includes(key)));
  const condition=data?.condition.data,context=data?.context.data,summary=data?.priorities.data,controls=condition?.controls;
  const birthdayCountRetained=context?.birthdayEvidence?.state==='LAST_CONFIRMED';
@@ -128,6 +133,7 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  const coverageProgramming=data&&access.programming?{propertyId:data.propertyId,date:data.operatingDateConfirmed?data.operatingDate:'',pending:pending('programming'),section:data.programming?{...data.programming,state:source.latestAttempt==='FAILED'&&data.programming.state==='CURRENT'?'LAST_CONFIRMED' as const:data.programming.state}:undefined}:undefined;
  // Operational and financial readers settle independently; never gate ready sources on a slow sibling.
  return <>
+ {access.map&&mapSection?.workRevision!==undefined&&source.refresh&&profile&&(hasPermission(profile,'HOUSEKEEPING_VIEW')||hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'BED_READY_VERIFY'))&&<OverviewMapSubscription identity={clientSecurityIdentity(user,profile)} map={mapSection} current={source.state==='CURRENT'} loading={Boolean(source.loading)} refresh={source.refresh}/>}
  {briefDate&&<DailyBriefNarrative mode="modal" date={briefDate} onClose={()=>setBriefDate(null)}/>}
  <div className={layout.overviewStatus}><SourceFeedback source={source} label="Operational overview"/>{source.latestAttempt!=='FAILED'&&!source.loading&&<p role="status">{source.state==='LAST_CONFIRMED'?'LAST CONFIRMED · Retained information belongs only to this authorized session; original confirmation times remain in force.':data?'Saved operational sources loaded · original confirmation times shown on each card.':'Reading authorized saved operational sources…'}</p>}</div>
  <div key="overview-grid" data-overview-authority="CANONICAL_SERVER" className={`grid ${styles.overviewGrid} ${layout.grid} ${partialHeader?layout.partialHeader:''}`}>
@@ -142,7 +148,7 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  {visible(data?.today)&&access.picture&&<OverviewCardSlot name="today" busy={pending('today')}> <Card key="today" title="Today" meta={`${date} · refresh 60s`} className={styles.today}><div data-overview-section="today"><p className={styles.periodIntro}><strong>Live operating pulse.</strong> The Overview keeps the numbers needed to orient the house; detailed analysis stays in the source modules.</p><OperatingMetricGrid picture={data?.today.data}/><OverviewSectionState section={data?.today}/><Fragment key="today-financial">{todayFinancial??(data?.categoryOccupancy?.today.data?<><OverviewMetricGroups items={data.categoryOccupancy.today.data}/><OverviewSectionState section={data.categoryOccupancy.today}/></>:null)}</Fragment></div></Card> </OverviewCardSlot>}
  {visible(data?.yesterday)&&access.picture&&<OverviewCardSlot name="yesterday" busy={pending('yesterday')}> <Card title="Yesterday" meta={data?.yesterday.data?.date||'Previous operating date'} className={styles.yesterday}><div data-overview-section="yesterday"><p className={styles.periodIntro}><strong>Retained operating comparison.</strong> Observed counts at the displayed confirmation time; not full-day totals.</p><OperatingMetricGrid picture={data?.yesterday.data}/><OverviewSectionState section={data?.yesterday}/>{yesterdayFinancial??(data?.categoryOccupancy?.yesterday.data?<><OverviewMetricGroups items={data.categoryOccupancy.yesterday.data}/><OverviewSectionState section={data.categoryOccupancy.yesterday}/></>:null)}</div></Card> </OverviewCardSlot>}
  {access.turnover&&<OverviewCardSlot name="turnover" busy={pending('inspections')}> <div className={layout.turnover} data-overview-section="turnover-progress"><TurnoverProgressCard now={trainingNow} inspections={data?.inspections} inspectionDate={data?.operatingDateConfirmed?data.operatingDate:undefined} inspectionPending={pending('inspections')} retained={source.latestAttempt==='FAILED'} stats={data?.turnoverProgress?.data?.stats??{total:0,waiting:0,cleaning:0,inspection:0,ready:0,atRisk:0,sameDay:0,percent:null}} date={data?.turnoverProgress?.data?.date} sourceState={data?.turnoverProgress?.state||'UNAVAILABLE'} loading={!data?.turnoverProgress?.data} failed={data?.turnoverProgress?.state==='UNAVAILABLE'} invalidatedVerified={data?.turnoverProgress?.data?.invalidatedVerified}/></div> </OverviewCardSlot>}
- {visible(data?.map)&&access.map&&<OverviewCardSlot name="map" busy={pending('map')}> <Card title="House map" meta="Physical inventory · exact-unit evidence" className={styles.houseMap}><div data-overview-section="map"><HouseInventoryMap map={source.latestAttempt==='FAILED'&&mapSection?.inventory?{...mapSection.inventory,current:false}:mapSection?.inventory} now={trainingNow} rooftop={roof}/><OverviewSectionState section={mapSection}/></div></Card> </OverviewCardSlot>}
+ {visible(data?.map)&&access.map&&<OverviewCardSlot name="map" busy={pending('map')}> <Card title="House map" meta="Physical inventory · exact-unit evidence" className={styles.houseMap}><div data-overview-section="map"><HouseInventoryMap key={profile?clientSecurityIdentity(user,profile):'unavailable'} map={source.latestAttempt==='FAILED'&&mapSection?.inventory?{...mapSection.inventory,current:false}:mapSection?.inventory} now={trainingNow} rooftop={roof}/><OverviewSectionState section={mapSection}/></div></Card> </OverviewCardSlot>}
  <OverviewCardSlot name="note"> <div className={styles.sourceNote}><span>Sources · canonical Cloudbeds PMS + Guest Intelligence + House OS readiness + House Schedule + House Calendar + Open-Meteo</span><span>Existing property and data permissions apply</span></div></OverviewCardSlot>
  </div></>;
 }

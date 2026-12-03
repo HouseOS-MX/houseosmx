@@ -19,6 +19,7 @@
 .room h4 {display:flex;gap:8px;margin:0 0 7px;font:600 12px/1.4 var(--mono)}
 .units {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,32px),1fr));gap:6px 3px;align-items:start}
 .unit {display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0}
+.historical svg {opacity:.55}
 .unit svg {width:min(100%,48px);aspect-ratio:80/84}
 .number {font:600 11px/1.35 var(--mono);color:var(--ink);margin-top:2px}
 .areas {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}

@@ -36,6 +36,12 @@ export function retainOverviewDisplay(previous:StaffOverview|null,incoming:Staff
  const qualified=failed?{...incoming,condition:{...incoming.condition,state:incoming.condition.state==='RESTRICTED'?'RESTRICTED' as const:'LAST_CONFIRMED' as const}}:incoming;
  const condition=retainHouseCondition(previous,qualified,now);
  let result=condition?{...qualified,condition:condition.condition,priorities:condition.priorities}:qualified;
+ // A partial Overview frame can precede the map. Carry the original timestamp
+ // through that frame so the floor plan remains readable as history.
+ if(previous?.map?.inventory&&incoming.map&&incoming.map.state!=='RESTRICTED'&&!incoming.map.inventory&&
+    (failed||incoming.pendingSections?.includes('map')||incoming.map.state==='UNAVAILABLE')){
+  result={...result,map:{...incoming.map,inventory:{...previous.map.inventory,current:false}}};
+ }
  const prior=previous?.context.data,current=incoming.context.data,evidence=current?.birthdayEvidence;
  if(incoming.context.state==='RESTRICTED'||evidence?.state==='RESTRICTED'||prior?.birthdayEvidence?.state==='RESTRICTED')return result;
  // A completed canonical attempt already reconciles withdrawals/departures.

@@ -354,7 +354,8 @@
       "fix/control-map-evidence-20261203": false,
       "fix/control-map-captions-20261203": false,
       "fix/control-map-unit-arrivals-20261203": false,
-      "fix/control-map-current-occupancy-20261203": false
+      "fix/control-map-current-occupancy-20261203": false,
+      "fix/control-map-refresh-continuity-20261203": false
     }
   },
   "crons": [

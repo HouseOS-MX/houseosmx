@@ -6,14 +6,31 @@ export const inventoryMapLabels:Record<InventoryMapState,string>={OCCUPIED:'Chec
 export type MapInspectionProof={propertyId:string;workId:string;unitId:string;reservationId:string;sourceRef:string;requirementId:string;verifiedAt:string;roomMoveId:string|null};
 export type InventoryMapUnit={unitId:string;bedNumber:number|null;state:InventoryMapState;cloudbedsBlock:boolean;houseHold:boolean;inspectedToday:boolean;occupancy?:'OCCUPIED'|'VACANT'|'INCOMPLETE';reason:string;inspectionChange?:{at:number;state:'CLEANING'|'INSPECTION'}};
 export type InventoryMapRoom={roomId:string;units:InventoryMapUnit[];mappingUnknown:boolean;houseHold?:true};
-export type InventoryMap={propertyId:typeof INVENTORY_MAP_PROPERTY;date:string;asOf:string;confirmedAt:string;rooms:InventoryMapRoom[];unplacedUnits:number;current:boolean;unlocatedHolds?:number;observedOccupancy?:{occupied:number;vacant:number;unknown:number}};
+export type InventoryMap={propertyId:typeof INVENTORY_MAP_PROPERTY;date:string;asOf:string;confirmedAt:string;rooms:InventoryMapRoom[];unplacedUnits:number;current:boolean;workRevision?:number;unlocatedHolds?:number;observedOccupancy?:{occupied:number;vacant:number;unknown:number}};
 const stamp=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))?Date.parse(v):NaN;
 const date=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 export function inventoryMapCurrent(map:Pick<InventoryMap,'asOf'|'confirmedAt'|'date'>,now:number){const source=stamp(map.asOf),confirmed=stamp(map.confirmedAt),calendar=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));return date(map.date)&&(map.date===operatingDateFor(new Date(now))||map.date===calendar)&&source<=confirmed&&confirmed<=now&&now-source<=300000&&now-confirmed<=300000;}
 
 export function preferredInventoryMap(canonical:InventoryMap|null|undefined, physical:InventoryMap, now:number) {
- if (canonical?.propertyId!==INVENTORY_MAP_PROPERTY) return physical;
- if (canonical.current && inventoryMapCurrent(canonical,now) && (!physical.current || Date.parse(canonical.asOf)>=Date.parse(physical.asOf))) return canonical;
- if (physical.current && inventoryMapCurrent(physical,now)) return physical;
- return canonical ?? physical;
+ if(canonical?.propertyId!==INVENTORY_MAP_PROPERTY)return physical;
+ const physicalCurrent=physical.current&&inventoryMapCurrent(physical,now);
+ if(canonical.date!==physical.date&&physicalCurrent)return physical;
+ // An occupancy-only refresh cannot undo a saved inspection. Apply newly observed
+ // blocks and changed physical occupancy only to the exact unit they concern.
+ const newer=physicalCurrent&&canonical.date===physical.date&&Date.parse(physical.asOf)>Date.parse(canonical.asOf);
+ const physicalUnits=new Map(physical.rooms.flatMap(room=>room.units.map(unit=>[unit.unitId,unit] as const)));
+ let changed=false;
+ const rooms=canonical.rooms.map(room=>{
+  const units=room.units.map(unit=>{
+   const live=physicalUnits.get(unit.unitId);
+   if(!live)return unit;
+   if(live.houseHold&&!unit.houseHold||newer&&(live.cloudbedsBlock&&!unit.cloudbedsBlock||live.occupancy!==undefined&&live.occupancy!==unit.occupancy)){
+    changed=true;
+    return {...live,houseHold:unit.houseHold||live.houseHold,cloudbedsBlock:unit.cloudbedsBlock||live.cloudbedsBlock};
+   }
+   return unit;
+  });
+  return {...room,units};
+ });
+ return changed?{...canonical,rooms}:canonical;
 }
