@@ -1,5 +1,5 @@
 "use client";
-import {readFrontDeskSource} from '@/lib/front-desk-source-read';
+import {readFrontDeskSource,FRONT_DESK_QUEUE_SOURCE} from '@/lib/front-desk-source-read';
 import NoShowSourceContext from "./NoShowSourceContext";
 import {noShowSourceFromToday} from "@/domain/no-show-current";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
@@ -75,7 +75,7 @@ export function FrontDeskExceptionControls({mode,resolution,summaryAlreadyVisibl
   fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json()).then(j=>{if(active&&j?.ok)setOperator(j.profile?.label||j.user?.name||j.user?.email||"Front Desk")}).catch(()=>{});
   const load=()=>Promise.all([
    readFrontDeskSource<CloudbedsTodaySnapshot&{ok:boolean;error?:string}>("/api/integrations/cloudbeds/today",controller.signal).then(r=>{const j=r.body;if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds live house unavailable");return j as CloudbedsTodaySnapshot}),
-   readFrontDeskSource<CloudbedsWorkQueue&{error?:string}>("/api/integrations/cloudbeds/operations",controller.signal).then(r=>{const j=r.body;if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds turnover queue unavailable");return j as CloudbedsWorkQueue}),
+   readFrontDeskSource<CloudbedsWorkQueue&{error?:string}>(FRONT_DESK_QUEUE_SOURCE,controller.signal).then(r=>{const j=r.body;if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds turnover queue unavailable");return j as CloudbedsWorkQueue}),
   ]).then(([today,ops])=>{if(active){setPms(today);setQueue(ops);setSourceError("")}}).catch(e=>{if(active)setSourceError(e instanceof Error?e.message:"Cloudbeds Front Desk controls unavailable")});
   void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;controller.abort();window.clearInterval(timer)};
  },[state.operatingDate]);

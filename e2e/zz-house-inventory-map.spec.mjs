@@ -14,12 +14,13 @@ for(const width of[1440,390])test('common static inventory across all four actua
  const map=inventory(date,stamp),queue={ok:true,property:{id:map.propertyId,name:'Synthetic'},date,asOf:stamp,sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[],arrivalReadiness:[],physicalBlocks:{status:'CURRENT',unitIds:[]},inventoryMap:map};
  const pms={ok:true,source:'SYNTHETIC_PREVIEW',property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp},counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,occupancyPct:0,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},housekeeping:[],rooms:[],arrivals:[],departures:[],inHouse:[]};
  await page.route('**/api/operations/staff-overview*',r=>r.fulfill({json:overviewFixture(date,stamp,{map:{state:'CURRENT',asOf:stamp,source:'Synthetic saved inventory',date,data:[],inventory:map}})}));
- await page.route('**/api/integrations/cloudbeds/operations*',r=>r.fulfill({json:queue}));
+ let operationsReads=0;await page.route('**/api/integrations/cloudbeds/operations*',r=>{operationsReads++;return r.fulfill({json:queue})});
  await page.route('**/api/integrations/cloudbeds/today*',r=>r.fulfill({json:pms}));
  await page.route('**/api/housekeeping/room-map',r=>r.fulfill({json:{ok:true,propertyId:map.propertyId,date,asOf:stamp,current:true,rooms:[],units:[],inventory:map}}));
  const section=page.getByRole('region',{name:'House inventory map',exact:true});let original;
  for(const [name,url]of[['overview','/operations/overview'],['staff-overview','/operations/staff-overview'],['front-desk','/app'],['living-house','/operations/rooms'],['dedicated-map','/operations/rooms/map']]){
-  await page.goto(url);await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
+  operationsReads=0;await page.goto(url);await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
+  if(name==='front-desk')expect(operationsReads,'Map, inspection and existing exception controls share the original queue read').toBe(1);
   const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
   await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
   expect(await section.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

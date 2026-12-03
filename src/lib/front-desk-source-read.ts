@@ -3,6 +3,7 @@ import {operatingDateFor} from '@/domain/operating-day';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 
 type FrontDeskSource='/api/integrations/cloudbeds/operations'|'/api/integrations/cloudbeds/operations?view=inventory-map'|'/api/integrations/cloudbeds/today'|'/api/integrations/cloudbeds/today?houseCondition=1';
+export const FRONT_DESK_QUEUE_SOURCE='/api/integrations/cloudbeds/operations?view=inventory-map' as const;
 let explicitRead=0;
 /** In-flight reads only, partitioned by the existing authenticated generation.
  * One departing consumer cannot cancel another; no completed/source cache. */
