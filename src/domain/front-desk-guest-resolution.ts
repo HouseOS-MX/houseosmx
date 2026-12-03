@@ -28,6 +28,7 @@ export function frontDeskResolution(row:GuestCase,profile:AccessProfile|null):De
 }
 export type DeskAction=GuestRecoveryAction|Extract<GuestConductAction,{type:'CLASSIFY'|'RECORD_VERBAL_WARNING'|'RECORD_FINAL_WARNING'|'RECORD_REMOVAL_OUTCOME'|'RECORD_EMERGENCY_RESPONSE'|'RECORD_BLACKLIST_REVIEW'}>|{type:'RESOLVE_CONDUCT';note:string};
 export type DeskActionType=DeskAction['type'];
+export const deskCaseNoteMinimum=(type:DeskActionType)=>type==='RECORD_VERBAL_WARNING'?1:5;
 export const deskActionLabels:Record<DeskActionType,string>={
  CLOSE_GUEST_CASE:'Close case',START_CARE:'Start care',ROUTE_OPERATIONAL_CAUSE:'Route cause',
  MARK_OPERATIONAL_RESTORED:'Record restoration',COMPLETE_FOLLOW_UP:'Record guest outcome',RESOLVE_CONDUCT:'Confirm resolved',

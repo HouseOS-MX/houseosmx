@@ -125,9 +125,58 @@ test('Front Desk resolves only the selected case after a matching saved receipt'
     await expect(summary.locator(`[data-guest-case="${open.id}"]`)).toBeVisible();
     await expect(summary.locator(`[data-guest-case="${eligible.id}"]`)).toHaveCount(0);
     await protectedRow.getByRole('button',{name:'Record verbal warning',exact:true}).click();
-    await protectedRow.getByLabel('Warning given and guest response').fill('Reception explained quiet hours and the guest agreed.');
-    await protectedRow.getByRole('button',{name:'Save action'}).click();
-    await expect(actions).toContainText('Case update confirmed');
+    const noteField=protectedRow.getByLabel('Warning given and guest response');
+    const saveWarning=protectedRow.getByRole('button',{name:'Save action'});
+    await expect(noteField).toHaveAccessibleDescription('Record what was said and the guest’s response.');
+    const warningRequests=[];
+    page.on('request',req=>{if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/guest-care'&&req.postDataJSON().action==='RECORD_VERBAL_WARNING')warningRequests.push(req.postDataJSON());});
+    await noteField.fill('   ');
+    await expect(saveWarning).toBeDisabled();
+    expect(warningRequests).toHaveLength(0);
+    const evidenceNote='test';
+    await noteField.fill(evidenceNote);
+    await expect(saveWarning).toBeEnabled();
+    // Commit a competing edit after Reception dispatches, so the exact version submitted is stale.
+    await page.route('**/api/guest-care',async route=>{
+      const req=route.request();
+      if(req.method()!=='POST'||req.postDataJSON().action!=='RECORD_VERBAL_WARNING')return route.fallback();
+      const concurrent=await management.request.post('/api/guest-care',{data:{id:open.id,action:'ADD_EVIDENCE_REFERENCE',expectedVersion:open.lifecycleVersion??0,operationId:randomUUID(),note:'Independent synthetic manager added context.'}});
+      expect((await concurrent.json()).ok).toBe(true);
+      return route.continue();
+    },{times:1});
+    await saveWarning.click();
+    await expect(protectedRow.getByText('This case changed. Cancel and review the current case before saving.')).toBeVisible();
+    await expect(noteField).toHaveValue(evidenceNote);
+    await expect(saveWarning).toBeDisabled();
+    await protectedRow.getByRole('button',{name:'Cancel',exact:true}).click();
+    await protectedRow.getByRole('button',{name:'Record verbal warning',exact:true}).click();
+    await noteField.fill(evidenceNote);
+    let responseWritten,releaseResponse,resumeRead,readStarted;
+    const wrote=new Promise(resolve=>{responseWritten=resolve;}),holdResponse=new Promise(resolve=>{releaseResponse=resolve;});
+    const read=new Promise(resolve=>{readStarted=resolve;}),holdRead=new Promise(resolve=>{resumeRead=resolve;});
+    await page.route('**/api/guest-care*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(req.method()==='POST'&&req.postDataJSON().action==='RECORD_VERBAL_WARNING'){
+        const response=await route.fetch();expect(response.ok()).toBe(true);
+        responseWritten();await holdResponse;return route.fulfill({response});
+      }
+      if(req.method()==='GET'&&url.searchParams.get('caseId')===open.id){
+        readStarted();await holdRead;return route.continue();
+      }
+      return route.fallback();
+    });
+    try{
+      await saveWarning.click();await wrote;
+      await expect(protectedRow.getByRole('button',{name:'Saving warning…'})).toBeDisabled();
+      await expect(noteField).toHaveValue(evidenceNote);
+      releaseResponse();await read;
+      await expect(protectedRow.getByRole('button',{name:'Checking warning…'})).toBeDisabled();
+      await expect(protectedRow).not.toContainText('Verbal warning recorded.');
+      resumeRead();
+      await expect(protectedRow).toContainText('Verbal warning recorded.');
+    }finally{releaseResponse();resumeRead();}
+    expect(warningRequests).toHaveLength(2); // One stale request, one confirmed request after review.
+    expect(new Set(warningRequests.map(request=>request.operationId)).size).toBe(2);
     await expect(protectedRow.getByRole('button',{name:'Confirm resolved',exact:true})).toBeVisible();
     expect(mutationIds).toEqual([eligible.id,eligible.id]);
 
@@ -138,6 +187,8 @@ test('Front Desk resolves only the selected case after a matching saved receipt'
     const warnedSibling = records.find(c => c.id === open.id);
     expect(warnedSibling.status).toBe('OPEN');
     expect(warnedSibling.conduct.outcome).toBe('VERBAL_WARNING_RECORDED');
+    expect(warnedSibling.lifecycleHistory.filter(e=>e.action==='RECORD_VERBAL_WARNING')).toHaveLength(1);
+    expect(warnedSibling.conduct.actionsTaken.find(e=>e.type==='RECORD_VERBAL_WARNING').note).toBe(evidenceNote);
   } finally {
     releaseRead?.();
     await management.close();
