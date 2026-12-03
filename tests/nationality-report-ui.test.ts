@@ -148,9 +148,9 @@ describe("Reports Nationality operator flow",()=>{
     await act(async()=>button("Download JSON").props.onClick());const data=JSON.parse(await downloads[1].text());expect(data.metadata.reportType).toBe("BAR");expect(data.barDetail).toEqual(barPayload);expect(data.sourceData).toBeNull();
   });
   it("preserves other operational Reports and their existing exports",async()=>{
-    await select("GUEST_CARE");expect(text()).toContain("Guest Care Report");expect(renderer.root.findAllByType("input")).toHaveLength(0);
+    await select("EVENT");expect(text()).toContain("Event Report");expect(renderer.root.findAllByType("input")).toHaveLength(0);
     await act(async()=>button("Download JSON").props.onClick());const data=JSON.parse(await downloads[0].text());
-    expect(data.metadata.reportType).toBe("GUEST_CARE");expect(data.sourceData.guestCases).toEqual(house.guestCases);
+    expect(data.metadata.reportType).toBe("EVENT");expect(data.sourceData.guestCases).toEqual(house.guestCases);
     expect(fetcher).not.toHaveBeenCalled();
   });
   it("renders valid-code flags and never fabricates flags for free text or invalid codes",()=>{
