@@ -11,6 +11,7 @@ import {personalHandoverItems} from '@/domain/handover-context';
 import {house} from './helpers/front-desk-bounded-save-fixture';
 import * as binding from '@/server/binding-store';
 import * as engine from '@/server/requirement-engine';
+import {applyCaseTransition} from '@/domain/guest-case-lifecycle';
 let desk:StoredUser,receiver:StoredUser,other:StoredUser;
 let first:GuestCase;
 const instruction='Check the service setup and report what needs correcting.';
@@ -100,4 +101,12 @@ it('coalesces racing same-intent submissions into one case action, task, transfe
  const current=((await getSharedDocument('house'))!.state as any).guestCases[0];expect(current.lifecycleHistory).toHaveLength(1);
  expect((await listAllRequirements({propertyId:'8335835769864192',source:'GUEST',sourceRefs:[first.id]})).filter(r=>r.policy.guestOperationalHandoff)).toHaveLength(1);
  expect((await listOperationalEvents({entityId:first.id})).filter(e=>e.eventType==='GUEST_OPERATIONAL_HANDOFF_SENT')).toHaveLength(1);
+});
+it('explicitly assigns a legacy Waiting Ops case without resetting or rewriting its original routing history',async()=>{
+ const legacy=applyCaseTransition(first,{type:'ROUTE_OPERATIONAL_CAUSE'},{operationId:'old-route',expectedVersion:0},desk,'2026-12-02T18:00:00Z');
+ const before=(await getSharedDocument('house'))!,state=before.state as any;
+ await saveSharedDocument('house',{...state,guestCases:[legacy,state.guestCases[1]]},before.revision,'SYSTEM · Synthetic fixture');
+ const result=await actor(desk,()=>routeGuestCaseCause(first.id,{recipientPersonId:'person-'+receiver.id,instruction},desk,{operationId:'explicit-named-assignment',expectedVersion:1}));
+ expect(result.status).toBe('WAITING_OPS');expect(result.guestOwner).toBe('Reception');expect(result.guestOutcome).toBe('UNKNOWN');expect(result.operationalOutcome).toBe('UNCONFIRMED');
+ expect(result.lifecycleHistory).toHaveLength(2);expect(result.lifecycleHistory![0]).toEqual(legacy.lifecycleHistory![0]);expect(result.operationalHandoff?.recipientPersonId).toBe('person-'+receiver.id);expect((await guestHandoffProof(result))?.confirmed).toBe(true);
 });

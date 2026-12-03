@@ -52,7 +52,7 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
   if(await resolution.apply(row,request))cancel();
  };
  return <form className={styles.caseForm} onSubmit={submit}>
-  <strong>{deskActionLabels[type]}</strong>
+  <strong>{routing&&row.status==='WAITING_OPS'?'Assign operational recipient':deskActionLabels[type]}</strong>
   {changed&&<p role="alert">This case changed. Cancel and review the current case before saving.</p>}
   {needsChoice&&<label>{routing?'Send operational work to':type==='CLASSIFY'?'Policy level':'Actual outcome'}<select required value={choice} onChange={e=>setChoice(e.target.value)} disabled={disabled||routing&&!recipients}>
    <option value="">Choose…</option>
@@ -79,7 +79,7 @@ export default function FrontDeskGuestCaseActions({row,resolution}:Props){
  return <div className={styles.caseActions}>
   <GuestCaseHandoffStatus row={row} scope={resolution.scope} paused={resolution.paused} busy={resolution.locked(row.id)} onFinish={resolution.canFinishHandoff?.(row)?()=>void resolution.finishHandoff(row):undefined}/>
   {explain&&<p>{decision.reason}</p>}
-  {selected&&(actions.includes(selected)||keepWarningDraft)?<ActionForm key={resolution.scope+selected} row={row} type={selected} resolution={resolution} cancel={()=>setSelected(null)}/>:<div className="buttonrow">{actions.map(type=><button type="button" key={type} className="btn" disabled={resolution.paused||resolution.locked(row.id)} onClick={()=>setSelected(type)}>{deskActionLabels[type]}</button>)}</div>}
+  {selected&&(actions.includes(selected)||keepWarningDraft)?<ActionForm key={resolution.scope+selected} row={row} type={selected} resolution={resolution} cancel={()=>setSelected(null)}/>:<div className="buttonrow">{actions.map(type=><button type="button" key={type} className="btn" disabled={resolution.paused||resolution.locked(row.id)} onClick={()=>setSelected(type)}>{type==='ROUTE_OPERATIONAL_CAUSE'&&row.status==='WAITING_OPS'?'Assign operational recipient':deskActionLabels[type]}</button>)}</div>}
   {warningFeedback&&<div role={['error','unconfirmed'].includes(warningFeedback.phase)?'alert':'status'}>{warningFeedback.message}
    {warningFeedback.phase==='unconfirmed'&&<button type="button" className="btn" disabled={resolution.paused} onClick={async()=>{if(await resolution.checkSaved(row.id))setSelected(null);}}>Check saved warning</button>}
   </div>}

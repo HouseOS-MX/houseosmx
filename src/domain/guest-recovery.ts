@@ -63,7 +63,10 @@ export function assertGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecov
   if(!["HANDLED_AT_DESK","GUEST_CONFIRMED_RECOVERY"].includes(action.outcome)||text(action.note).length<5)throw new Error("Select the actual outcome and record a closure note.");
  }
  if(action.type==="START_CARE"&&caseRecord.status!=="OPEN")throw new Error("Guest care can start only from an OPEN case.");
- if(action.type==="ROUTE_OPERATIONAL_CAUSE"&&caseRecord.status!=="RECOVERY_IN_PROGRESS")throw new Error("Operational cause can be routed only after guest care has started.");
+ if(action.type==="ROUTE_OPERATIONAL_CAUSE"&&caseRecord.status!=="RECOVERY_IN_PROGRESS"){
+  const legacyUnassigned=caseRecord.status==='WAITING_OPS'&&!caseRecord.operationalHandoff&&caseRecord.operationalOutcome!=='RESTORED'&&Boolean(action.recipientPersonId?.trim())&&(action.instruction?.trim().length??0)>=5;
+  if(!legacyUnassigned)throw new Error("Operational cause can be routed only after guest care has started, or explicitly assigned from a legacy unassigned Waiting Ops case.");
+ }
  if(action.type==="MARK_OPERATIONAL_RESTORED"){
   if(caseRecord.status!=="WAITING_OPS")throw new Error("Operational restoration can be recorded only while the case is waiting on the operational cause.");
   if(text(action.note).length<5)throw new Error("Operational restoration requires a concrete verification note.");

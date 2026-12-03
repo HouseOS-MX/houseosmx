@@ -1,5 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {basename,dirname} from 'node:path';
 const property='8335835769864192';
 async function login(page,baseURL,userCode,pin){const r=await page.request.post('/api/auth/login',{data:{userCode,pin}});expect(r.ok(),await r.text()).toBe(true);const cookie=r.headers()['set-cookie'].match(/(?:^|,\s*)houseos_session=([^;]+)/);await page.context().addCookies([{name:'houseos_session',value:cookie[1],url:baseURL,httpOnly:true,sameSite:'Lax'}]);}
 async function createStaff(owner,role,name){
@@ -23,10 +25,17 @@ for(const viewport of [{width:1280,height:950},{width:390,height:844}])test(`nam
   console.log('HANDOFF_STAGE','create and start case');
   const page=await desk.newPage(),recipient=await receiver.newPage();await login(page,baseURL,sender.user.userCode,'7755');await login(recipient,baseURL,target.user.userCode,'7755');
   const start=await page.request.post('/api/guest-care',{data:{id:row.id,action:'START_CARE',operationId:randomUUID(),expectedVersion:0}});expect((await start.json()).ok).toBe(true);
+  if(viewport.width===390){
+   // Disposable historical fixture: old routing recorded Waiting Ops without a
+   // named handoff. Preserve its real synthetic intake/start-care history.
+   const file=process.env.HOUSEOS_DB_PATH;expect(basename(dirname(file)).startsWith('houseos-e2e-')).toBe(true);const db=new DatabaseSync(file);
+   try{const before=db.prepare("select revision,state_json from shared_documents where scope='house'").get(),state=JSON.parse(before.state_json),found=state.guestCases.find(c=>c.id===row.id);expect(found.status).toBe('RECOVERY_IN_PROGRESS');found.status='WAITING_OPS';found.operationalOutcome='UNCONFIRMED';expect(db.prepare("update shared_documents set revision=revision+1,state_json=? where scope='house' and revision=?").run(JSON.stringify(state),before.revision).changes).toBe(1);}finally{db.close();}
+  }
   if(viewport.width===390){const cdp=await desk.newCDPSession(page);await cdp.send('Network.enable');await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:200*1024,uploadThroughput:80*1024});}
-  const open=Date.now();await page.goto('/app');const card=page.locator(`[data-guest-action-id="${row.id}"]`);await expect(card.getByRole('button',{name:'Route cause',exact:true})).toBeVisible();samples.openUsableMs=Date.now()-open;
+  const routeLabel=viewport.width===390?'Assign operational recipient':'Route cause';
+  const open=Date.now();await page.goto('/app');const card=page.locator(`[data-guest-action-id="${row.id}"]`);await expect(card.getByRole('button',{name:routeLabel,exact:true})).toBeVisible();samples.openUsableMs=Date.now()-open;
   console.log('HANDOFF_STAGE','open route form');
-  await card.getByRole('button',{name:'Route cause',exact:true}).click();await card.getByLabel('Send operational work to').selectOption(target.person.id);await card.getByLabel('Operational work required').fill('Check the service setup and tell Front Desk what has been corrected.');
+  await card.getByRole('button',{name:routeLabel,exact:true}).click();await card.getByLabel('Send operational work to').selectOption(target.person.id);await card.getByLabel('Operational work required').fill('Check the service setup and tell Front Desk what has been corrected.');
   let started=0,postStart=0,postEnd=0,readStart=0,readEnd=0;
   page.on('request',req=>{const url=new URL(req.url());if(req.method()==='POST'&&url.pathname==='/api/guest-care'&&req.postDataJSON().action==='ROUTE_OPERATIONAL_CAUSE'){samples.postCount++;postStart=Date.now();}if(req.method()==='GET'&&url.pathname==='/api/guest-care'&&url.searchParams.get('caseId')===row.id)readStart=Date.now();});
   page.on('response',res=>{const req=res.request(),url=new URL(res.url());if(req.method()==='POST'&&url.pathname==='/api/guest-care'&&req.postDataJSON().action==='ROUTE_OPERATIONAL_CAUSE')postEnd=Date.now();if(req.method()==='GET'&&url.pathname==='/api/guest-care'&&url.searchParams.get('caseId')===row.id)readEnd=Date.now();});
