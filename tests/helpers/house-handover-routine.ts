@@ -5,7 +5,7 @@ import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import type {RequirementCurrentContext} from '@/domain/requirement-current-demand';
 
 export const handoverDate='2026-12-03';
-export const routineContext=(date=handoverDate):RequirementCurrentContext=>({operatingDate:date,source:null,controls:{},tasks:[],rooms:{},guestCases:[],at:date+'T18:00:00Z'});
+export const routineContext=(date=handoverDate):RequirementCurrentContext=>({operatingDate:date,source:null,controls:{},tasks:[],rooms:{},guestCases:[],recordedWorkSourceRefs:new Set(),at:date+'T18:00:00Z'});
 export function routineRequirement(kind:'turnover'|'stayover'='turnover',date=handoverDate,unit={roomID:'synthetic-unit-02-1',roomName:'2 - bed 1'}){
  const tools={standards:[cloudbedsTurnoverStandardV1,stayoverCleanStandardV2]};
  const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);if(!mapping.houseRoomId)throw Error('Synthetic fixture requires the real physical mapping');

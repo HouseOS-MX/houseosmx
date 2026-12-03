@@ -33,6 +33,7 @@ export function routineHousekeepingHandoverReminder(row:Requirement,context:Requ
  if(row.key!==requirementKey({...row,standardId:policy.standardId,standardVersion:policy.standardVersion})
   ||acknowledged!==false||!context.controls||typeof context.controls!=='object'||Array.isArray(context.controls)||!Array.isArray(context.tasks)
   ||!Array.isArray(context.guestCases)||!context.rooms||typeof context.rooms!=='object'||Array.isArray(context.rooms)
+  ||!(context.recordedWorkSourceRefs instanceof Set)||context.recordedWorkSourceRefs.has(row.sourceRef)
   ||Object.prototype.hasOwnProperty.call(context.controls,row.id)||row.assignedPersonId||row.evidenceIds?.length!==0
   ||row.verification||row.satisfiedAt||row.guestCaseId||row.eventId||row.maintenanceId||row.relatedRequirementIds?.length)return false;
  if(['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms[row.roomId])||context.source?.currentTurnovers?.[row.sourceRef]?.blocked)return false;
