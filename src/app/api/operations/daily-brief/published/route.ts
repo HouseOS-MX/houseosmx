@@ -1,4 +1,5 @@
 import {frontDeskDailyBrief} from "@/domain/front-desk-daily-brief";
+import {withReturningArrivalsBrief,publicReturningArrivalsBrief} from '@/server/returning-arrivals-brief';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -32,8 +33,10 @@ export async function GET(request:Request){
  const management=["Owner","General Manager","Operations Manager"].includes(user.role);
  if(frontDeskView||!management){
   const retained=await readPublishedDailyBrief(date);
-  const guestContext=await userHasPermissionResolved(user,"GUEST_VIEW")&&await userHasPermissionResolved(user,"GUEST_MOMENTS_VIEW");
-  return Response.json({ok:true,brief:retained?frontDeskDailyBrief(retained,guestContext):null,canRepublish:false},{headers:{"cache-control":"no-store"}});
+  const canViewGuests=await userHasPermissionResolved(user,"GUEST_VIEW"),guestContext=canViewGuests&&await userHasPermissionResolved(user,"GUEST_MOMENTS_VIEW");
+  const projected=retained?frontDeskDailyBrief(retained,guestContext):null;
+  if(projected&&canViewGuests)projected.view=withReturningArrivalsBrief(projected.view,retained!.data.guests?.returningArrivalsBaseline);
+  return Response.json({ok:true,brief:projected,canRepublish:false},{headers:{"cache-control":"no-store"}});
  }
  let brief=await readPublishedDailyBrief(date);
  if(!brief){
@@ -42,7 +45,7 @@ export async function GET(request:Request){
   if(canPublish)brief=await publishDailyBrief(date,"SYSTEM · Daily Brief fallback publisher").catch(()=>null);
  }
  if(brief&&date===mexicoOperatingDate())brief=await withCurrentDailyBriefExceptions(brief).catch(()=>brief);
- return Response.json({ok:true,brief,canRepublish:user.role==='Owner'&&date===mexicoOperatingDate()&&mexicoHour()>=7},{headers:{"cache-control":"no-store"}});
+ return Response.json({ok:true,brief:brief?publicReturningArrivalsBrief(brief,await userHasPermissionResolved(user,'GUEST_VIEW')):null,canRepublish:user.role==='Owner'&&date===mexicoOperatingDate()&&mexicoHour()>=7},{headers:{"cache-control":"no-store"}});
 }
 
 async function postHandler(request:Request){
@@ -59,7 +62,7 @@ async function postHandler(request:Request){
  try{
   const brief=await republishDailyBrief(body.date,user.displayName,body.expectedGeneratedAt);
   if(!brief)return json({ok:false,error:'Required current sources could not be established. Today’s Brief was not republished.'},409);
-  return json({ok:true,brief,message:'Today’s Brief was regenerated and republished. The previous edition is retained in Brief record.'});
+  return json({ok:true,brief:publicReturningArrivalsBrief(brief,await userHasPermissionResolved(user,'GUEST_VIEW')),message:'Today’s Brief was regenerated and republished. The previous edition is retained in Brief record.'});
  }catch(error){return json({ok:false,error:error instanceof Error?error.message:'Today’s Brief was not republished.'},409);}
 }
 
