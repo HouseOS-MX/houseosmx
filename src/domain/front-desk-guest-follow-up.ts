@@ -4,7 +4,7 @@ import {automaticRoomMoveDetail,roomMoveGuestHistory} from './room-move-presenta
 import {noShowCurrentAssessment,retainedNoShowFollowUp,type NoShowCurrentContext} from './no-show-current';
 import {noShowObservationDetail} from './front-desk-no-show';
 
-function automaticReminderWithoutGuestWork(row:GuestCase,context:NoShowCurrentContext){
+export function automaticReminderWithoutGuestWork(row:GuestCase,context:NoShowCurrentContext){
  if(row.guestOwner!=='Reception'||row.severity!=='medium'||row.followUpStatus!=='NOT_REQUIRED'||row.guestOutcome!=='UNKNOWN'
   ||row.followUpDue||row.followUpNote||row.followUpHistory?.length||row.guestOutcomeAt||row.guestOutcomeBy
   ||row.operationalOutcomeNote||row.lifecycleHistory?.length||row.conduct||row.conductResolution||row.containment||row.cleaningObstruction)return false;
