@@ -122,7 +122,17 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
-      const [response]=await Promise.all([page.waitForResponse(matching,{timeout:25000}),button.click()]);
+      const submit=async()=>{const [reply]=await Promise.all([page.waitForResponse(matching,{timeout:25000}),button.click()]);return reply;};
+      let response=await submit();
+      if(response.status()===409 && path==='/api/shared/tools' && new URL(page.url()).pathname==='/tools/calendar'){
+        const form=page.getByRole('form',{name:'Create calendar object'});
+        await expect(form.getByRole('alert')).toBeVisible();
+        const original=await form.evaluate(node=>Object.fromEntries(new FormData(node)));
+        await page.reload();
+        await expect(form.locator('[name=title]')).toHaveValue(original.title);
+        assert.deepEqual(await form.evaluate(node=>Object.fromEntries(new FormData(node))),original,'Calendar retry retains every original field');
+        response=await submit();
+      }
       assert.equal(await response.headerValue('x-inspection-preview'),candidate,'Save must reach the candidate deployment for '+path);
       assert(response.ok(),'Save returned '+response.status());
     }

@@ -20,7 +20,14 @@ function purgeCaches(keepIdentity:string|null){
   const storage=window.sessionStorage,keep=keepIdentity===null?null:cachePrefix+encodeURIComponent(keepIdentity)+':';
   for(let i=storage.length-1;i>=0;i--){
    const key=storage.key(i);
-   if(key?.startsWith(cachePrefix)&&key.includes(':staff-draft:')&&(!keep||!key.startsWith(keep)))storage.removeItem(key);
+   if(key?.startsWith(cachePrefix)&&key.includes(':staff-draft:')&&(!keep||!key.startsWith(keep))){
+    if(key.includes(':staff-draft:front-desk-closing:')){
+     try{const id=JSON.parse(storage.getItem(key)||'{}').fields?.photoId;
+      if(typeof id==='string')void import('./staff-draft-photo').then(module=>module.removeDraftPhoto(id)).catch(()=>{});
+     }catch{/* Still clear the inaccessible draft. */}
+    }
+    storage.removeItem(key);
+   }
   }
  }catch{/* Browser storage can be disabled. */}
  try{const storage=window.localStorage;if(!storage)return;const keep=keepIdentity===null?null:cachePrefix+encodeURIComponent(keepIdentity)+':';

@@ -8,7 +8,7 @@ const empty=():Draft=>({id:'',fields:{}});
 /** Callers supply only editable work fields and identify the specific editor or record. */
 export function useStaffDraft(scope:string){
  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
- const key=security.identity?scopedClientCacheKey('staff-draft:'+scope,security):'';
+ const key=security.identity&&!(security.phase==='PAUSED'&&security.reason==='authorization denied')?scopedClientCacheKey('staff-draft:'+scope,security):'';
  const active=useRef({key:'',draft:empty()});
  const [draft,setDraft]=useState<Draft>(empty);
  const [error,setError]=useState('');
@@ -53,6 +53,6 @@ export function clearConfirmedStaffDraft(operationId:string){
   const key=sessionStorage.key(index);
   if(!key?.startsWith(prefix))continue;
   const raw=sessionStorage.getItem(key);
-  if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);
+  try{if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);}catch{/* An unrelated malformed draft cannot invalidate a confirmed save. */}
  }
 }

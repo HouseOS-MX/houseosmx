@@ -4,6 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {stage,origin} from './stage.mjs';
 import {chromium,expect} from '@playwright/test';
 import {prepareStaffSaves} from '../save-continuity/hosted-forms.mjs';
+import {prepareDraftChecks} from '../save-continuity/hosted-drafts.mjs';
 
 const [baseline,candidate]=process.argv.slice(2);
 if(![baseline,candidate].every(s=>/^[0-9a-f]{40}$/.test(s)))throw Error('Two exact source commits are required');
@@ -93,9 +94,14 @@ try{
   await expect(submit).toBeEnabled();
   if(staffSaves)await login(owner,'01',pins.ownerPin);
   const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,run,baseline:label('A',baseline)}):null;
+  const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);
   let staffSaveFailure;
+  if(finishDrafts){
+    try { await finishDrafts(label('B',candidate)); }
+    catch(error) { staffSaveFailure=error; }
+  }
   if(finishStaff){
     try { await finishStaff(label('B',candidate)); }
     catch(error) { staffSaveFailure=error; }

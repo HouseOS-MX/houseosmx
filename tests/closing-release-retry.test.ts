@@ -32,7 +32,8 @@ it('retains a single closing submission and photo if the first save succeeds but
       terminalTotal: '200', countedCash: '100', actor: 'Synthetic Reception',
       file: new File([Uint8Array.of(1,2,3)], 'synthetic.png', {type: 'image/png'}),
     };
-    const first = await submitFrontDeskClosing(input);
+    const [first, concurrent] = await Promise.all([submitFrontDeskClosing(input),submitFrontDeskClosing(input)]);
+    expect(concurrent.record.submissionId).toBe(first.record.submissionId);
     // Drop the reply at the client boundary. Replay the exact same user input.
     await submitFrontDeskClosing(input);
     const readback = await getFrontDeskClosingState();
@@ -42,6 +43,12 @@ it('retains a single closing submission and photo if the first save succeeds but
     expect.soft(readback.record?.submissionId, 'the original saved closing').toBe(first.record.submissionId);
     expect.soft(history, 'one closing event').toHaveLength(1);
     expect.soft(task?.evidence, 'one closing photo').toHaveLength(1);
+    const changed={...input,requestId:crypto.randomUUID(),countedCash:'120'};
+    const correction=await submitFrontDeskClosing(changed);
+    await submitFrontDeskClosing(input);
+    expect((await getFrontDeskClosingState()).record?.submissionId).toBe(correction.record.submissionId);
+    await expect(submitFrontDeskClosing({...changed,countedCash:'121'})).rejects.toThrow('already used');
+    expect(await listOperationalEvents({entityId:'closing:2099-12-01'})).toHaveLength(2);
   } finally {
     const dbs = globalThis as typeof globalThis & {__houseOsDb?: DatabaseSync; __houseOsBindingDb?: DatabaseSync};
     dbs.__houseOsDb?.close();

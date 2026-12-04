@@ -38,7 +38,10 @@ function closingRuntimeTask(record:ClosingReconciliationRecord):TaskInstance{
 async function projectClosingRuntimeTask(record:ClosingReconciliationRecord){
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("house");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("House state unavailable for closing control projection.");
-  const state=doc.state as RuntimeState,task=closingRuntimeTask(record),index=state.tasks.findIndex(row=>row.id===task.id);const tasks=[...state.tasks];
+  const latest=await getSharedDocument(closingScope(record.date));
+  const currentRecord=normalizeClosingReconciliationRecord(latest?.state);
+  if(!currentRecord)throw new Error("Saved closing unavailable for task update.");
+  const state=doc.state as RuntimeState,task=closingRuntimeTask(currentRecord),index=state.tasks.findIndex(row=>row.id===task.id);const tasks=[...state.tasks];
   if(index>=0){const existing=tasks[index];tasks[index]={...existing,...task,id:existing.id,scheduledDate:existing.scheduledDate||task.scheduledDate,evidence:[...new Set([...(existing.evidence||[]),...(task.evidence||[])])]};}else tasks.push(task);
   if(index>=0 && JSON.stringify(tasks[index])===JSON.stringify(state.tasks[index]))return task;
   const saved=await saveSharedDocument("house",{...state,tasks},doc.revision,"SYSTEM · Front Desk closing control");if(saved.ok)return task;
@@ -83,7 +86,8 @@ export async function submitFrontDeskClosing(input:{terminalTotal:unknown;counte
   if(saved.ok){record=proposal;currentSubmission=true;break;}
  }
  if(!record?.submissionId)throw new Error("Closing changed on another device. Refresh and submit again.");
- const task=currentSubmission?await projectClosingRuntimeTask(record):closingRuntimeTask(record),variance=closingVariance(record);
+ if(currentSubmission)await projectClosingRuntimeTask(record);
+ const task=closingRuntimeTask(record),variance=closingVariance(record);
  await appendOperationalEventOnce({id:record.submissionId,propertyId:PROPERTY_ID,eventType:record.controlStatus==="VARIANCE_OPEN"?"FRONT_DESK_CLOSING_VARIANCE":"FRONT_DESK_CLOSING_RECONCILED",source:"HOUSE_OS",sourceRef:`frontdesk-closing:${source.date}`,entityType:"HOUSE",entityId:`closing:${source.date}`,actor:input.actor,correlationId:record.submissionId,payload:{operationId:operation,date:source.date,currency:record.currency||"MXN",cloudbedsCardTotal:record.cloudbedsCardTotal,terminalTotal:record.terminalTotal,expectedCash:record.expectedCash,countedCash:record.countedCash,cardVariance:variance.cardVariance,cashVariance:variance.cashVariance,controlStatus:record.controlStatus,evidenceIds:record.evidence?.map(item=>item.id),sourceFetchedAt:record.sourceFetchedAt,sourceStatus:record.sourceStatus,taskId:task.id,taskStatus:task.status}},'replayed-operation');
  return{record,source,task};
 }
