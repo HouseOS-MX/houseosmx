@@ -1,3 +1,4 @@
+import {paymentLedgerDays,paymentLedgerScopes} from './pnl-payment-ledger';
 import {getCanonicalData} from './canonical-data';
 import {getSharedDocumentsRaw,type SharedDocument} from './house-store';
 import {liveSourceRefreshAllowed} from './live-source-policy';
@@ -32,13 +33,38 @@ async function saveFact(date:string,patch:Partial<Pick<MoneyFact,'cash'|'ledger'
   const previous=fact(old,date)??empty(date);return{...incoming,cash:mergeField(previous.cash,incoming.cash,v=>validCollections(v,CURRENCY)),ledger:mergeField(previous.ledger,incoming.ledger,v=>validCollections(v,CURRENCY)),forecast:mergeField(previous.forecast,incoming.forecast,finiteMoney)};
  }});
 }
+function collectPayments(date:string){
+ return capture('TRANSACTION_WINDOW',async()=>{const result=await readConfirmedCurrentCash(date),summary=summarizeCurrentCash(result.rows);return{confirmedAt:result.confirmedAt,value:{currency:summary.currency,collected:Math.round(summary.collected*100)/100,refunds:Math.round(summary.refunds*100)/100,netCollected:Math.round(summary.netCollected*100)/100}};},value=>validCollections(value,CURRENCY));
+}
+
+/** One closed date per scheduled pass. Provider reads stay outside the P&L page. */
+export async function collectMissingPnlDay(today:string){
+ if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY)||today!==moneyCalendarDate())throw Error('Current confirmed producer scope is required.');
+ const first=priorMoneyDate(today.slice(0,7)+'-01').slice(0,7)+'-01';
+ const dates:string[]=[];
+ for(let day=priorMoneyDate(today);day>=first;day=priorMoneyDate(day))dates.push(day);
+ const documents=await getSharedDocumentsRaw([...dates.map(scope),...paymentLedgerScopes(dates,PROPERTY)]);
+ const ledgerDays=paymentLedgerDays(dates,documents,PROPERTY,new Date());
+ const missing=dates.filter(date=>{
+  if(ledgerDays.has(date))return false;
+  const field=savedMoneyFact(documents.get(scope(date)),date)?.cash;
+  return moneyFieldView(field,'TRANSACTION_WINDOW',date,v=>validCollections(v,CURRENCY),true).value===null;
+ });
+ if(!missing.length)return true;
+ const attempted=(date:string)=>Date.parse(savedMoneyFact(documents.get(scope(date)),date)?.cash?.lastAttemptAt??'')||0;
+ const [date]=missing.sort((a,b)=>attempted(a)-attempted(b));
+ const cash=await collectPayments(date);
+ const result=await saveFact(date,{cash});
+ return cash.outcome==='CONFIRMED'&&result.sync.freshness==='LIVE';
+}
+
 /** Only the existing native interval can collect. Core has already committed.
  * Three flows, at most 10 + 1 + 10 reads, share the existing queue/deadline.
  * The document wrapper clock is bookkeeping; every displayed field owns proof. */
 export async function refreshOverviewMoney(date:string){
  if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY)||date!==moneyCalendarDate())throw Error('Current confirmed producer scope is required for Overview Money.');
  const previous=priorMoneyDate(date),collectionsValid=(value:unknown):value is CollectionTotals=>validCollections(value,CURRENCY);
- const cash=capture('TRANSACTION_WINDOW',async()=>{const result=await readConfirmedCurrentCash(date),summary=summarizeCurrentCash(result.rows);return{confirmedAt:result.confirmedAt,value:{currency:summary.currency,collected:Math.round(summary.collected*100)/100,refunds:Math.round(summary.refunds*100)/100,netCollected:Math.round(summary.netCollected*100)/100}};},collectionsValid);
+ const cash=collectPayments(date);
  const forecast=capture('DATED_ROOM_FORECAST',()=>readConfirmedRoomForecast(date),finiteMoney);
  const ledger=capture('SERVICE_DATE_LEDGER',async()=>{const result=await readConfirmedLedgerCollections(previous),summary=summarizeCloudbedsPaymentRows(result.rows);const currencies=result.rows.map(row=>row.currency).filter((value):value is string=>typeof value==='string');return{confirmedAt:result.confirmedAt,value:{currency:currencies[0]?.toUpperCase()||CURRENCY,collected:summary.collected,refunds:summary.refunds,netCollected:summary.netCollected}};},collectionsValid);
  const saved=await Promise.allSettled([Promise.all([cash,forecast]).then(([cash,forecast])=>saveFact(date,{cash,forecast})),ledger.then(ledger=>saveFact(previous,{ledger}))]);

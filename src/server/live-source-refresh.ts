@@ -17,7 +17,7 @@ import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
-import {refreshOverviewMoney} from './overview-money';
+import {collectMissingPnlDay,refreshOverviewMoney} from './overview-money';
 import type {CanonicalSyncMeta} from './canonical-data';
 import {moneyCalendarDate} from '@/domain/overview-money';
 import {cloudbedsEnrichmentAllowed,cloudbedsBudgetOpen,returningGuestHistoryAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
@@ -160,7 +160,14 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
    try{const value=horizon.run?await withOptionalCloudbedsReads(horizon.run):null;birthdayHorizon.ok=Boolean(value&&value.refreshSucceeded!==false);if(birthdayHorizon.ok&&value?.birthdays.quality.status==='PARTIAL')birthdayHorizon.coverage='PARTIAL';}catch{/* Saved current/DOB checks and retained booked birthdays remain intact. */}
    const guestHistory:Phase={name:'guest-history',ok:false,requiredForCore:false};
    try{const runHistory=history.run;guestHistory.ok=history.attempted?history.ok===true:runHistory?await withOptionalCloudbedsReads(()=>revenueCommitted&&birthdayHorizon.ok?withCommittedRevenueGuestHistory(runHistory):runHistory()):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
-   return[...completed,financial,birthdayHorizon,guestHistory];
+   const result=[...completed,financial,birthdayHorizon,guestHistory];
+   // Reconcile closed collection days overnight, after the operational work.
+   const hour=new Date().getUTCHours();
+   if(hour>=7&&hour<12&&cloudbedsBudgetOpen()){
+    const ok=await withOptionalCloudbedsReads(()=>collectMissingPnlDay(moneyCalendarDate())).catch(()=>false);
+    result.push({name:'pnl-collections',ok,requiredForCore:false});
+   }
+   return result;
    }finally{await Promise.all([accommodation,money]);}
   });
  });

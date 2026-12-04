@@ -1,3 +1,4 @@
+import {collectionDocument} from './helpers/pnl-collections';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
@@ -18,7 +19,7 @@ const scope='accounting-expenses:8335835769864192',actor={id:'synthetic-accounta
 const values=(extra:Record<string,unknown>={})=>({expenseDate:'2026-11-01',category:expenseTaxonomy[16],amount:100,currency:'MXN',description:'Synthetic electricity actual',supplier:'',reference:'',paid:false,paymentDate:null,paymentRequestId:null,barPurchaseId:null,treatment:'PNL_COST',...extra});
 const save=(extra:Record<string,unknown>={})=>changeAccounting({action:'SAVE',operationId:'synthetic-operation-1',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope)?.revision??0,values:values(),...extra},profile,actor);
 const view=(period='2026-11',who=profile)=>readAccounting(period,'MXN',who,actor.id);
-const closedIncome=()=>{for(const date of monthDates('2026-10'))f.docs.set(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-${date}`,{revision:2,state:{propertyId:ACCOUNTING_PROPERTY,serviceDate:date,syncedAt:'2026-11-01T18:00:00Z',data:{property:{id:ACCOUNTING_PROPERTY},date,asOf:'2026-11-01T18:00:00Z',currency:'MXN',completeness:'COMPLETE',revenue:{roomRevenue:100,barRevenue:20,houseRevenue:120},sources:{cloudbeds:{status:'LIVE'},parrot:{status:'LIVE',basis:'CLOSED_DAY_ARCHIVE'}}}}});};
+const closedIncome=()=>{for(const date of monthDates('2026-10')){const cash=collectionDocument(date,100,'2026-11-01T18:00:00Z');f.docs.set(cash.scope,cash);}for(const date of monthDates('2026-10'))f.docs.set(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-${date}`,{revision:2,state:{propertyId:ACCOUNTING_PROPERTY,serviceDate:date,syncedAt:'2026-11-01T18:00:00Z',data:{property:{id:ACCOUNTING_PROPERTY},date,asOf:'2026-11-01T18:00:00Z',currency:'MXN',completeness:'COMPLETE',revenue:{roomRevenue:100,barRevenue:20,houseRevenue:120},sources:{cloudbeds:{status:'LIVE'},parrot:{status:'LIVE',basis:'CLOSED_DAY_ARCHIVE'}}}}});};
 it('separates Bar wages and supplies, keeps shared costs under Hostel, and never changes global amounts',()=>{
  const row=(amount:number,category:ExpenseRow['category'],extra:Partial<ExpenseRow>={}):ExpenseRow=>({...values(),id:String(amount),revision:1,source:'ACCOUNTING',classificationId:null,amount,category,treatment:'PNL_COST',...extra} as ExpenseRow);
  const category=(name:string)=>expenseTaxonomy.find(c=>c.level3===name)!;
@@ -43,7 +44,7 @@ it('saves a historical global report with reconciled Hostel/Bar income and prese
 });
 it('detects a changed Hostel/Bar revenue split even if the global income has not changed',async()=>{
  await save({values:values({expenseDate:'2026-10-01'})});closedIncome();await generateEndedAccountingMonth();const original=structuredClone(f.docs.get(scope).state.reports['2026-10'][0]);
- const source=f.docs.get(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-2026-10-01`).state.data;source.revenue.roomRevenue=90;source.revenue.barRevenue=30;
+ const source=f.docs.get(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-2026-10-01`).state.data;const cash=collectionDocument('2026-10-01',90,'2026-11-01T18:00:00Z',3);f.docs.set(cash.scope,cash);source.revenue.barRevenue=30;
  const result=await view('2026-10');expect(result.summary.income.amount).toBe(original.summary.income.amount);expect(result.reportOutdated).toBe(true);expect(f.docs.get(scope).state.reports['2026-10'][0]).toEqual(original);
 });
 it.each(['BBVA','LITTLE','CASH'])('records historical paid manual expenses with explicit %s metadata without creating a payment',async paidFromAccount=>{

@@ -1,3 +1,4 @@
+import {collectionDocument} from './helpers/pnl-collections';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const f=vi.hoisted(()=>({docs:new Map<string,any>(),archive:new Map<string,any>(),archiveFailure:false,archiveCalls:[] as any[],batches:[] as string[][],writes:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>structuredClone(f.docs.get(scope)??null),getSharedDocumentsRaw:async(scopes:string[])=>{f.batches.push(scopes);return new Map(scopes.filter(s=>f.docs.has(s)).map(s=>[s,structuredClone(f.docs.get(s))]));},readSharedDocumentFields:async()=>({state:{payments:[]}}),saveSharedDocument:(...args:any[])=>{f.writes(...args);throw Error('Unexpected write');},commitAccountingDocuments:(...args:any[])=>{f.writes(...args);throw Error('Unexpected write');}}));
@@ -15,7 +16,7 @@ const rooms=[136448.12,127365.95,82328.44,64842.59,45613.71,50168.04,51778.6,371
 const bars=[82845,46955,27635,27060,42970,23900,23545,18545,16550,20955,21160,25165,27895,34740,30955,17285,20470];
 const key=(domain:string)=>`canonical:${property}:${domain}`;
 function report(date:string,amount=100,at='2026-11-18T18:00:00Z'){
- const doc={revision:2,state:{schemaVersion:1,propertyId:property,serviceDate:date,syncedAt:at,data:{date,source:'CLOUDBEDS_DAILY_FINANCIAL',status:'LIVE',today:{roomRevenue:amount,totalRevenue:amount+9999,itemsAndServicesRevenue:9999}}}};f.docs.set(key(`reporting-${date}`),doc);return doc;
+ const doc=collectionDocument(date,amount,at);f.docs.set(doc.scope,doc);return doc;
 }
 function seed(){dates.forEach((date,i)=>{report(date,rooms[i]);f.archive.set(date,{date,revenue:bars[i],lastSyncAt:'2026-11-18T13:15:00Z',orderRows:1,itemRows:1});f.docs.set(key(`financial-daily-${date}`),{revision:1,state:{propertyId:property,serviceDate:date,syncedAt:'2026-11-18T18:00:00Z',data:{property:{id:property},date,asOf:'2026-11-18T18:00:00Z',currency:'MXN',completeness:'PARTIAL',revenue:{roomRevenue:1,barRevenue:null,houseRevenue:null},sources:{cloudbeds:{status:'LIVE'},parrot:{status:'UNAVAILABLE'}}}}});});}
 function live(at=now){
@@ -34,9 +35,9 @@ it('never adds PMS items/services or gross sales to room plus net Bar revenue',a
 it('keeps known Hostel income when Bar coverage is missing and never calls missing Bar zero',async()=>{report(dates[0],100);const r=await collect([dates[0]]);expect(r.income[0].amount).toBeNull();expect(r.businessIncome).toEqual([{date:dates[0],hostel:100,bar:null}]);expect(summarizeBusinessPnl([],'MXN',r.businessIncome)).toMatchObject({HOSTEL:{income:100},BAR:{income:null}});});
 it('keeps known Bar income when room evidence is missing',async()=>{f.archive.set(dates[0],{date:dates[0],revenue:200,lastSyncAt:'2026-11-02T08:00:00Z'});expect((await collect([dates[0]])).businessIncome).toEqual([{date:dates[0],hostel:null,bar:200}]);});
 it('retains original clocks and exposes an archive read failure without marking dates complete',async()=>{seed();f.archiveFailure=true;const r=await collect();expect(r.evidence.archiveReadFailed).toBe(true);expect(r.income.every(d=>d.amount===null)).toBe(true);expect(r.businessIncome[0].hostel).toBe(rooms[0]);expect(r.evidence.days[0].hostel.confirmedAt).toBe('2026-11-18T18:00:00Z');});
-it.each(['propertyId','serviceDate','date','currency','source','status','schemaVersion'])('rejects a mismatched room %s while preserving verified Bar data',async field=>{
+it.each(['propertyId','serviceDate','date','currency','source','basis','schemaVersion'])('rejects a mismatched room %s while preserving verified Bar data',async field=>{
  const date=dates[0],d=report(date);f.archive.set(date,{date,revenue:20,lastSyncAt:'2026-11-02T08:00:00Z'});
- if(['propertyId','serviceDate','schemaVersion'].includes(field))(d.state as any)[field]='wrong';else(d.state.data as any)[field]='wrong';const r=await collect([date]);expect(r.income[0].amount).toBeNull();expect(r.businessIncome[0]).toMatchObject({hostel:null,bar:20});
+ if(field==='basis')d.state.data.cash.basis='SERVICE_DATE_LEDGER';else if(['propertyId','serviceDate','schemaVersion','source'].includes(field))(d.state as any)[field]='wrong';else(d.state.data as any)[field]='wrong';const r=await collect([date]);expect(r.income[0].amount).toBeNull();expect(r.businessIncome[0]).toMatchObject({hostel:null,bar:20});
 });
 it.each(['2026-11-01T18:00:00Z','2026-11-19T18:00:00Z','invalid'])('rejects an unfinished/future/invalid historical observation %s',async at=>{report(dates[0],100,at);expect((await collect([dates[0]])).businessIncome[0].hostel).toBeNull();});
 it('does not recover Bar from an obsolete intraday combined fact after archive verification fails',async()=>{seed();f.archiveFailure=true;const d=f.docs.get(key(`financial-daily-${dates[0]}`));Object.assign(d.state.data,{completeness:'COMPLETE',revenue:{roomRevenue:100,barRevenue:5,houseRevenue:105},sources:{cloudbeds:{status:'LIVE'},parrot:{status:'LIVE',basis:'LIVE_INTRADAY'}}});expect((await collect([dates[0]])).income[0].amount).toBeNull();});

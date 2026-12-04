@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/pnl-collection-date-20261204": false,
       "test/staff-save-continuity-20261204": false,
       "ops/front-desk-inspection-release-check": false,
       "ui/front-desk-section-order-20261203": false,

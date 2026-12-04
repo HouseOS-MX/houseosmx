@@ -91,7 +91,7 @@ export async function moneyWorkbook(view:View,s:MoneyExportSelection,now=new Dat
   note(sheet,view.summary.basis);for(const q of view.summary.qualifications)note(sheet,q);finish(sheet);
   const coverage=book.addWorksheet('Source coverage');prepare(coverage,s.business?[14,22,22,38]:[14,22,22,38,22,22,38]);
   note(coverage,'HOUSE OS · ORIGINAL INCOME CONFIRMATIONS',32);note(coverage,scopeNote(view,s,now));
-  note(coverage,'Saved Cloudbeds room revenue plus verified Parrot net sales. PMS total/items/services are not added again. Original confirmation strings are retained with their UTC offsets.');
+  note(coverage,'Rooms revenue uses Cloudbeds payments less refunds on the collection date in Mexico City. Bar uses verified Parrot net sales. Original confirmation strings are retained with their UTC offsets.');
   note(coverage,'Closed dates require confirmation after CDMX financial midnight. Today is intraday and expires under the existing five-minute rule. Missing values are unavailable, never zero.');
   note(coverage,view.incomeAllowed?'Only the selected statement dates and business are included.':'Financial source access is unavailable for this account; no income values or confirmations exported.');
   heading(coverage,['Service date',...(s.business==='BAR'?[]:[`Accepted rooms ${view.currency}`,'Room state','Room original confirmation']),...(s.business==='HOSTEL'?[]:[`Accepted Bar ${view.currency}`,'Bar state','Bar original confirmation'])]);
