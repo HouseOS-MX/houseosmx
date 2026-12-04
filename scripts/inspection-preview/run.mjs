@@ -65,6 +65,15 @@ async function login(ctx,code,pin){
   return page;
 }
 const summaryText=/\b(\d+) inspections? completed today\b/i;
+async function reloadVersion(page, expected) {
+  const until=Date.now()+45000;
+  for (;;) {
+    const response=await page.reload();
+    if(response?.ok() && (await response.headerValue('x-inspection-preview'))===expected) return;
+    if(Date.now()>=until) throw Error('The requested preview version did not serve the page');
+    await delay(1500);
+  }
+}
 async function count(panel){await expect(panel).toContainText(summaryText,{timeout:45000});return Number((await panel.innerText()).match(summaryText)[1])}
 let current,prepared=false;
 try{
@@ -72,6 +81,7 @@ try{
   await ready('A',baseline);current=['A',baseline];prepared=true;
   const target=await control('prepare',...current);
   const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary').locator('strong');
+  await reloadVersion(page,label('A',baseline));
   const before=await count(summary),boxes=page.getByTestId('turnover-acceptance-'+target.id).getByRole('checkbox');
   await expect(boxes).toHaveCount(12,{timeout:45000});
   for(const box of await boxes.all())await box.check();
@@ -93,11 +103,11 @@ try{
   const result=await saved.json();assert(result.ok&&result.committed&&result.workState?.status==='VERIFIED');
   await expect(page.getByTestId('inspection-save-feedback')).toContainText(/Saved and confirmed/i,{timeout:45000});
   const after=new RegExp('\\b'+(before+1)+' inspections? completed today\\b','i');
-  await page.reload();await expect(summary).toContainText(after,{timeout:45000});
+  await reloadVersion(page,label('B',candidate));await expect(summary).toContainText(after,{timeout:45000});
   await expect(submit).toHaveCount(0);
   const overview=await login(owner,'01',pins.ownerPin);await overview.goto('/operations/overview');
   const independent=overview.getByTestId('overview-inspection-day-summary').locator('strong');
-  await expect(independent).toContainText(after,{timeout:45000});await overview.reload();
+  await expect(independent).toContainText(after,{timeout:45000});await reloadVersion(overview,label('B',candidate));
   await expect(independent).toContainText(after,{timeout:45000});
   const read=await owner.request.get('/api/shared/housekeeping-'+target.date,{maxRedirects:0});assert.equal(read.status(),200);
   const row=(await read.json()).state[target.id];assert.equal(row.status,'VERIFIED');assert.equal(row.verifier,'Rehearsal Reception');
