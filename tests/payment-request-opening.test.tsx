@@ -1,4 +1,3 @@
-import {startTestDraftSession} from './helpers/staff-draft-session';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import MoneyPage from '@/app/operations/money/page';
@@ -28,7 +27,7 @@ const submit=()=>view!.root.findByProps({'aria-label':'Payment request form'}).p
 async function mount(){await act(async()=>{view=create(<MoneyPage/>,{createNodeMock:()=>({focus})})});}
 async function open(){await act(async()=>button('+ Payment request').props.onClick());}
 
-beforeEach(()=>{startTestDraftSession();
+beforeEach(()=>{
  profile={id:'local-manager',label:'General Manager',mode:'USER',permissions:'ALL',properties:[propertyId]};fixture.profile=profile;fixture.query=new URLSearchParams('tab=payments');
  state={payments:[],auditTrail:[],tasks:[{id:'protected-obligation'}]};revision=7;postCount=0;failCode=0;failRead=false;holdPost=false;releasePost=undefined;focus.mockClear();
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
