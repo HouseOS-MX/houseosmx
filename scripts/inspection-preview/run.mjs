@@ -79,7 +79,15 @@ async function reloadVersion(page, expected) {
     await delay(1500);
   }
 }
-async function count(panel){await expect(panel).toContainText(summaryText,{timeout:45000});return Number((await panel.innerText()).match(summaryText)[1])}
+async function count(panel){
+  let value;
+  await expect.poll(async()=>{
+    const match=(await panel.innerText()).match(summaryText);
+    value=match ? Number(match[1]) : undefined;
+    return value;
+  },{timeout:45000}).toBeDefined();
+  return value;
+}
 let current,prepared=false;
 try{
   await onlyPreview(desk);await onlyPreview(owner);

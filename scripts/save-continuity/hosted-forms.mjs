@@ -122,7 +122,16 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
-      const submit=async()=>{const [reply]=await Promise.all([page.waitForResponse(matching,{timeout:25000}),button.click()]);return reply;};
+      const submit=async()=>{
+        await expect(button).toBeEnabled({timeout:20000});
+        try{const [reply]=await Promise.all([page.waitForResponse(matching,{timeout:18000}),button.click()]);return reply;}
+        catch(error){
+          const feedback=await page.getByRole('alert').allTextContents();
+          const invalid=await page.locator('form :invalid').evaluateAll(nodes=>nodes.map(el=>el.name||el.type).filter(Boolean));
+          console.log('PREVIEW SAVE FEEDBACK:',new URL(page.url()).pathname,feedback.join(' ').slice(0,320),'invalid fields:',invalid);
+          throw error;
+        }
+      };
       let response=await submit();
       if(response.status()===409 && path==='/api/shared/tools' && new URL(page.url()).pathname==='/tools/calendar'){
         const form=page.getByRole('form',{name:'Create calendar object'});
@@ -135,6 +144,10 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       }
       assert.equal(await response.headerValue('x-inspection-preview'),candidate,'Save must reach the candidate deployment for '+path);
       assert(response.ok(),'Save returned '+response.status());
+      const replay=await page.request.fetch(response.url(),{method,headers:{'content-type':response.request().headers()['content-type']||'application/json',...Object.fromEntries(Object.entries(response.request().headers()).filter(([k])=>k.startsWith('x-houseos-')))},data:response.request().postDataBuffer(),maxRedirects:0});
+      assert.equal(replay.headers()['x-inspection-preview'],candidate);
+      assert(replay.ok()||replay.status()===409,'Repeat submit returned '+replay.status()+' for '+path);
+      console.log('DUPLICATE SUBMIT CHECK:',path,replay.status());
     }
     for (const {name,exercise} of entries) {
       try { await exercise(checkedSave); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
