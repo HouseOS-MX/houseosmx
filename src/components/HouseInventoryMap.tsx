@@ -20,6 +20,15 @@ function Figure({state}:{state:InventoryMapState}) {
  const hollow=state==='CLEANING'||state==='UNKNOWN'||state==='ASSIGNED';
  return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(hollow?'hollow':'solid')}/></svg>;
 }
+function VolunteerRoom({name}:{name:string}){
+ return <article className={styles.room} data-room-id="room-11" aria-label="Room 11 · 8 permanent volunteer places">
+  <h4><b>11</b> {name}</h4>
+  <div className={styles.units} aria-hidden="true">{Array.from({length:8},(_,index)=>
+   <span className={styles.unit+' '+styles.OCCUPIED} key={index}><Figure state="OCCUPIED"/><span className={styles.number}>{String(index+1).padStart(2,'0')}</span></span>
+  )}</div>
+  <small>Permanent volunteer places</small>
+ </article>;
+}
 function UnconfirmedRoomHold({row}:{row:InventoryMapRoom}) {
  const beds=row.units.filter(unit=>unit.houseHold).map(bedNumber).filter(Boolean);
  return <small>House OS hold{row.houseHold?' · room':beds.length?' · '+beds.join(', '):''}</small>;
@@ -29,7 +38,8 @@ function Unit({unit,privateRoom,now,historical=false}:{historical?:boolean;unit:
  const location=privateRoom?'Private room':unit.bedNumber===null?'Bed number unconfirmed':'Bed '+unit.bedNumber;
  const label=[location,historical&&'Last confirmed',inventoryMapLabels[state],...(!unit.inspectionChange||now<unit.inspectionChange.at?[unit.reason]:[]),unit.houseHold&&'House OS hold',unit.cloudbedsBlock&&'Cloudbeds block',!historical&&unit.inspectedToday&&'inspected today'].filter(Boolean).join(' · ');
  return <span className={styles.unit+' '+styles[state]+(historical?' '+styles.historical:'')} role="img" aria-label={label} data-state={historical?'LAST_CONFIRMED':state} data-unit-id={unit.unitId}>
-  <Figure state={state}/>{!privateRoom&&<span className={styles.number}>{bedNumber(unit)||'—'}</span>}
+  {privateRoom?<span className={styles.privatePair}><Figure state={state}/><Figure state={state}/></span>:
+   <><Figure state={state}/><span className={styles.number}>{bedNumber(unit)||'—'}</span></>}
  </span>;
 }
 type RoofArea={name:string;status:string;note:string};
@@ -76,6 +86,7 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
   <div className={styles.floors}>{[1,2,3].map(floor=><section className={styles.floor} aria-label={'Floor '+floor} key={floor}>
    <header><b>{floor}F</b><span>{floorLabels[floor]}</span></header>
    <div className={styles.rooms}>{apapacho.rooms.filter(r=>r.floor===floor).map(room=>{
+    if(room.id==='room-11')return <VolunteerRoom key={room.id} name={room.name}/>;
     const row=layout.rooms.find(r=>r.roomId===room.id);
     const latest=data?.rooms.find(r=>r.roomId===room.id);
     const figures=row?.units.map(unit=>{

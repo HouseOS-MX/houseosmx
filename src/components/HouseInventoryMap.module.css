@@ -21,6 +21,8 @@
 .unit {display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0}
 .historical svg {opacity:.55}
 .unit svg {width:min(100%,48px);aspect-ratio:80/84}
+.privatePair {display:flex;justify-content:center;gap:4px;width:100%}
+.privatePair svg {width:min(calc(50% - 2px),48px)}
 .number {font:600 11px/1.35 var(--mono);color:var(--ink);margin-top:2px}
 .areas {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .areas article {display:grid;align-content:start;gap:7px}

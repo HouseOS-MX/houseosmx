@@ -40,7 +40,17 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   for(const [room,index] of [['room-2',5],['room-18',0]]){
    const assigned=section.locator('[data-room-id="'+room+'"] [data-unit-id]').nth(index);
    await expect(assigned).toHaveAttribute('aria-label',/Incoming assignment · readiness unconfirmed/);
-   await expect(assigned.locator('use')).toHaveAttribute('href',/#hollow$/);
+   const glyphs=assigned.locator('use');
+   await expect(glyphs).toHaveCount(room==='room-18'?2:1);
+   for(const glyph of await glyphs.all())await expect(glyph).toHaveAttribute('href',/#hollow$/);
+  }
+  const volunteers=section.locator('[data-room-id="room-11"]');
+  await expect(volunteers.getByText('Permanent volunteer places')).toBeVisible();
+  expect(await volunteers.locator('svg').evaluateAll(figures=>figures.map(f=>getComputedStyle(f).color))).toEqual(Array(8).fill('rgb(35, 133, 44)'));
+  expect(await volunteers.locator('[aria-hidden="true"] > span > span').allTextContents()).toEqual(['01','02','03','04','05','06','07','08']);
+  for(const room of apapacho.rooms.filter(r=>r.kind==='PRIVATE')){
+   const unit=section.locator('[data-room-id="'+room.id+'"] [data-unit-id]');
+   await expect(unit).toHaveCount(1);await expect(unit.locator('svg')).toHaveCount(2);
   }
   const mappedRooms=section.locator('[data-room-id]').filter({has:page.locator('[data-unit-id]')});
   await expect(mappedRooms.getByText(/Cloudbeds block|House OS hold|Inspected today|Vacant · readiness unknown|^Occupied/i)).toHaveCount(0);
@@ -51,7 +61,7 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   if(name==='front-desk')await section.locator('[data-room-id="room-2"]').screenshot({path:testInfo.outputPath('six-beds-'+width+'.png')});
   const crowded=await section.locator('[data-room-id]').evaluateAll(rooms=>rooms.flatMap(room=>{const figures=Array.from(room.querySelectorAll('[data-unit-id] svg use')).map(e=>e.getBoundingClientRect());return figures.some((a,i)=>figures.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2))?[room.getAttribute('data-room-id')]:[]}));
   expect(crowded,'Individual dotted figures must remain distinguishable within the actual page container').toEqual([]);
-  await page.reload();await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
+  await page.reload();await expect(volunteers.locator('svg')).toHaveCount(8);await expect(section.locator('[data-room-id="room-1"] [data-unit-id] svg')).toHaveCount(2);await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
  }
  await page.clock.setFixedTime(new Date(Date.parse(stamp)+300001));await page.reload();await expect(section.locator('[data-state="VACANT"]')).toHaveCount(0);await expect(section.locator('[data-state="INCOMING"]')).toHaveCount(0);await expect(section).toContainText('Current unit evidence is unconfirmed');await expect(section).toContainText('Last confirmed');await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.locator('[data-unit-id]')).toHaveCount(114);
 });
