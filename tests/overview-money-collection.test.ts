@@ -122,3 +122,29 @@ it('exposes the same travel-party canonical proof once while standalone callers 
  const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request'),{withLiveSourceRefresh}=await import('@/server/live-source-policy'),{getCloudbedsTravelPartySource,getCloudbedsTravelPartySummary}=await import('@/server/cloudbeds-travel-party');
  const work=withCloudbedsRequestBudget(()=>withLiveSourceRefresh(property,'CLOUDBEDS',async()=>{const source=await getCloudbedsTravelPartySource();expect(source.sync).toMatchObject({scope:`canonical:${property}:travel-party-current`,source:'CLOUDBEDS_PMS',serviceDate:null,freshness:'LIVE'});const summary=await getCloudbedsTravelPartySummary();expect(summary).toEqual(source.data);expect(summary).not.toHaveProperty('date');expect((await getCloudbedsTravelPartySource()).sync.syncedAt).toBe(source.sync.syncedAt);return summary;}));await vi.runAllTimersAsync();const summary=await work;expect(summary).toMatchObject({basis:'CLOUDBEDS_RESERVATION_PARTY_SIZE',pair:{reservations:1,guests:2}});expect(fetch).toHaveBeenCalledOnce();expect(await getCloudbedsTravelPartySummary()).toEqual(summary);expect(fetch).toHaveBeenCalledOnce();
 });
+
+it('recognizes a November payment for a December stay, and a December refund on its own day',async()=>{
+ vi.useRealTimers();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime('2026-12-02T18:00:00Z');
+ f.saveDelay=0;
+ const {collectMissingPnlDay}=await import('@/server/overview-money');
+ const {withLiveSourceRefresh}=await import('@/server/live-source-policy');
+ const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request');
+ const calls:string[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(_input:unknown,init:RequestInit)=>{
+  const {filters}=JSON.parse(String(init.body));
+  const [from,to]=filters.and;
+  expect(from.field).toBe('transaction_datetime');expect(to.field).toBe('transaction_datetime');
+  calls.push(from.value);
+  const rows=[
+   {internalTransactionCode:'9300',amount:-600,transactionDatetime:'2026-12-01T05:59:59Z',serviceDate:'2026-12-03'},
+   {internalTransactionCode:'9300R',amount:-600,transactionDatetime:'2026-12-01T05:59:59Z',serviceDate:'2026-12-03'},
+   {internalTransactionCode:'1000',amount:1200,transactionDatetime:'2026-12-01T05:59:59Z',serviceDate:'2026-12-03'},
+   {internalTransactionCode:'9300A',amount:75,transactionDatetime:'2026-12-01T06:00:00Z',serviceDate:'2026-12-03'},
+  ];
+  return Response.json({transactions:rows.filter(r=>Date.parse(r.transactionDatetime)>=Date.parse(from.value)&&Date.parse(r.transactionDatetime)<Date.parse(to.value))});
+ }));
+ for(let pass=0;pass<2;pass++)expect(await withCloudbedsRequestBudget(()=>withLiveSourceRefresh(property,'CLOUDBEDS',()=>collectMissingPnlDay('2026-12-02')))).toBe(true);
+ expect(calls).toEqual(['2026-12-01T06:00:00Z','2026-11-30T06:00:00Z']);
+ const amount=(day:string)=>f.docs.get('canonical:'+property+':overview-money-v1-'+day).state.data.cash.value.netCollected;
+ expect(amount('2026-11-30')).toBe(600);expect(amount('2026-12-01')).toBe(-75);
+});
