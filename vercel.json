@@ -385,7 +385,7 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "A"
+          "value": "B"
         }
       ]
     }
