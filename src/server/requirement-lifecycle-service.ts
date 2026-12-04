@@ -95,6 +95,7 @@ export async function applyRequirementLifecycleAction(requirementId:string,actio
   const requirement=context?applyRequirementLifecycle(context.retainedRequirement,controlsFromLifecycleDocument(context.document)[requirementId]):await getRequirementDetail(requirementId,{currentDemand:false});if(!requirement)throw new Error("Requirement not found.");
   const id=action.requestId;
   if(id!==undefined&&(typeof id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)))throw Error("Invalid lifecycle submission reference.");
+  if(id===undefined)validate(requirement,action);
   const at=new Date().toISOString();
   const beforeControl=(context?controlsFromLifecycleDocument(context.document)[requirementId]:await getRequirementLifecycleControl(requirementId))||emptyRequirementLifecycle(requirementId,requirement.createdAt);
   const makeAudit=(previous:RequirementLifecycleControl,current:RequirementLifecycleControl)=>{
@@ -106,7 +107,7 @@ export async function applyRequirementLifecycleAction(requirementId:string,actio
   const eventId=key&&[key.slice(0,8),key.slice(8,12),"5"+key.slice(13,16),"8"+key.slice(17,20),key.slice(20,32)].join("-");
   const operation=key&&eventId?{key,fingerprint:createHash("sha256").update(JSON.stringify(action,Object.keys(action).sort())).digest("hex"),
     audit:(before:RequirementLifecycleControl,after:RequirementLifecycleControl)=>{const event=makeAudit(before,after);return{...event,id:eventId,payload:{...event.payload,operationId:id}};}}:undefined;
-  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>{validate(requirement,action);return mutate(requirement,current,action,actor,at);},context?.document,operation);
+  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>{if(id!==undefined)validate(requirement,action);return mutate(requirement,current,action,actor,at);},context?.document,operation);
   const effective=applyRequirementLifecycle(requirement,result.control);
   if(operation&&result.audit){
     await measureActionPhase("lifecycle_audit",()=>appendOperationalEventOnce(result.audit!,"replayed-operation"));
