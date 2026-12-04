@@ -12,7 +12,7 @@ for(const width of [1280,390])test(`Front Desk guest panels preserve qualified a
   await expect(page.locator('[data-guest-moments-host]')).toHaveCount(1);
   await expect(page.getByRole('heading',{name:'Upcoming birthdays',exact:true})).toHaveCount(0);
   const planning=page.getByRole('region',{name:'Celebration planning',exact:true});
-  for(const card of [moments,returning,planning])await expect(card).toHaveCSS('background-color','rgb(255, 90, 44)');
+  for(const card of [moments,returning,planning])await expect(card).toHaveCSS('background-color','rgb(247, 245, 239)');
   const a=await moments.boundingBox(),b=await returning.boundingBox();
   expect(Math.abs(a.width-b.width)).toBeLessThan(1);
   if(width===1280){

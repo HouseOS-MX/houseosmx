@@ -52,8 +52,7 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
   <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
   {surface==='house'?<div className={styles.reasonCell} aria-label="Guest Journeys">
    <span>Guest Journeys</span>
-   <b>{journeys?`${journeys.reachedPuebla.toLocaleString('en-US')} reached Puebla`:'Unavailable'}</b>
-   {journeys&&<><small>{journeys.uniqueCdmx>0?`${(journeys.reachedPuebla/journeys.uniqueCdmx).toLocaleString('en-US',{style:'percent',maximumFractionDigits:2})} of ${journeys.uniqueCdmx.toLocaleString('en-US')} CDMX guests`:'0 CDMX guests in this period'}</small><small>{journeys.from} – {journeys.through}</small></>}
+   <b>{journeys&&journeys.uniqueCdmx>0?(journeys.reachedPuebla/journeys.uniqueCdmx).toLocaleString('en-US',{style:'percent',maximumFractionDigits:2}):'—'}</b>
   </div>:<AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>}
  </div>
  </div>
