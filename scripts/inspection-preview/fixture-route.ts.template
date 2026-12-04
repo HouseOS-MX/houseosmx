@@ -114,7 +114,7 @@ export async function POST(request: Request) {
       Object.assign(tools,{maintenanceTickets:[repair]});
       const delivery=barDeliveryDate(date),supply='synthetic-supply-'+config.run;
       await save('bar-order:'+property+':'+delivery,{id:delivery,deliveryDate:delivery,status:'ORDERED',sourceAsOf:stamp,sourceFreshness:'STALE',standardRevision:1,lines:[{uuid:supply,name:'Synthetic rehearsal supply',current:4,par:12,quantity:8,unit:'bottle',unitCost:20,estimatedAmount:160,purchaseQuantity:8,purchaseAmount:160,purchaseUnit:'bottle',outstanding:0,warnings:[],reason:null,purchaseWarning:null}],sales:{startDate:date,endDate:date,units:0,confirmedDays:1,requiredDays:1,asOf:stamp,warning:'Synthetic quantities'},createdAt:stamp,history:[]});
-      await save('bar-order-index:'+property,{schemaVersion:1,open:[{id:delivery,deliveryDate:delivery,lines:[{uuid:supply,quantity:8,received:0}]}],receipts:[]});
+      await save('bar-order-index:'+property,{schemaVersion:1,open:[{id:delivery,deliveryDate:delivery,lines:[{uuid:supply,quantity:8,received:0,unit:'bottle'}]}],receipts:[]});
       const eventId='REHEARSAL-SHEET-'+config.run;
       (tools.calendarEvents??=[]).push({id:eventId,title:'Synthetic shift checklist',type:'EVENT',date,start:'12:00',end:'20:00',location:'Synthetic',owner:'Management',status:'PUBLISHED',guestFacing:false});
       Object.assign(tools,{eventPlans:[{

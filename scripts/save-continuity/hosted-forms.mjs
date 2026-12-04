@@ -377,6 +377,9 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       assert.equal(saved.transfer.nextPersonId,'REHEARSAL-PERSON-'+run);
       assert.equal(saved.control.transfer.reason,longText);
       assert.equal(saved.transfer.pending,true);
+      const detail=await owner.request.get('/api/requirements/'+original.requirement.id);assert(detail.ok());
+      const events=(await detail.json()).events;
+      assert.equal(events.filter(event=>event.eventType==='REQUIREMENT_REASSIGN'&&event.payload.action?.reason===longText).length,1);
     };
   });
   await draft('Reputation observation',owner,'/operations/reputation',async page=>{
@@ -487,8 +490,12 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       await expect(panel.getByLabel('Step owner')).toHaveValue('REHEARSAL-PERSON-'+run);
     };
   });
-  await draft('Bar delivery receipt',roles.bar,'/tools/inspection-rehearsal-bar',async page=>{
+  await draft('Bar delivery receipt',roles.bar,'/operations/inventory',async page=>{
     const panel=page.getByRole('region',{name:'Weekly replenishment order'});
+    const source=await page.request.get('/api/bar/replenishment?propertyId=8335835769864192');assert(source.ok(),'Authorized bar order read returned '+source.status());
+    const snapshot=await source.json();
+    assert.equal(snapshot.order?.status,'ORDERED','An outstanding synthetic order must be loaded');
+    assert(snapshot.permissions.manage,'Synthetic Bar Manager must have their existing stock-count permission');
     const units=panel.getByLabel('Synthetic rehearsal supply received now');
     const note=panel.getByLabel('Delivery note');
     const message='Received synthetic bottles '+run;

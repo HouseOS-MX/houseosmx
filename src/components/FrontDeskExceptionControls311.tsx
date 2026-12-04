@@ -5,7 +5,8 @@ import {noShowSourceFromToday} from "@/domain/no-show-current";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
 
-import {type ReactNode,useEffect,useMemo,useState} from "react";
+import {useStaffDraft,staffDraftField} from '@/lib/use-staff-draft';
+import {type ReactNode,useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import FrontDeskReturningGuests from "@/components/FrontDeskReturningGuests";
 import FrontDeskNoShowResolution from "@/components/FrontDeskNoShowResolution";
@@ -56,9 +57,10 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
  const [sourceError,setSourceError]=useState("");
  const [operator,setOperator]=useState("Front Desk");
- const [expectedUnitID,setExpectedUnitID]=useState("");
- const [observedUnitID,setObservedUnitID]=useState("");
- const [detail,setDetail]=useState("");
+ const bedDraft=useStaffDraft('wrong-bed:'+state.operatingDate),sendingBed=useRef(false);
+ const [expectedUnitID,setExpectedUnitID]=staffDraftField(bedDraft,'expected','');
+ const [observedUnitID,setObservedUnitID]=staffDraftField(bedDraft,'observed','');
+ const [detail,setDetail]=staffDraftField(bedDraft,'detail','');
  const [busy,setBusy]=useState("");
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
@@ -142,19 +144,23 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
  };
 
  const reportWrongBed=async()=>{
+  if(sendingBed.current)return;
   setError("");setNotice("");
   if(!expected||!observed){setError("Choose the Cloudbeds-assigned bed and the bed where the guest was physically found.");return}
   if(expected.unitID===observed.unitID){setError("The observed bed matches Cloudbeds. No wrong-bed discrepancy exists.");return}
-  const ids=[...new Set([expected.unitID,observed.unitID])];setBusy("wrong-bed");
+  const ids=[...new Set([expected.unitID,observed.unitID])];sendingBed.current=true;setBusy("wrong-bed");
   try{
    const message=`Cloudbeds assigns ${expected.guestName} to ${bedLabel(expected)}; Front Desk physically found the guest in ${bedLabel(observed)}. The physical assignment must be reconciled before either affected unit can be treated as verified ready.${detail.trim()?` Note: ${detail.trim()}`:""}`;
-   addGuestCase({guest:expected.guestName,reservationID:expected.reservationID,category:"Wrong bed",severity:"high",detail:message,immediateAction:`BED_DISCREPANCY · expected ${expected.unitID} · observed ${observed.unitID}`,guestOwner:"Reception",opsOwner:"Reception",roomId:expected.roomId||undefined,location:bedLabel(expected),blockedUnitIds:ids,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});
+   await addGuestCase({guest:expected.guestName,reservationID:expected.reservationID,category:"Wrong bed",severity:"high",detail:message,immediateAction:`BED_DISCREPANCY · expected ${expected.unitID} · observed ${observed.unitID}`,guestOwner:"Reception",opsOwner:"Reception",roomId:expected.roomId||undefined,location:bedLabel(expected),blockedUnitIds:ids,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"},{id:"GI-"+bedDraft.operationId(),actor:operator,bedAudit:`${expected.guestName} · reservation ${expected.reservationID} · expected ${bedLabel(expected)} · observed ${bedLabel(observed)} · ${ids.length} physical units cannot be verified until reconciled`});
    const affected=(queue?.turnover??[]).filter(item=>item.roomID&&ids.includes(item.roomID));
-   await Promise.all(affected.map(item=>commitWork(item.id,current=>({...current,status:"REJECTED",verifier:operator,rejectionReason:`Physical bed assignment does not match Cloudbeds · ${expected.guestName} · reconciliation required before verification`}))));
-   addAudit("BED_DISCREPANCY",`${expected.guestName} · reservation ${expected.reservationID} · expected ${bedLabel(expected)} · observed ${bedLabel(observed)} · ${ids.length} physical unit${ids.length===1?"":"s"} cannot be verified until reconciled`,operator);
-   setExpectedUnitID("");setObservedUnitID("");setDetail("");setNotice(`${expected.guestName} · wrong-bed discrepancy recorded · affected verification blocked`);
+   const reason=`Physical bed assignment does not match Cloudbeds · ${expected.guestName} · reconciliation required before verification`;
+   for(const item of affected){
+    if(work[item.id]?.status==="REJECTED"&&work[item.id]?.rejectionReason===reason)continue;
+    await commitWork(item.id,current=>({...current,status:"REJECTED",verifier:operator,rejectionReason:reason}));
+   }
+   bedDraft.clear();setNotice(`${expected.guestName} · wrong-bed discrepancy recorded · affected verification blocked`);
   }catch(e){setError(e instanceof Error?e.message:"Could not save wrong-bed discrepancy")}
-  finally{setBusy("")}
+  finally{sendingBed.current=false;setBusy("")}
  };
 
  const saveLateOutcome=async(item:GuestCase,note:string)=>{

@@ -28,6 +28,14 @@ describe('private append-only clearance ledger',()=>{
  beforeEach(()=>{mocks.get.mockReset().mockResolvedValue(null);mocks.save.mockReset().mockResolvedValue({ok:true,document:{revision:1}});});
  it('writes separate complete audit record without fabricating a source-only Requirement',async()=>{const r=await appendHistoricalClearance(input(),resolve);expect(r.attestation.requirementId).toBeNull();expect(r.attestation.capability).toBe('GUEST_CASE_CLOSE');expect(r.attestation.actorId).toBe('synthetic');expect(r.attestation.result).toBe('NO_CURRENT_OPERATIONAL_OBLIGATION');expect(mocks.save).toHaveBeenCalledTimes(1);expect(mocks.save.mock.calls[0][0]).toMatch(/^historical-clearance:/);});
  it('preserves prior audit entries exactly',async()=>{const a=attestation();mocks.get.mockResolvedValue({revision:1,state:{version:1,attestations:[a]}});await appendHistoricalClearance({...input(),expectedRevision:1},resolve);expect(mocks.save.mock.calls[0][1].attestations[0]).toEqual(a);});
+ it('replays the original attestation after a lost response and rejects changed rationale under that submission',async()=>{
+  const request={...input(),requestId:'bf9f7076-5f5a-4cb7-b4b2-14cefd718dec'};
+  const first=await appendHistoricalClearance(request,resolve);
+  mocks.get.mockResolvedValue({revision:2,state:{version:1,attestations:[first.attestation,attestation()]}});
+  const replay=await appendHistoricalClearance(request,resolve);
+  expect(replay.attestation).toEqual(first.attestation);expect(mocks.save).toHaveBeenCalledTimes(1);
+  await expect(appendHistoricalClearance({...request,reason:'Different decision after release'},resolve)).rejects.toThrow('different attestation');
+ });
  it('stale revision creates no duplicate on retry',async()=>{mocks.get.mockResolvedValue({revision:1,state:{version:1,attestations:[attestation()]}});await expect(appendHistoricalClearance(input(),resolve)).rejects.toThrow('history changed');expect(mocks.save).not.toHaveBeenCalled();});
  it('denial never writes',async()=>{await expect(appendHistoricalClearance({...input(),profile:{...profile,permissions:[]}},resolve)).rejects.toThrow();expect(mocks.save).not.toHaveBeenCalled();});
  it('unresolved evidence never writes',async()=>{await expect(appendHistoricalClearance(input(),async()=>({context:context(),evidence:[]}))).rejects.toThrow('resolve');expect(mocks.save).not.toHaveBeenCalled();});
