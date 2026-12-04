@@ -1,5 +1,6 @@
 "use client";
 
+import {useStaffDraft,staffSubmissionId} from "./use-staff-draft";
 import {useCallback,useEffect,useState} from "react";
 import {lateCheckoutScope,normalizeLateCheckoutControlState,type LateCheckoutControlState} from "@/domain/late-checkout";
 
@@ -13,6 +14,7 @@ export function useLateCheckoutState(date:string){
   const [state,setState]=useState<LateCheckoutControlState>({});
   const [sync,setSync]=useState<LateCheckoutSync>({status:"LOADING"});
   const scope=lateCheckoutScope(date);
+  const draft=useStaffDraft(scope);
 
   const refresh=useCallback(async()=>{
     try{
@@ -34,13 +36,16 @@ export function useLateCheckoutState(date:string){
   const act=useCallback(async(input:ActionInput)=>{
     setSync(current=>({...current,status:"SAVING",message:undefined}));
     try{
-      const response=await fetch("/api/front-desk/late-checkout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,...input})});
+      const key=input.reservationID+':'+input.action+':';
+      const requestId=staffSubmissionId(draft,JSON.stringify([date,input.reservationID,input.action,input.checkoutTime||'',input.note||'']),key);
+      const response=await fetch("/api/front-desk/late-checkout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,...input,requestId})});
       const body=await response.json().catch(()=>null) as {ok?:boolean;error?:string;state?:unknown;approvalId?:string;effect?:string}|null;
       if(!response.ok||!body?.ok)throw new Error(body?.error||"Late-checkout action failed.");
+      if(draft.read()[key+"submissionId"]===requestId)draft.forget([key+"submissionId",key+"submissionIntent"]);
       const next=normalizeLateCheckoutControlState(body.state);setState(next);setSync({status:"SYNCED"});
       return{state:next,approvalId:body.approvalId,effect:body.effect};
     }catch(error){setSync({status:"OFFLINE",message:error instanceof Error?error.message:"Late-checkout action failed."});throw error;}
-  },[date]);
+  },[date,draft]);
 
   return{state,sync,act,refresh};
 }

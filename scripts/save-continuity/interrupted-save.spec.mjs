@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
+import {checkDepartureRetries} from './departure-retries.mjs';
 
 test.beforeEach(async({page,baseURL})=>{
   expect(new URL(baseURL).origin).toBe('http://127.0.0.1:' + (process.env.HOUSEOS_REHEARSAL_PORT || '3000'));
@@ -110,6 +111,13 @@ for (const [decision, status] of [['Approve','APPROVED'], ['Decline','DECLINED']
     expect(saved.events.filter(event=>event.type===status)).toHaveLength(1);
   });
 }
+test('Departure contact receipts distinguish a retry from a new staff contact',async({page})=>{
+  const loaded=await page.goto('/app');
+  expect(await loaded.headerValue('x-local-rehearsal-version')).toBe('old');
+  const cutover=await page.request.post('/__local_rehearsal__/switch',{headers:{'x-synthetic-release-test':'draft-sweep'}});
+  expect(cutover.status()).toBe(204);
+  await checkDepartureRetries(page.request,'E2E-CONDUCT-R1','x-local-rehearsal-version','candidate');
+});
 async function toolsState(page) {
   const r=await page.request.get('/api/shared/tools');
   expect(r.status(),'read saved synthetic event').toBe(200);
