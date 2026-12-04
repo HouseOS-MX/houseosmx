@@ -156,6 +156,79 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(page.getByLabel('Original evidence / reported facts')).toHaveValue(longText+' unfinished');
     };
   });
+  await draft('Staff profile creation',owner,'/tools/people',async page=>{
+    const button=page.getByRole('button',{name:'Create person',exact:true});
+    const form=page.locator('form').filter({has:button});
+    const name='Synthetic shift colleague '+run;
+    await form.locator('[name=name]').fill(name);
+    await form.locator('[name=notes]').fill(longText);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/people',button);
+      await page.reload();
+      const response=await owner.request.get('/api/shared/tools');
+      assert(response.ok());
+      const matches=(await response.json()).state.people.filter(p=>p.name===name);
+      assert.equal(matches.length,1);assert.equal(matches[0].notes,longText);
+    };
+  });
+  await draft('Staff file note',owner,'/tools/people',async page=>{
+    const button=page.getByRole('button',{name:'Add record',exact:true});
+    const form=page.locator('form').filter({has:button});
+    const title='Synthetic shift review '+run;
+    await form.locator('[name=title]').fill(title);
+    await form.locator('[name=detail]').fill(longText);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/staff-files',button);
+      await page.reload();
+      const read=await owner.request.get('/api/staff-files?personId='+encodeURIComponent('REHEARSAL-PERSON-'+run));
+      assert(read.ok());
+      const rows=(await read.json()).records.filter(r=>r.title===title);
+      assert.equal(rows.length,1);assert.equal(rows[0].detail,longText);
+    };
+  });
+  await draft('Closing totals and photo',owner,'/tools/inspection-rehearsal-closing',async page=>{
+    const panel=page.getByRole('region',{name:'Front Desk closing reconciliation'});
+    const terminal=panel.getByLabel('Terminal close total · actual');
+    const cash=panel.getByLabel('Counted cash · actual');
+    const submit=panel.getByRole('button',{name:'Submit closing'});
+    const photo='synthetic-closing-'+run+'.png';
+    await expect(panel.getByLabel('Cloudbeds card payments · source truth')).toHaveValue('200');
+    await terminal.fill('200');await cash.fill('100');
+    await panel.locator('[type=file]').setInputFiles({name:photo,mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AeUAAAAASUVORK5CYII=','base64')});
+    await expect(panel.getByText(photo,{exact:true})).toBeVisible();
+    return async (_checkedSave,candidate)=>{
+      const retained=async()=>{
+        await expect(terminal).toHaveValue('200');await expect(cash).toHaveValue('100');
+        await expect(panel.getByText(photo,{exact:true})).toBeVisible();
+      };
+      await retained();
+      let committed;
+      await page.route('**/api/front-desk/closing',async route=>{
+        if(route.request().method()!=='POST'||committed)return route.continue();
+        const actual=await route.fetch();
+        assert.equal(actual.headers()['x-inspection-preview'],candidate);
+        const first=await actual.json();
+        if(!actual.ok()||!first.ok){await route.fulfill({response:actual});return;}
+        committed=first.record;
+        await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost closing confirmation'})});
+      });
+      await submit.click();
+      await expect(panel.getByText('Synthetic lost closing confirmation',{exact:true})).toBeVisible();
+      assert(committed?.submissionId);
+      await page.reload();await retained();
+      const confirmation=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing');
+      await submit.click();
+      const reply=await confirmation;assert(reply.ok(),'Closing retry returned '+reply.status());
+      const second=(await reply.json()).record;
+      assert.equal(second.submissionId,committed.submissionId);assert.equal(second.evidence.length,1);
+      assert.equal(second.evidence[0].id,committed.evidence[0].id);
+      await page.reload();
+      const saved=await desk.request.get('/api/front-desk/closing');assert(saved.ok());
+      const {record}=await saved.json();
+      assert.equal(record.submissionId,committed.submissionId);assert.equal(record.terminalTotal,200);assert.equal(record.countedCash,100);
+      assert.equal(record.evidence.length,1);
+    };
+  });
   await draft('Guest complaint',desk,'/app',async page=>{
     await page.getByRole('button',{name:'+ Guest complaint / request',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Log guest complaint or request'});
@@ -202,7 +275,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       console.log('DUPLICATE SUBMIT CHECK:',path,replay.status());
     }
     for (const {name,exercise} of entries) {
-      try { await exercise(checkedSave); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
+      try { await exercise(checkedSave,candidate); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
       catch(error) {
         console.error('SAVE FAILED',name,error.name,String(error.message).split('\n')[0].slice(0,180));
         failures.push(name);
