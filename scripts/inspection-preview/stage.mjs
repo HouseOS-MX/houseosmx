@@ -8,7 +8,7 @@ export const origin='https://houseosmx-git-preview-front-desk-ins-9f21c5-marioag
 const utf8={encoding:'utf8'};
 function git(args,options={}) {return execFileSync('git',args,{...utf8,...options}).trim()}
 export function stage(config) {
-  if(!['A','B'].includes(config.phase)||!/^\w{40}$/.test(config.source)) throw Error('Invalid candidate identity');
+  if(!['A','B'].includes(config.phase)||!(/^[0-9a-f]{40}$/).test(config.source)) throw Error('Invalid candidate identity');
   if(!/^https:\/\/github.com\/houseosmx\/houseosmx(?:\.git)?$/i.test(git(['remote','get-url','origin']))) throw Error('Unexpected repository');
   const folder=mkdtempSync(join(tmpdir(),'houseos-preview-'));
   const env={...process.env,GIT_INDEX_FILE:join(folder,'index')};

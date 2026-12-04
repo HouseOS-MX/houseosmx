@@ -68,6 +68,7 @@ try{
   await expect(submit).toBeEnabled();
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);
+  await expect(boxes).toHaveCount(12);
   for(const box of await boxes.all())await expect(box).toBeChecked();
   const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
   if(fault)await page.route('**/api/housekeeping/work',route=>route.request().method()==='POST'?route.fulfill({status:503,body:'Controlled preview save failure'}):route.continue());

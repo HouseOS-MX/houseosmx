@@ -21,7 +21,7 @@ jobs:
        github.event.client_payload.project.id == 'prj_BsRFYlSb3PxMUH1L099rxprRgjBR')
     concurrency:
       group: houseos-isolated-inspection-preview
-      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: houseos-isolated-preview
