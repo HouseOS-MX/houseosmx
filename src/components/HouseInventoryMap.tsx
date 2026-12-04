@@ -17,7 +17,7 @@ function unitState(unit:InventoryMapUnit,now:number) {
  return unit.inspectionChange && now>=unit.inspectionChange.at ? unit.inspectionChange.state : unit.state;
 }
 function Figure({state}:{state:InventoryMapState}) {
- const hollow=state==='CLEANING'||state==='UNKNOWN';
+ const hollow=state==='CLEANING'||state==='UNKNOWN'||state==='ASSIGNED';
  return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(hollow?'hollow':'solid')}/></svg>;
 }
 function UnconfirmedRoomHold({row}:{row:InventoryMapRoom}) {

@@ -19,6 +19,9 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
  const sampleRoom=map.rooms.find(room=>room.roomId==='room-2');
  const sampleStates=['OCCUPIED','OCCUPIED','INSPECTION','INSPECTION','VACANT','VACANT'];
  sampleRoom.units.forEach((unit,index)=>{unit.state=sampleStates[index];unit.cloudbedsBlock=false;unit.inspectedToday=unit.state==='VACANT'});
+ for(const unit of [sampleRoom.units[5],map.rooms.find(room=>room.roomId==='room-18').units[0]]){
+  Object.assign(unit,{state:'ASSIGNED',cloudbedsBlock:false,inspectedToday:false,reason:'Exact incoming assignment; inspection unconfirmed'});
+ }
  const pms={ok:true,source:'SYNTHETIC_PREVIEW',property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp},counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,occupancyPct:0,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},housekeeping:[],rooms:[],arrivals:[],departures:[],inHouse:[]};
  // A fresh PMS-only Overview read can lack the work that the dedicated map still has.
  const partial=structuredClone(map);
@@ -34,6 +37,11 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
   await expect(section.locator('[data-room-id="room-7"] [data-unit-id]').nth(2)).toHaveAttribute('data-state','OCCUPIED');
   await expect(section.locator('[data-state="BLOCKED"]')).toHaveCount(map.rooms.flatMap(r=>r.units).filter(u=>u.cloudbedsBlock).length);
+  for(const [room,index] of [['room-2',5],['room-18',0]]){
+   const assigned=section.locator('[data-room-id="'+room+'"] [data-unit-id]').nth(index);
+   await expect(assigned).toHaveAttribute('aria-label',/Incoming assignment · readiness unconfirmed/);
+   await expect(assigned.locator('use')).toHaveAttribute('href',/#hollow$/);
+  }
   const mappedRooms=section.locator('[data-room-id]').filter({has:page.locator('[data-unit-id]')});
   await expect(mappedRooms.getByText(/Cloudbeds block|House OS hold|Inspected today|Vacant · readiness unknown|^Occupied/i)).toHaveCount(0);
   await expect(section.getByRole('img',{name:/Cloudbeds block/i}).first()).toBeVisible();

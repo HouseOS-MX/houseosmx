@@ -26,6 +26,21 @@ describe('shared static inventory presentation',()=>{
   expect(bed()['data-state']).toBe('OCCUPIED');
   await act(async()=>view.unmount());
  });
+ it('uses the newer exact arrival when a booking is moved, without discarding a cleaning task',()=>{
+  const saved=fixture(),live=fixture();
+  const prior=saved.rooms[0].units[0],next=live.rooms[0].units[0];
+  Object.assign(prior,{state:'ASSIGNED',occupancy:'VACANT',pendingArrivalCount:1});
+  Object.assign(next,{state:'UNKNOWN',occupancy:'VACANT',pendingArrivalCount:0});
+  live.asOf=live.confirmedAt=new Date(now).toISOString();
+  const merged=()=>preferredInventoryMap(saved,live,now).rooms[0].units[0];
+  expect(merged().state).toBe('UNKNOWN');
+  live.asOf=saved.asOf;expect(merged().state).toBe('ASSIGNED');
+  live.asOf=live.confirmedAt;prior.state='CLEANING';expect(merged().state).toBe('CLEANING');
+  // A legacy inspected arrival still agrees with a refreshed exact one-bed assignment.
+  prior.state='INCOMING';delete prior.pendingArrivalCount;
+  next.state='ASSIGNED';next.pendingArrivalCount=1;expect(merged().state).toBe('INCOMING');
+  next.state='UNKNOWN';next.pendingArrivalCount=0;expect(merged().state).toBe('UNKNOWN');
+ });
  it('accepts a newer confirmed Cloudbeds unblock, and preserves a block on missing or older evidence',()=>{
   const saved=fixture(),live=fixture();
   const old=saved.rooms[0].units[0],update=live.rooms[0].units[0];
