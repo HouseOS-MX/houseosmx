@@ -354,6 +354,7 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       const record=(await saved.json()).state.people.find(p=>p.id===person);
       assert.equal(record.photoAudit.filter(r=>r.action==='UPLOAD').length,1);
       const draftPhoto={...photo,name:'next-synthetic-avatar.png'};
+      await expect(panel.locator('[type=file]')).toBeEnabled();
       await panel.locator('[type=file]').setInputFiles(draftPhoto);
       await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
       await page.reload();await openEditor();
@@ -617,6 +618,15 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       if(response.status()===409&&paymentForm){
         await expect(page.getByRole('alert').first()).toBeVisible();
         assert.deepEqual(await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))),paymentFields,'Conflict must preserve the complete payment request');
+        response=await submit();
+      }
+      if(response.status()===409&&path==='/api/shared/tools'&&new URL(page.url()).pathname==='/tools/standards'){
+        const note=page.locator('.builder-section').filter({has:page.getByRole('heading',{name:'Version note'})}).getByRole('textbox');
+        const original='Confirmed standard '+run;
+        await expect(note).toHaveValue(original);
+        await page.reload();
+        await page.getByRole('button',{name:new RegExp('Synthetic shift '+run)}).click();
+        await expect(note).toHaveValue(original);
         response=await submit();
       }
       if(response.status()===409 && path==='/api/shared/tools' && new URL(page.url()).pathname==='/tools/calendar'){

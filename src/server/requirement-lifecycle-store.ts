@@ -15,13 +15,41 @@ export async function listRequirementLifecycleControls(options:{requireDocument?
 }
 export async function getRequirementLifecycleControl(requirementId:string){return (await listRequirementLifecycleControls())[requirementId]||null;}
 
-export async function updateRequirementLifecycleControl(requirementId:string,updatedBy:string,updater:(current:RequirementLifecycleControl)=>RequirementLifecycleControl,initialDocument?:SharedDocument|null){
+type SavedAudit = Parameters<typeof import("./binding-store").appendOperationalEventOnce>[0];
+type OperationReceipt={fingerprint:string;audit:SavedAudit|null};
+type Operation={key:string;fingerprint:string;audit:(before:RequirementLifecycleControl,after:RequirementLifecycleControl)=>SavedAudit};
+
+export async function updateRequirementLifecycleControl(requirementId:string,updatedBy:string,updater:(current:RequirementLifecycleControl)=>RequirementLifecycleControl,initialDocument?:SharedDocument|null,operation?:Operation){
   for(let attempt=0;attempt<5;attempt++){
     // A request-local snapshot is only a CAS seed. Every conflict reloads canonical state.
-    const doc=attempt===0&&initialDocument!==undefined?initialDocument:await getSharedDocument(SCOPE),state=normalize(doc?.state),current=state.controls[requirementId]||emptyRequirementLifecycle(requirementId),next=updater(current);
-    if(JSON.stringify(next)===JSON.stringify(current))return{control:current,previousControl:current,document:doc,changed:false as const,revision:doc?.revision||0};
-    const saved=await saveSharedDocument(SCOPE,{controls:{...state.controls,[requirementId]:next}},doc?.revision||0,updatedBy);
-    if(saved.ok)return{control:next,previousControl:current,document:saved.document,changed:true as const,revision:saved.document.revision};
+    const doc=attempt===0&&initialDocument!==undefined?initialDocument:await getSharedDocument(SCOPE),state=normalize(doc?.state),current=state.controls[requirementId]||emptyRequirementLifecycle(requirementId);
+    const original=doc?.state as {operationReceipts?:Record<string,OperationReceipt>}|undefined;
+    const receipts=original?.operationReceipts||{};
+    const prior=operation&&receipts[operation.key];
+    if(prior){
+      if(prior.fingerprint!==operation!.fingerprint)throw Error("This submission was already used with different details.");
+      return {control:current,previousControl:current,document:doc,changed:false,revision:doc?.revision||0,audit:prior.audit};
+    }
+    const next=updater(current),changed=JSON.stringify(next)!==JSON.stringify(current);
+    if(!changed&&!operation)return{control:current,previousControl:current,document:doc,changed:false,revision:doc?.revision||0};
+    const audit=operation&&changed?operation.audit(current,next):null;
+    const updated={...original,controls:{...state.controls,[requirementId]:next},...(operation?{operationReceipts:{...receipts,[operation.key]:{fingerprint:operation.fingerprint,audit}}}:{})};
+    const saved=await saveSharedDocument(SCOPE,updated,doc?.revision||0,updatedBy);
+    if(saved.ok)return{control:next,previousControl:current,document:saved.document,changed,revision:saved.document.revision,audit};
   }
   throw new Error("Requirement lifecycle changed concurrently and could not be updated.");
+}
+
+/** Keep the small replay receipt once the independent audit row has been confirmed. */
+export async function finishLifecycleAudit(document:SharedDocument|null,key:string,actor:string){
+  let current=document;
+  for(let attempt=0;attempt<3&&current;attempt++){
+    const state=current.state as {controls:State["controls"];operationReceipts?:Record<string,OperationReceipt>};
+    const receipt=state.operationReceipts?.[key];
+    if(!receipt?.audit)return;
+    const saved=await saveSharedDocument(SCOPE,{...state,operationReceipts:{...state.operationReceipts,[key]:{fingerprint:receipt.fingerprint,audit:null}}},current.revision,actor);
+    if(saved.ok)return;
+    current=await getSharedDocument(SCOPE);
+  }
+  // Another request may still replay the outbox. The immutable audit ID remains the same.
 }

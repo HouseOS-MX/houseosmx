@@ -53,12 +53,12 @@ export function clearConfirmedStaffDraft(operationId:string){
  const security=getClientSecuritySnapshot();
  if(security.phase!=='VERIFIED'||!operationId)return;
  const prefix=scopedClientCacheKey('staff-draft:',security);
- for(let index=sessionStorage.length-1;index>=0;index--){
+ try{for(let index=sessionStorage.length-1;index>=0;index--){
   const key=sessionStorage.key(index);
   if(!key?.startsWith(prefix))continue;
   const raw=sessionStorage.getItem(key);
   try{if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);}catch{/* An unrelated malformed draft cannot invalidate a confirmed save. */}
- }
+ }}catch{/* Browser storage can become unavailable after a successful server write. */}
 }
 
 /** Bind structured editor values to one staff- and record-scoped recovery entry. */
