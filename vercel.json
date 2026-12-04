@@ -13,7 +13,25 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "093d787ac6534d19-B-4238b10e74bc3c6e8bf4e23e832ae70f6d2ba173"
+          "value": "218016209e859339-A-71bd93bf1ceb4ae6ed74ec86ecd67161c19c3457"
+        }
+      ]
+    },
+    {
+      "source": "/app",
+      "headers": [
+        {
+          "key": "X-Inspection-Preview",
+          "value": "218016209e859339-A-71bd93bf1ceb4ae6ed74ec86ecd67161c19c3457"
+        }
+      ]
+    },
+    {
+      "source": "/operations/overview",
+      "headers": [
+        {
+          "key": "X-Inspection-Preview",
+          "value": "218016209e859339-A-71bd93bf1ceb4ae6ed74ec86ecd67161c19c3457"
         }
       ]
     }
