@@ -95,7 +95,11 @@ try{
   const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,run,baseline:label('A',baseline)}):null;
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);
-  if(finishStaff)await finishStaff(label('B',candidate));
+  let staffSaveFailure;
+  if(finishStaff){
+    try { await finishStaff(label('B',candidate)); }
+    catch(error) { staffSaveFailure=error; }
+  }
   await expect(boxes).toHaveCount(12);
   for(const box of await boxes.all())await expect(box).toBeChecked();
   const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
@@ -120,6 +124,7 @@ try{
   const row=(await read.json()).state[target.id];assert.equal(row.status,'VERIFIED');assert.equal(row.verifier,'Rehearsal Reception');
   assert.equal(row.acceptance.standard,'TURNOVER_VERIFIED_READY_V1');assert.equal(new Set(row.acceptance.criteria).size,12);
   assert.equal(submissions,1);console.log('PASS '+candidate+': twelve checks saved once and reread by Reception and Owner.');
+  if(staffSaveFailure)throw staffSaveFailure;
 }finally{
   try{if(prepared)await control('close',...current)}finally{await browser.close()}
 }

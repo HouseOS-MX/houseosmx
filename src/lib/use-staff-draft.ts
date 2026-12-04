@@ -1,0 +1,58 @@
+"use client";
+import {useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {getClientSecuritySnapshot,getServerSecuritySnapshot,scopedClientCacheKey,subscribeClientSecurity} from './client-security-context';
+
+type Draft={id:string;fields:Record<string,string>};
+const empty=():Draft=>({id:'',fields:{}});
+
+/** Callers supply only editable work fields and identify the specific editor or record. */
+export function useStaffDraft(scope:string){
+ const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
+ const key=security.identity?scopedClientCacheKey('staff-draft:'+scope,security):'';
+ const active=useRef({key:'',draft:empty()});
+ const [draft,setDraft]=useState<Draft>(empty);
+ const [error,setError]=useState('');
+ useLayoutEffect(()=>{
+  let restored=empty();
+  setError('');
+  try{
+   const raw=key?sessionStorage.getItem(key):null;
+   if(raw){
+    const data=JSON.parse(raw);
+    if(typeof data.id!=='string'||!data.fields||typeof data.fields!=='object'||Array.isArray(data.fields)||!Object.values(data.fields).every(value=>typeof value==='string'))throw Error();
+    restored=data;
+   }
+  }catch{setError('Draft recovery is unavailable in this tab. Keep it open until the save is confirmed.');}
+  active.current={key,draft:restored};setDraft(restored);
+ },[key]);
+ function write(fields:Record<string,string>, clear=false){
+  if(active.current.key!==key || key && getClientSecuritySnapshot().identity!==security.identity)throw Error('The active staff account changed. Reopen this editor.');
+  const next=clear?empty():{id:active.current.draft.id||crypto.randomUUID(),fields};
+  active.current={key,draft:next};setDraft(next);
+  try{
+   if(!key)throw Error();
+   if(clear)sessionStorage.removeItem(key);else sessionStorage.setItem(key,JSON.stringify(next));
+   setError('');
+  }catch{setError('Draft recovery is unavailable in this tab. Keep it open until the save is confirmed.');}
+  return next.id;
+ }
+ return {fields:active.current.key===key?draft.fields:{},error,
+  read:()=>active.current.key===key?active.current.draft.fields:{},
+  change:(name:string,value:string)=>write({...active.current.draft.fields,[name]:value}),
+  update:(fields:Record<string,string>)=>write({...active.current.draft.fields,...fields}),
+  operationId:()=>active.current.draft.id||write(active.current.draft.fields),
+  clear:()=>write({},true)};
+}
+
+/** A receipt may arrive after a reload and before the original editor is reopened. */
+export function clearConfirmedStaffDraft(operationId:string){
+ const security=getClientSecuritySnapshot();
+ if(security.phase!=='VERIFIED'||!operationId)return;
+ const prefix=scopedClientCacheKey('staff-draft:',security);
+ for(let index=sessionStorage.length-1;index>=0;index--){
+  const key=sessionStorage.key(index);
+  if(!key?.startsWith(prefix))continue;
+  const raw=sessionStorage.getItem(key);
+  if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);
+ }
+}

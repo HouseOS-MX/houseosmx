@@ -16,6 +16,13 @@ export const getClientSecuritySnapshot=()=>snapshot;
 export const getServerSecuritySnapshot=()=>initial;
 export function subscribeClientSecurity(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener)};}
 function purgeCaches(keepIdentity:string|null){
+ try{
+  const storage=window.sessionStorage,keep=keepIdentity===null?null:cachePrefix+encodeURIComponent(keepIdentity)+':';
+  for(let i=storage.length-1;i>=0;i--){
+   const key=storage.key(i);
+   if(key?.startsWith(cachePrefix)&&key.includes(':staff-draft:')&&(!keep||!key.startsWith(keep)))storage.removeItem(key);
+  }
+ }catch{/* Browser storage can be disabled. */}
  try{const storage=window.localStorage;if(!storage)return;const keep=keepIdentity===null?null:cachePrefix+encodeURIComponent(keepIdentity)+':';
   for(let i=storage.length-1;i>=0;i--){const key=storage.key(i);if(key&&(key.startsWith(cachePrefix)&&(!keep||!key.startsWith(keep))||['houseos-v0.1-runtime','houseos-tools-v3'].some(legacy=>key===legacy||key.startsWith(legacy+':pending:'))))storage.removeItem(key);}
  }catch{/* Unavailable browser storage is never a source of authority. */}

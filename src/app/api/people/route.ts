@@ -1,12 +1,12 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {sessionUser,getSharedDocument,listAllUsers,saveSharedDocument} from "@/server/house-store";
 import {bindUserToPerson,listCanonicalPeople} from "@/server/person-model";
 import {identityAuditFields} from "@/server/identity-audit";
 import {PersonLifecycleError,suspendAttachedPersonAccess} from "@/server/person-access-lifecycle";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
-import {appendOperationalEvent} from "@/server/binding-store";
+import {appendOperationalEvent,appendOperationalEventOnce} from "@/server/binding-store";
 import {photoVersion,STAFF_PHOTO_UPLOAD_ONLY} from "@/domain/staff-identity";
 import {cleanStaffPhotoJob} from "@/server/staff-photo-service";
 import {STAFF_PROPERTY_ID} from "@/server/staff-identity-access";
@@ -20,12 +20,23 @@ export async function GET(){const user=await actor();if(!user)return Response.js
 async function postHandler(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Unauthorized"},{status:401});if(!await userHasPermissionResolved(user,"USER_EDIT"))return permissionDenied("USER_EDIT");
  const identity=await identityAuditFields(user);
- const body=await request.json() as {action?:"CREATE";userId?:string;personId?:string;person?:Partial<Omit<RosterPerson,"id"|"userCode">>};
+ const body=await request.json() as {action?:"CREATE";requestId?:string;userId?:string;personId?:string;person?:Partial<Omit<RosterPerson,"id"|"userCode">>};
  if(body.action==="CREATE"){
   if(body.person&&('photo' in body.person||'photoAudit' in body.person))return Response.json({error:'Use the authorized photo action after creating the Person.'},{status:400});
   const input=body.person||{},name=String(input.name||"").trim(),primary=String(input.primaryFunction||"Front Desk") as ToolFunction;if(name.length<2)return Response.json({error:"Person name is required."},{status:400});if(!FUNCTIONS.includes(primary))return Response.json({error:"Invalid primary function."},{status:400});if(input.staffType!==undefined&&!["STAFF","VOLUNTEER"].includes(input.staffType))return Response.json({error:"Invalid staff type."},{status:400});const selected=Array.isArray(input.functions)?input.functions.filter((value):value is ToolFunction=>FUNCTIONS.includes(value as ToolFunction)):[];const functions=selected.includes(primary)?selected:[primary,...selected];
+  if(body.requestId!==undefined&&(typeof body.requestId!=="string"||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)))return Response.json({error:"Invalid person request ID."},{status:400});
+  const digest=createHash("sha256").update(JSON.stringify([user.id,body.requestId||randomUUID()])).digest("hex");
+  const personId="PERSON-"+digest.slice(0,32);
+  const eventId=[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20,32)].join("-");
   for(let attempt=0;attempt<4;attempt++){
-   const doc=await getSharedDocument("tools"),state=stateOf(doc?.state),people=state.people||[],retired=state.retiredUserCodes||[];const person:RosterPerson={id:`PERSON-${randomUUID()}`,name,primaryFunction:primary,staffType:input.staffType,functions,phone:String(input.phone||""),email:String(input.email||""),availability:String(input.availability||""),notes:String(input.notes||""),active:true,capabilities:Array.isArray(input.capabilities)?input.capabilities.filter(value=>typeof value==="string"):[]};const next={...state,people:[...people,person],retiredUserCodes:retired};const saved=await saveSharedDocument("tools",next,doc?.revision||0,user.displayName);if(!saved.ok)continue;try{await appendOperationalEvent({propertyId:"8335835769864192",eventType:"PERSON_CREATED",source:"HOUSE_OS",entityType:"PERSON",entityId:person.id,personId:person.id,actor:user.displayName,payload:{...identity,name:person.name,userCode:person.userCode}});}catch{return Response.json({ok:false,personSaved:true,personId:person.id,error:"Person was created, but its audit event could not be recorded. Refresh before retrying."},{status:409});}return Response.json({ok:true,person},{headers:{"cache-control":"no-store"}});
+   const doc=await getSharedDocument("tools"),state=stateOf(doc?.state),people=state.people||[],retired=state.retiredUserCodes||[];const person:RosterPerson={id:personId,name,primaryFunction:primary,staffType:input.staffType,functions,phone:String(input.phone||""),email:String(input.email||""),availability:String(input.availability||""),notes:String(input.notes||""),active:true,capabilities:Array.isArray(input.capabilities)?input.capabilities.filter(value=>typeof value==="string"):[]};const previous=people.find(row=>row.id===personId);
+   if(previous){
+    if(Object.entries(person).some(([k,v])=>JSON.stringify(previous[k as keyof RosterPerson])!==JSON.stringify(v)))return Response.json({error:"This Person already exists with different details. Review the saved Person."},{status:409});
+   }else{
+    const next={...state,people:[...people,person],retiredUserCodes:retired};
+    const saved=await saveSharedDocument("tools",next,doc?.revision||0,user.displayName);if(!saved.ok)continue;
+   }
+   try{await appendOperationalEventOnce({id:eventId,propertyId:"8335835769864192",eventType:"PERSON_CREATED",source:"HOUSE_OS",entityType:"PERSON",entityId:person.id,personId:person.id,actor:user.displayName,payload:{...identity,name:person.name,userCode:person.userCode}});}catch{return Response.json({ok:false,personSaved:true,personId:person.id,error:"Person was created, but its audit event could not be recorded. Refresh before retrying."},{status:409});}return Response.json({ok:true,person},{headers:{"cache-control":"no-store"}});
   }
   return Response.json({error:"People state changed on another device. Try again."},{status:409});
  }

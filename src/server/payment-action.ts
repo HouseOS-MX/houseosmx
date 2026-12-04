@@ -1,5 +1,5 @@
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import type {ExpenseCategory,PaymentRecord} from '@/domain/types';
 import {paymentPolicy,paymentPolicyError,paymentTransitionPolicy,paymentReviewError,paymentRequesterId,validPaymentEvidence,type PaymentActor,type PaymentEvidence,type PaymentHistoryEntry} from '@/domain/payment-governance';
@@ -50,9 +50,16 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
  let payment:PaymentRecord,previous:PaymentRecord['status']|undefined,reviewEntry:PaymentHistoryEntry|undefined;
  if(body.action==='CREATE'){
   if(body.category!==undefined)throw new PaymentActionError('Expense classification belongs to Money Control review. Submit the request without a category.',403);
-  rejectFields(body,['action','expectedRevision','vendor','purpose','amount','due']);
+  rejectFields(body,['action','expectedRevision','vendor','purpose','amount','due','requestId']);
   if(!validMoney(body.amount)||[body.vendor,body.purpose].some(v=>typeof v!=='string'||!v.trim()||v.length>2000)||typeof body.due!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.due)||!financialCalendarDate(body.due))throw new PaymentActionError('A vendor, purpose, positive MXN amount and valid due date are required.',400);
-  payment={id:`PR-${randomUUID()}`,budgetControlVersion:2,propertyId:context.propertyId,vendor:String(body.vendor).trim(),purpose:String(body.purpose).trim(),amount:body.amount,owner:actorName,requester:actor,createdAt:now,due:body.due,status:'REQUESTED',factura:'PENDING',evidence:[]};
+  if(body.requestId!==undefined&&(typeof body.requestId!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)))throw new PaymentActionError('Invalid payment request ID.',400);
+  const id=body.requestId?'PR-'+createHash('sha256').update(JSON.stringify([context.propertyId,actorId,body.requestId])).digest('hex'):'PR-'+randomUUID();
+  const prior=payments.find(p=>p.id===id);
+  if(prior){
+    if(prior.vendor!==String(body.vendor).trim()||prior.purpose!==String(body.purpose).trim()||prior.amount!==body.amount||prior.due!==body.due)throw new PaymentActionError('The original request was already saved with other details.',409);
+    return {payment:prior,budget:undefined,state};
+  }
+  payment={id,budgetControlVersion:2,propertyId:context.propertyId,vendor:String(body.vendor).trim(),purpose:String(body.purpose).trim(),amount:body.amount,owner:actorName,requester:actor,createdAt:now,due:body.due,status:'REQUESTED',factura:'PENDING',evidence:[]};
  }else{
   const current=payments.find(p=>p.id===body.paymentId);
   if(!current||current.status!==body.expectedStatus||!paymentBelongsTo(current,context.propertyId,context.propertyId))throw new PaymentActionError('Payment changed or belongs to another property. Refresh before retrying.',409);
