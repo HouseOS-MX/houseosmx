@@ -8,10 +8,10 @@ const [baseline,candidate]=process.argv.slice(2);
 if(![baseline,candidate].every(s=>/^[0-9a-f]{40}$/.test(s)))throw Error('Two exact source commits are required');
 const share=process.env.INSPECTION_PREVIEW_SHARE;
 if(!share)throw Error('Missing branch-only preview access');
-const run=randomBytes(8).toString('hex'),secret='Bearer '+randomBytes(32).toString('hex');
-const digest=createHash('sha256').update(secret).digest('hex');
+const run=randomBytes(8).toString('hex');
+const secrets={A:'Bearer '+randomBytes(32).toString('hex'),B:'Bearer '+randomBytes(32).toString('hex')};
 const localDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()-7*3600e3));
-const settings={run,digest,date:localDate,expires:Date.now()+45*60000};
+const settings={run,date:localDate,expires:Date.now()+45*60000};
 const label=(phase,source)=>[run,phase,source].join('-');
 const pins={deskPin:String(randomInt(1000,10000)),ownerPin:String(randomInt(1000,10000))};
 const browser=await chromium.launch();
@@ -27,7 +27,8 @@ async function onlyPreview(ctx){
   await authorize(ctx);
 }
 async function ready(phase,source) {
-  const sha=stage({...settings,phase,source});
+  const digest=createHash('sha256').update(secrets[phase]).digest('hex');
+  const sha=stage({...settings,phase,source,digest});
   console.log('Waiting for preview '+phase+' '+sha+' (source '+source+')');
   const end=Date.now()+12*60000;
   do {
@@ -44,9 +45,9 @@ async function control(action,phase,source){
   const expected=label(phase,source);
   const deadline=Date.now()+60000;
   for (;;) {
-    const r=await desk.request.post('/api/inspection-rehearsal',{maxRedirects:0,headers:{authorization:secret},data:{action,...(action==='prepare'?pins:{})}});
+    const r=await desk.request.post('/api/inspection-rehearsal',{maxRedirects:0,headers:{authorization:secrets[phase]},data:{action,...(action==='prepare'?pins:{})}});
     const marker=r.headers()['x-inspection-preview'];
-    // An older run rejects this run's secret before doing any work.
+    // Both earlier runs and the previous version reject this secret before doing any work.
     if(marker!==expected && r.status()===403 && Date.now()<deadline) {
       await delay(1500);
       continue;

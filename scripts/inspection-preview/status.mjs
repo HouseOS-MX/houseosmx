@@ -22,4 +22,3 @@ const response = await fetch('https://api.github.com/repos/houseosmx/houseosmx/s
 assert.equal(response.status, 201, 'GitHub must acknowledge the inspection result');
 assert.equal((await response.json()).state, state);
 console.log('Reported ' + state + ' for ' + candidate);
-
