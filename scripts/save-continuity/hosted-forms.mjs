@@ -11,7 +11,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     page.setDefaultTimeout(15000);
     try {
       const response = await page.goto(path);
-      assert.equal(await response.headerValue('x-inspection-preview'),baseline);
+      assert.equal(await response.headerValue('x-inspection-preview'),baseline,'Draft page must come from the baseline deployment');
       const exercise = await setup(page);
       entries.push({name, page, exercise});
     } catch (error) {
@@ -36,8 +36,8 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       const canonical = await owner.request.get('/api/shared/tools');
       assert(canonical.ok());
       const plans = (await canonical.json()).state.eventPlans.filter(row=>row.eventId===eventId);
-      assert.equal(plans.length,1);
-      assert.equal(plans[0].intention,longText);
+      assert.equal(plans.length,1,'Expected exactly one saved Event Brief for the synthetic event');
+      assert.equal(plans[0].intention,longText,'Saved Event Brief must preserve the complete intention');
     };
   });
   await draft('Expense entry',owner,'/operations/money/expenses',async page=>{
@@ -123,7 +123,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
       const [response]=await Promise.all([page.waitForResponse(matching,{timeout:25000}),button.click()]);
-      assert.equal(await response.headerValue('x-inspection-preview'),candidate);
+      assert.equal(await response.headerValue('x-inspection-preview'),candidate,'Save must reach the candidate deployment for '+path);
       assert(response.ok(),'Save returned '+response.status());
     }
     for (const {name,exercise} of entries) {

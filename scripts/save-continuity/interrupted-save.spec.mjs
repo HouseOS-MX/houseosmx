@@ -1,0 +1,110 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+
+test.beforeEach(async({page,baseURL})=>{
+  expect(new URL(baseURL).origin).toBe('http://127.0.0.1:' + (process.env.HOUSEOS_REHEARSAL_PORT || '3000'));
+  let r=await page.request.post('/api/auth/bootstrap',{data:{displayName:'Synthetic Owner',pin:'2468'}});
+  if(r.status()===409)r=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
+  expect(r.ok()).toBe(true);
+  const token=r.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
+  expect(token).toBeTruthy();
+  await page.context().addCookies([{name:'houseos_session',value:token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
+});
+
+async function loseFirstConfirmation(page, method, path, click) {
+  const cutover=await page.request.post('/__local_rehearsal__/switch',{headers:{'x-synthetic-release-test':'draft-sweep'}});
+  expect(cutover.status()).toBe(204);
+  let sent=0, reply;
+  await page.route('**'+path,async route=>{
+    if(route.request().method()!==method)return route.continue();
+    sent++;
+    // Let the real server persist first. Only the return trip is interrupted.
+    const r=await route.fetch({headers:await route.request().allHeaders()});
+    reply={status:r.status(),server:r.headers()['x-local-rehearsal-version']};
+    await route.abort('connectionreset');
+  });
+  await click();
+  await expect.poll(()=>reply).toEqual({status:200,server:'candidate'});
+  await page.unroute('**'+path);
+  expect(sent).toBe(1);
+}
+async function toolsState(page) {
+  const r=await page.request.get('/api/shared/tools');
+  expect(r.status(),'read saved synthetic event').toBe(200);
+  return r.json();
+}
+
+test('calendar creation recovers an already committed save once when the old tab misses the response',async({page})=>{
+  const title='Synthetic calendar '+randomUUID();
+  const promise='Synthetic long handover detail. '.repeat(24).trim();
+  const r=await page.goto('/tools/calendar');
+  expect(await r.headerValue('x-local-rehearsal-version')).toBe('old');
+  const form=page.getByRole('form',{name:'Create calendar object'});
+  await form.getByRole('combobox').first().selectOption('EVENT');
+  for(const [name,value] of Object.entries({title,promise,location:'Synthetic floor',owner:'Synthetic host',start:'17:00',end:'19:00'})){
+    await form.locator('[name="'+name+'"]').fill(value);
+  }
+  const button=form.getByRole('button',{name:/Create draft for/});
+  await loseFirstConfirmation(page,'PUT','/api/shared/tools',()=>button.click());
+  const matches=async()=>(await toolsState(page)).state.calendarEvents.filter(row=>row.title===title);
+  await expect.poll(async()=>(await matches()).length).toBe(1);
+  expect((await matches())[0].promise).toBe(promise);
+  await expect(button).toBeEnabled();
+  if(await form.locator('[name=title]').inputValue()===title) await button.click();
+  await expect(button).toBeEnabled();
+  await page.reload();
+  expect((await matches()).length,'one calendar object after retry and reload').toBe(1);
+});
+
+test('Event Brief recovers its long draft and the original saved text after a lost reply',async({page})=>{
+  const eventId=randomUUID(), title='Event '+eventId, text=('Line for staff '+eventId+'\n').repeat(24).trim();
+  const before=await toolsState(page);
+  const entry={id:eventId,title,type:'EVENT',date:'2099-12-01',start:'17:00',end:'19:00',location:'Synthetic',owner:'Synthetic lead',status:'DRAFT'};
+  const seed=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents,entry]}}});
+  expect(seed.ok()).toBe(true);
+  const url='/tools/events?event='+eventId;
+  const first=await page.goto(url);
+  expect(await first.headerValue('x-local-rehearsal-version')).toBe('old');
+  const field=page.getByLabel('Intention',{exact:true});
+  await field.fill(text);
+  await loseFirstConfirmation(page,'PUT','/api/shared/tools',()=>page.getByRole('button',{name:'Save draft',exact:true}).click());
+  await page.reload();
+  await expect(field).toHaveValue(text);
+  const check=page.getByRole('button',{name:'Check saved brief',exact:true});
+  if(await check.isVisible())await check.click();
+  const records=(await toolsState(page)).state.eventPlans.filter(row=>row.eventId===eventId);
+  expect(records).toHaveLength(1);
+  expect(records[0].intention).toBe(text);
+});
+
+for (const status of [409,503]) {
+  test('Calendar keeps the full draft after an explicit '+status+' rejection and a reload', async({page})=>{
+    const title='Rejected calendar '+randomUUID();
+    const promise='Synthetic unrepeated instructions for staff. '.repeat(24).trim();
+    const r=await page.goto('/tools/calendar');
+    expect(await r.headerValue('x-local-rehearsal-version')).toBe('old');
+    const form=page.getByRole('form',{name:'Create calendar object'});
+    await form.getByRole('combobox').first().selectOption('SPECIAL_DATE');
+    const values={title,location:'Synthetic floor',owner:'Synthetic host',promise};
+    for (const [name,value] of Object.entries(values))await form.locator('[name="'+name+'"]').fill(value);
+    const switched=await page.request.post('/__local_rehearsal__/switch',{headers:{'x-synthetic-release-test':'draft-sweep'}});
+    expect(switched.status()).toBe(204);
+    let refusals=0;
+    await page.route('**/api/shared/tools',route=>{
+      if(route.request().method()!=='PUT')return route.continue();
+      refusals++;
+      return route.fulfill({status,json:{ok:false,error:'Synthetic pre-commit rejection'}});
+    });
+    await form.getByRole('button',{name:/Create draft for/}).click();
+    await expect.poll(()=>refusals).toBeGreaterThan(0);
+    await expect(page.locator('#calendar-create [role=alert]')).toBeVisible();
+    for(const [name,value] of Object.entries(values))await expect(form.locator('[name="'+name+'"]')).toHaveValue(value);
+    expect((await toolsState(page)).state.calendarEvents.filter(row=>row.title===title)).toHaveLength(0);
+    const next=await page.reload();
+    expect(await next.headerValue('x-local-rehearsal-version')).toBe('candidate');
+    await form.getByRole('combobox').first().selectOption('SPECIAL_DATE');
+    for(const [name,value] of Object.entries(values)){
+      expect.soft(await form.locator('[name="'+name+'"]').inputValue(),'retained '+name).toBe(value);
+    }
+  });
+}
