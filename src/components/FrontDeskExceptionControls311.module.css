@@ -42,6 +42,35 @@
   border-color: var(--red);
 }
 
+.careAttention .list {
+  --paper: var(--red);
+  --paper2: var(--red);
+  --ink: var(--white);
+  --muted: #efd5d2;
+  --line: #d7aaa8;
+  color: var(--ink);
+}
+
+.careAttention .row,
+.careAttention .queueState,
+.careAttention .row :global(.btn),
+.careAttention > div > button {
+  background-color: var(--red);
+  color: var(--white);
+  border-color: #d7aaa8;
+}
+
+.careAttention .row button:enabled:hover,
+.careAttention > div > button:enabled:hover {
+  background-color: color-mix(in srgb, var(--red) 82%, black);
+}
+
+.careAttention .row :focus-visible,
+.careAttention > div > button:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+
 .careAttention > :global(.cardhead),
 .careAttention > :global(.cardhead) span,
 .careAttention > :global(.fd-link311),

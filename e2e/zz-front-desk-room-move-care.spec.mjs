@@ -41,6 +41,10 @@ async function expectFrontDeskWork(page,data){
  await expect(care.locator('[data-guest-case]')).toHaveCount(expected.length);
  await expect(actions).toContainText('10 OPEN');
  await expect(care).toHaveCSS('background-color','rgb(139, 70, 57)');
+ const caseRow=care.locator('[data-guest-action-id]').first();
+ await expect(caseRow).toHaveCSS('background-color','rgb(139, 70, 57)');
+ await expect(caseRow.locator('small').last()).toHaveCSS('color','rgb(239, 213, 210)');
+ await expect(care.getByRole('button',{name:'+ Guest complaint / request',exact:true})).toHaveCSS('background-color','rgb(139, 70, 57)');
  await expect(care.locator('xpath=preceding-sibling::*[1]').getByText('ACTION REQUIRED',{exact:true})).toBeVisible();
  await expect(actions.getByText(/^Retained arrival outcome follow-up/i)).toHaveCount(0);
  await expect(actions.getByText(/^Retained arrival \d+/)).toHaveCount(0);
