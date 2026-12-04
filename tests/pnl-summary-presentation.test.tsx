@@ -75,7 +75,8 @@ it('keeps summary and full statement equivalent after an explicit date cutoff wi
  const tables=tree!.root.findAllByType('table'),main=tables.find(t=>t.props['aria-label']==='Recorded result')!,full=tables.find(t=>t.props['aria-label']==='Income statement actuals')!;
  const findResult=(table:typeof main)=>table.findAllByType('tr').find(r=>r.findAllByType('th').some(c=>c.children.some(child=>typeof child==='string'&&child.includes('Recorded result · provisional'))))!.findAllByType('td').map(c=>c.children.join(''));
  const mainCells=main.findAllByType('tr').find(r=>r.findAllByType('th').some(c=>c.children.some(child=>typeof child==='string'&&child.includes('Recorded result · provisional'))))!.findAllByType('td');
- expect(mainCells[2].children[0]).toBe(findResult(full)[0]);expect(mainCells[2].findByType('small').children.join('')).toBe(findResult(full)[1]);expect(mainCells[2].children[0]).toBe('44,800.00');expect(tree!.root.findAllByType('p').some(p=>p.children.filter(c=>typeof c!=='object').join('').includes('1 later expense entries'))).toBe(true);expect(source.summary.rows).toHaveLength(2);
+ const displayedAmount=mainCells[2].findByType('span').children.join('');
+ expect(displayedAmount).toBe(findResult(full)[0]);expect(mainCells[2].findByType('small').children.join('')).toBe(findResult(full)[1]);expect(displayedAmount).toBe('44,800.00');expect(tree!.root.findAllByType('p').some(p=>p.children.filter(c=>typeof c!=='object').join('').includes('1 later expense entries'))).toBe(true);expect(source.summary.rows).toHaveLength(2);
  await act(async()=>tree!.unmount());
 });
 
