@@ -1,6 +1,8 @@
 .map {container-type:inline-size;min-width:0;color:var(--ink);font:12px/1.4 var(--mono)}
 .map svg {display:block;fill:currentColor}
-.legend {display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 0;margin-bottom:10px;border-block:1px solid var(--line)}
+.legend {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 16px;padding:8px 0;margin-bottom:10px;border-block:1px solid var(--line)}
+@container(max-width:760px){.legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:290px){.legend{grid-template-columns:1fr}}
 .legendItem {display:inline-flex;align-items:center;gap:5px;font-size:11px}
 .legendItem svg {width:20px;height:21px}
 .OCCUPIED {color:#23852c}

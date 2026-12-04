@@ -67,6 +67,13 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   await expect(mappedRooms.getByText(/Cloudbeds block|House OS hold|Inspected today|Vacant · readiness unknown|^Occupied/i)).toHaveCount(0);
   await expect(section.getByRole('img',{name:/Cloudbeds block/i}).first()).toBeVisible();
   await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
+  const legend=section.getByLabel('Map legend',{exact:true});
+  await expect(legend.getByText(/^Incoming assignment/)).toHaveCount(0);
+  const items=legend.locator(':scope > span');
+  await expect(items).toHaveCount(7);
+  const columns=await legend.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  const iconLefts=await items.locator('svg').evaluateAll(icons=>icons.map(icon=>icon.getBoundingClientRect().left));
+  for(let i=columns;i<iconLefts.length;i++)expect(Math.abs(iconLefts[i]-iconLefts[i-columns])).toBeLessThan(1);
   expect(await section.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await section.screenshot({path:testInfo.outputPath(name+'-'+width+'.png'),style:'body * { visibility:hidden!important } [aria-label="House inventory map"], [aria-label="House inventory map"] * { visibility:visible!important }'});
   if(name==='front-desk')await section.locator('[data-room-id="room-2"]').screenshot({path:testInfo.outputPath('six-beds-'+width+'.png')});

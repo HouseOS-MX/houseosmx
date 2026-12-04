@@ -81,7 +81,7 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
    {!layout&&data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.slice(5).padStart(2,'0')}</b><UnconfirmedRoomHold row={r}/></div>)}
   </div>}
   {layout&&<>
-  <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as InventoryMapState[]).map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure state={state}/></span>{inventoryMapLabels[state]}</span>)}</div>
+  <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as InventoryMapState[]).filter(state=>state!=='ASSIGNED').map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure state={state}/></span>{inventoryMapLabels[state]}</span>)}</div>
   <div className={styles.floors}>{[1,2,3].map(floor=><section className={styles.floor} aria-label={'Floor '+floor} key={floor}>
    <header><b>{floor}F</b><span>{floorLabels[floor]}</span></header>
    <div className={styles.rooms}>{apapacho.rooms.filter(r=>r.floor===floor).map(room=>{
