@@ -1,4 +1,6 @@
 import "server-only";
+import {createHash} from "node:crypto";
+import {isDeepStrictEqual} from "node:util";
 import type {PhysicsActor,PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegistryEntry} from "@/domain/house-physics";
 import {createEvidenceClassification,createPhysicsProposal,createPhysicsVersion,publishPhysicsVersion,retirePhysicsProposition} from "@/domain/house-physics";
 
@@ -18,9 +20,23 @@ async function rows(propertyId:string){if(!config())return{versions:memory().ver
 export function projectPhysicsRegistryRows(versions:PhysicsPropositionVersion[],classifications:PhysicsEvidenceClassification[]):PhysicsRegistryEntry[]{const groups=new Map<string,PhysicsPropositionVersion[]>();for(const version of versions)groups.set(version.propositionId,[...(groups.get(version.propositionId)||[]),version]);return[...groups.values()].map(items=>{items.sort((a,b)=>a.version-b.version);const published=items.filter(item=>item.governanceState==="PUBLISHED"),current=published.at(-1)||items.at(-1)!;return{propositionId:current.propositionId,propositionKey:current.propositionKey,current,versions:items,classifications:classifications.filter(item=>item.propositionId===current.propositionId)}}).sort((a,b)=>a.current.title.localeCompare(b.current.title));}
 export async function listPhysicsRegistry(propertyId:string){const data=await rows(propertyId);return projectPhysicsRegistryRows(data.versions,data.classifications)}
 export async function getPhysicsEntry(propertyId:string,propositionId:string){return(await listPhysicsRegistry(propertyId)).find(item=>item.propositionId===propositionId)||null}
-async function insertVersion(version:PhysicsPropositionVersion){if(!config()){memory().versions.push(version);return version}const result=await rest<VersionRow[]>("houseos_physics_proposition_versions",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(versionToRow(version))});return versionFromRow(result[0])}
-async function insertEvidence(item:PhysicsEvidenceClassification){if(!config()){memory().classifications.push(item);return item}const result=await rest<EvidenceRow[]>("houseos_physics_evidence_classifications",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(evidenceToRow(item))});return evidenceFromRow(result[0])}
-export async function proposePhysics(propertyId:string,input:Omit<Parameters<typeof createPhysicsProposal>[0],"propertyId">){return insertVersion(createPhysicsProposal({...input,propertyId}))}
+async function insertVersion(version:PhysicsPropositionVersion){if(!config()){
+ if(memory().versions.some(row=>row.propertyId===version.propertyId&&row.propositionKey===version.propositionKey&&row.version===version.version))throw Error("This proposition version already exists.");
+ memory().versions.push(version);return version;
+}const result=await rest<VersionRow[]>("houseos_physics_proposition_versions",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(versionToRow(version))});return versionFromRow(result[0])}
+async function insertEvidence(item:PhysicsEvidenceClassification){if(!config()){
+ if(memory().classifications.some(row=>row.id===item.id||(row.propertyId===item.propertyId&&row.propositionId===item.propositionId&&row.propositionVersion===item.propositionVersion&&row.evidenceId===item.evidenceId&&row.supersedesClassificationId===item.supersedesClassificationId)))throw Error("This evidence has already been classified.");
+ memory().classifications.push(item);return item;
+}const result=await rest<EvidenceRow[]>("houseos_physics_evidence_classifications",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(evidenceToRow(item))});return evidenceFromRow(result[0])}
+export async function proposePhysics(propertyId:string,input:Omit<Parameters<typeof createPhysicsProposal>[0],"propertyId">){const proposal=createPhysicsProposal({...input,propertyId});
+ try{return await insertVersion(proposal);}catch(error){
+  if(!(error instanceof Error)||!/already exists|duplicate key/i.test(error.message))throw error;
+  const registry=await listPhysicsRegistry(propertyId);
+  const original=registry.find(row=>row.propositionKey===proposal.propositionKey)?.versions.find(row=>row.version===1);
+  const fields=["createdBy","domain","title","statement","intendedState","openQuestion","conditions","sourceType","sourceRef"] as const;
+  if(original&&fields.every(field=>isDeepStrictEqual(original[field],proposal[field])))return original;
+  throw error;
+ }}
 export async function proposePhysicsVersion(propertyId:string,propositionId:string,input:Parameters<typeof createPhysicsVersion>[1]){const entry=await getPhysicsEntry(propertyId,propositionId);if(!entry)throw new Error("Physics proposition not found.");if(entry.versions.some(item=>item.governanceState==="DRAFT"))throw new Error("This proposition already has a pending draft version.");return insertVersion(createPhysicsVersion(entry.current,input))}
 export async function publishPhysics(propertyId:string,propositionId:string,versionNumber:number,actor:PhysicsActor){const entry=await getPhysicsEntry(propertyId,propositionId),draft=entry?.versions.find(item=>item.version===versionNumber);if(!draft)throw new Error("Physics version not found.");const published=publishPhysicsVersion(draft,actor);if(!config()){const index=memory().versions.findIndex(item=>item.id===draft.id);memory().versions[index]=published;return published}const result=await rest<VersionRow[]>(`houseos_physics_proposition_versions?id=eq.${encodeURIComponent(draft.id)}&governance_state=eq.DRAFT`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({governance_state:"PUBLISHED",published_by:published.publishedBy,published_by_name:published.publishedByName,published_at:published.publishedAt})});if(!result[0])throw new Error("Physics version is no longer publishable.");return versionFromRow(result[0])}
 export async function retirePhysics(propertyId:string,propositionId:string,reason:string,actor:PhysicsActor){const entry=await getPhysicsEntry(propertyId,propositionId);if(!entry)throw new Error("Physics proposition not found.");if(entry.versions.some(item=>item.governanceState==="DRAFT"))throw new Error("Resolve the pending draft before retirement.");return insertVersion(retirePhysicsProposition(entry.current,reason,actor))}
@@ -34,6 +50,9 @@ export async function classifyPhysicsEvidence(propertyId:string,propositionId:st
  const supersedes=input.supersedesClassificationId?matching.find(item=>item.id===input.supersedesClassificationId)||null:null;
  if(input.supersedesClassificationId&&!supersedes)throw new Error("The classification being corrected does not match this evidence and proposition version.");
  if(supersedes&&active?.id!==supersedes.id)throw new Error("Only the active evidence classification may be corrected.");
- return insertEvidence(createEvidenceClassification({...input,propertyId,version,supersedes}));
+ // One classification can start this chain, and each correction can replace its predecessor once.
+ const digest=createHash("sha256").update(JSON.stringify([propertyId,propositionId,versionNumber,input.evidenceId,supersedes?.id??null])).digest("hex");
+ const id=[digest.slice(0,8),digest.slice(8,12),"5"+digest.slice(13,16),"8"+digest.slice(17,20),digest.slice(20,32)].join("-");
+ return insertEvidence(createEvidenceClassification({...input,propertyId,version,supersedes,id:input.id||id}));
 }
 export function __resetPhysicsStoreForTests(){const state=memory();state.versions=[];state.classifications=[];}

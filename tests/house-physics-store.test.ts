@@ -32,7 +32,9 @@ describe("House Physics registry persistence projection",()=>{
   const draft=await proposePhysics(propertyId,{id:"v1",propositionId:"11111111-1111-1111-1111-111111111111",propositionKey:"PHYS-001",domain:"Bar",title:"Social pace",statement:"Original statement",sourceType:"HUMAN_PROPOSAL",actor:owner});
   await publishPhysics(propertyId,draft.propositionId,1,owner);
   const input={evidenceId:"EV-1",relation:"SUPPORTS" as const,sourceType:"REQUIREMENT_VERIFICATION",source:"HOUSE_OS_REQUIREMENT",sourceRef:"requirement:R1",sourceTruth:{kind:"BOOLEAN" as const,value:true},observedAt:"2026-09-27T15:00:00Z",freshness:"ESTABLISHED",value:{requirementId:"R1"},provenance:{canonicalStore:"houseos_requirements"},rationale:"Initial governed reading",actor:gm};
-  const original=await classifyPhysicsEvidence(propertyId,draft.propositionId,1,input);
+  const simultaneous=await Promise.allSettled([classifyPhysicsEvidence(propertyId,draft.propositionId,1,input),classifyPhysicsEvidence(propertyId,draft.propositionId,1,input)]);
+  expect(simultaneous.filter(row=>row.status==="fulfilled")).toHaveLength(1);
+  const original=simultaneous.flatMap(row=>row.status==="fulfilled"?[row.value]:[])[0];
   await expect(classifyPhysicsEvidence(propertyId,draft.propositionId,1,input)).rejects.toThrow(/already classified/);
   const correction=await classifyPhysicsEvidence(propertyId,draft.propositionId,1,{...input,relation:"AMBIGUOUS",sourceTruth:{kind:"UNKNOWN"},rationale:"Corrected governed reading",supersedesClassificationId:original.id});
   const entry=await getPhysicsEntry(propertyId,draft.propositionId);
