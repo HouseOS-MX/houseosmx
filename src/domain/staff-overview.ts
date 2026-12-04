@@ -35,7 +35,7 @@ export type StaffOverview={
  /** Only present on an initial progressive read; unresolved sections are loading, never confirmed absence. */
  pendingSections?:Array<keyof Omit<StaffOverview,'pendingSections'>>;
  ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;calendarDate?:string;asOf:string;weatherAllowed:boolean;
- condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
+ condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>&{guestJourneys?:import('./guest-journeys').GuestJourneys|null};
  context:StaffSection<StaffContext>;
  programming:StaffSection<StaffProgramming[]>;tomorrow?:StaffSection<{date:string;birthdayDate?:string;items:StaffProgramming[];birthdays:number|null;birthdayNames?:string[];lastConfirmedBirthdays?:number|null;birthdayEvidence?:StaffContextEvidence}>;coverage:StaffSection<StaffCoverage>;
  countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>&{inventory?:import('./house-inventory-map').InventoryMap;readinessUnavailable?:boolean;workRevision?:number;verificationPending?:boolean};
