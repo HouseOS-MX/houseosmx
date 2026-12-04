@@ -96,6 +96,19 @@ function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof 
   pendingSections:['condition','context','tomorrow','countries','map','rooftop','turnoverProgress','inspections','categoryOccupancy','yesterday','experience','priorities',...(toolsDocument===undefined?['programming','coverage'] as const:[]),...(retained===undefined?['today'] as const:[])]};
 }
 
+/** Front Desk uses the House Overview roster without requesting the other Overview sections. */
+export async function loadFrontDeskHouseTeam(profile:AccessProfile,user:StoredUser){
+ const access=staffOverviewAccess(profile,'house');
+ const [houseDocument,toolsDocument]=await Promise.all([
+  settled(()=>readStaffOverviewDocument('house')),
+  readStaffOverviewDocument('tools'),
+ ]);
+ const {propertyId,operatingDate,operatingDateConfirmed,coverage,programming}=initialOverviewSections({
+  houseDocument,toolsDocument,access,profile,user,houseSurface:true,asOf:new Date().toISOString(),
+ });
+ return {ok:true,propertyId,operatingDate,operatingDateConfirmed,coverage,programming};
+}
+
 /** Allowlist over existing canonical operational sources. No raw shared state,
  * guest rows, management Signal records or financial sources leave here.
  * PMS uses its normal governed refresh; no forced sync or parallel poller. */

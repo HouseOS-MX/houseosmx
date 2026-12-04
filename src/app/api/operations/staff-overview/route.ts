@@ -1,5 +1,5 @@
 import {authorizeDataAccess} from '@/server/data-access';
-import {loadStaffOverview} from '@/server/staff-overview';
+import {loadFrontDeskHouseTeam,loadStaffOverview} from '@/server/staff-overview';
 import {STAFF_OVERVIEW_PROPERTY,staffOverviewAccess} from '@/domain/staff-overview';
 import {measureActionPhase,withOverviewReadTiming} from '@/server/action-timing';
 import type {OperationalOverviewSection} from '@/lib/overview-operational-response';
@@ -8,6 +8,20 @@ const headers={'cache-control':'no-store'};
 const identity=(access:Exclude<Awaited<ReturnType<typeof authorizeDataAccess>>,{response:Response}>)=>JSON.stringify([access.user.id,access.user.role,access.profile.permissions==='ALL'?'ALL':[...access.profile.permissions].sort(),access.profile.properties==='ALL'?'ALL':[...access.profile.properties].sort()]);
 export async function GET(request:Request){
  return withOverviewReadTiming(async timing=>{
+ const params=new URL(request.url).searchParams;
+ if(params.get('sections')==='house-team'){
+  const access=await authorizeDataAccess(['FRONT_DESK_VIEW']);
+  if('response' in access)return access.response;
+  const allowed=staffOverviewAccess(access.profile,'house');
+  if(!allowed.coverage||!allowed.schedule||(params.has('propertyId')&&params.get('propertyId')!==STAFF_OVERVIEW_PROPERTY))return Response.json({ok:false,error:'House roster access required.'},{status:403,headers});
+  try{
+   const data=await loadFrontDeskHouseTeam(access.profile,access.user);
+   const fresh=await authorizeDataAccess(['FRONT_DESK_VIEW']);
+   if('response' in fresh)return fresh.response;
+   if(identity(fresh)!==identity(access))return Response.json({ok:false,error:'Access changed.'},{status:403,headers});
+   return Response.json(data,{headers});
+  }catch{return Response.json({ok:false,error:'House roster unavailable.'},{status:503,headers});}
+ }
  const surface=new URL(request.url).searchParams.get('surface')==='house'?'house':'staff',permission=surface==='house'?'HOUSE_OVERVIEW_VIEW':'STAFF_OVERVIEW_VIEW';
  const access=await measureActionPhase('overview_auth_initial',()=>authorizeDataAccess([permission]));if('response' in access){timing.finish(access.response.status);return access.response;}
  const requested=new URL(request.url).searchParams.get('propertyId');

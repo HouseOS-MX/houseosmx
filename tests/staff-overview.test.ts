@@ -167,6 +167,18 @@ describe('Staff approved anonymous Signal response',()=>{
  it('Staff admission reads operational Signals without granting management detail access',async()=>{const p={...profileFor('Reception'),permissions:['STAFF_OVERVIEW_VIEW'] as AccessProfile['permissions']};const v=await loadStaffOverview(p,userFor('Reception'));expect(readStaffGuestSignals).toHaveBeenCalledWith(false);expect(getThreeSOverview).not.toHaveBeenCalled();expect(v.experience.data?.signals?.items?.every(s=>!s.href)).toBe(true)});
 });
 describe('canonical brief owner in the existing Overview projection',()=>{
+ it('serves the same scoped schedule and Calendar lead to Front Desk without the rest of Overview',async()=>{
+  const overview=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'});
+  const response=await GET(new Request('http://house.test/api/operations/staff-overview?sections=house-team'));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ok:true,propertyId:overview.propertyId,operatingDate:overview.operatingDate,
+   operatingDateConfirmed:overview.operatingDateConfirmed,coverage:overview.coverage,programming:overview.programming});
+ });
+ it('denies a roster read if the user only has standing coverage access',async()=>{
+  mocks.auth={user:userFor('Reception'),profile:{...profileFor('Reception'),permissions:['FRONT_DESK_VIEW','HOUSE_COVERAGE_VIEW']}};
+  const response=await GET(new Request('http://house.test/api/operations/staff-overview?sections=house-team'));
+  expect(response.status).toBe(403);expect(mocks.houseRead).toBe(false);
+ });
  it('reuses one existing Tools field read, retaining original clock and all Calendar values without loading plans/results',async()=>{
   const value=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'}),activity=value.programming.data?.find(row=>row.id==='published-activity');
   expect(activity).toMatchObject({title:'Synthetic Karaoke',start:'20:00',end:'23:00',owner:'Synthetic Lead',activityBrief:{source:'PUBLISHED_DATED_BRIEF',propertyId:staffProperty,eventId:'published-activity',date:staffDate,status:'PUBLISHED',owner:'Synthetic Lead'}});expect(value.programming.asOf).toBe(staffInstant);
