@@ -1,3 +1,4 @@
+import {startTestDraftSession} from './helpers/staff-draft-session';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
@@ -14,7 +15,7 @@ const mount=async()=>{await act(async()=>{tree=create(<EventsPage/>)});};
 const list=()=>tree!.root.findAllByType('section').find(s=>s.findAllByType('h3').some(h=>h.children.join('')==='Event instances'))!;
 const ids=()=>list().findAllByType('a').filter(a=>a.children.join('')==='Command').map(a=>a.props.href);
 const choose=async(name:string)=>act(async()=>tree!.root.findAllByType('button').find(b=>b.children.join('')===name)!.props.onClick());
-beforeEach(()=>{
+beforeEach(()=>{startTestDraftSession();
  vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-02T16:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);focus=new EventTarget();
  vi.stubGlobal('window',{addEventListener:focus.addEventListener.bind(focus),removeEventListener:focus.removeEventListener.bind(focus),setInterval,clearInterval});vi.stubGlobal('document',new EventTarget());
  fetcher=vi.fn(async()=>Response.json({ok:false}));vi.stubGlobal('fetch',fetcher);model.role='Reception';
