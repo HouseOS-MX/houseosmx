@@ -1,0 +1,26 @@
+name: Record the serving inspection baseline
+on:
+  repository_dispatch:
+    types: [vercel.deployment.promoted]
+permissions: {}
+jobs:
+  baseline:
+    if: >-
+      github.event.sender.login == 'vercel[bot]' &&
+      github.event.client_payload.environment == 'production' &&
+      github.event.client_payload.project.id == 'prj_BsRFYlSb3PxMUH1L099rxprRgjBR'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Remember the exact released version for the next preview rehearsal
+        env:
+          RELEASED_COMMIT: ${{ github.event.client_payload.git.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$RELEASED_COMMIT^{commit}"
+          git push origin "$RELEASED_COMMIT:refs/tags/inspection-baseline/$GITHUB_RUN_ID"
