@@ -377,22 +377,17 @@
       "fix/control-map-refresh-continuity-20261203": false
     }
   },
-  "crons": [
+  "crons": [],
+  "buildCommand": "node scripts/check-inspection-preview.mjs && npm run build",
+  "headers": [
     {
-      "path": "/api/cron/daily-house-brief",
-      "schedule": "5 13 * * *"
-    },
-    {
-      "path": "/api/cron/approval-timeouts",
-      "schedule": "*/5 * * * *"
-    },
-    {
-      "path": "/api/cron/hostelworld-reputation",
-      "schedule": "0 14 * * 1"
-    },
-    {
-      "path": "/api/system/live-source-refresh",
-      "schedule": "*/5 * * * *"
+      "source": "/api/:path*",
+      "headers": [
+        {
+          "key": "X-Inspection-Preview",
+          "value": "A"
+        }
+      ]
     }
   ]
 }
