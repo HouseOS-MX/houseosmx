@@ -119,12 +119,12 @@ describe.each(['house','staff'] as const)('%s warning continuity through the exi
  const text=()=>JSON.stringify(view!.toJSON());
  beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{addEventListener:vi.fn(),removeEventListener:vi.fn()});auth.body=body(snapshot(failed))});
  afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
- it('keeps the warning and Pause state through a weak refresh and tab-style rerender without extending expiry',async()=>{
+ it('keeps the warning and waveform through a weak refresh and tab-style rerender without extending expiry',async()=>{
   await mount();expect(text()).toContain(styles.ringCritical);
-  await act(async()=>view!.root.findByType('button').props.onClick());
+  const wave=view!.root.findByProps({'data-control-wave':true});
   auth.body=body(snapshot());auth.body.condition={...auth.body.condition,state:'UNAVAILABLE',asOf:null,data:null};
-  await update();expect(text()).toContain(styles.ringCritical);expect(text()).toContain('LAST CONFIRMED');expect(text()).toContain('Play wave');
-  await update();expect(text()).toContain(styles.ringCritical);expect(text()).toContain('Play wave');expect(text()).toContain(at);
+  await update();expect(text()).toContain(styles.ringCritical);expect(text()).toContain('LAST CONFIRMED');expect(view!.root.findByProps({'data-control-wave':true})).toBe(wave);
+  await update();expect(text()).toContain(styles.ringCritical);expect(view!.root.findByProps({'data-control-wave':true})).toBe(wave);expect(text()).toContain(at);
   await act(async()=>{await vi.advanceTimersByTimeAsync(CONTROL_CONFIRMATION_MAX_MS+1)});
   expect(text()).toContain(styles.ringUnknown);expect(text()).not.toContain('control state CRITICAL');
  });
