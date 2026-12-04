@@ -1,0 +1,1 @@
+export {prepareSyntheticCapacity} from "@/server/capacity-control";

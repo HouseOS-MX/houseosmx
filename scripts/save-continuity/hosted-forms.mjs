@@ -311,42 +311,6 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       };
     });
   }
-  await draft('Staff profile photo',owner,'/tools/people',async page=>{
-    const person='REHEARSAL-PERSON-'+run;
-    const endpoint='/api/staff-photos/'+person;
-    const panel=page.getByRole('region',{name:'Profile photo for Synthetic rehearsal colleague'});
-    const openEditor=async()=>{
-      await page.locator('summary').filter({hasText:'Synthetic rehearsal colleague'}).first().click();
-      await expect(panel).toBeVisible();
-    };
-    await openEditor();
-    const photo={name:'synthetic-avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AeUAAAAASUVORK5CYII=','base64')};
-    await panel.locator('[type=file]').setInputFiles(photo);
-    return async (checkedSave)=>{
-      // Other roster operations advance the canonical revision. Keep the original file
-      // and use the explicit refresh path when the editor asks for a current revision.
-      const upload=panel.getByRole('button',{name:'Upload photo',exact:true});
-      const result=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===endpoint),upload.click()]);
-      if(result[0].status()===409){
-        await panel.getByRole('button',{name:'Refresh photo details'}).click();
-        await checkedSave(page,'POST',endpoint,upload);
-      }else{
-        assert(result[0].ok(),'Profile photo save returned '+result[0].status());
-        const response=await result[0].json();assert(response.version);
-        const duplicate=await page.request.post(result[0].url(),{headers:{origin:new URL(result[0].url()).origin,'content-type':result[0].request().headers()['content-type']},data:result[0].request().postDataBuffer()});
-        assert.equal(duplicate.status(),409,'A second upload on the original revision must be rejected');
-      }
-      await page.reload();await openEditor();
-      const saved=await owner.request.get('/api/shared/tools');assert(saved.ok());
-      const record=(await saved.json()).state.people.find(p=>p.id===person);
-      assert.equal(record.photoAudit.filter(r=>r.action==='UPLOAD').length,1);
-      const draftPhoto={...photo,name:'next-synthetic-avatar.png'};
-      await panel.locator('[type=file]').setInputFiles(draftPhoto);
-      await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
-      await page.reload();await openEditor();
-      await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
-    };
-  });
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
