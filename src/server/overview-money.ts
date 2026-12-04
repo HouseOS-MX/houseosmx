@@ -1,3 +1,4 @@
+import {paymentLedgerDays,paymentLedgerScopes} from './pnl-payment-ledger';
 import {getCanonicalData} from './canonical-data';
 import {getSharedDocumentsRaw,type SharedDocument} from './house-store';
 import {liveSourceRefreshAllowed} from './live-source-policy';
@@ -42,8 +43,10 @@ export async function collectMissingPnlDay(today:string){
  const first=priorMoneyDate(today.slice(0,7)+'-01').slice(0,7)+'-01';
  const dates:string[]=[];
  for(let day=priorMoneyDate(today);day>=first;day=priorMoneyDate(day))dates.push(day);
- const documents=await getSharedDocumentsRaw(dates.map(scope));
+ const documents=await getSharedDocumentsRaw([...dates.map(scope),...paymentLedgerScopes(dates,PROPERTY)]);
+ const ledgerDays=paymentLedgerDays(dates,documents,PROPERTY,new Date());
  const missing=dates.filter(date=>{
+  if(ledgerDays.has(date))return false;
   const field=savedMoneyFact(documents.get(scope(date)),date)?.cash;
   return moneyFieldView(field,'TRANSACTION_WINDOW',date,v=>validCollections(v,CURRENCY),true).value===null;
  });

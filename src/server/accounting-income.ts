@@ -1,3 +1,4 @@
+import {paymentLedgerDays,paymentLedgerScopes} from './pnl-payment-ledger';
 import type {IncomeDay,BusinessIncomeDay} from '@/domain/accounting-expenses';
 import type {SharedDocument} from './house-store';
 import {getArchivedParrotDays,type ArchivedParrotDay} from './parrot-history-read';
@@ -16,7 +17,7 @@ const object=(v:unknown):Record<string,any>|null=>v&&typeof v==='object'&&!Array
 const closeAt=(date:string)=>Date.parse(`${date}T00:00:00-06:00`)+86_400_000;
 const scope=(property:string,domain:string)=>`canonical:${property}:${domain}`;
 export function accountingIncomeScopes(dates:string[],property:string){
- return [...dates.map(date=>scope(property,moneyDomain(date))),...(dates.includes(financialCalendarDate(new Date().toISOString())!)?[parrotLiveScope(dates.at(-1)!)]:[])];
+ return [...paymentLedgerScopes(dates,property),...dates.map(date=>scope(property,moneyDomain(date))),...(dates.includes(financialCalendarDate(new Date().toISOString())!)?[parrotLiveScope(dates.at(-1)!)]:[])];
 }
 function observation(value:unknown,at:unknown,date:string,source:string,revision:number|null,now:Date,live=true):Component{
  const stamp=typeof at==='string'?Date.parse(at):NaN,age=now.getTime()-stamp,today=financialCalendarDate(now.toISOString())!;
@@ -42,8 +43,13 @@ export async function readAccountingIncome(dates:string[],docs:Map<string,Shared
  let archives=new Map<string,ArchivedParrotDay>(),archiveReadFailed=false;
  const allowed=property===PROPERTY&&(process.env.CLOUDBEDS_PROPERTY_ID||PROPERTY)===property&&((process.env.HOUSEOS_PROPERTY_CURRENCY||'MXN').trim().toUpperCase()||'MXN')==='MXN';
  if(allowed&&completed.length){try{archives=await getArchivedParrotDays(completed[0],completed.at(-1)!,false,{reuseConfirmed:true});}catch{archiveReadFailed=true;}}
+ const ledgerDays=allowed?paymentLedgerDays(dates,docs,property,now):new Map();
  const evidence:AccountingIncomeEvidence={archiveReadFailed,days:dates.map(date=>{
-  const hostel=allowed?room(date,docs,property,now):missing(collectionSource);let bar=missing('Parrot verified archive');
+  let hostel=allowed?room(date,docs,property,now):missing(collectionSource);
+  const ledger=ledgerDays.get(date);
+  if(ledger&&(hostel.amount===null||Date.parse(ledger.confirmedAt)>Date.parse(hostel.confirmedAt!)))
+   hostel=observation(ledger.amount,ledger.confirmedAt,date,'Cloudbeds Payment Ledger by collection date (Mexico City)',ledger.revision,now);
+  let bar=missing('Parrot verified archive');
   if(allowed&&date<today){const day=archives.get(date);if(day?.date===date)bar=observation(day.revenue,day.lastSyncAt,date,'Parrot verified archive',null,now);}
   else if(allowed&&date===today){
    const doc=docs.get(parrotLiveScope(date)),value=object(doc?.state),sales=object(value?.liveSales);

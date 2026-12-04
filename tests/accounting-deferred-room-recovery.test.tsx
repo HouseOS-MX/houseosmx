@@ -51,3 +51,16 @@ it('reconciles all 30 dates and the main/full-window detail without reclassifyin
  expect(main).toContain('428.25');expect(main).not.toContain('Income missing');expect(html).toContain(original);expect(model.accountingClosed).toBe(false);expect(fetch).not.toHaveBeenCalled();
  source.incomeAllowed=false;expect(incomeStatement(source,'',now).recordedResult).toBeNull();source.incomeAllowed=true;source.currency='USD';expect(incomeStatement(source,'',now).recordedResult).toBeNull();
 });
+it('uses a reconciled closed-day payment export and prefers a newer confirmed collection',async()=>{
+ const scope='pnl-cloudbeds-payment-ledger:'+property+':2026-11';
+ const ledger={schemaVersion:1,source:'CLOUDBEDS_PAYMENT_LEDGER',dateBasis:'TRANSACTION_DATETIME_PROPERTY',currency:'MXN',propertyId:property,period:'2026-11',from:date,through:date,confirmedAt:original,exportSha256:'a'.repeat(64),transactionCount:2,totalNetCents:-7500,days:[{date,count:2,netCents:-7500}]};
+ docs.set(scope,{scope,revision:1,state:ledger});
+ expect((await read()).businessIncome[0]).toMatchObject({hostel:-75,bar:20});
+ for(const mutation of [{dateBasis:'SERVICE_DATE'},{propertyId:'other'},{totalNetCents:0},{transactionCount:4},{through:'2026-11-22'},{confirmedAt:date+'T22:00:00Z'}]){
+  docs.set(scope,{scope,revision:1,state:{...ledger,...mutation}});
+  expect((await read()).businessIncome[0].hostel).toBeNull();
+ }
+ docs.set(scope,{scope,revision:1,state:ledger});
+ const updated=collectionDocument(date,15,failedAt);docs.set(updated.scope,updated);
+ expect((await read()).businessIncome[0].hostel).toBe(15);
+});

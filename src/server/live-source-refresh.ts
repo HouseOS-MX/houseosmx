@@ -161,7 +161,9 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
    const guestHistory:Phase={name:'guest-history',ok:false,requiredForCore:false};
    try{const runHistory=history.run;guestHistory.ok=history.attempted?history.ok===true:runHistory?await withOptionalCloudbedsReads(()=>revenueCommitted&&birthdayHorizon.ok?withCommittedRevenueGuestHistory(runHistory):runHistory()):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
    const result=[...completed,financial,birthdayHorizon,guestHistory];
-   if(cloudbedsBudgetOpen()){
+   // Reconcile closed collection days overnight, after the operational work.
+   const hour=new Date().getUTCHours();
+   if(hour>=7&&hour<12&&cloudbedsBudgetOpen()){
     const ok=await withOptionalCloudbedsReads(()=>collectMissingPnlDay(moneyCalendarDate())).catch(()=>false);
     result.push({name:'pnl-collections',ok,requiredForCore:false});
    }
