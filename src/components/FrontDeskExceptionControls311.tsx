@@ -24,6 +24,7 @@ import type {CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {useLateCheckoutState} from "@/lib/use-late-checkout-state";
+import signalStyles from "./GuestSignalsUrgency.module.css";
 import styles from "./FrontDeskExceptionControls311.module.css";
 import {GuestCaseNarrative} from "./GuestCaseNarrative";
 
@@ -182,7 +183,13 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
 
  const seenNarratives=new Set<string>();
  return <>
-  {mode==="embedded"?<FrontDeskReturningGuests embedded/>:<section className="card fd-guest-care311"><div className="cardhead"><h3>Guest care</h3><span>{openActions.length} OPEN</span></div>{capture}{sourceError&&<p className={styles.error}>{sourceError}</p>}{error&&!lateModal&&!noShowModal&&<p className={styles.error}>{error}</p>}{notice&&<p className={styles.notice}>{notice}</p>}{resolution.feedback.filter(entry=>entry.action!=="RECORD_VERBAL_WARNING"||!openActions.some(row=>row.kind==="case"&&row.item.id===entry.id)).map(entry=><div key={entry.id} role={['error','unconfirmed'].includes(entry.phase)?'alert':'status'} className={entry.phase==='confirmed'?styles.notice:undefined}>{entry.message} · Case {entry.id}{entry.phase==='unconfirmed'&&<button type="button" className="btn" onClick={()=>void resolution.checkSaved(entry.id)}>Check saved case</button>}</div>)}<div className={styles.list}>{openActions.map(row=>{
+  {mode==="actions" && openActions.length > 0 && (
+   <div className={`${signalStyles.urgency} ${styles.careUrgency}`}>
+    <span className={signalStyles.dot} aria-hidden="true"/>
+    <strong className={signalStyles.action}>ACTION REQUIRED</strong>
+   </div>
+  )}
+  {mode==="embedded"?<FrontDeskReturningGuests embedded/>:<section className={`card fd-guest-care311 ${openActions.length ? styles.careAttention : ""}`}><div className="cardhead"><h3>Guest care</h3><span>{openActions.length} OPEN</span></div>{capture}{sourceError&&<p className={styles.error}>{sourceError}</p>}{error&&!lateModal&&!noShowModal&&<p className={styles.error}>{error}</p>}{notice&&<p className={styles.notice}>{notice}</p>}{resolution.feedback.filter(entry=>entry.action!=="RECORD_VERBAL_WARNING"||!openActions.some(row=>row.kind==="case"&&row.item.id===entry.id)).map(entry=><div key={entry.id} role={['error','unconfirmed'].includes(entry.phase)?'alert':'status'} className={entry.phase==='confirmed'?styles.notice:undefined}>{entry.message} · Case {entry.id}{entry.phase==='unconfirmed'&&<button type="button" className="btn" onClick={()=>void resolution.checkSaved(entry.id)}>Check saved case</button>}</div>)}<div className={styles.list}>{openActions.map(row=>{
    if(row.kind==="case"){const isNoShow=row.item.category==="No-show",control=row.item.noShow;
     const narrativeKey=JSON.stringify([row.item.guest,row.item.reservationID,row.item.category,row.item.roomId,row.item.location,row.item.blockedUnitIds,row.item.detail]);
     const repeated=!isNoShow&&seenNarratives.has(narrativeKey);
