@@ -136,7 +136,12 @@ export async function POST(request: Request) {
         (tools.eventPlans??=[]).push({id:'PLAN-'+id,eventId:id,status:'PUBLISHED',intention:'Synthetic release test',guestPromise:'Welcome synthetic guests',dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:'Synthetic planning note',performance:{},successMeasures:[]});
       }
     }
-    await save('house',{...seedRuntime,operatingDate:date});await save('tools',tools);
+    const payments=config.staffSaves?['schedule','paid','evidence'].map(label=>({
+      id:'REHEARSAL-PAY-'+label+'-'+config.run,vendor:'Synthetic '+label,purpose:'Preview only',
+      amount:20,due:date,status:'APPROVED',owner:'Synthetic creator',propertyId:property,
+      requester:{id:'REHEARSAL-REQUESTER',name:'Synthetic creator'},history:[],evidence:[]
+    })):[];
+    await save('house',{...seedRuntime,operatingDate:date,payments:[...seedRuntime.payments,...payments]});await save('tools',tools);
     const workScope='housekeeping-'+date,previous=await getSharedDocumentRaw(workScope);
     const state=(previous?.state||{}) as Record<string,unknown>;
     if(Object.hasOwn(state,target.id))throw Error('Rehearsal ID already used');

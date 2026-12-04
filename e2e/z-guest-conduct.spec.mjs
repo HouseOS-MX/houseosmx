@@ -35,11 +35,13 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  const alerts=await managerPage.request.get("/api/operations/management-alerts",{headers:{"cache-control":"no-store"}});expect(alerts.ok()).toBeTruthy();const alertBody=await alerts.json();expect(alertBody.alerts.filter(row=>row.source==="GUEST_CONDUCT")).toHaveLength(1);expect(alertBody.alerts.some(row=>row.source==="REQUIREMENT"&&row.fact.includes("E2E Conduct Guest"))).toBe(false);
 
  const incident=managerPage.locator(".guest-row").filter({hasText:"E2E Conduct Guest"});
- managerPage.once("dialog",d=>d.accept("Final warning explained and acknowledged by guest."));
  await incident.getByRole("button",{name:"Record final warning",exact:true}).click();
+ await managerPage.getByRole('dialog').getByRole('textbox').fill("Final warning explained and acknowledged by guest.");
+ await managerPage.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
  await expect(managerPage.getByText("Final warning recorded on the canonical incident.",{exact:true}).first()).toBeVisible();
- managerPage.once("dialog",d=>d.accept("Conduct stopped, required response complete, no outstanding action."));
  await incident.getByRole("button",{name:"Record conduct resolution",exact:true}).click();
+ await managerPage.getByRole('dialog').getByRole('textbox').fill("Conduct stopped, required response complete, no outstanding action.");
+ await managerPage.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
  await expect(managerPage.getByText(/Conduct resolution recorded/).first()).toBeVisible();
  await managerPage.getByRole("button",{name:/^History \(/}).click();
  await expect(incident.getByText(/HISTORICAL SOURCE RESOLUTION/)).toBeVisible();
@@ -48,8 +50,9 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  await expect(incident.getByRole("button",{name:"Reopen for reassessment"})).toHaveCount(0);
  await page.reload();await page.getByRole("button",{name:/^History \(/}).click();
  const ownerIncident=page.locator(".guest-row").filter({hasText:"E2E Conduct Guest"});
- page.once("dialog",d=>d.accept("New corroborated facts require reassessment."));
  await ownerIncident.getByRole("button",{name:"Reopen for reassessment"}).click();
+ await page.getByRole('dialog').getByRole('textbox').fill("New corroborated facts require reassessment.");
+ await page.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
  await expect(page.getByText(/Case reopened. Current action is required again/).first()).toBeVisible();
  await page.getByRole("button",{name:/^Active \(/}).click();
  await ownerIncident.getByRole("button",{name:"Review classification"}).click();

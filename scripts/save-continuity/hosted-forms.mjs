@@ -16,10 +16,15 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       const response = await page.goto(path);
       assert.equal(await response.headerValue('x-inspection-preview'),baseline,'Draft page must come from the baseline deployment');
       const exercise = await setup(page);
-      entries.push({name, page, exercise});
+      // Keep the real old document and its unsaved fields, but avoid running dozens
+      // of unrelated background polling loops on one synthetic property at once.
+      const tab=await context.newCDPSession(page);
+      await tab.send('Page.setWebLifecycleState',{state:'frozen'});
+      entries.push({name,page,exercise,tab});
     } catch (error) {
       console.error('DRAFT FAILED', name, error.name, failureMessage(error));
       failures.push(name);
+      await page.close();
     }
   }
   await draft('Event Brief',owner,'/tools/events',async page=>{
@@ -490,6 +495,40 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       await expect(panel.getByLabel('Step owner')).toHaveValue('REHEARSAL-PERSON-'+run);
     };
   });
+  for(const action of ['schedule','paid','evidence']){
+    await draft('Payment '+action,owner,'/operations/money?tab=payments',async page=>{
+      const id='REHEARSAL-PAY-'+action+'-'+run;
+      const row=page.locator('.row').filter({has:page.getByRole('region',{name:'Review and payment for '+id,exact:true})});
+      const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+      const ref='Synthetic confirmation '+run;
+      async function open(){
+        if(action==='paid')return row.getByRole('form',{name:'Record payment '+id,exact:true});
+        const details=row.locator('details').filter({has:page.locator('summary').filter({hasText:action==='schedule'?'Set or update intended payment date':'Payment history and supporting references'})}).first();
+        if(!await details.evaluate(el=>el.open))await details.locator('summary').first().click();
+        return action==='schedule'?details.getByRole('form',{name:'Intended payment date '+id,exact:true}):details.locator('form').filter({has:page.getByRole('button',{name:'Add supporting reference'})});
+      }
+      const form=await open();
+      if(action==='schedule')await form.locator('[name=scheduledPaymentDate]').fill(date);
+      else{
+        await form.locator('[name=reference]').fill(ref);
+        await form.locator('[name=note]').fill('Synthetic payment evidence '+run);
+        if(action==='paid')await form.locator('[name=paidDate]').fill(date);
+      }
+      const refreshed=await page.reload();assert.equal(await refreshed.headerValue('x-inspection-preview'),baseline);
+      const restored=await open();
+      await expect(restored.locator(action==='schedule'?'[name=scheduledPaymentDate]':'[name=reference]')).toHaveValue(action==='schedule'?date:ref);
+      return async checkedSave=>{
+        const label={paid:'Record paid',evidence:'Add supporting reference',schedule:'Save intended date'}[action];
+        await checkedSave(page,'POST','/api/money/payments',restored.getByRole('button',{name:label,exact:true}));
+        const response=await owner.request.get('/api/money/payments');assert(response.ok());
+        const record=(await response.json()).payments.find(p=>p.id===id);assert(record);
+        const type={paid:'RECORD_PAYMENT',schedule:'SCHEDULE',evidence:'ADD_EVIDENCE'}[action];
+        assert.equal(record.history.filter(entry=>entry.action===type).length,1);
+        if(action==='schedule')assert.equal(record.scheduledPaymentDate,date);
+        else{assert.equal(record.evidence.filter(entry=>entry.reference===ref).length,1);if(action==='paid')assert.equal(record.paidAmount,20);}
+      };
+    });
+  }
   for(const kind of ['checklists','standards']){
     await draft(kind==='checklists'?'Checklist item authoring':'Operating Standard edit',owner,'/tools/'+kind,async page=>{
       const id=(kind==='checklists'?'CHECKLIST-':'STANDARD-')+run;
@@ -596,12 +635,12 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       assert(replay.ok()||replay.status()===409,'Repeat submit returned '+replay.status()+' for '+path);
       console.log('DUPLICATE SUBMIT CHECK:',path,replay.status());
     }
-    for (const {name,exercise} of entries) {
-      try { await exercise(checkedSave,candidate); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
+    for (const {name,page,tab,exercise} of entries) {
+      try { await tab.send('Page.setWebLifecycleState',{state:'active'}); await exercise(checkedSave,candidate); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
       catch(error) {
         console.error('SAVE FAILED',name,error.name,failureMessage(error));
         failures.push(name);
-      }
+      } finally { await page.close(); }
     }
     assert.deepEqual(failures,[],'One or more staff saves could not be verified');
   };
