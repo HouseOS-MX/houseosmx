@@ -80,7 +80,7 @@ test('Front Desk resolves only the selected case after a matching saved receipt'
 
     await establishSession(page, baseURL, 'Reception');
     await page.goto('/app');
-    const actions = page.locator('section').filter({has:page.getByRole('heading',{name:'Open Guest Actions',exact:true})});
+    const actions = page.locator('.fd-guest-care311');
     const row = id => actions.locator(`[data-guest-action-id="${id}"]`);
     const protectedRow = row(open.id), target = row(eligible.id);
     await expect(protectedRow.getByText(label,{exact:true})).toBeVisible();
@@ -235,15 +235,16 @@ test('Reception closes a complaint at Front Desk with its actual operator and ou
     await page.goto('/app');
     const summary=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});
     const summaryRow=id=>summary.locator('[data-guest-case="'+id+'"]');
-    const actions=page.locator('section').filter({has:page.getByRole('heading',{name:'Open Guest Actions',exact:true})});
+    const actions=page.locator('.fd-guest-care311');
     const work=id=>actions.locator('[data-guest-action-id="'+id+'"]');
     const checkReminders=async()=>{
       await expect(summaryRow(other.id)).toBeVisible();await expect(work(other.id)).toBeVisible();
       for(const id of reminders){await expect(summaryRow(id)).toHaveCount(0);await expect(work(id)).toHaveCount(0);}
     };
     await checkReminders();
-    await summaryRow(first.id).getByRole('link',{name:'Case actions'}).click();
-    await expect(page).toHaveURL(url=>url.pathname==='/app'&&url.hash==='#front-desk-case-'+first.id);
+    await expect(page.getByRole('heading',{name:'Open Guest Actions',exact:true})).toHaveCount(0);
+    await expect(page.locator('[data-guest-action-id='+JSON.stringify(first.id)+']')).toHaveCount(1);
+    await expect(actions.getByRole('button',{name:'+ Guest complaint / request',exact:true})).toBeVisible();
     await work(first.id).getByRole('button',{name:'Close case',exact:true}).click();
     await expect(work(first.id).getByRole('button',{name:'Save closure'})).toBeDisabled();
     await work(first.id).getByLabel('Actual outcome').selectOption('HANDLED_AT_DESK');

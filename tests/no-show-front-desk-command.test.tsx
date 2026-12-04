@@ -11,7 +11,7 @@ vi.mock('@/lib/use-front-desk-birthdays',()=>({useBirthdayCalendarDate:()=> '202
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'}})}));
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},status:'SYNCED'})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
-vi.mock('@/components/FrontDeskExceptionControls311',()=>({default:()=>null}));
+vi.mock('@/lib/use-late-checkout-state',()=>({useLateCheckoutState:()=>({state:{},sync:{status:'SYNCED'}})}));
 vi.mock('@/components/FrontDeskGuestExperience',()=>({FrontDeskGuestExperience:({children}:{children:React.ReactNode})=><>{children}</>}));
 vi.mock('next/dynamic',()=>({default:()=>()=>null}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...props}>{children}</a>}));
@@ -25,6 +25,6 @@ it('actual Command guest-care card excludes retained no-show debt from its activ
  const retained={id:'SYNTHETIC-OLD',guest:'Synthetic retained',category:'No-show',status:'OPEN',severity:'medium',noShow:{reservationID:'R',checkIn:'2026-11-21',checkOut:'2026-11-22',sourceStatus:'checked_out',lastObservedAt:'2026-11-22T15:00:00Z'}};
  const archive=Array.from({length:314},(_,i)=>({...retained,id:'old-'+i}));
  m.guestCases=[...archive,{...retained,id:'SYNTHETIC-HELD',guest:'Synthetic held',blockedUnitIds:['UNIT']},{...retained,id:'SYNTHETIC-UNKNOWN',guest:'Synthetic unknown',noShow:undefined}];
- await act(async()=>{view=create(<Command/>)});const card=guestCareCard();expect(text(card)).toContain('2 CASES NEEDING ATTENTION');expect(text(card)).not.toMatch(/retained arrival|retained follow-up/i);expect(text(card)).toContain('Synthetic held');expect(text(card)).toContain('Synthetic unknown');expect(text(card)).not.toContain('Synthetic retained');expect(card.findAllByType('a').map(link=>link.props.href)).toEqual(['#front-desk-case-SYNTHETIC-HELD','#front-desk-case-SYNTHETIC-UNKNOWN','/operations/guest-care']);
+ await act(async()=>{view=create(<Command/>)});const card=guestCareCard();expect(text(card)).toContain('2 OPEN');expect(text(card)).not.toMatch(/retained arrival|retained follow-up/i);expect(text(card)).toContain('Synthetic held');expect(text(card)).toContain('Synthetic unknown');expect(text(card)).not.toContain('Synthetic retained');expect(card.findAllByType('a').map(link=>link.props.href)).toEqual(['/operations/guest-care']);
  await act(async()=>{view!.unmount();view=create(<Command/>)});expect(text(guestCareCard())).not.toMatch(/retained arrival|retained follow-up/i);expect(m.guestCases).toHaveLength(316);
 });
