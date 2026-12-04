@@ -23,7 +23,8 @@ export async function POST(request: Request) {
       env.HOUSEOS_REQUIRE_MANAGED_DB !== 'true' || Date.now() >= config.expires ||
       createHash('sha256').update(token).digest('hex') !== config.digest) return new Response(null, {status: 403});
   const body = await request.json();
-  const accounts = [['01','Owner'],['02','Reception']] as const;
+  const roleActors=config.staffSaves?[['81','Bar Manager'],['82','Cleaning'],['83','Maintenance']] as const:[];
+  const accounts=[['01','Owner'],['02','Reception'],...roleActors] as const;
   const key = env.SUPABASE_SECRET_KEY?.trim();
   if (!key) throw Error('Missing isolated credential');
   const headers: Record<string,string> = {apikey:key,'Content-Type':'application/json',Prefer:'return=minimal'};
@@ -33,6 +34,15 @@ export async function POST(request: Request) {
     const salt=randomBytes(16).toString('hex');
     const changes=active?{active,pin_salt:salt,pin_hash:scryptSync(pin!,salt,32).toString('hex')}:{active};
     const filter=new URLSearchParams({user_code:'eq.'+code,role:'eq.'+role,display_name:'eq.Rehearsal '+role});
+    if(code!=='01'&&code!=='02'){
+      if(!roleActors.some(([allowed,name])=>code===allowed&&name===role))throw Error('Unknown preview role');
+      const id='00000000-0000-4000-8000-0000000000'+code;
+      filter.set('id','eq.'+id);
+      if(active){
+        const created=await fetch(db+'/rest/v1/houseos_users?on_conflict=id',{method:'POST',headers:{...headers,Prefer:'resolution=ignore-duplicates,return=minimal'},redirect:'error',body:JSON.stringify({id,user_code:code,display_name:'Rehearsal '+role,role,...changes})});
+        if(!created.ok)throw Error('Synthetic staff account setup failed');
+      }
+    }
     const result=await fetch(db+'/rest/v1/houseos_users?'+filter,{method:'PATCH',headers:{...headers,Prefer:'return=representation'},body:JSON.stringify(changes),redirect:'error'});
     if (!result.ok || (await result.json()).length!==1) throw Error('Synthetic account setup failed');
   }
@@ -111,6 +121,13 @@ export async function POST(request: Request) {
         departmentWork:[{id:'desk-welcome',department:'Operations',task:'Synthetic welcome check',phase:'DURING',status:'OPEN',owner:'Management',scheduledAt:date+'T12:00'}]
       }]});
     }
+    if(config.staffSaves){
+      for(const suffix of ['DEBRIEF','RESULTS']){
+        const id='REHEARSAL-'+suffix+'-'+config.run;
+        (tools.calendarEvents??=[]).push({id,title:'Synthetic '+suffix,type:'EVENT',date,start:'15:00',end:'16:00',location:'Synthetic',owner:'Management',status:'PUBLISHED',guestFacing:false});
+        (tools.eventPlans??=[]).push({id:'PLAN-'+id,eventId:id,status:'PUBLISHED',intention:'Synthetic release test',guestPromise:'Welcome synthetic guests',dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:'Synthetic planning note',performance:{},successMeasures:[]});
+      }
+    }
     await save('house',{...seedRuntime,operatingDate:date});await save('tools',tools);
     const workScope='housekeeping-'+date,previous=await getSharedDocumentRaw(workScope);
     const state=(previous?.state||{}) as Record<string,unknown>;
@@ -121,6 +138,7 @@ export async function POST(request: Request) {
     const candidates=cloudbedsCandidates(target,work,tools,false);
     if(!candidates.length)throw Error('Missing inspection requirement');
     for(const candidate of candidates)await upsertRequirement(candidate);
+    for(const [code,role] of roleActors){const pin=body.rolePins?.[code];if(typeof pin!=='string'||!/^\d{4}$/.test(pin))throw Error('Invalid synthetic role credentials');await account(code,role,true,pin);}
     await account('01','Owner',true,body.ownerPin);await account('02','Reception',true,body.deskPin);
   } else if (body.action!=='refresh') return new Response(null,{status:400});
   await save('canonical:'+property+':pms-today',{schemaVersion:1,domain:'pms-today',source:'CLOUDBEDS_PMS',propertyId:property,syncedAt:stamp,serviceDate:date,data:today,attempts:1});
