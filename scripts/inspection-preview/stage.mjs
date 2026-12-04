@@ -1,0 +1,44 @@
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+export const branch='preview/front-desk-inspection-continuity';
+export const origin='https://houseosmx-git-preview-front-desk-ins-9f21c5-marioaguilar08-9094.vercel.app';
+const utf8={encoding:'utf8'};
+function git(args,options={}) {return execFileSync('git',args,{...utf8,...options}).trim()}
+export function stage(config) {
+  if(!['A','B'].includes(config.phase)||!/^\w{40}$/.test(config.source)) throw Error('Invalid candidate identity');
+  if(!/^https:\/\/github.com\/houseosmx\/houseosmx(?:\.git)?$/i.test(git(['remote','get-url','origin']))) throw Error('Unexpected repository');
+  const folder=mkdtempSync(join(tmpdir(),'houseos-preview-'));
+  const env={...process.env,GIT_INDEX_FILE:join(folder,'index')};
+  try {
+    git(['fetch','--no-tags','origin','refs/heads/'+branch]);const previous=git(['rev-parse','FETCH_HEAD']);
+    git(['read-tree',config.source],{env});
+    function add(path,value) {
+      const blob=git(['hash-object','-w','--stdin'],{input:value});
+      git(['update-index','--add','--cacheinfo','100644,'+blob+','+path],{env});
+    }
+    const settings=JSON.parse(git(['show',config.source+':vercel.json']));
+    settings.git={...settings.git,deploymentEnabled:{[branch]:true}};
+    settings.crons=[];
+    settings.buildCommand='node scripts/verify-isolated-inspection-build.mjs && '+(settings.buildCommand||'npm run build');
+    const marker={key:'X-Inspection-Preview',value:config.run+'-'+config.phase+'-'+config.source};
+    settings.headers=[...(settings.headers||[]),{source:'/api/:path*',headers:[marker]}];
+    add('vercel.json',JSON.stringify(settings,null,2));
+    add('scripts/verify-isolated-inspection-build.mjs',readFileSync(new URL('./build-guard.mjs',import.meta.url)));
+    const route='src/app/api/inspection-rehearsal/';
+    if(git(['ls-tree',config.source,'--',route.slice(0,-1)])) throw Error('Rehearsal route collides with application');
+    add(route+'route.ts',readFileSync(new URL('./fixture-route.ts.template',import.meta.url)));
+    add(route+'run.json',JSON.stringify(config));
+    // Keep CI configuration on the dedicated branch unchanged across rehearsals.
+    const workflows=git(['ls-files','.github/workflows'],{env});
+    if(workflows) git(['update-index','--force-remove','--stdin'],{env,input:workflows+'\n'});
+    if(git(['ls-tree',previous,'--','.github/workflows'])) git(['read-tree','--prefix=.github/workflows/',previous+':.github/workflows'],{env});
+    const tree=git(['write-tree'],{env});
+    const parents=['-p',previous];if(previous!==config.source)parents.push('-p',config.source);
+    const sha=git(['commit-tree',tree,...parents,'-m','Isolated inspection rehearsal '+config.run+' '+config.phase],{env});
+    git(['push','origin',sha+':refs/heads/'+branch]);
+    return sha;
+  } finally {rmSync(folder,{recursive:true,force:true})}
+}
