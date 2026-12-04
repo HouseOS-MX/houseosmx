@@ -27,7 +27,7 @@ import {useFrontDeskBirthdaySource} from './FrontDeskBirthdaySource';
 import {FrontDeskDobCoverage} from './FrontDeskDobCoverage';
 import type {HouseConditionSnapshot} from './HouseConditionCard';
 import {FrontDeskSavedHouseContext} from './FrontDeskSavedHouseContext';
-import {HouseCoverage} from "@/components/HouseCoverage";
+import {FrontDeskHouseTeam} from "./FrontDeskHouseTeam";
 import {FrontDeskPendingBalances} from "@/components/FrontDeskPendingBalances";
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -246,7 +246,7 @@ export default function FrontDeskCommand311(){
 
 
    </FrontDeskSavedHouseContext>
-   {toolsSync?.status==='LOADING'?<LoadingCard label="House coverage"/>:<HouseCoverage definitionState={tools} operatingDate={birthdayDate} currentSource={toolsSync?.status==='SYNCED'} assignments={tools.scheduleAssignments} scheduleStatus={tools.scheduleStatus}/>}
+   <FrontDeskHouseTeam date={birthdayDate}/>
    <FrontDeskExceptionControls311 mode="actions" capture={<div className={styles.guestAction}><GuestIssueCapture311 compact/></div>}>
     <FrontDeskRoomMoveReconciliation queue={inspectionCurrent?queue:null} work={work} workRevision={workSync.revision}/>
     <a className="fd-link311" href="/operations/guest-care">Open Guest Care →</a>
