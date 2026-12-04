@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "preview/front-desk-inspection-continuity": false,
       "ui/front-desk-section-order-20261203": false,
       "fix/b-house-map-evidence-20261203": false,
       "feat/a-returning-arrivals-20261203": false,
