@@ -7,6 +7,7 @@ export default defineConfig({
   ...base,
   ...(process.env.HOUSEOS_DRAFT_SWEEP==='1'?{testDir:'./scripts/save-continuity',testMatch:'draft-sweep.spec.mjs'}:{}),
   ...(process.env.HOUSEOS_INTERRUPTED_SAVES==='1'?{testDir:'./scripts/save-continuity',testMatch:'interrupted-save.spec.mjs'}:{}),
+  ...(process.env.HOUSEOS_PHYSICAL_REHEARSAL==='1'?{testDir:'./scripts/save-continuity',testMatch:'physical-save.spec.mjs'}:{}),
   ...(process.env.HOUSEOS_FORM_DISCOVERY==='1'?{testDir:'./scripts/save-continuity',testMatch:'form-discovery.spec.mjs'}:{}),
   ...(process.env.HOUSEOS_LOCAL_FORM_INVENTORY?{testDir:'./scripts/save-continuity',testMatch:'discovered-drafts.spec.mjs'}:{}),
   ...(process.env.HOUSEOS_NAMED_DRAFTS==='1'?{testDir:'./scripts/save-continuity',testMatch:'named-drafts.spec.mjs'}:{}),
