@@ -31,6 +31,7 @@ export function stage(config) {
     if(git(['ls-tree',config.source,'--',route.slice(0,-1)])) throw Error('Rehearsal route collides with application');
     add(route+'route.ts',readFileSync(new URL('./fixture-route.ts.template',import.meta.url)));
     add(route+'run.json',JSON.stringify(config));
+    add(route+'capacity.ts',config.staffSaves?'export {prepareSyntheticCapacity} from "@/server/capacity-control";':'export async function prepareSyntheticCapacity(_snapshot:unknown,_controls:unknown){throw Error("Staff rehearsal only");}');
     if(config.staffSaves){
       // Only the upstream accounting fixture and a mount for the retained editor are synthetic.
       // Both app versions use the actual closing endpoint, storage, permissions and receipt code.
@@ -42,6 +43,8 @@ export function stage(config) {
         startedAt:new Date().toISOString(),expiresAt:new Date(config.expires).toISOString()};
       add(source,original.replace(needle,
         'if(process.env.VERCEL_ENV!=="preview"||process.env.HOUSEOS_PREVIEW_ISOLATED!=="true"||process.env.SUPABASE_URL!=="https://wluxojasxylcvqkgiwae.supabase.co"||Date.now()>='+config.expires+')throw Error("Synthetic accounting is unavailable");\n const config=(await readPreviewGuestConfig())||('+JSON.stringify(fixture)+' as const);'));
+      const capacity='src/server/capacity-control.ts';
+      add(capacity,git(['show',config.source+':'+capacity])+'\nexport {saveReconciled as prepareSyntheticCapacity};\n');
       const closingPage='src/app/tools/inspection-rehearsal-closing/page.tsx';
       if(git(['ls-tree',config.source,'--',closingPage]))throw Error('Duplicate rehearsal mount');
       add(closingPage,'export {default} from "@/components/FrontDeskClosingCapture";');

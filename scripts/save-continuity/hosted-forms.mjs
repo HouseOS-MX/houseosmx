@@ -215,8 +215,12 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
         committed=first.record;
         await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost closing confirmation'})});
       });
+      const firstResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing',{timeout:45000});
       await submit.click();
-      await expect(panel.getByText('Synthetic lost closing confirmation',{exact:true})).toBeVisible();
+      const interrupted=await firstResponse;
+      assert.equal(interrupted.status(),503,'The confirmed closing must reach the intentional lost-reply step');
+      assert.equal((await interrupted.json()).error,'Synthetic lost closing confirmation');
+      await expect(panel.getByText('Synthetic lost closing confirmation',{exact:true})).toBeVisible({timeout:15000});
       assert(committed?.submissionId);
       await page.reload();await retained();
       const confirmation=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing');
@@ -387,6 +391,27 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await page.reload();await expect(rating).toHaveValue('9.1');await expect(reviews).toHaveValue('123');
     };
   });
+  await draft('Capacity resolution',owner,'/operations/capacity',async page=>{
+    const row=page;
+    await row.getByRole('button',{name:'Record resolution'}).first().click();
+    const note=row.getByLabel('Evidence / note').first();
+    const outcome=row.getByLabel('Confirmed outcome').first();
+    await outcome.selectOption('OTHER_CONFIRMED');
+    await note.fill(longText);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/operations/capacity',row.getByRole('button',{name:'Submit for verification'}));
+      const saved=await owner.request.get('/api/operations/capacity');assert(saved.ok());
+      const matches=(await saved.json()).controls.filter(r=>r.record.signalId==='synthetic-capacity-'+run);
+      assert.equal(matches.length,1);assert.equal(matches[0].record.resolutionItems.length,1);
+      assert.equal(matches[0].record.resolutionItems[0].note,longText);
+      const edit=page.getByRole('button',{name:'Update resolution'}).first();
+      await page.reload();await edit.click();
+      const updated=page.getByLabel('Evidence / note').first();
+      await updated.fill('Synthetic correction '+run);
+      await page.reload();await edit.click();
+      await expect(updated).toHaveValue('Synthetic correction '+run);
+    };
+  });
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
@@ -400,7 +425,14 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
           throw error;
         }
       };
+      const paymentForm=path==='/api/money/payments'?page.getByRole('form',{name:'Payment request form'}):null;
+      const paymentFields=paymentForm?await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;
       let response=await submit();
+      if(response.status()===409&&paymentForm){
+        await expect(page.getByRole('alert').first()).toBeVisible();
+        assert.deepEqual(await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))),paymentFields,'Conflict must preserve the complete payment request');
+        response=await submit();
+      }
       if(response.status()===409 && path==='/api/shared/tools' && new URL(page.url()).pathname==='/tools/calendar'){
         const form=page.getByRole('form',{name:'Create calendar object'});
         await expect(form.getByRole('alert')).toBeVisible();
