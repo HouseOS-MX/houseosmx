@@ -51,12 +51,57 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(form.getByLabel('Description',{exact:true})).toHaveValue(text);
       await checkedSave(page,'POST','/api/money/expenses',form.getByRole('button',{name:'Save actual expense'}));
       await page.reload();
-      await expect(page.getByRole('region',{name:'Saved expenses'}).getByText(text,{exact:true})).toHaveCount(1);
+      const savedRow=page.getByRole('region',{name:'Saved expenses'}).getByRole('row').filter({hasText:text});
+      await expect(savedRow).toHaveCount(1,{timeout:15000});
+      await expect(savedRow).toContainText('12.34');
       const canonical=await owner.request.get('/api/money/expenses');
       assert(canonical.ok());
       const matches=(await canonical.json()).summary.rows.filter(row=>row.description===text);
       assert.equal(matches.length,1);
       assert.equal(matches[0].amount,12.34);
+    };
+  });
+  for (const type of ['EVENT','SPECIAL_DATE','OPERATING','MAINTENANCE','MARKETING','DEADLINE']) {
+    await draft('Calendar '+type,owner,'/tools/calendar',async page=>{
+      const form=page.getByRole('form',{name:'Create calendar object'});
+      const title='Rehearsal '+type+' '+run;
+      await form.getByRole('combobox').first().selectOption(type);
+      for (const [name,value] of Object.entries({title,location:'Synthetic room',owner:'Synthetic host',start:'17:00',end:'19:00',promise:longText})) {
+        await form.locator('[name="'+name+'"]').fill(value);
+      }
+      return async checkedSave=>{
+        await expect(form.locator('[name=promise]')).toHaveValue(longText);
+        await checkedSave(page,'PUT','/api/shared/tools',form.getByRole('button',{name:/Create draft for/}));
+        await expect(page.getByRole('status').filter({hasText:'Draft saved to shared state'})).toBeVisible();
+        await page.reload();
+        const document=await owner.request.get('/api/shared/tools');
+        assert(document.ok());
+        const rows=(await document.json()).state.calendarEvents.filter(row=>row.title===title);
+        assert.equal(rows.length,1);
+        assert.equal(rows[0].type,type);
+        assert.equal(rows[0].promise,longText);
+        assert.equal(rows[0].location,'Synthetic room');
+      };
+    });
+  }
+  await draft('Payment request',owner,'/operations/money?tab=payments',async page=>{
+    const vendor='Synthetic release payee '+run;
+    await page.getByRole('button',{name:'+ Payment request',exact:true}).click();
+    const form=page.getByRole('form',{name:'Payment request form'});
+    await form.getByLabel('Vendor / payee').fill(vendor);
+    await form.getByLabel('Amount MXN').fill('1.23');
+    await form.getByLabel('Due date').fill('2099-12-01');
+    await form.getByLabel('Purpose',{exact:true}).fill(longText);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/money/payments',form.getByRole('button',{name:'Create request'}));
+      await page.reload();
+      await expect(page.locator('.row').filter({hasText:vendor})).toHaveCount(1,{timeout:15000});
+      const readback=await owner.request.get('/api/money/payments');
+      assert(readback.ok());
+      const rows=(await readback.json()).payments.filter(p=>p.vendor===vendor);
+      assert.equal(rows.length,1);
+      assert.equal(rows[0].purpose,longText);
+      assert.equal(rows[0].status,'REQUESTED');
     };
   });
   await draft('Guest complaint',desk,'/app',async page=>{
