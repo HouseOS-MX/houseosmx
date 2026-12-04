@@ -9,8 +9,12 @@ export async function prepareDraftChecks(owner, run, baseline, header='x-inspect
  const failures=[];
  const checks=[];
  async function open(path,marker){
-  const response=await page.goto(path,{waitUntil:'domcontentloaded'});
-  assert.equal(await response.headerValue(header),marker);
+  // A read from the preview alias can still reach the previous deployment during cutover.
+  // Wait only on document reads, before touching any inputs. Never retry a write here.
+  await expect(async()=>{
+   const response=await page.goto(path,{waitUntil:'domcontentloaded'});
+   assert.equal(await response?.headerValue(header),marker,'Unexpected deployment for '+path);
+  }).toPass({timeout:20000,intervals:[500,1500,3000]});
   await expect(page.getByRole('button',{name:'Logout',exact:true})).toBeVisible();
  }
  const named=(parent,name)=>parent.locator('[name="'+name+'"]');
