@@ -6,6 +6,9 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
   const longText = ('Synthetic release '+run+' · welcome team\n').repeat(18).trim();
   const entries = [];
   const failures = [];
+  function failureMessage(error){
+    return String(error.message).split('\n').slice(0,8).join(' ').replace(/https?:\/\/[^\s]+/g,'[preview]').slice(0,550);
+  }
   async function draft(name, context, path, setup) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -15,7 +18,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       const exercise = await setup(page);
       entries.push({name, page, exercise});
     } catch (error) {
-      console.error('DRAFT FAILED', name, error.name, String(error.message).split('\n')[0].slice(0,180));
+      console.error('DRAFT FAILED', name, error.name, failureMessage(error));
       failures.push(name);
     }
   }
@@ -347,6 +350,43 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
     };
   });
+  await draft('Handover transfer',owner,'/operations/handover?context=house',async page=>{
+    const row=page.locator('.carry').filter({hasText:'Synthetic handover '+run});
+    const open=()=>row.getByRole('button',{name:'Transfer ownership'}).click();
+    await open();
+    await row.getByLabel('Incoming owner').selectOption('REHEARSAL-PERSON-'+run);
+    await row.getByRole('textbox').fill(longText);
+    const list='/api/handover?context=house';
+    async function read(){
+      const reply=await owner.request.get(list);assert(reply.ok());
+      const matches=(await reply.json()).rows.filter(row=>row.requirement.observation.includes('Synthetic handover '+run));
+      assert.equal(matches.length,1);return matches[0];
+    }
+    const original=await read();
+    return async checkedSave=>{
+      await checkedSave(page,'PATCH','/api/requirements/'+original.requirement.id,row.getByRole('button',{name:'Request handover'}));
+      await page.reload();
+      const saved=await read();assert.equal(saved.requirement.id,original.requirement.id);
+      assert.equal(saved.transfer.nextPersonId,'REHEARSAL-PERSON-'+run);
+      assert.equal(saved.control.transfer.reason,longText);
+      assert.equal(saved.transfer.pending,true);
+    };
+  });
+  await draft('Reputation observation',owner,'/operations/reputation',async page=>{
+    const count=String(2000+parseInt(run.slice(0,6),16));
+    const rating=page.getByLabel('Rating (0–10)');
+    const reviews=page.getByLabel('Review count');
+    await rating.fill('8.7');await reviews.fill(count);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/operations/reputation/hostelworld',page.getByRole('button',{name:'Save snapshot'}));
+      await page.reload();
+      const saved=await owner.request.get('/api/operations/reputation/hostelworld');assert(saved.ok());
+      const rows=(await saved.json()).history.filter(row=>row.reviewCount===Number(count)&&row.rating===8.7);
+      assert.equal(rows.length,1);
+      await rating.fill('9.1');await reviews.fill('123');
+      await page.reload();await expect(rating).toHaveValue('9.1');await expect(reviews).toHaveValue('123');
+    };
+  });
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
@@ -380,7 +420,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     for (const {name,exercise} of entries) {
       try { await exercise(checkedSave,candidate); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
       catch(error) {
-        console.error('SAVE FAILED',name,error.name,String(error.message).split('\n')[0].slice(0,180));
+        console.error('SAVE FAILED',name,error.name,failureMessage(error));
         failures.push(name);
       }
     }
