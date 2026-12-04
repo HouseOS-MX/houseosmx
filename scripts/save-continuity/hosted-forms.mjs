@@ -490,6 +490,31 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       await expect(panel.getByLabel('Step owner')).toHaveValue('REHEARSAL-PERSON-'+run);
     };
   });
+  for(const kind of ['checklists','standards']){
+    await draft(kind==='checklists'?'Checklist item authoring':'Operating Standard edit',owner,'/tools/'+kind,async page=>{
+      const id=(kind==='checklists'?'CHECKLIST-':'STANDARD-')+run;
+      await page.getByRole('button',{name:new RegExp('Synthetic shift '+run)}).click();
+      const form=page.locator('form').filter({has:page.getByRole('button',{name:'Add item to draft'})});
+      const note=page.locator('.builder-section').filter({has:page.getByRole('heading',{name:'Version note'})}).getByRole('textbox');
+      if(kind==='checklists'){
+        await form.locator('[name=task]').fill('Synthetic shift check '+run);
+        await form.locator('[name=outcome]').fill('Every entry retained');
+        await form.locator('[name=criteria]').fill(longText);
+      }else await note.fill('Confirmed standard '+run);
+      return async checkedSave=>{
+        const submit=kind==='checklists'?form.getByRole('button',{name:'Add item to draft'}):page.getByRole('button',{name:'Save changes',exact:true});
+        await checkedSave(page,'PUT','/api/shared/tools',submit);
+        await page.reload();
+        const response=await owner.request.get('/api/shared/tools');assert(response.ok());
+        const records=(await response.json()).state[kind].filter(item=>item.id===id);
+        assert.equal(records.length,1);
+        if(kind==='checklists'){
+          const items=records[0].items.filter(item=>item.task==='Synthetic shift check '+run);
+          assert.equal(items.length,1);assert.deepEqual(items[0].criteria,longText.split('\n').map(line=>line.trim()));
+        }else assert.equal(records[0].changeNote,'Confirmed standard '+run);
+      };
+    });
+  }
   await draft('Bar delivery receipt',roles.bar,'/operations/inventory',async page=>{
     const panel=page.getByRole('region',{name:'Weekly replenishment order'});
     const source=await page.request.get('/api/bar/replenishment?propertyId=8335835769864192');assert(source.ok(),'Authorized bar order read returned '+source.status());
@@ -499,7 +524,18 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
     const units=panel.getByLabel('Synthetic rehearsal supply received now');
     const note=panel.getByLabel('Delivery note');
     const message='Received synthetic bottles '+run;
-    await units.fill('2');await note.fill(message);
+    const seeded=snapshot.order.lines.find(row=>row.uuid==='synthetic-supply-'+run);
+    assert.equal(seeded?.purchaseQuantity,8);
+    try {
+      await expect(panel).toBeVisible();
+      const selected=panel.getByLabel('Tuesday delivery');
+      if(await selected.inputValue()!==snapshot.deliveryDate)await selected.fill(snapshot.deliveryDate);
+      await panel.getByRole('button',{name:'Reload saved list'}).click();
+      await units.fill('2');await note.fill(message);
+    }catch(error){
+      console.error('PREVIEW BAR SCREEN',JSON.stringify({path:new URL(page.url()).pathname,panel:await panel.count(),headings:(await page.getByRole('heading').allTextContents()).slice(0,8),feedback:(await page.getByRole('alert').allTextContents()).join(' ').slice(0,180),labels:await panel.locator('input').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')).filter(Boolean).slice(0,14))}));
+      throw error;
+    }
     const date=await panel.getByLabel('Tuesday delivery').inputValue();
     return async checkedSave=>{
       await checkedSave(page,'POST','/api/bar/replenishment',panel.getByRole('button',{name:'Save actual delivery'}));

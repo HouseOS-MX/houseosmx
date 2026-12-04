@@ -122,6 +122,13 @@ try{
   const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);
+  // The alias can reach a new deployment for health while the open browser still reaches
+  // the earlier deployment for this route. Probe with reads only, then send exactly one save.
+  await expect.poll(async()=>page.evaluate(async date=>{
+    const params=new URLSearchParams({date,probe:String(Date.now())});
+    const response=await fetch('/api/housekeeping/work?'+params,{cache:'no-store'});
+    return response.headers.get('x-inspection-preview');
+  },target.date),{timeout:60000,intervals:[500,1000,2000]}).toBe(label('B',candidate));
   await expect(boxes).toHaveCount(12);
   for(const box of await boxes.all())await expect(box).toBeChecked();
   const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
