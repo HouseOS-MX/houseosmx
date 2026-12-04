@@ -1,5 +1,6 @@
 "use client";
 
+import {useStaffDraft,staffDraftField} from '@/lib/use-staff-draft';
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
@@ -33,7 +34,6 @@ export default function HousekeepingPage(){
   const renderedSecurity=getClientSecuritySnapshot();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [error,setError]=useState("");
-  const [obstructionDrafts,setObstructionDrafts]=useState<Record<string,ObstructionDraft>>({});
   const [locallyBlocked,setLocallyBlocked]=useState<Set<string>>(new Set());
   useEffect(()=>{setLocallyBlocked(current=>new Set([...current].filter(id=>!state.cleaningObstructions?.some(row=>row.unitId===id&&row.status==='CLEARED'&&!state.cleaningObstructions?.some(active=>active.unitId===id&&active.status==='OPEN')))));},[state.cleaningObstructions]);
   const [itemActions,setItemActions]=useState<Record<string,ItemAction>>({});
@@ -45,6 +45,8 @@ export default function HousekeepingPage(){
   const [serverWork,setServerWork]=useState<Record<string,CloudbedsWorkState>>({});
   const [serverRevisions,setServerRevisions]=useState<Record<string,number>>({});
   const sharedDate=queue?.date||state.operatingDate;
+  const obstructionDraft=useStaffDraft("housekeeping-observations:"+sharedDate);
+  const [obstructionDrafts,setObstructionDrafts]=staffDraftField<Record<string,ObstructionDraft>>(obstructionDraft,"observations",{});
   const {work:remoteWork,sync}=useCloudbedsWorkState(sharedDate);
   const canonicalWork=useMemo(()=>workAfterCleaningClearance(queue?.turnover||[],mergeCloudbedsWorkRecords(remoteWork,serverWork,{remoteRevision:sync.revision,revisions:serverRevisions}),state.cleaningObstructions||[]),[queue,remoteWork,serverWork,serverRevisions,sync.revision,state.cleaningObstructions]);
   const work=useMemo(()=>{const next={...canonicalWork};for(const [id,pending] of Object.entries(itemActions))if(pending.busy&&pending.optimistic)next[id]=pending.optimistic;return next;},[canonicalWork,itemActions]);
@@ -181,7 +183,7 @@ export default function HousekeepingPage(){
       {releaseHold&&item.roomOccupied&&<p className="hk-rejection311">Cloudbeds reports this unit as occupied. Front Desk must reconcile physical release before turnover work.</p>}
       {releaseHold&&!item.roomOccupied&&<p className="hk-rejection311"><strong>{item.releaseState==="LATE_CHECKOUT_HOLD"?"Not released to Cleaning:":"Front Desk confirmation required:"}</strong> {item.releaseState==="LATE_CHECKOUT_HOLD"?`House OS honors the approved late checkout through ${item.departureReleaseTime||"the approved time"}; the usable turnover window is already reflected in arrival risk.`:`The approved time ${item.departureReleaseTime||""} has passed but Cloudbeds still shows the guest checked in. Cleaning remains locked until departure is reconciled.`}</p>}
       {!releaseHold&&blocked&&!obstruction&&<p className="hk-rejection311"><strong>Front Desk control:</strong> {queue?.physicalBlocks?.status==='UNAVAILABLE'?'Current physical controls are unavailable; no release is established.':'A standing physical hold must be reconciled before turnover work or READY release.'}</p>}
-      {state.cleaningObstructions&&<CleaningObstructionControl workId={item.id} date={sharedDate} issue={obstruction} enabled={!busy&&!linkageIssue&&['OPEN','IN_PROGRESS','REJECTED'].includes(s.status)} draft={obstructionDrafts[item.id]||{reason:'GUEST_BELONGINGS',note:''}} onDraft={draft=>setObstructionDrafts(current=>({...current,[item.id]:draft}))} onBlocked={()=>setLocallyBlocked(current=>new Set([...current,item.roomID||item.id]))}/>}
+      {state.cleaningObstructions&&<CleaningObstructionControl workId={item.id} date={sharedDate} issue={obstruction} enabled={!busy&&!linkageIssue&&['OPEN','IN_PROGRESS','REJECTED'].includes(s.status)} draft={obstructionDrafts[item.id]||{reason:'GUEST_BELONGINGS',note:''}} onDraft={draft=>setObstructionDrafts(current=>{const next={...current};if(draft.reason==='GUEST_BELONGINGS'&&!draft.note)delete next[item.id];else next[item.id]=draft;return next;})} onBlocked={()=>setLocallyBlocked(current=>new Set([...current,item.roomID||item.id]))}/>}
       {!releaseHold&&!blocked&&s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
       {feedback?.checking&&<p className="policy" role="status">Checking saved work… No physical action is being repeated.</p>}
       {feedback?.error&&<p className="hk-rejection311" role="alert"><strong>{workTitle(item)} · {feedback.action==="START"?"Start":"Submit"} {feedback.committed?"confirmation incomplete":feedback.unconfirmed?"save unconfirmed":"failed"}:</strong> {feedback.error}</p>}
