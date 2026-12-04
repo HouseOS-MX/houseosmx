@@ -16,7 +16,7 @@ async function postUntimed(request:Request){
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"No-show resolution body is required."},{status:400});
  const row=body as Record<string,unknown>,caseId=text(row.caseId);
  try{
-  const result=await submitNoShowResolution(caseId,{contactOutcome:text(row.contactOutcome) as NoShowContactOutcome,contactNote:text(row.contactNote)||undefined,paymentOutcome:text(row.paymentOutcome) as NoShowPaymentOutcome,paymentNote:text(row.paymentNote)||undefined,inventoryOutcome:text(row.inventoryOutcome) as NoShowInventoryOutcome,inventoryNote:text(row.inventoryNote)||undefined,reservationOutcome:text(row.reservationOutcome) as NoShowReservationOutcome,resolutionNote:text(row.resolutionNote)},user.displayName,typeof row.expectedAt==="string"?row.expectedAt:undefined);
+  const result=await submitNoShowResolution(caseId,{contactOutcome:text(row.contactOutcome) as NoShowContactOutcome,contactNote:text(row.contactNote)||undefined,paymentOutcome:text(row.paymentOutcome) as NoShowPaymentOutcome,paymentNote:text(row.paymentNote)||undefined,inventoryOutcome:text(row.inventoryOutcome) as NoShowInventoryOutcome,inventoryNote:text(row.inventoryNote)||undefined,reservationOutcome:text(row.reservationOutcome) as NoShowReservationOutcome,resolutionNote:text(row.resolutionNote)},user.displayName);
   return Response.json({ok:true,...result},{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){const message=error instanceof Error?error.message:"No-show resolution failed.";return Response.json({ok:false,error:message},{status:409,headers:{"cache-control":"no-store"}})}
 }

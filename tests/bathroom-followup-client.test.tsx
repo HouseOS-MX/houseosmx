@@ -2,9 +2,6 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import Page from '@/app/operations/housekeeping/conditions/page';
-import {startTestDraftSession} from './helpers/staff-draft-session';
-const photos=vi.hoisted(()=>new Map<string,File>());
-vi.mock('@/lib/staff-draft-photo',()=>({saveDraftPhoto:async(id:string,file:File)=>{photos.set(id,file);},readDraftPhoto:async(id:string)=>photos.get(id)||null,removeDraftPhoto:async(id:string)=>{photos.delete(id);}}));
 import {BathroomReportCard} from '@/components/BathroomReportCard';
 
 let tree:ReactTestRenderer,interval:()=>void,status:number,readerKey:string;
@@ -50,16 +47,4 @@ it.each([401,403])('confirmed denial %i removes protected report and drafts inst
 });
 it('a successful response for a different identity/permission context cannot inherit an earlier draft',async()=>{
  await fillDraft();const original=card();readerKey='synthetic-different-security-context';await act(async()=>{interval();await flush()});expect(card()).not.toBe(original);expect(input('PR-… or CR-…').props.value).toBe('');expect(tree.root.findByType('textarea').props.value).toBe('');expect(button('Save photo to report').props.disabled).toBe(true);
-});
-
-it('reopens the selected file and work note under the same reader and retries the original upload',async()=>{
- await act(async()=>startTestDraftSession());await fillDraft();
- await act(async()=>{await button('Save photo to report').props.onClick();await flush()});
- const original=uploads[0];await act(async()=>tree.unmount());
- await act(async()=>{tree=create(<Page/>);await flush()});
- expect(input('PR-… or CR-…').props.value).toBe('PR-retained-reference');
- expect(tree.root.findByType('textarea').props.value).toBe('Retained physical inspection note');
- expect(button('Save photo to report').props.disabled).toBe(false);
- await act(async()=>{await button('Save photo to report').props.onClick();await flush()});
- expect(uploads).toEqual([original,original]);expect(photos.has(original)).toBe(false);
 });

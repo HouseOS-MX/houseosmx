@@ -1,6 +1,5 @@
 'use client';
 import {useRef,useState} from 'react';
-import {useStaffDraft,staffDraftField} from '@/lib/use-staff-draft';
 import Link from 'next/link';
 import {useAccessSession} from '@/components/AccessGate';
 import {useToolsRuntime} from '@/components/ToolsRuntime';
@@ -14,21 +13,12 @@ import styles from './RecreateBriefPanel.module.css';
 /** Planning preview only. Publication and recurrence stay in their existing governed editors. */
 export function RecreateBriefPanel({source}:{source:CalendarEvent}){
  const {state,recreateCalendarBrief,recoverRecreatedBrief}=useToolsRuntime(),{profile}=useAccessSession();
- const draft=useStaffDraft('calendar-recreation:'+source.id);
- const [open,setOpen]=useState(false);
- const [type,setType]=staffDraftField<'EVENT'|'ACTIVITY'>(draft,'type',source.type==='EVENT'?'ACTIVITY':'EVENT');
- const [date,setDate]=staffDraftField(draft,'date',source.date<mexicoCityClock().date?mexicoCityClock().date:source.date);
- const [targetId,setTargetId]=staffDraftField(draft,'targetId','');
- const [title,setTitle]=staffDraftField(draft,'title',source.title);
- const [start,setStart]=staffDraftField(draft,'start',source.start);
- const [end,setEnd]=staffDraftField(draft,'end',source.end);
- const [location,setLocation]=staffDraftField(draft,'location',source.location);
- const [owner,setOwner]=staffDraftField(draft,'owner',source.owner);
- const [standardId,setStandardId]=staffDraftField(draft,'standardId','');
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
- const [reviewedKey,setReviewedKey]=useState(''),[recovered,setRecovered]=useState(false),[savedDate,setSavedDate]=useState('');
- const [attempt,setAttempt]=staffDraftField<RecreationInput|null>(draft,'attempt',null);
- const submitting=useRef(false);
+ const [open,setOpen]=useState(false),[type,setType]=useState<'EVENT'|'ACTIVITY'>(source.type==='EVENT'?'ACTIVITY':'EVENT');
+ const [date,setDate]=useState(source.date<mexicoCityClock().date?mexicoCityClock().date:source.date),[targetId,setTargetId]=useState('');
+ const [title,setTitle]=useState(source.title),[start,setStart]=useState(source.start),[end,setEnd]=useState(source.end),[location,setLocation]=useState(source.location),[owner,setOwner]=useState(source.owner);
+ const [standardId,setStandardId]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
+ const [reviewedKey,setReviewedKey]=useState(''),[recovered,setRecovered]=useState(false);
+ const submitting=useRef(false),createdId=useRef(''),attempt=useRef<RecreationInput|null>(null);
  const directions=recreationDirections(source.type);if(!directions.length||source.briefArchive)return null;
  const canEdit=Boolean(profile&&hasPermission(profile,'EVENT_EDIT')),canCreate=Boolean(profile&&hasPermission(profile,'EVENT_CREATE'));
  const canAuthor=Boolean(profile&&hasPermission(profile,'TOOLS')&&hasPermission(profile,'TOOLS_EVENT_BUILDER')&&hasPermission(profile,'STANDARD_EDIT'));
@@ -41,7 +31,7 @@ export function RecreateBriefPanel({source}:{source:CalendarEvent}){
  const dated=state.calendarEvents.filter(e=>e.id!==source.id&&e.date===date&&['EVENT','ACTIVITY'].includes(e.type)&&!e.briefArchive&&e.status!=='ARCHIVED');
  const target=dated.find(e=>e.id===targetId);
  const adopting=target?.status==='PUBLISHED'&&target.type==='EVENT',locked=type==='ACTIVITY'||adopting;
- const proposed:RecreationInput={sourceId:source.id,targetType:type,date,title:governed?.title??title,start:governed?.start??start,end:governed?.end??end,location:governed?.location??location,owner:governed?.owner??owner,targetId:targetId||undefined,standardId:type==='ACTIVITY'?standard?.id:undefined,createdId:attempt?.createdId||'pending-recreation'};
+ const proposed:RecreationInput={sourceId:source.id,targetType:type,date,title:governed?.title??title,start:governed?.start??start,end:governed?.end??end,location:governed?.location??location,owner:governed?.owner??owner,targetId:targetId||undefined,standardId:type==='ACTIVITY'?standard?.id:undefined,createdId:createdId.current||'pending-recreation'};
  const duplicates=targetId?[]:recreationDuplicates(state,proposed),conflicts=recreationConflicts(state,proposed);
  const blocked=target?(target.type!==type?'Target type differs. Do not convert it in place.':recreationTargetError(state,target)):duplicates.length?'This intended occurrence already exists. Open its brief or select it as the destination.':'';
  const sourcePlan=state.eventPlans.find(p=>p.eventId===source.id);
@@ -53,17 +43,15 @@ export function RecreateBriefPanel({source}:{source:CalendarEvent}){
   try{
    const plan=state.eventPlans.find(p=>p.eventId===source.id);if(!plan||!definition)throw Error(sourceError||'Save the source brief first.');
    if(!reviewed)throw Error('Review the planning and any overlapping calendar items for this occurrence first.');
-   const command={...proposed,createdId:'EVT-recreated-'+draft.operationId(),planningReviewed:true,reviewedConflictIds:conflicts.map(e=>e.id)};
-   if(attempt && JSON.stringify(command)!==JSON.stringify(attempt))throw Error('Check the previous Save before changing this occurrence.');
-   setAttempt(command);
-   const result=await recreateCalendarBrief(command,{event:source,plan,target});
-   setSavedDate(command.date);draft.clear();
+   createdId.current||='EVT-recreated-'+crypto.randomUUID();
+   attempt.current={...proposed,createdId:createdId.current,planningReviewed:true,reviewedConflictIds:conflicts.map(e=>e.id)};
+   const result=await recreateCalendarBrief(attempt.current,{event:source,plan,target});
    setSaved(result.eventId);setRecovered(result.recovered);
   }catch(e){setError(e instanceof Error?e.message:'Nothing is confirmed saved. Your preview is retained.');}finally{submitting.current=false;setBusy(false);}
  };
  const recover=async()=>{
-  if(submitting.current||!attempt)return;submitting.current=true;setBusy(true);
-  try{const id=await recoverRecreatedBrief(attempt);if(id){setSavedDate(attempt.date);draft.clear();setSaved(id);setRecovered(true);setError('');}else setError('No matching saved brief was found in the latest canonical read. Your preview is retained; review before retrying.');}
+  if(submitting.current||!attempt.current)return;submitting.current=true;setBusy(true);
+  try{const id=await recoverRecreatedBrief(attempt.current);if(id){setSaved(id);setRecovered(true);setError('');}else setError('No matching saved brief was found in the latest canonical read. Your preview is retained; review before retrying.');}
   catch{setError('Save remains unconfirmed because canonical readback is unavailable. Open the expected destination or House Calendar before retrying.');}
   finally{submitting.current=false;setBusy(false);}
  };
@@ -104,8 +92,8 @@ export function RecreateBriefPanel({source}:{source:CalendarEvent}){
     </fieldset>
     {!canEdit&&<p>Event editing permission is required. Creating a calendar object also requires Event creation permission.</p>}
    </>}
-   {(error||attempt||draft.error)&&!saved&&<div role="alert"><p>{error||draft.error||'Check whether your last Save was received.'}</p>{attempt&&<p><button className="btn" disabled={busy} onClick={()=>void recover()}>Check saved draft</button> · <Link href={'/tools/events?event='+encodeURIComponent(attempt.targetId||attempt.createdId)}>Open expected destination</Link> · <Link href={'/tools/calendar?date='+encodeURIComponent(attempt.date)}>Find in House Calendar</Link>. Checking does not submit another write.</p>}</div>}
-   {saved&&<p role="status">{recovered?'An existing result for this Save attempt was found in canonical shared state. Your preview was not submitted again.':'Draft saved to canonical shared state.'} <Link href={'/tools/events?event='+encodeURIComponent(saved)}>Open saved draft</Link> · <Link href={'/tools/calendar?date='+encodeURIComponent(savedDate)}>Find in House Calendar</Link>. Review the saved brief before publishing.</p>}
+   {error&&<div role="alert"><p>{error}</p>{attempt.current&&<p><button className="btn" disabled={busy} onClick={()=>void recover()}>Check saved draft</button> · <Link href={'/tools/events?event='+encodeURIComponent(attempt.current.targetId||attempt.current.createdId)}>Open expected destination</Link> · <Link href={'/tools/calendar?date='+encodeURIComponent(attempt.current.date)}>Find in House Calendar</Link>. Checking does not submit another write.</p>}</div>}
+   {saved&&<p role="status">{recovered?'An existing result for this Save attempt was found in canonical shared state. Your preview was not submitted again.':'Draft saved to canonical shared state.'} <Link href={'/tools/events?event='+encodeURIComponent(saved)}>Open saved draft</Link> · <Link href={'/tools/calendar?date='+encodeURIComponent(date)}>Find in House Calendar</Link>. Review the saved brief before publishing.</p>}
   </div>}
  </section>;
 }

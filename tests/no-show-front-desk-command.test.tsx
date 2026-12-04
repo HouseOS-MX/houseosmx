@@ -18,7 +18,7 @@ vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...pro
 import Command from '@/components/FrontDeskCommand311';
 const text=(n:any):string=>typeof n==='string'?n:(Array.isArray(n)?n:n?.children||[]).map(text).join('');
 let view:ReactTestRenderer|undefined;
-const guestCareCard=()=>view!.root.findAllByType('section').find(n=>n.findAllByType('h3').some(h=>text(h)==='Guest care'))!;
+const guestCareCard=()=>view!.root.findAllByProps({className:'card fd-guest-care311'}).find(n=>n.findAllByType('h3').some(h=>text(h)==='Guest care'))!;
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers();});
 it('actual Command guest-care card excludes retained no-show debt from its active count while keeping its retrieval link and guards',async()=>{
  vi.useFakeTimers();vi.setSystemTime('2026-11-25T13:30:00Z');vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval:()=>1,clearInterval:()=>{},addEventListener:()=>{},removeEventListener:()=>{}});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));

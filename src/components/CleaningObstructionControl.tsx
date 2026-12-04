@@ -7,7 +7,7 @@ import {cleaningObstructionReason,type CleaningObstructionView,type CleaningObst
 import styles from './CleaningObstruction.module.css';
 export type ObstructionDraft={reason:CleaningObstructionReason;note:string};
 export function CleaningObstructionControl({workId,date,issue,enabled,draft,onDraft,onBlocked}:{workId:string;date:string;issue?:CleaningObstructionView;enabled:boolean;draft:ObstructionDraft;onDraft:(v:ObstructionDraft)=>void;onBlocked:()=>void}){
- const {profile}=useAccessSession(),{perform,busy,error,notice,security}=useCleaningObstructionMutation('report:'+date+':'+workId);
+ const {profile}=useAccessSession(),{perform,busy,error,notice,security}=useCleaningObstructionMutation();
  const [open,setOpen]=useState(false),[saved,setSaved]=useState<CleaningObstructionView>();
  useEffect(()=>{setOpen(false);setSaved(undefined);},[security.generation,workId,date]);
  const current=issue&&(!saved||issue.id===saved.id&&issue.version>=saved.version||Date.parse(issue.reportedAt)>Date.parse(saved.reportedAt))?issue:saved;

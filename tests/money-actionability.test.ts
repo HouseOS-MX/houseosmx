@@ -27,11 +27,6 @@ describe("Money actionability",()=>{
   expect(()=>applyCashRequest(state,body,requester,"Requester")).toThrow(/MONEY_CONTROL/);
   const result=applyCashRequest(state,body,controller,"Controller");
   expect(result.cashRequest).toMatchObject({status:"REQUESTED",requestor:"Controller",cashReleased:0,category:expenseTaxonomy[0]});expect(state.cashRequests).toEqual([]);
-  const submission={...body,requestId:crypto.randomUUID(),detail:"Full shift handoff\nincluding the second line"};
-  const first=applyCashRequest(state,submission,controller,"Controller");
-  const repeat=applyCashRequest(first.state,submission,controller,"Controller");
-  expect(repeat.state).toBe(first.state);expect(repeat.cashRequest.detail).toBe(submission.detail);
-  expect(()=>applyCashRequest(first.state,{...submission,detail:"Different facts"},controller,"Controller")).toThrow(/different details/);
   expect(()=>applyCashRequest(state,{...body,status:"PAID"},controller,"Controller")).toThrow();
  });
 });

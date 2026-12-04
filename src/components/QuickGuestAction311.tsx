@@ -1,7 +1,6 @@
 "use client";
 
 import {useEffect,useMemo,useState} from "react";
-import {useStaffDraft} from "@/lib/use-staff-draft";
 import GuestIssueCapture311 from "./GuestIssueCapture311";
 import {useRouter} from "next/navigation";
 import {apapacho} from "@/config/properties/apapacho";
@@ -21,12 +20,11 @@ function QuickRequestAction311({mode,onCancel,onSaved}:Props){
  const router=useRouter();
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
  const [pmsError,setPmsError]=useState("");
- const draft=useStaffDraft("quick-guest-request");
- const roomId=draft.fields.roomId||"";const setRoomId=(value:string)=>draft.change("roomId",value);
- const reservationID=(draft.fields.reservationID||(""));const setReservationID=(value:string)=>draft.change("reservationID",value);
- const category=(draft.fields.category||(mode==="request"?"General request":"Wi-Fi"));const setCategory=(value:string)=>draft.change("category",value);
- const severity=(draft.fields.severity||("medium")) as "low"|"medium"|"high"|"critical";const setSeverity=(value:string)=>draft.change("severity",value);
- const detail=(draft.fields.detail||(""));const setDetail=(value:string)=>draft.change("detail",value);
+ const [roomId,setRoomId]=useState("");
+ const [reservationID,setReservationID]=useState("");
+ const [category,setCategory]=useState(mode==="request"?"General request":"Wi-Fi");
+ const [severity,setSeverity]=useState<"low"|"medium"|"high"|"critical">("medium");
+ const [detail,setDetail]=useState("");
  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState("");
 
  useEffect(()=>{let active=true;const load=()=>fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds in-house guests unavailable");return j as CloudbedsTodaySnapshot}).then(j=>{if(active){setPms(j);setPmsError("")}}).catch(e=>{if(active){setPms(null);setPmsError(e instanceof Error?e.message:"Cloudbeds in-house guests unavailable")}});void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer)}},[]);
@@ -35,9 +33,9 @@ function QuickRequestAction311({mode,onCancel,onSaved}:Props){
  const room=rooms.find(r=>r.id===roomId)||null;
  const reservation=room?.reservations.find(r=>r.reservationID===reservationID)||null;
  const categories=mode==="request"?requestCategories:guestCategories;
- const submit=async()=>{if(!room||!reservation||!detail.trim()||saving)return;setSaving(true);setSaveError("");try{const finalCategory=mode==="request"?`Request · ${category}`:category;const finalSeverity=mode==="request"&&severity==="medium"?"low":severity;const response=await fetch("/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"CREATE",requestId:draft.operationId(),guest:reservation.guestName,reservationID:reservation.reservationID,category:finalCategory,severity:finalCategory==="Bed Bugs"&&finalSeverity!=="critical"?"high":finalSeverity,detail:detail.trim(),immediateAction:`Cloudbeds reservation ${reservation.reservationID}`,guestOwner:"Reception",opsOwner:ownerFor(category),containment:category==="Bed Bugs",roomId:room.id,location:`Room ${String(room.number).padStart(2,"0")} · ${room.name}`})});const body=await response.json().catch(()=>null);if(!response.ok||!body?.ok)throw new Error(body?.error||"Guest case could not be saved.");draft.clear();onSaved?.();onCancel();router.push("/operations/guest-care")}catch(error){setSaveError(error instanceof Error?error.message:"Guest case could not be saved.")}finally{setSaving(false)}};
+ const submit=async()=>{if(!room||!reservation||!detail.trim()||saving)return;setSaving(true);setSaveError("");try{const finalCategory=mode==="request"?`Request · ${category}`:category;const finalSeverity=mode==="request"&&severity==="medium"?"low":severity;const response=await fetch("/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"CREATE",guest:reservation.guestName,reservationID:reservation.reservationID,category:finalCategory,severity:finalCategory==="Bed Bugs"&&finalSeverity!=="critical"?"high":finalSeverity,detail:detail.trim(),immediateAction:`Cloudbeds reservation ${reservation.reservationID}`,guestOwner:"Reception",opsOwner:ownerFor(category),containment:category==="Bed Bugs",roomId:room.id,location:`Room ${String(room.number).padStart(2,"0")} · ${room.name}`})});const body=await response.json().catch(()=>null);if(!response.ok||!body?.ok)throw new Error(body?.error||"Guest case could not be saved.");onSaved?.();onCancel();router.push("/operations/guest-care")}catch(error){setSaveError(error instanceof Error?error.message:"Guest case could not be saved.")}finally{setSaving(false)}};
 
- return <div>{draft.error&&<p role="alert">{draft.error}</p>}
+ return <div>
   <p className="policy">Choose the room first. The guest list is generated only from reservations that are actively checked in and assigned to that room in Cloudbeds.</p>
   {pmsError&&<p className="policy" style={{color:"#a64f3d"}}>Cloudbeds occupancy unavailable · {pmsError}</p>}{saveError&&<p className="policy" style={{color:"#a64f3d"}}>Guest care · {saveError}</p>}
   <div className="field"><label>1 · Room</label><select autoFocus value={roomId} onChange={e=>{setRoomId(e.target.value);setReservationID("")}}><option value="">Select occupied room</option>{rooms.map(r=><option key={r.id} value={r.id}>Room {String(r.number).padStart(2,"0")} · {r.name} · {r.reservations.length} checked in</option>)}</select></div>

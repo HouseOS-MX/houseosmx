@@ -1,5 +1,5 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
-import {createHash,randomUUID} from "node:crypto";
+import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {trainingContextForQueue,trainingInspectionAllowed} from '@/domain/turnover-training';
@@ -8,7 +8,7 @@ import {normalizeCloudbedsWorkRecord,cloudbedsWorkScope,workLocation,workTitle} 
 import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
-import {appendOperationalEvent,appendOperationalEventOnce,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,upsertRequirement} from "@/server/binding-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {getRequirementQueue} from "@/server/requirement-engine";
@@ -24,11 +24,6 @@ async function saveTicket(ticket:MaintenanceTicket){
   const doc=await getSharedDocument("tools");
   if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("Tools state is unavailable.");
   const tools=doc.state as ToolsState;
-  const original=tools.maintenanceTickets.find(existing=>existing.id===ticket.id);
-  if(original){
-   if(original.sourceWorkId!==ticket.sourceWorkId||original.defectImpact!==ticket.defectImpact||original.problemClass!==ticket.problemClass||original.detail!==ticket.detail)throw Error("This report was already submitted with different details.");
-   return original;
-  }
   const duplicate=tools.maintenanceTickets.find(existing=>activeMaintenance(existing)&&existing.sourceWorkId===ticket.sourceWorkId&&existing.defectImpact===ticket.defectImpact&&existing.detail.trim().toLowerCase()===ticket.detail.trim().toLowerCase());
   if(duplicate)return duplicate;
   const saved=await saveSharedDocument("tools",{...tools,maintenanceTickets:[...tools.maintenanceTickets,ticket]},doc.revision,"House OS · turnover defect");
@@ -55,12 +50,9 @@ async function postHandler(request:Request){
  const item=queue.turnover.find(candidate=>candidate.id===workId&&candidate.kind==="TURNOVER");if(!item)return Response.json({error:"Active turnover not found."},{status:404});
  const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId]??{status:'OPEN' as const,evidence:[]};if(work.status!=="SUBMITTED"&&!trainingInspectionAllowed(item,effectiveCloudbedsWorkState(item,work),trainingContextForQueue(queue)))return Response.json({error:"A turnover defect may be recorded at the Front Desk verification gate only while the bed is SUBMITTED."},{status:409});
  const turnoverRequirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId);if(!turnoverRequirement)return Response.json({error:"Canonical turnover Requirement is unavailable."},{status:409});
- const requestId=row.requestId;
- if(requestId!==undefined&&(typeof requestId!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)))return Response.json({error:"Invalid defect submission reference."},{status:400});
- const key=requestId&&createHash("sha256").update(JSON.stringify([turnoverRequirement.propertyId,user.id,date,workId,requestId])).digest("hex");
  const now=new Date().toISOString();
  const ticket:MaintenanceTicket={
-  id:`maint-turnover-${key||randomUUID()}`,
+  id:`maint-turnover-${randomUUID()}`,
   title:`Turnover defect · ${workTitle(item)}`,
   area:workLocation(item),
   assetId:item.roomID||item.houseRoomId||undefined,
@@ -84,9 +76,7 @@ async function postHandler(request:Request){
  if(maintenanceRequirement&&!maintenanceRequirement.relatedRequirementIds?.includes(turnoverRequirement.id)){
   maintenanceRequirement=await upsertRequirement({...maintenanceRequirement,relatedRequirementIds:[...new Set([...(maintenanceRequirement.relatedRequirementIds||[]),turnoverRequirement.id])],updatedAt:new Date().toISOString()});
  }
- const event={propertyId:turnoverRequirement.propertyId,eventType:"TURNOVER_DEFECT_REPORTED",source:"HOUSE_OS",sourceRef:workId,entityType:turnoverRequirement.subjectType,entityId:turnoverRequirement.subjectId,requirementId:turnoverRequirement.id,personId:turnoverRequirement.assignedPersonId,actor:user.displayName,correlationId:turnoverRequirement.key,payload:{impact:defect.impact,problemClass:defect.problemClass,severity:defect.severity,detail:defect.detail,maintenanceTicketId:savedTicket.id,maintenanceRequirementId:maintenanceRequirement?.id||null,turnoverRequirementId:turnoverRequirement.id,roomID:item.roomID,deadline:turnoverRequirement.deadline||null,...(key?{operationId:requestId}:{})}};
- if(key){const id=[key.slice(0,8),key.slice(8,12),"5"+key.slice(13,16),"8"+key.slice(17,20),key.slice(20,32)].join("-");await appendOperationalEventOnce({...event,id},"replayed-operation");}
- else await appendOperationalEvent(event);
+ await appendOperationalEvent({propertyId:turnoverRequirement.propertyId,eventType:"TURNOVER_DEFECT_REPORTED",source:"HOUSE_OS",sourceRef:workId,entityType:turnoverRequirement.subjectType,entityId:turnoverRequirement.subjectId,requirementId:turnoverRequirement.id,personId:turnoverRequirement.assignedPersonId,actor:user.displayName,correlationId:turnoverRequirement.key,payload:{impact:defect.impact,problemClass:defect.problemClass,severity:defect.severity,detail:defect.detail,maintenanceTicketId:savedTicket.id,maintenanceRequirementId:maintenanceRequirement?.id||null,turnoverRequirementId:turnoverRequirement.id,roomID:item.roomID,deadline:turnoverRequirement.deadline||null}});
  return Response.json({ok:true,ticket:savedTicket,maintenanceRequirement,turnoverRequirement,readyAllowed:defect.impact==="NON_BLOCKING"},{headers:{"cache-control":"no-store"}});
 }
 

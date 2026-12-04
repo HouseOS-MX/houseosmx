@@ -1,7 +1,6 @@
 "use client";
 import {useRef,useState,type FormEvent} from 'react';
 import type {AccessProfile} from '@/config/access/permissions';
-import {staffDraftField,useStaffDraft} from '@/lib/use-staff-draft';
 import {hasPermission} from '@/config/access/permissions';
 import type {MaintenanceTicket,RosterPerson} from '@/domain/tools';
 import {maintenanceStepProgress,type MaintenanceStepCommand,type MaintenanceStepAction} from '@/domain/maintenance-steps';
@@ -15,14 +14,12 @@ export function MaintenanceSteps({ticket,people,profile,personId,available,onSav
  const work=ticket.workSteps,progress=maintenanceStepProgress(work),revision=work?.revision??0;
  const active=['OPEN','DIAGNOSING','ASSIGNED'].includes(ticket.status);
  const can=(permission:Parameters<typeof hasPermission>[1])=>Boolean(profile&&hasPermission(profile,permission));
- const recovery=useStaffDraft('maintenance-steps:'+ticket.id);
- const [draft,setDraft]=staffDraftField<Draft|null>(recovery,'editor',null);
- const [notes,setNotes]=staffDraftField<Record<string,{value:string;revision:number}>>(recovery,'notes',{});
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[uncertain,setUncertain]=staffDraftField<MaintenanceStepCommand|null>(recovery,'pending',null);
- const [rejected,setRejected]=staffDraftField<MaintenanceStepCommand|null>(recovery,'rejected',null),[refreshedForReview,setRefreshedForReview]=useState(false);
+ const [draft,setDraft]=useState<Draft|null>(null),[notes,setNotes]=useState<Record<string,{value:string;revision:number}>>({});
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[uncertain,setUncertain]=useState<MaintenanceStepCommand|null>(null);
+ const [rejected,setRejected]=useState<MaintenanceStepCommand|null>(null),[refreshedForReview,setRefreshedForReview]=useState(false);
  const saving=useRef(false),pending=useRef<'rejected'|'uncertain'|null>(null);
  const save=async(command:MaintenanceStepCommand)=>{
-  if(saving.current)return;saving.current=true;setUncertain(command);setBusy(true);setError('');setNotice('');
+  if(saving.current)return;saving.current=true;setBusy(true);setError('');setNotice('');
   try{
    const result=await onSave(command);
    if(!result.ok){setError(result.error||'Step was not confirmed.');pending.current=result.uncertain?'uncertain':'rejected';setUncertain(result.uncertain?command:null);setRejected(result.uncertain?null:command);setRefreshedForReview(false);return;}
@@ -33,8 +30,8 @@ export function MaintenanceSteps({ticket,people,profile,personId,available,onSav
   }catch{pending.current='uncertain';setUncertain(command);setRejected(null);setRefreshedForReview(false);setError('Save outcome is unconfirmed. Retry this same action to recover its saved receipt safely.');}
   finally{saving.current=false;setBusy(false);}
  };
- const act=(type:MaintenanceStepAction,stepId:string)=>{if(pending.current||uncertain||rejected)return;void save({operationId:crypto.randomUUID(),expectedRevision:notes[stepId]?.revision??revision,type,stepId,...(notes[stepId]?.value?{note:notes[stepId].value}:{})});};
- const submit=(event:FormEvent)=>{event.preventDefault();if(!draft||pending.current||uncertain||rejected)return;void save({operationId:crypto.randomUUID(),expectedRevision:draft.revision,type:draft.type,...(draft.stepId?{stepId:draft.stepId}:{}),action:draft.action,personId:draft.personId,...(draft.note?{note:draft.note}:{})});};
+ const act=(type:MaintenanceStepAction,stepId:string)=>{if(pending.current)return;void save({operationId:crypto.randomUUID(),expectedRevision:notes[stepId]?.revision??revision,type,stepId,...(notes[stepId]?.value?{note:notes[stepId].value}:{})});};
+ const submit=(event:FormEvent)=>{event.preventDefault();if(!draft||pending.current)return;void save({operationId:crypto.randomUUID(),expectedRevision:draft.revision,type:draft.type,...(draft.stepId?{stepId:draft.stepId}:{}),action:draft.action,personId:draft.personId,...(draft.note?{note:draft.note}:{})});};
  const inputDisabled=busy||!available||Boolean(uncertain),disabled=inputDisabled||Boolean(rejected);
  const reviewRejected=()=>{
   if(!rejected||uncertain||!refreshedForReview||!available||!active||saving.current)return;
@@ -56,7 +53,6 @@ export function MaintenanceSteps({ticket,people,profile,personId,available,onSav
   pending.current=null;setRejected(null);setRefreshedForReview(false);setError('');setNotice('Your entered work is kept against the reviewed saved steps. Nothing was saved yet; submit the intended action when ready.');
  };
  return <section className={styles.panel} aria-label={`Repair steps for ${ticket.title}`}>
-  {recovery.error&&<p role="alert">{recovery.error}</p>}
   <div className={styles.heading}><h4>Repair steps</h4><span>{progress.complete}/{progress.total} completed</span></div>
   <p className={styles.context}>Ordered work and handover · not spending approval, repair verification or bathroom acceptance.</p>
   {progress.next?<p className={styles.next}><b>Next:</b> {progress.next.personName} · {progress.next.action}{progress.next.status==='BLOCKED'?' · BLOCKED':''}</p>:progress.total>0?<p className={styles.next}>All steps recorded complete. Use the existing evidence, submission and independent verification workflow.</p>:<p>No repair steps recorded.</p>}

@@ -1,10 +1,9 @@
 import type {Requirement} from "@/domain/requirement";
 import type {FailureAttribution,RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {applyRequirementLifecycle,effectiveRequirementOwnerPersonId,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
-import {createHash} from "node:crypto";
-import {appendOperationalEvent,appendOperationalEventOnce} from "@/server/binding-store";
+import {appendOperationalEvent} from "@/server/binding-store";
 import {getRequirementDetail} from "@/server/requirement-engine";
-import {finishLifecycleAudit,getRequirementLifecycleControl,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
+import {getRequirementLifecycleControl,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
 import {controlsFromLifecycleDocument} from "@/server/requirement-lifecycle-store";
 import type {SharedDocument} from "@/server/house-store";
 import {measureActionPhase} from "@/server/action-timing";
@@ -67,11 +66,10 @@ function mutate(requirement:Requirement,current:RequirementLifecycleControl,acti
     case"UNBLOCK":next.block=undefined;next.statusOverride=next.dependencyIds.length?"WAITING_DEPENDENCY":"OPEN";break;
     case"REASSIGN":{
       const currentOwner=effectiveRequirementOwnerPersonId(requirement,current),nextPersonId=action.nextPersonId.trim();
-      if(current.transfer&&!current.transfer.acceptedAt&&current.transfer.nextPersonId===nextPersonId&&current.transfer.reason===action.reason.trim()&&current.transfer.transferredById===actor.id)return current;
       if(nextPersonId===currentOwner)throw new Error("The current owner cannot hand the Requirement over to themselves.");
       if(current.transfer&&!current.transfer.acceptedAt&&current.transfer.nextPersonId===nextPersonId)throw new Error("This Requirement is already awaiting acceptance from that person.");
       const previousOwnerAcceptedAt=current.transfer?.acceptedAt||current.transfer?.previousOwnerAcceptedAt;
-      next.transfer={previousPersonId:currentOwner,previousOwnerAcceptedAt,nextPersonId,reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name,transferredById:actor.id};
+      next.transfer={previousPersonId:currentOwner,previousOwnerAcceptedAt,nextPersonId,reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name};
       break;
     }
     case"ACCEPT_TRANSFER":if(!next.transfer)throw new Error("No ownership transfer is waiting for acceptance.");if(next.transfer.acceptedAt)throw new Error("This ownership transfer has already been accepted.");next.transfer={...next.transfer,acceptedAt:at,acceptedBy:actor.name};break;
@@ -90,30 +88,15 @@ function mutate(requirement:Requirement,current:RequirementLifecycleControl,acti
 
 const eventType=(action:RequirementLifecycleAction)=>`REQUIREMENT_${action.type}`;
 
-export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction & {requestId?:string},actor:RequirementActor,context?:{retainedRequirement:Requirement;document:SharedDocument|null}){
+export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction,actor:RequirementActor,context?:{retainedRequirement:Requirement;document:SharedDocument|null}){
   if(context&&context.retainedRequirement.id!==requirementId)throw new Error("Requirement context does not match.");
   const requirement=context?applyRequirementLifecycle(context.retainedRequirement,controlsFromLifecycleDocument(context.document)[requirementId]):await getRequirementDetail(requirementId,{currentDemand:false});if(!requirement)throw new Error("Requirement not found.");
-  const id=action.requestId;
-  if(id!==undefined&&(typeof id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)))throw Error("Invalid lifecycle submission reference.");
-  if(id===undefined)validate(requirement,action);
-  const at=new Date().toISOString();
+  validate(requirement,action);const at=new Date().toISOString();
   const beforeControl=(context?controlsFromLifecycleDocument(context.document)[requirementId]:await getRequirementLifecycleControl(requirementId))||emptyRequirementLifecycle(requirementId,requirement.createdAt);
-  const makeAudit=(previous:RequirementLifecycleControl,current:RequirementLifecycleControl)=>{
-    const from=applyRequirementLifecycle(requirement,previous),to=applyRequirementLifecycle(requirement,current);
-    const personId=action.type==="REASSIGN"||action.type==="ACCEPT_TRANSFER"?current.transfer?.nextPersonId:to.assignedPersonId;
-    return {occurredAt:at,propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:from.status,effectiveStatus:to.status,previousOwnerPersonId:from.assignedPersonId||null,effectiveOwnerPersonId:to.assignedPersonId||null,originalCreatedAt:requirement.createdAt,originalDeadline:previous.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:to.deadline??null,currentControl:current}};
-  };
-  const key=id&&createHash("sha256").update(JSON.stringify([requirement.propertyId,requirement.id,actor.id,id])).digest("hex");
-  const eventId=key&&[key.slice(0,8),key.slice(8,12),"5"+key.slice(13,16),"8"+key.slice(17,20),key.slice(20,32)].join("-");
-  const operation=key&&eventId?{key,fingerprint:createHash("sha256").update(JSON.stringify(action,Object.keys(action).sort())).digest("hex"),
-    audit:(before:RequirementLifecycleControl,after:RequirementLifecycleControl)=>{const event=makeAudit(before,after);return{...event,id:eventId,payload:{...event.payload,operationId:id}};}}:undefined;
-  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>{if(id!==undefined)validate(requirement,action);return mutate(requirement,current,action,actor,at);},context?.document,operation);
+  const previousEffective=applyRequirementLifecycle(requirement,beforeControl);
+  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>mutate(requirement,current,action,actor,at),context?.document);
   const effective=applyRequirementLifecycle(requirement,result.control);
-  if(operation&&result.audit){
-    await measureActionPhase("lifecycle_audit",()=>appendOperationalEventOnce(result.audit!,"replayed-operation"));
-    await finishLifecycleAudit(result.document,operation.key,actor.name).catch(()=>undefined);
-  }
-  else if(!operation&&result.changed)await measureActionPhase("lifecycle_audit",()=>appendOperationalEvent(makeAudit(result.previousControl||beforeControl,result.control)));
+  if(result.changed){const eventPersonId=action.type==="REASSIGN"||action.type==="ACCEPT_TRANSFER"?result.control.transfer?.nextPersonId:effective.assignedPersonId;await measureActionPhase("lifecycle_audit",()=>appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:eventPersonId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:previousEffective.status,effectiveStatus:effective.status,previousOwnerPersonId:previousEffective.assignedPersonId||null,effectiveOwnerPersonId:effective.assignedPersonId||null,originalCreatedAt:requirement.createdAt,originalDeadline:beforeControl.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:effective.deadline??null,currentControl:result.control}}));}
   // Internal CAS seed only: ordinary lifecycle API responses keep their existing shape.
   return{requirement:effective,control:result.control,...(context?{document:result.document}:{})};
 }

@@ -75,32 +75,6 @@ export async function commitMadrilenaAttributionRepair(reviewedHash:string){
  if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveRoomMoveDocuments(writes,audit,actor.actorName);}
  return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:actor.actorName})});
 }
-/** Keep the dated departure control, its audit ledger entry, and the original save receipt together. */
-export async function commitDepartureControl(input:{
- scope:string; before:SharedDocument|null; next:unknown; actor:StoredUser; event:OperationalEvent;
- ledgerEntry:import('./audit-ledger').SystemAuditEntry;
-}){
- const {scope,before,next,actor:user,event,ledgerEntry}=input;
- const actor=await currentHumanAttribution();
- if(!actor||actor.actorUserId!==user.id||!/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/.test(scope)||
-   (before&&before.scope!==scope)||event.entityType!=='DEPARTURE_CONTROL_SAVE'||event.entityId!==event.id||
-   event.sourceRef!==scope||event.actor!==user.displayName||event.payload.actorUserId!==user.id||
-   event.propertyId!==(process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192')||event.source!=='HOUSE_OS'||
-   !['LATE_CHECKOUT_APPROVED','LATE_CHECKOUT_REVERTED','DEPARTURE_CONTACT'].includes(event.eventType)||
-   ledgerEntry.action!==event.eventType||ledgerEntry.scope!==scope||ledgerEntry.id!==event.id)
-   throw Error('Invalid departure control transaction.');
- const ledger=await getSharedDocumentRaw('audit-ledger');
- const entries=(ledger?.state as {entries?:unknown[]}|undefined)?.entries;
- if(ledger&&!Array.isArray(entries))throw Error('Departure audit ledger is unavailable.');
- const writes=[
-   {scope,expectedRevision:before?.revision||0,state:attributeHumanWrite(scope,before?.state,next,actor)},
-   {scope:'audit-ledger',expectedRevision:ledger?.revision||0,state:{entries:[{...ledgerEntry,...actor},...(entries||[])].slice(0,2000)}},
- ];
- if(remoteConfig())return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',
-   body:JSON.stringify({p_writes:writes,p_events:[event],p_updated_by:user.displayName})});
- await(await import('./binding-store')).listOperationalEvents({entityType:event.entityType,entityId:event.id,limit:1});
- return sqlite.saveRoomMoveDocuments(writes,event,user.displayName);
-}
 /** Bar-only order/index + mandatory audit, reusing the existing transaction. */
 export async function commitBarOrderDocuments(propertyId:string,writes:Array<{scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean}>,audit:OperationalEvent){
  if(!validBarTransaction(propertyId,writes,audit))throw Error('Invalid Bar order transaction scope.');

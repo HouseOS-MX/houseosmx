@@ -21,9 +21,6 @@ test('current responsibility roster persists edits, publishes only the selected 
  const saved=await readRow();expect(saved).toMatchObject({date:missing.date,start:'07:00',end:'14:00',location:'Apapacho',status:'DRAFT'});
  await page.getByRole('button',{name:'Adjust '+missing.position+' '+missing.date+' times',exact:true}).click();
  const end=page.getByLabel(missing.position+' '+missing.date+' end',{exact:true});await end.fill('13:30');
- await page.reload();await expect(end).toHaveValue('13:30');
- expect((await readRow()).end).toBe('14:00');
- await end.focus();
  const receiptResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/schedule'&&response.request().method()==='PATCH');
  const verifiedShift=page.waitForResponse(response=>{
   const url=new URL(response.url());
@@ -34,10 +31,6 @@ test('current responsibility roster persists edits, publishes only the selected 
   await expect(page.getByRole('status').filter({hasText:'Occurrence times saved.'})).toBeVisible();
  })]);
  expect(savedResponse.ok()).toBe(true);
- const revisionBeforeRetry=(await shared(page)).revision;
- const duplicate=await page.request.patch('/api/schedule',{data:savedResponse.request().postDataJSON()});
- expect(duplicate.ok()||duplicate.status()===409).toBe(true);
- expect((await shared(page)).revision).toBe(revisionBeforeRetry);
  expect(checkedResponse.ok()).toBe(true);
  const [receipt,proof]=await Promise.all([savedResponse.json(),checkedResponse.json()]);
  expect(receipt.shiftMutation).toMatchObject({id:saved.id,completeOneShift:true,revision:proof.revision});

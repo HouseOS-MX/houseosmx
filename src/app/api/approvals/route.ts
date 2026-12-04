@@ -71,7 +71,7 @@ async function patchHandler(request:Request){
   const updated=await updateApprovalRecord(id,auth.user.displayName,row=>action==="APPROVE"?approveApproval(row,actor,now,note||undefined):action==="DECLINE"?declineApproval(row,actor,now,note||undefined):escalateApproval(row,actor,now,note||undefined,nextDueAt||null));
   if(!updated)return Response.json({ok:false,error:"Approval not found."},{status:404});
   const birthdayApproval=action==='APPROVE'&&updated.approval.subjectType==='GUEST_MOMENT'&&updated.approval.status==='APPROVED';
-  if(updated.changed)await appendAuditLedger({actor:auth.user.displayName,action:`APPROVAL_${action}`,scope:"approvals-v1",target:id,changedKeys:["status","authorityIndex"],source:"HOUSE_OS",beforeRevision:null,afterRevision:updated.revision,note:note||undefined});
+  if(updated.changed||!birthdayApproval)await appendAuditLedger({actor:auth.user.displayName,action:`APPROVAL_${action}`,scope:"approvals-v1",target:id,changedKeys:["status","authorityIndex"],source:"HOUSE_OS",beforeRevision:null,afterRevision:updated.revision,note:note||undefined});
   if(birthdayApproval){try{await activateGuestMomentApproval(id,auth.user.displayName);}catch(error){return Response.json({ok:false,approval:updated.approval,error:`Approval is recorded, but birthday work was not confirmed. ${error instanceof Error?error.message:'Retry this same approval.'}`},{status:409,headers:{'cache-control':'no-store'}});}}
   return Response.json({ok:true,approval:updated.approval},{headers:{"cache-control":"no-store"}});
 }

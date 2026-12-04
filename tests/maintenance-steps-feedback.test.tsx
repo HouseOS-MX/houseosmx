@@ -1,7 +1,6 @@
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {startTestDraftSession} from './helpers/staff-draft-session';
 import {MaintenanceSteps} from '@/components/MaintenanceSteps';
 import type {MaintenanceTicket,RosterPerson} from '@/domain/tools';
 import type {AccessProfile} from '@/config/access/permissions';
@@ -84,14 +83,4 @@ it('displays clear ordered ownership, blocks future work and separates progress 
  expect(text()).toContain('Synthetic Buyer');expect(text()).toContain('waiting for previous step');expect(text()).toContain('not spending approval');expect(view.root.findAllByType('button').filter(b=>b.children.join('').includes('Complete step'))).toHaveLength(1);
  await act(async()=>view.update(render({profile:{...profile,permissions:['MAINTENANCE_VIEW']}})));expect(text()).not.toContain('Add repair step');expect(text()).not.toContain('Complete step &');
  await act(async()=>view.update(render({ticket:{...ticket,status:'SUBMITTED',workSteps:steps}})));expect(text()).toContain('read-only after submission');expect(text()).not.toContain('Add repair step');
-});
-
-it('reopens the original action and operation ID after refresh before a save reply',async()=>{
- await act(async()=>startTestDraftSession());
- await draft();save.mockResolvedValueOnce({ok:false,uncertain:true}).mockResolvedValueOnce({ok:true});
- await act(async()=>view.root.findByType('form').props.onSubmit({preventDefault(){}}));
- const sent=save.mock.calls[0][0];await act(async()=>view.unmount());await act(async()=>{view=create(render())});
- expect(label('Action').findByType('input').props.value).toBe('Obtain approved part');
- await act(async()=>button('Check / retry same action').props.onClick());
- expect(save.mock.calls[1][0]).toEqual(sent);expect(text()).toContain('Step saved.');
 });

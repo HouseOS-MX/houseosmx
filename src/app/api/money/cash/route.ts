@@ -22,10 +22,8 @@ async function postHandler(request:Request){try{
  // Cash requests retain their existing MONEY_CONTROL boundary.
  if(!hasPermission(profile,"MONEY_CONTROL"))throw new PaymentActionError("Permission required: MONEY_CONTROL. Nothing was saved.",403);
  const doc=await getSharedDocument("house");
- if(!doc)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
- const result=applyCashRequest(doc.state as Record<string,unknown>,body,profile,user.displayName,user.id);
- if(result.state===doc.state)return reply({ok:true,revision:doc.revision,cashRequest:result.cashRequest});
- if(doc.revision!==body.expectedRevision)throw new PaymentActionError("Shared state changed. Refresh and review before retrying.",409);
+ if(!doc||doc.revision!==body.expectedRevision)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
+ const result=applyCashRequest(doc.state as Record<string,unknown>,body,profile,user.displayName);
  const saved=await saveSharedDocument("house",result.state,doc.revision,user.displayName);
  if(!saved.ok)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
  return reply({ok:true,revision:saved.document.revision,cashRequest:result.cashRequest});

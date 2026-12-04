@@ -10,7 +10,7 @@ vi.mock('@/server/house-store',()=>({
  getSharedDocument:async(scope:string)=>scope==='requirement-lifecycle-v1'?{revision:1,state:{controls:f.controls}}:scope==='tools'?{revision:1,state:{standards:[apapachoCapacityStandard],checklists:[apapachoCapacityChecklist]}}:f.ledger?{revision:f.revision,state:persisted(f.ledger)}:null,
  saveSharedDocument:async(_scope:string,state:unknown,revision:number)=>{if(f.conflicts-->0)return{ok:false};expect(revision).toBe(f.revision);f.documentWrites++;f.ledger=persisted(state);return{ok:true,document:{revision:++f.revision,state:persisted(state)}};},
 }));
-vi.mock('@/server/binding-store',()=>({listRequirementsBySourceRefs:async()=>[...f.requirements.values()].map(persisted),getRequirementByKey:async(key:string)=>f.requirements.has(key)?persisted(f.requirements.get(key)!):null,upsertRequirement:async(row:Requirement)=>{f.writes++;f.requirements.set(row.key,persisted(row));return persisted(row);},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);},appendOperationalEventOnce:async(row:{id:string})=>{if(!f.events.some(event=>(event as {id?:string}).id===row.id))f.events.push(row);}}));
+vi.mock('@/server/binding-store',()=>({listRequirementsBySourceRefs:async()=>[...f.requirements.values()].map(persisted),getRequirementByKey:async(key:string)=>f.requirements.has(key)?persisted(f.requirements.get(key)!):null,upsertRequirement:async(row:Requirement)=>{f.writes++;f.requirements.set(row.key,persisted(row));return persisted(row);},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
 vi.mock('@/server/cloudbeds-capacity',()=>({getCloudbedsCapacitySnapshot:async()=>persisted(f.snapshot)}));
 import {submitCapacityResolution,getCapacityControlView} from '@/server/capacity-control';
 const reconcile=()=>withLiveSourceRefresh('8335835769864192','CLOUDBEDS',()=>getCapacityControlView());
@@ -27,20 +27,4 @@ it('retains backing and original ledger without recreating retired work on repea
 it('creates a new governed cycle if a real confirmed conflict returns, preserving the retired original',async()=>{const {record}=await retired();f.snapshot.signals=[{...record.latestSignal,state:'CONFIRMED_OVERBOOKING',id:record.signalId} as any];const view=await reconcile();expect(view.controls).toHaveLength(1);expect(view.controls[0].record.cycle).toBe(2);expect(view.commissioningHistory).toHaveLength(1);expect((f.ledger as any).records[0]).toMatchObject({id:record.id,sourceActive:false,status:'OPEN'});});
 it('blocks a direct normal resolution against commissioning history without writes or fabricated outcomes',async()=>{const {record}=await retired(),before=JSON.stringify(f.ledger),writes=f.writes;await expect(submitCapacityResolution(record.id,[{reservationID:'synthetic-reservation',units:1,outcome:'OTHER_CONFIRMED',note:'Should not be applied'}],{id:'synthetic-owner',name:'Synthetic Owner'})).rejects.toThrow(/commissioning history/);expect(JSON.stringify(f.ledger)).toBe(before);expect(f.writes).toBe(writes);});
 it('preserves the existing explicit reopen authority and keeps malformed retirement evidence unavailable',async()=>{const {row}=await retired();f.controls[row.id].commissioningHistory.recordedAt='bad';await expect(getCapacityControlView()).rejects.toThrow(/unavailable/);f.controls[row.id].statusOverride='OPEN';const view=await getCapacityControlView();expect(view.controls).toHaveLength(1);expect(view.commissioningHistory).toHaveLength(0);});
-});
-
-it('a retried capacity resolution preserves a later correction and commits its audit only once',async()=>{
- const {record}=(await reconcile()).controls[0];
- const actor={id:'synthetic-owner',name:'Synthetic Owner'};
- const original=[{reservationID:'synthetic-reservation',units:1,outcome:'OTHER_CONFIRMED' as const,note:'Synthetic first result'}];
- const corrected=[{...original[0],note:'Synthetic updated result'}];
- const id=crypto.randomUUID();
- await submitCapacityResolution(record.id,original,actor,id);
- await submitCapacityResolution(record.id,corrected,actor,crypto.randomUUID());
- const before=f.documentWrites,events=f.events.length;
- const replay=await submitCapacityResolution(record.id,original,actor,id);
- expect(replay.record.resolutionItems).toEqual(corrected);
- expect(replay.record).not.toHaveProperty('resolutionReceipts');
- expect(f.documentWrites).toBe(before);expect(f.events).toHaveLength(events);
- await expect(submitCapacityResolution(record.id,corrected,actor,id)).rejects.toThrow('different outcomes');
 });

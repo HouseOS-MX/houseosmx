@@ -1,4 +1,3 @@
-import {startTestDraftSession} from './helpers/staff-draft-session';
 import React from 'react';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -43,7 +42,7 @@ beforeAll(async()=>{
  editor=await createUser('Synthetic Calendar GM','General Manager','2468','81');owner=await createUser('Synthetic Calendar Owner','Owner','1357','82');
  await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic local fixture');
 });
-beforeEach(async()=>{startTestDraftSession();
+beforeEach(async()=>{
  vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval:()=>1,clearInterval:vi.fn(),setTimeout:vi.fn()});
  vi.stubGlobal('FormData',class{constructor(private fields:Record<string,unknown>){}get(key:string){return this.fields[key]??null}});
  const current=await getSharedDocument('tools');expect(seed('tools',calendarSupportState(),current?.revision??0,'Synthetic fixture').ok).toBe(true);

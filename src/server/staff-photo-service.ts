@@ -26,7 +26,7 @@ export async function cleanStaffPhotoJob(id:string,actor:string,ownedFailure=fal
  return false;
 }
 
-export async function changeStaffPhoto(access:Access,personId:string,revision:number,bytes?:Uint8Array,surface:StaffIdentitySurface='PEOPLE',context?:string,submission?:{id:string;proof:string}){
+export async function changeStaffPhoto(access:Access,personId:string,revision:number,bytes?:Uint8Array,surface:StaffIdentitySurface='PEOPLE',context?:string){
  if(!bytes)throw new StaffIdentityError('Photo removal is disabled during the upload-only pilot.',403);
  let doc=await staffTools();expectRevision(doc,revision);const person=staffPerson(doc.state,personId),previous=photoVersion(person.photo),version=bytes?randomUUID():undefined,now=new Date().toISOString();
  requireStaffPhotoUpload(access,doc.state,person,surface,context);
@@ -44,7 +44,7 @@ export async function changeStaffPhoto(access:Access,personId:string,revision:nu
   await recheckStaffPhotoUpload(access,personId,surface,context);
   const pending=jobs(doc).filter(row=>row.id!==version);
   if(previous)pending.push({id:previous,propertyId:STAFF_PROPERTY_ID,personId,phase:'CLEANUP',createdAt:now,actorUserId:access.user.id});
-  await save(doc,{...doc.state,staffPhotoJobs:pending,people:doc.state.people.map(row=>row.id===personId?{...row,photo:version?photoReference(version):undefined,photoAudit:[...(row.photoAudit||[]),{action:bytes?(person.photo?'REPLACE':'UPLOAD'):'REMOVE',actorUserId:access.user.id,at:now,revision:doc.revision+1,...(submission&&version?{submission:{...submission,version}}:{})}]}:row)},access.user.displayName);
+  await save(doc,{...doc.state,staffPhotoJobs:pending,people:doc.state.people.map(row=>row.id===personId?{...row,photo:version?photoReference(version):undefined,photoAudit:[...(row.photoAudit||[]),{action:bytes?(person.photo?'REPLACE':'UPLOAD'):'REMOVE',actorUserId:access.user.id,at:now,revision:doc.revision+1}]}:row)},access.user.displayName);
   committed=true;
   // Retain previous private versions and their intents; replacement does not
   // authorize Storage deletion or discard any existing recovery/history jobs.

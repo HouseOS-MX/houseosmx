@@ -35,26 +35,20 @@ async function ensureBucket(c:NonNullable<Config>){
   if(!create.ok&&create.status!==409){const text=await create.text();throw new Error(`Evidence bucket creation failed (${create.status})${text?`: ${text.slice(0,180)}`:""}`)}
 }
 
-export async function storeEvidence(input:{date:string;workId:string;name:string;contentType:string;bytes:ArrayBuffer;uploadedBy:string;stableId?:string}):Promise<CloudbedsEvidence>{
+export async function storeEvidence(input:{date:string;workId:string;name:string;contentType:string;bytes:ArrayBuffer;uploadedBy:string}):Promise<CloudbedsEvidence>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(input.date))throw new Error("Invalid operating date.");
   if(input.bytes.byteLength<=0||input.bytes.byteLength>MAX_BYTES)throw new Error("Evidence must be between 1 byte and 15 MB.");
   if(!/^(image|video)\//.test(input.contentType))throw new Error("Evidence must be an image or video.");
   const actor=isSystemAuthor(input.uploadedBy)?undefined:await currentHumanAttribution();
-  if(input.stableId && !/^[0-9a-f]{64}$/.test(input.stableId))throw new Error("Invalid evidence identity.");
-  const objectPath=`${input.date}/${safe(input.workId)}/${input.stableId || randomUUID()}-${safe(input.name)}`;const c=config();
+  const objectPath=`${input.date}/${safe(input.workId)}/${randomUUID()}-${safe(input.name)}`;const c=config();
   if(c){
     await ensureBucket(c);const upload=await fetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodeObjectPath(objectPath)}`,{method:"POST",headers:{...authHeaders(c),"content-type":input.contentType,"x-upsert":"false"},body:Buffer.from(input.bytes)});
-    if(!upload.ok){
-      const text=await upload.text();
-      const duplicate=input.stableId && (upload.status===409 || upload.status===400 && /Duplicate|already exists/i.test(text));
-      if(!duplicate || !Buffer.from((await readEvidence(objectPath)).bytes).equals(Buffer.from(input.bytes)))
-        throw new Error(`Evidence upload failed (${upload.status})${text?`: ${text.slice(0,180)}`:""}`);
-    }
+    if(!upload.ok){const text=await upload.text();throw new Error(`Evidence upload failed (${upload.status})${text?`: ${text.slice(0,180)}`:""}`)}
   }else{
     const target=path.join(localRoot,...objectPath.split("/"));await mkdir(path.dirname(target),{recursive:true});await writeFile(target,Buffer.from(input.bytes));
   }
   if(actor)await retainEvidenceUploader(objectPath);
-  return{id:input.stableId || randomUUID(),name:input.name,path:objectPath,contentType:input.contentType,size:input.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:actor?.actorName||input.uploadedBy,...(actor?{uploadedByUserId:actor.actorUserId,humanAttribution:{uploadedBy:actor}}:{})};
+  return{id:randomUUID(),name:input.name,path:objectPath,contentType:input.contentType,size:input.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:actor?.actorName||input.uploadedBy,...(actor?{uploadedByUserId:actor.actorUserId,humanAttribution:{uploadedBy:actor}}:{})};
 }
 
 export async function readEvidence(objectPath:string):Promise<{bytes:Uint8Array;contentType:string}>{

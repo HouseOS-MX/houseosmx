@@ -1,8 +1,7 @@
 "use client";
 import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
 import {toolsWriteBody} from '@/domain/tools-write';
-import {useStaffDraft,staffDraftField} from '@/lib/use-staff-draft';
-import {useRef,useState} from 'react';
+import {useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission} from '@/config/access/permissions';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
@@ -10,32 +9,27 @@ import type {CalendarEvent,RosterPerson,ToolsState} from '@/domain/tools';
 
 /** Reconcile an occurrence's lead explicitly; never derive authority from owner text. */
 export function EventLeadIdentityAssignment({event,people}:{event:CalendarEvent;people:RosterPerson[]}){
- const draft=useStaffDraft('event-lead:'+event.id),sending=useRef(false);
- const {profile}=useAccessSession(),[personId,setPersonId]=staffDraftField(draft,'personId',event.eventLeadPersonId||''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const {profile}=useAccessSession(),[personId,setPersonId]=useState(event.eventLeadPersonId||''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const eligible=people.filter(person=>person.authUserId&&explicitPersonForAuthUser(people,person.authUserId)?.id===person.id);
  const assigned=people.find(person=>person.id===event.eventLeadPersonId);
  const allowed=Boolean(profile&&hasPermission(profile,'EVENT_EDIT')&&(event.status!=='PUBLISHED'||hasPermission(profile,'EVENT_PUBLISH')));
  async function save(){
-  if(sending.current)return;sending.current=true;
   setBusy(true);setNotice('');let sent=false,rejected=false;const authority=getClientSecuritySnapshot();
   try{
    const read=await fetch('/api/shared/tools',{cache:'no-store'}),document=await read.json();if(!read.ok||!document.state)throw new Error(document.error||'Calendar state is unavailable. Nothing was saved.');
    const state=document.state as ToolsState,current=state.calendarEvents.find(row=>row.id===event.id);
-   if(current && (current.eventLeadPersonId||'')===personId){
-    draft.clear();setNotice('Event Lead confirmed in the saved occurrence.');setConfirmed(false);return;
-   }
-   if(!current||(current.eventLeadPersonId||'')!==(draft.fields.originalLead??event.eventLeadPersonId??''))throw new Error('Event Lead changed. Refresh before assigning; nothing was overwritten.');
+   if(!current||current.eventLeadPersonId!==event.eventLeadPersonId)throw new Error('Event Lead changed. Refresh before assigning; nothing was overwritten.');
    const body=toolsWriteBody(state,{...state,calendarEvents:state.calendarEvents.map(row=>row.id===event.id?{...row,eventLeadPersonId:personId||undefined}:row)},document.revision);sent=true;
    const response=await fetch('/api/shared/tools',{method:'PUT',headers:{'content-type':'application/json'},body}),result=await response.json();
    if(!isClientSecurityCurrent(authority))throw new Error('Access changed. Reopen the current session.');
    if(!response.ok){rejected=response.status<500;throw new Error(result.error||'Event Lead save unavailable.');}
    const saved=(result.state as ToolsState)?.calendarEvents.find(row=>row.id===event.id);
    if(saved?.eventLeadPersonId!==(personId||undefined))throw new Error('Assignment could not be confirmed. Refresh before retrying.');
-   draft.clear();setNotice(`Event Lead saved: ${people.find(row=>row.id===personId)?.name||'Unassigned'}.${result.auditWarning?' Audit recording failed; reconcile before retrying.':''}`);setConfirmed(false);
-  }catch(error){setNotice(sent&&!rejected?'Event Lead save is unconfirmed. Refresh saved state before retrying; no automatic retry was made.':error instanceof Error?error.message:'Assignment was not saved.');}finally{sending.current=false;setBusy(false);}
+   setNotice(`Event Lead saved: ${people.find(row=>row.id===personId)?.name||'Unassigned'}.${result.auditWarning?' Audit recording failed; reconcile before retrying.':''}`);setConfirmed(false);
+  }catch(error){setNotice(sent&&!rejected?'Event Lead save is unconfirmed. Refresh saved state before retrying; no automatic retry was made.':error instanceof Error?error.message:'Assignment was not saved.');}finally{setBusy(false);}
  }
  return <section className="builder-section"><h4>Event Lead · this occurrence</h4><p className="policy">Current: {assigned?.name||'Not explicitly assigned'}. The owner label does not grant login access. This assignment preserves the Activity Standard and the event brief.</p>
-  {allowed?<><label><span className="eyebrow">Select Event Lead</span><select value={personId} onChange={e=>{if(draft.read().originalLead===undefined)draft.change('originalLead',event.eventLeadPersonId||'');setPersonId(e.target.value);setConfirmed(false);}}><option value="">Unassigned</option>{eligible.map(person=><option key={person.id} value={person.id}>{person.name} · User {person.userCode}</option>)}</select></label><label className="token"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this occurrence's Event Lead.</label><button className="btn" disabled={busy||!confirmed} onClick={()=>void save()}>{busy?'Saving…':'Save Event Lead'}</button></>:<p className="policy">An authorized event manager must reconcile this assignment.</p>}
-  {draft.error&&<p role="alert">{draft.error}</p>}{notice&&<p role="status">{notice}</p>}
+  {allowed?<><label><span className="eyebrow">Select Event Lead</span><select value={personId} onChange={e=>{setPersonId(e.target.value);setConfirmed(false);}}><option value="">Unassigned</option>{eligible.map(person=><option key={person.id} value={person.id}>{person.name} · User {person.userCode}</option>)}</select></label><label className="token"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this occurrence's Event Lead.</label><button className="btn" disabled={busy||!confirmed} onClick={()=>void save()}>{busy?'Saving…':'Save Event Lead'}</button></>:<p className="policy">An authorized event manager must reconcile this assignment.</p>}
+  {notice&&<p role="status">{notice}</p>}
  </section>;
 }
