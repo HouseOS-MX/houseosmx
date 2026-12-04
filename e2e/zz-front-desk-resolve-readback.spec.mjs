@@ -58,7 +58,7 @@ function seedDeskReminders(){
     {...base,id:arrivalId,reservationID,guest:'Synthetic overdue arrival',immediateAction:'AUTO_DETECTED · No-show',category:'No-show',status:'OPEN',opsOwner:'Reception',detail:'The Cloudbeds check-in date has passed and the recorded reservation status is not checked in, checked out or cancelled · 5 nights. This is not proof of physical absence. Review arrival or extension history, then explicitly resolve guest contact, payment, inventory and reservation outcomes.',noShow:{reservationID,guestName:'Synthetic overdue arrival',detectionKind:'OVERDUE_NON_ARRIVAL',path:'MULTI_NIGHT',nights:5,checkIn:day(-1),checkOut:day(4),operatingDate:day(0),sourceStatus:'confirmed',observedAt:at,lastObservedAt:at,detectedAt:at,contactOutcome:'NOT_RECORDED',paymentOutcome:'NOT_RECORDED',inventoryOutcome:'NOT_RECORDED',reservationOutcome:'NOT_RECORDED'}}
   ];
   const ids=rows.map(row=>row.id);
-  change(cases=>[...cases,...rows]);db.close();
+  change(cases=>[...cases.filter(row=>!ids.includes(row.id)),...rows]);db.close();
   return ids;
 }
 
@@ -80,7 +80,7 @@ test('Front Desk resolves only the selected case after a matching saved receipt'
 
     await establishSession(page, baseURL, 'Reception');
     await page.goto('/app');
-    const actions = page.locator('section').filter({has:page.getByRole('heading',{name:'Open Guest Actions',exact:true})});
+    const actions = page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});
     const row = id => actions.locator(`[data-guest-action-id="${id}"]`);
     const protectedRow = row(open.id), target = row(eligible.id);
     await expect(protectedRow.getByText(label,{exact:true})).toBeVisible();
@@ -226,6 +226,8 @@ test('Reception closes a complaint at Front Desk with its actual operator and ou
   try {
     const ownerPage=await owner.newPage();
     await establishSession(ownerPage,baseURL,'Owner');
+    await ownerPage.goto('/app');
+    await expect.poll(async () => (await (await ownerPage.request.get('/api/shared/house?metadata=1')).json()).revision).toBeGreaterThan(0);
     const data={action:'CREATE',category:'Complaint',reservationID:'E2E-CONDUCT-R1',guest:'Synthetic complaint guest',detail:'The desk replaced the missing item.',severity:'medium'};
     const create=async()=>{const r=await owner.request.post('/api/guest-care',{data:{...data,requestId:randomUUID()}});const body=await r.json();expect(body.ok,body.error).toBe(true);return body.caseRecord;};
     const first=await create(),other=await create();
@@ -235,15 +237,16 @@ test('Reception closes a complaint at Front Desk with its actual operator and ou
     await page.goto('/app');
     const summary=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});
     const summaryRow=id=>summary.locator('[data-guest-case="'+id+'"]');
-    const actions=page.locator('section').filter({has:page.getByRole('heading',{name:'Open Guest Actions',exact:true})});
+    const actions=summary;
     const work=id=>actions.locator('[data-guest-action-id="'+id+'"]');
     const checkReminders=async()=>{
       await expect(summaryRow(other.id)).toBeVisible();await expect(work(other.id)).toBeVisible();
       for(const id of reminders){await expect(summaryRow(id)).toHaveCount(0);await expect(work(id)).toHaveCount(0);}
     };
     await checkReminders();
-    await summaryRow(first.id).getByRole('link',{name:'Case actions'}).click();
-    await expect(page).toHaveURL(url=>url.pathname==='/app'&&url.hash==='#front-desk-case-'+first.id);
+    await expect(page.getByRole('heading',{name:'Open Guest Actions',exact:true})).toHaveCount(0);
+    await expect(page.locator('[data-guest-action-id='+JSON.stringify(first.id)+']')).toHaveCount(1);
+    await expect(actions.getByRole('button',{name:'+ Guest complaint / request',exact:true})).toBeVisible();
     await work(first.id).getByRole('button',{name:'Close case',exact:true}).click();
     await expect(work(first.id).getByRole('button',{name:'Save closure'})).toBeDisabled();
     await work(first.id).getByLabel('Actual outcome').selectOption('HANDLED_AT_DESK');

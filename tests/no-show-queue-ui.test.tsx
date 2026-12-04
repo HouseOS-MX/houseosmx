@@ -19,13 +19,13 @@ let view:ReactTestRenderer|undefined;
 const text=(n:any):string=>typeof n==='string'?n:(Array.isArray(n)?n:n?.children||[]).map(text).join('');
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(at);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval:()=>1,clearInterval:()=>{}});m.state={operatingDate:'2026-11-25',guestCases:[retained,current]};m.failed=false;m.edit=true;m.body={ok:true,cases:m.state.guestCases,queue:m.state.guestCases.map((g:any)=>({sourceRef:g.id,...guestCareQueueTreatment(g,[],{operatingDate:'2026-11-25',at}),arrivalAssessment:noShowCurrentAssessment(g,{operatingDate:'2026-11-25',at})}))};vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(init?.method&&init.method!=='GET')throw Error('No synthetic action writes');return url==='/api/guest-care'?Response.json(m.body):Response.json({ok:false},{status:503})}));});
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
-it('keeps each action and follow-up outside a long narrative already visible in Front Desk',async()=>{
+it('keeps each action and follow-up outside the description in the unified Guest Care card',async()=>{
  const row={...current,id:'SYN-COMPLAINT',category:'Complaint',noShow:undefined,detail:'Original unresolved quiet-room request. '.repeat(12),immediateAction:'Offer a quieter available room',followUpNote:'Ask the guest whether rest was possible'};
  m.state.guestCases=[row];m.body={ok:true,cases:[row],queue:[{sourceRef:row.id,...guestCareQueueTreatment(row,[],{operatingDate:'2026-11-25',at})}]};
  const before=JSON.stringify(m.state);
- await act(async()=>{view=create(<Actions mode="actions" summaryAlreadyVisible/>)});
+ await act(async()=>{view=create(<Actions mode="actions"/>)});
  const actionRow=view!.root.findByProps({'data-guest-action-id':row.id});
- expect(text(actionRow.findByType('summary'))).toContain(row.id);
+ expect(actionRow.findAllByType('summary')).toHaveLength(0);expect(text(actionRow)).toContain(row.detail);
  expect(text(actionRow)).toContain(row.immediateAction);expect(text(actionRow)).toContain(row.followUpNote);
  const controls=actionRow.findAllByType('button');expect(controls.length).toBeGreaterThan(0);
  for(const control of controls){let parent=control.parent;while(parent&&parent!==actionRow){expect(parent.type).not.toBe('details');parent=parent.parent;}}
