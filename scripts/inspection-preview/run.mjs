@@ -97,7 +97,17 @@ try{
   const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary').locator('strong');
   await reloadVersion(page,label('A',baseline));
   const before=await count(summary),boxes=page.getByTestId('turnover-acceptance-'+target.id).getByRole('checkbox');
-  await expect(boxes).toHaveCount(12,{timeout:45000});
+  const targetSummary=page.getByTestId('inspection-summary-'+target.id);
+  try {
+    await expect(targetSummary).toBeVisible({timeout:45000});
+    if(!await targetSummary.evaluate(element=>element.parentElement.open))await targetSummary.click();
+    await expect(boxes).toHaveCount(12,{timeout:15000});
+  }catch(error){
+    const queue=page.getByRole('region',{name:'Beds awaiting physical inspection'});
+    const queueText=(await queue.textContent({timeout:2000}).catch(()=>''))||'';
+    console.log('PREVIEW INSPECTION QUEUE',JSON.stringify({targetPresent:await targetSummary.count(),listed:await queue.locator('summary').count(),unavailable:/unavailable|unconfirmed/i.test(queueText),completed:before}));
+    throw error;
+  }
   for(const box of await boxes.all())await box.check();
   const submit=page.getByTestId('turnover-verify-'+target.id);
   await expect(submit).toBeEnabled();
@@ -112,15 +122,6 @@ try{
   const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);
-  let staffSaveFailure;
-  if(finishDrafts){
-    try { await finishDrafts(label('B',candidate)); }
-    catch(error) { staffSaveFailure=error; }
-  }
-  if(finishStaff){
-    try { await finishStaff(label('B',candidate)); }
-    catch(error) { staffSaveFailure=error; }
-  }
   await expect(boxes).toHaveCount(12);
   for(const box of await boxes.all())await expect(box).toBeChecked();
   const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
@@ -145,6 +146,15 @@ try{
   const row=(await read.json()).state[target.id];assert.equal(row.status,'VERIFIED');assert.equal(row.verifier,'Rehearsal Reception');
   assert.equal(row.acceptance.standard,'TURNOVER_VERIFIED_READY_V1');assert.equal(new Set(row.acceptance.criteria).size,12);
   assert.equal(submissions,1);console.log('PASS '+candidate+': twelve checks saved once and reread by Reception and Owner.');
+  let staffSaveFailure;
+  if(finishDrafts){
+    try { await finishDrafts(label('B',candidate)); }
+    catch(error) { staffSaveFailure=error; }
+  }
+  if(finishStaff){
+    try { await finishStaff(label('B',candidate)); }
+    catch(error) { staffSaveFailure=error; }
+  }
   if(staffSaveFailure)throw staffSaveFailure;
 }finally{
   try{if(prepared)await control('close',...current)}finally{await browser.close()}
