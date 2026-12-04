@@ -267,7 +267,7 @@ describe('House and Staff share one nonfinancial operational truth',()=>{
   mocks.canonical.set('pms-today',{data:base,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});mocks.canonical.set('guests-current-v5',{data:profiles,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});vi.mocked(readCloudbedsDobSnapshot).mockResolvedValue(snapshot);
   const before=JSON.stringify([base,profiles,snapshot]),batch=vi.mocked(readCanonicalDataMany);batch.mockClear();
   const view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface,externalCategoryOccupancy:true});
-  expect(batch).toHaveBeenCalledOnce();expect(batch.mock.calls[0][0]).toEqual(['guest-nationalities-current-v6','guests-current-v5']);expect(batch.mock.calls[0][1]).toBe(staffProperty);
+  expect(batch).toHaveBeenCalledOnce();expect(batch.mock.calls[0][0]).toEqual([...(surface==='house'?['guest-journeys-rolling-30-v1']:[]),'guest-nationalities-current-v6','guests-current-v5']);expect(batch.mock.calls[0][1]).toBe(staffProperty);
   const front=await readCurrentDobCoverage(staffDate),coverage=view.context.data?.dobCoverage;
   expect(coverage).toMatchObject({expectedGuests:83,dobKnown:63,dobIdentifiedMissing:11,dobUnresolved:9,reservationGuestPositions:84,duplicateGuestPositions:1,populationAsOf:staffInstant,dobEvidenceAsOf:staffInstant});expect(front.coverage).toMatchObject(coverage!);
   expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface})).context.data?.dobCoverage).toEqual(coverage);
@@ -336,7 +336,7 @@ describe('Overview calendar birthdays and 07:00 operating-day contract',()=>{
   const profile=profileFor('Owner'),user=userFor('Owner'),pms=mocks.canonical.get('pms-today') as Awaited<ReturnType<typeof getCanonicalCloudbedsToday>>;
   const standard=await loadStaffOverview(profile,user);vi.mocked(getCanonicalCloudbedsToday).mockClear();vi.mocked(readCloudbedsDobSnapshot).mockClear();mocks.domains=[];
   const front=await loadStaffOverview(profile,user,{conditionOnly:true,canonicalToday:pms});
-  expect(front.condition).toEqual(standard.condition);expect(front.priorities).toEqual(standard.priorities);expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();expect(readCloudbedsDobSnapshot).not.toHaveBeenCalled();expect(mocks.domains).toEqual([]);
+  expect(front.condition).toEqual(standard.condition);expect(front.priorities).toEqual(standard.priorities);expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();expect(readCloudbedsDobSnapshot).not.toHaveBeenCalled();expect(mocks.domains).toEqual(['guest-journeys-rolling-30-v1']);
  });
  });
 
