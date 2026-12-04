@@ -24,7 +24,7 @@ export function stage(config) {
     settings.crons=[];
     settings.buildCommand='node scripts/verify-isolated-inspection-build.mjs && '+(settings.buildCommand||'npm run build');
     const marker={key:'X-Inspection-Preview',value:config.run+'-'+config.phase+'-'+config.source};
-    settings.headers=[...(settings.headers||[]),...['/api/:path*','/app','/operations/overview'].map(source=>({source,headers:[marker]}))];
+    settings.headers=[...(settings.headers||[]),...['/api/:path*','/app','/operations/:path*','/tools/:path*'].map(source=>({source,headers:[marker]}))];
     add('vercel.json',JSON.stringify(settings,null,2));
     add('scripts/verify-isolated-inspection-build.mjs',readFileSync(new URL('./build-guard.mjs',import.meta.url)));
     const route='src/app/api/inspection-rehearsal/';

@@ -6,6 +6,10 @@ on:
     branches: [ops/front-desk-inspection-release-check]
   workflow_dispatch:
     inputs:
+      staff_saves:
+        description: Exercise additional staff forms in the same synthetic release
+        type: boolean
+        default: false
       reject_save:
         description: Prove a rejected preview save fails the rehearsal
         type: boolean
@@ -50,6 +54,7 @@ jobs:
         env:
           INSPECTION_PREVIEW_SHARE: ${{ secrets.INSPECTION_PREVIEW_SHARE }}
           INSPECTION_NEGATIVE_CONTROL: ${{ inputs.reject_save && '1' || '0' }}
+          HOUSEOS_TEST_STAFF_SAVES: ${{ github.event_name == 'workflow_dispatch' && inputs.staff_saves && '1' || '0' }}
           DEPLOYED_COMMIT: ${{ github.event.client_payload.git.sha }}
         run: |
           set -euo pipefail
