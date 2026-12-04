@@ -72,4 +72,3 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RESULT: ${{ job.status == 'success' && steps.rehearse.outcome == 'success' && 'success' || 'failure' }}
         run: node scripts/inspection-preview/status.mjs "$RESULT"
-
