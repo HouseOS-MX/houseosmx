@@ -28,6 +28,7 @@ afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals()});
 for(const surface of ['house','staff','frontdesk']){
  for(const status of ['Expected','Arriving','In house'] as const)it(`${surface}: lights today's ${status} booked birthday with zero verified in-house birthdays`,()=>{
   const rows=[row(status)],before=structuredClone(rows),html=render(surface,rows);
+  expect(html).toContain('data-dob-coverage-band="LOW"');expect(html).toContain('82.8%');
   expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Today</time>');expect(html).toContain('In-house birthdays today: 0');expect(html).toContain(status);expect(flames(html)).toBe(1);expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
  });
  it(`${surface}: does not light for tomorrow-only evidence`,()=>{const r={...row(),birthdayDate:'2026-11-10',birthdayInDays:1};const html=render(surface,[r]);expect(html).toContain('Tomorrow</time>');expect(flames(html)).toBe(0)});

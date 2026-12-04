@@ -1,7 +1,7 @@
 'use client';
 import {dobGapSummary} from '@/domain/dob-unresolved-positions';
 import {useEffect,useState,type ReactNode} from 'react';
-import {CakeCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
+import {CakeCoverage,CanonicalBirthdayCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
@@ -37,7 +37,13 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false,render}:
  const coverageDetails=<div data-birthday-dob-details><p>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs · ${percent}% · ${coverage.dobUnknown} not captured`:title}</p><p>DOB coverage · {allowed?source.coverage.phase:'RESTRICTED'}</p>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></div>;
  const dialog=open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh} initialUnresolvedOpen={Boolean(request?.unresolved)}/>;
  // Compose the same indicator/actions into the shared card; no additional reader is mounted.
- if(compact&&render)return <>{render(<div className={styles.dobCake} data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>{allowed&&coverage?<button type="button" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}>{content}</button>:<div role="img" aria-label={title}>{content}</div>}</div>,coverageDetails)}{dialog}</>;
+ if(compact&&render){
+  const indicator=<div data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>
+   <CanonicalBirthdayCoverage surface="frontdesk" concise coverage={coverage??undefined} birthdayToday={Boolean(birthdayToday)}
+    onOpen={allowed&&coverage?()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1})):undefined}/>
+  </div>;
+  return <>{render(indicator,coverageDetails)}{dialog}</>;
+ }
  return <div className={styles.dobCake} data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>
   {allowed&&coverage?<button type="button" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}>{content}</button>:<div role="img" aria-label={title}>{content}</div>}
   {compact?<><small>{allowed?source.coverage.phase:'RESTRICTED'}</small><details><summary>Coverage details</summary>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></details></>:<>
