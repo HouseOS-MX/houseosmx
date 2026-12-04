@@ -1,3 +1,4 @@
+import {GUEST_JOURNEYS_DOMAIN,GUEST_JOURNEYS_SOURCE,readGuestJourneys} from '@/domain/guest-journeys';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import {workAfterCleaningClearance,cleaningObstructionViews} from '@/domain/cleaning-obstruction';
@@ -108,7 +109,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // into this operational response when those groups already own their display.
  // Standalone House JSON and Staff retain their existing occupancy sources.
  const embeddedCategory=categoryAllowed&&!(houseSurface&&options.externalCategoryOccupancy);
- const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
+ const journeysAllowed=access.condition&&(houseSurface||options.conditionOnly);
+ const domains=[...(journeysAllowed?[GUEST_JOURNEYS_DOMAIN]:[]),...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
@@ -241,6 +243,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
  const {programming,coverage}=planning;
  const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals,countriesSection]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead,countriesRead]));
+ const journeyReport=journeysAllowed?canonical?.get(GUEST_JOURNEYS_DOMAIN):null;
+ const guestJourneys=journeyReport?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(journeyReport.data,birthdayDate):null;
  await countryProgress;await Promise.all(sectionWrites);if(sectionError)throw sectionError;
  await measureActionPhase('overview_core_join',()=>coreReads);if(coreError)throw coreError;
  const guestToday=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===birthdayDate&&retained.sync.ageMs<=15*60_000?retained.data:null;
@@ -290,7 +294,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const contextAllowed=access.weather||access.turnover||access.birthdays;
  const contextState=staffContextSourceState([turnoverEvidence.state,verificationEvidence.state,birthdayEvidence.state,...(contextAllowed?[operatingDateConfirmed?'CURRENT' as const:'UNAVAILABLE' as const]:[])]);
  return {ok:true,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate,operatingDateConfirmed,calendarDate:birthdayDate,asOf,weatherAllowed:access.weather,
-  condition:{...section(access.condition,overall,availabilityTime,conditionSource,availabilityCurrent),...(!availablePms&&access.condition?{state:'UNAVAILABLE' as const}:{})},
+  condition:{...(journeysAllowed?{guestJourneys}:{}),...section(access.condition,overall,availabilityTime,conditionSource,availabilityCurrent),...(!availablePms&&access.condition?{state:'UNAVAILABLE' as const}:{})},
   context:{state:contextState,asOf:null,source:'Canonical Cloudbeds + House OS · individual metric evidence',data:contextAllowed?contextData:null},
   programming:section(access.programming,programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),
   tomorrow:section(access.programming,tools?{date:new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10),birthdayDate:birthdayTomorrow,birthdayNames:access.birthdays&&birthdayConfirmed?birthdayRows?.filter(g=>g.birthdayInDays===1).map(g=>g.guestName):undefined,items:(tools.calendarEvents||[]).filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10)).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'})),birthdays:birthdayConfirmed?contextData.birthdaysTomorrow??null:null,lastConfirmedBirthdays:contextData.birthdayLastConfirmed?.tomorrow??null,birthdayEvidence}:null,toolsDocument?.updatedAt||null,'Published House Calendar + confirmed aggregate birthday evidence'),
