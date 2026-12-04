@@ -28,16 +28,15 @@ jobs:
     permissions:
       contents: write
       statuses: write
-      actions: read
     steps:
-      - name: Report the result on the deployed commit
-        if: github.event_name != 'workflow_dispatch'
-        uses: vercel/repository-dispatch/actions/status@30f760c6640485cd92f8c785ef361382555fb712
-        with:
-          name: House OS - Production inspection preview
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Mark the release check pending
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/inspection-preview/status.mjs pending
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -47,9 +46,10 @@ jobs:
           ln -s "$RUNNER_TEMP/houseos-inspection/node_modules" node_modules
           node_modules/.bin/playwright install --with-deps chromium
       - name: Rehearse the inspection from the previous release to this exact commit
+        id: rehearse
         env:
           INSPECTION_PREVIEW_SHARE: ${{ secrets.INSPECTION_PREVIEW_SHARE }}
-          INSPECTION_NEGATIVE_CONTROL: ${{ inputs.reject_save && '1' || '0' }}
+          INSPECTION_NEGATIVE_CONTROL: ${{ (inputs.reject_save || (github.event_name == 'push' && contains(github.event.head_commit.message, '[prove rejected save]'))) && '1' || '0' }}
           DEPLOYED_COMMIT: ${{ github.event.client_payload.git.sha }}
         run: |
           set -euo pipefail
@@ -66,4 +66,10 @@ jobs:
             baseline=$(git merge-base "$candidate" origin/house-os-3-11-parity)
           fi
           node scripts/inspection-preview/run.mjs "$baseline" "$candidate"
+      - name: Report the observed save result on the candidate
+        if: always() && github.event_name != 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status == 'success' && steps.rehearse.outcome == 'success' && 'success' || 'failure' }}
+        run: node scripts/inspection-preview/status.mjs "$RESULT"
 

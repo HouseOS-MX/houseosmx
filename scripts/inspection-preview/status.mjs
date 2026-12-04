@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+const env = process.env;
+const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+const candidate = env.GITHUB_EVENT_NAME === 'repository_dispatch' ? event.client_payload.git.sha : env.GITHUB_SHA;
+const state = process.argv[2];
+assert.equal(env.GITHUB_REPOSITORY, 'houseosmx/houseosmx');
+assert.match(candidate, /^[0-9a-f]{40}$/);
+assert(['pending', 'success', 'failure'].includes(state));
+const response = await fetch('https://api.github.com/repos/houseosmx/houseosmx/statuses/' + candidate, {
+  method: 'POST',
+  redirect: 'error',
+  headers: {authorization: 'Bearer ' + env.GITHUB_TOKEN, 'content-type': 'application/json'},
+  body: JSON.stringify({
+    context: 'House OS - Production inspection preview',
+    state,
+    target_url: 'https://github.com/houseosmx/houseosmx/actions/runs/' + env.GITHUB_RUN_ID,
+    description: {pending:'Testing the inspection in preview', success:'Inspection saved and confirmed after release', failure:'Preview inspection rehearsal did not pass'}[state]
+  })
+});
+assert.equal(response.status, 201, 'GitHub must acknowledge the inspection result');
+assert.equal((await response.json()).state, state);
+console.log('Reported ' + state + ' for ' + candidate);
+

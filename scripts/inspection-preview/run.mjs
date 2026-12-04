@@ -41,9 +41,20 @@ async function ready(phase,source) {
   throw Error('Timed out waiting for the exact isolated preview '+phase);
 }
 async function control(action,phase,source){
-  const r=await desk.request.post('/api/inspection-rehearsal',{maxRedirects:0,headers:{authorization:secret},data:{action,...(action==='prepare'?pins:{})}});
-  assert.equal(r.headers()['x-inspection-preview'],label(phase,source));
-  assert.equal(r.status(),200,'Preview fixture '+action+' failed');return r.json();
+  const expected=label(phase,source);
+  const deadline=Date.now()+60000;
+  for (;;) {
+    const r=await desk.request.post('/api/inspection-rehearsal',{maxRedirects:0,headers:{authorization:secret},data:{action,...(action==='prepare'?pins:{})}});
+    const marker=r.headers()['x-inspection-preview'];
+    // An older run rejects this run's secret before doing any work.
+    if(marker!==expected && r.status()===403 && Date.now()<deadline) {
+      await delay(1500);
+      continue;
+    }
+    assert.equal(marker,expected,'The exact preview must serve the fixture request');
+    assert.equal(r.status(),200,'Preview fixture '+action+' failed');
+    return r.json();
+  }
 }
 async function login(ctx,code,pin){
   const page=await ctx.newPage();await page.goto('/app');
