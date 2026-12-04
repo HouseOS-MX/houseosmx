@@ -26,7 +26,6 @@ function VolunteerRoom({name}:{name:string}){
   <div className={styles.units} aria-hidden="true">{Array.from({length:8},(_,index)=>
    <span className={styles.unit+' '+styles.OCCUPIED} key={index}><Figure state="OCCUPIED"/><span className={styles.number}>{String(index+1).padStart(2,'0')}</span></span>
   )}</div>
-  <small>Permanent volunteer places</small>
  </article>;
 }
 function UnconfirmedRoomHold({row}:{row:InventoryMapRoom}) {
