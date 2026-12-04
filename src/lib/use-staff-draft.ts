@@ -74,3 +74,21 @@ export function staffDraftField<T>(draft:ReturnType<typeof useStaffDraft>,name:s
  }
  return [decode(draft.fields[name]),change];
 }
+
+/** Remove every local editor for an entity when its privacy setting is withdrawn. */
+export function clearStaffDraftScopes(prefix:string){
+ const security=getClientSecuritySnapshot();
+ if(!security.identity)return;
+ const keyPrefix=scopedClientCacheKey("staff-draft:"+prefix,security);
+ try{for(let i=sessionStorage.length-1;i>=0;i--){
+  const key=sessionStorage.key(i);if(key?.startsWith(keyPrefix))sessionStorage.removeItem(key);
+ }}catch{/* Recovery storage may already be inaccessible. */}
+}
+
+export function staffSubmissionId(draft:ReturnType<typeof useStaffDraft>,intent:string,key=""){
+ const saved=draft.read();
+ const idKey=key+"submissionId",intentKey=key+"submissionIntent";
+ if(saved[intentKey]===intent&&saved[idKey])return saved[idKey];
+ const id=crypto.randomUUID();
+ draft.update({[intentKey]:intent,[idKey]:id});return id;
+}

@@ -1,4 +1,5 @@
 'use client';
+import {useStaffDraft,staffDraftField,staffSubmissionId} from '@/lib/use-staff-draft';
 import {useRef,useState} from 'react';
 import {useAccessSession} from './AccessGate';
 import {useHouseRuntime} from './HouseRuntime';
@@ -12,19 +13,20 @@ import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import styles from './RoomMoveDisclosure.module.css';
 
 function Reconciliation({row,item,date,houseRevision,workRevision,enabled}:{row:GuestCase;item:CloudbedsWorkItem;date:string;houseRevision:number;workRevision:number;enabled:boolean}){
- const [note,setNote]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[locked,setLocked]=useState(false);
- const operation=useRef<string|null>(null);
+ const draft=useStaffDraft('room-move-check:'+date+':'+item.id+':'+row.id);
+ const [note,setNote]=staffDraftField(draft,'note',''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[locked,setLocked]=useState(false);
+ const inFlight=useRef(false);
  const save=async()=>{
-  if(busy||locked)return;operation.current??=crypto.randomUUID();setBusy(true);setMessage('Checking physical source and saving reconciliation…');
+  if(inFlight.current||busy||locked)return;inFlight.current=true;const operationId=staffSubmissionId(draft,JSON.stringify([row.id,item.id,date,note]));setBusy(true);setMessage('Checking physical source and saving reconciliation…');
   try{
-   const response=await fetch('/api/housekeeping/room-move-reconciliation',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({date,workId:item.id,caseId:row.id,operationId:operation.current,note,physicallyConfirmed:confirmed,expectedHouseRevision:houseRevision,expectedWorkRevision:workRevision})});
+   const response=await fetch('/api/housekeeping/room-move-reconciliation',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({date,workId:item.id,caseId:row.id,operationId,note,physicallyConfirmed:confirmed,expectedHouseRevision:houseRevision,expectedWorkRevision:workRevision})});
    const body=await response.json();
    if(!response.ok||!body?.ok){if(body?.committed)setLocked(true);throw Error(body?.error||'Reconciliation is unconfirmed. Review saved work before retrying.');}
    if(body.reconciliation?.caseId!==row.id||body.reconciliation?.workId!==item.id||!body.auditId)throw Error('Saved receipt is incomplete. Reload canonical work before any retry.');
-   setLocked(true);setMessage('Physical reconciliation saved. Cleaning must start again; READY still requires submission and twelve independent checks. The Guest case remains open.');
-  }catch(error){setMessage(error instanceof Error?error.message:'Save outcome is uncertain. Reload saved work before any retry.');setLocked(true);}finally{setBusy(false);}
+   draft.clear();setLocked(true);setMessage('Physical reconciliation saved. Cleaning must start again; READY still requires submission and twelve independent checks. The Guest case remains open.');
+  }catch(error){setMessage(error instanceof Error?error.message:'Save outcome is uncertain. Reload saved work before any retry.');setLocked(true);}finally{inFlight.current=false;setBusy(false);}
  };
- return <div className="row"><div><p>Confirm this bed and its current assignment before releasing it for cleaning.</p>{!enabled&&<p>Current turnover binding unavailable. The original physical hold remains; inspection and reconciliation actions are paused.</p>}<label>Physical investigation<textarea aria-label={`Physical reconciliation note ${row.id}`} value={note} onChange={e=>setNote(e.target.value)} maxLength={2000} disabled={busy||locked}/></label><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy||locked}/>I physically checked the exact bed and reconciled its current party/assignment.</label><button className="btn" disabled={!enabled||busy||locked||!confirmed||note.trim().length<5} onClick={()=>void save()}>{busy?'Checking and saving…':'Reconcile for Cleaning'}</button>{message&&<p role="status">{message}</p>}{locked&&<button className="btn" onClick={()=>window.location.reload()}>Reload saved work</button>}</div></div>;
+ return <div className="row"><div><p>Confirm this bed and its current assignment before releasing it for cleaning.</p>{!enabled&&<p>Current turnover binding unavailable. The original physical hold remains; inspection and reconciliation actions are paused.</p>}<label>Physical investigation<textarea aria-label={`Physical reconciliation note ${row.id}`} value={note} onChange={e=>setNote(e.target.value)} maxLength={2000} disabled={busy||locked}/></label><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy||locked}/>I physically checked the exact bed and reconciled its current party/assignment.</label><button className="btn" disabled={!enabled||busy||locked||!confirmed||note.trim().length<5} onClick={()=>void save()}>{busy?'Checking and saving…':'Reconcile for Cleaning'}</button>{draft.error&&<p role="alert">{draft.error}</p>}{message&&<p role="status">{message}</p>}{locked&&<button className="btn" onClick={()=>window.location.reload()}>Reload saved work</button>}</div></div>;
 }
 
 export function FrontDeskRoomMoveReconciliation({queue,work,workRevision}:{queue:CloudbedsWorkQueue|null;work:Record<string,CloudbedsWorkState>;workRevision:number}){
