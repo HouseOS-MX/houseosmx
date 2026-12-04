@@ -30,10 +30,16 @@ for(const path of paths){
     if(!['POST','PATCH','PUT','DELETE'].includes(method))continue;
     const requests=traffic.filter(e=>e.method===method&&matches(e.path)&&e.document==='old'&&e.server==='candidate');
     const saved=requests.filter(e=>e.status>=200&&e.status<300);
-    handlers.push({route,method,oldTabAccepted:saved.length,oldTabRejected:requests.length-saved.length});
+    const repeats=traffic.filter(e=>e.method===method&&matches(e.path)&&Array.isArray(e.changed));
+    const differences=repeats.filter(r=>r.changed.length);
+    handlers.push({route,method,oldTabAccepted:saved.length,oldTabRejected:requests.length-saved.length,
+      repeated:repeats.length,changedByRepeat:differences.length,changedTables:[...new Set(differences.flatMap(r=>r.changed))]});
   }
 }
 const accepted=handlers.filter(row=>row.oldTabAccepted);
 console.log(JSON.stringify({handlerCount:handlers.length,withAcceptedOldTabWrite:accepted.length,
   // Includes auth, integrations and system routes. This is deliberately not a count of staff forms.
+  repeatedRequests:handlers.reduce((n,h)=>n+h.repeated,0),changedByRepeat:handlers.reduce((n,h)=>n+h.changedByRepeat,0),
   acceptedRequests:accepted.reduce((total,row)=>total+row.oldTabAccepted,0),handlers},null,2));
+
+if(handlers.some(row=>row.changedByRepeat))process.exitCode=1;

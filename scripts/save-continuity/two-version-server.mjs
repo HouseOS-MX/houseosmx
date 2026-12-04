@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createRequire } from 'node:module';
+import {repeatWrite} from './repeat-write.mjs';
 
 const old = process.env.HOUSEOS_REHEARSAL_BASELINE;
 const candidate = process.cwd();
@@ -77,6 +78,15 @@ proxy = createServer((incoming, outgoing) => {
   // Keep the original open page's immutable assets available after cutover.
   const asset = path.startsWith('/_next/static/');
   const target = asset && documentVersion ? documentVersion : phase;
+  if(write&&process.env.HOUSEOS_REHEARSE_DUPLICATES==='1'){
+    void repeatWrite({dbPath:db,port:ports.candidate,incoming}).then(({original,duplicateStatus,changed})=>{
+      const evidence={session:id,path,method:incoming.method,document:documentVersion,server:target,status:original.status,duplicateStatus,changed};
+      appendFileSync(log,JSON.stringify(evidence)+'\n');
+      if(changed?.length){console.error('REPEAT CHANGED STORED DATA',incoming.method,path,changed.join(', '));outgoing.writeHead(500);outgoing.end('Synthetic duplicate changed stored data.');return;}
+      outgoing.writeHead(original.status,{...original.headers,'x-local-rehearsal-version':target});outgoing.end(original.bytes);
+    }).catch(error=>{console.error('Synthetic replay failed',path,error.message);outgoing.writeHead(500);outgoing.end();});
+    return;
+  }
   const upstream = request({hostname:address,port:ports[target],path:incoming.url,
     method:incoming.method,headers:incoming.headers}, response => {
     const headers = {...response.headers,'x-local-rehearsal-version':target};

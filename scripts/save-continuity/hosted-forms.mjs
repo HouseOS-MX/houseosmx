@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import {checkDepartureRetries} from './departure-retries.mjs';
 
 export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
   const eventId = 'REHEARSAL-EVENT-'+run;
@@ -714,6 +715,8 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
         failures.push(name);
       } finally { await page.close(); }
     }
+    await checkDepartureRetries(owner.request,'TEST-GUEST-'+run,'x-inspection-preview',candidate);
+    console.log('Departure contact concurrent, intentional repeat and old-client retry checks passed');
     assert.deepEqual(failures,[],'One or more staff saves could not be verified');
   };
 }
