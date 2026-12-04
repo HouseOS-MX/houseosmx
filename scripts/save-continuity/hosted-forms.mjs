@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 
-export async function prepareStaffSaves({owner,desk,run,baseline}) {
+export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
   const eventId = 'REHEARSAL-EVENT-'+run;
   const longText = ('Synthetic release '+run+' · welcome team\n').repeat(18).trim();
   const entries = [];
@@ -236,7 +236,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       assert.equal(record.evidence.length,1);
     };
   });
-  await draft('Bathroom condition report',owner,'/operations/housekeeping/conditions',async page=>{
+  await draft('Bathroom condition report',roles.cleaning,'/operations/housekeeping/conditions',async page=>{
     const location='Synthetic bathroom '+run;
     const detail='Synthetic condition '+run;
     const form=page.getByTestId('w35-bathroom');
@@ -274,7 +274,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(page.locator('[data-guest-action-id]').filter({hasText:'Synthetic release '+run})).toHaveCount(1);
     };
   });
-  await draft('Maintenance ticket',owner,'/tools/maintenance',async page=>{
+  await draft('Maintenance ticket',roles.maintenance,'/tools/maintenance',async page=>{
     const button=page.getByRole('button',{name:'Create maintenance ticket',exact:true});
     const form=page.locator('form').filter({has:button});
     const title='Synthetic maintenance '+run;
@@ -416,6 +416,55 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(updated).toHaveValue('Synthetic correction '+run);
     };
   });
+  await draft('Monthly operating budget',owner,'/operations/money?tab=budget',async page=>{
+    const form=page.getByRole('form',{name:/^Set Hostel Operating/i});
+    const reason='Synthetic budget '+run;
+    await form.getByLabel('Budget amount (MXN)').fill('1950');
+    await form.getByLabel('Change reason').fill(reason);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/money/payments',form.getByRole('button',{name:'Save monthly budget'}));
+      const saved=await owner.request.get('/api/money/payments');assert(saved.ok());
+      const rows=(await saved.json()).budgets.flatMap(b=>b.history).filter(row=>row.reason===reason);
+      assert.equal(rows.length,1);assert.equal(rows[0].amount,1950);
+      await page.reload();await form.getByLabel('Budget amount (MXN)').fill('2100');await form.getByLabel('Change reason').fill('Revised '+run);
+      await page.reload();await expect(form.getByLabel('Budget amount (MXN)')).toHaveValue('2100');await expect(form.getByLabel('Change reason')).toHaveValue('Revised '+run);
+    };
+  });
+  for(const kind of ['DEBRIEF','RESULTS']){
+    const id='REHEARSAL-'+kind+'-'+run;
+    await draft('Event '+kind.toLowerCase(),owner,'/operations/events/'+id,async page=>{
+      const panel=page.getByRole('region',{name:'Event results'});
+      const notes=panel.getByLabel('Notes',{exact:true});
+      const worked=panel.getByLabel('What worked?',{exact:true});
+      await notes.fill(longText);await worked.fill('Welcome team '+run);
+      if(kind==='RESULTS')await panel.getByLabel('Result notes',{exact:true}).fill('Service results '+run);
+      return async (checkedSave,candidate)=>{
+        const endpoint='/api/events/'+id+'/command';
+        const submit=page.getByRole('button',{name:kind==='DEBRIEF'?'Save debrief only':'Save event results',exact:true});
+        if(kind==='DEBRIEF'){
+          let original;
+          await page.route('**'+endpoint,async route=>{
+            if(route.request().method()!=='PATCH'||original)return route.continue();
+            const r=await route.fetch();assert.equal(r.headers()['x-inspection-preview'],candidate);
+            assert(r.ok(),'The debrief must commit before its confirmation is interrupted');
+            original=route.request().postDataJSON();assert(original.requestId);
+            await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic interrupted confirmation'})});
+          });
+          const wait=page.waitForResponse(r=>r.request().method()==='PATCH'&&new URL(r.url()).pathname===endpoint);
+          await submit.click();assert.equal((await wait).status(),503);
+          await page.reload();await expect(notes).toHaveValue(longText);
+          const confirmation=page.getByRole('button',{name:'Check whether it saved',exact:true});
+          if(await confirmation.count())await confirmation.click();
+          const duplicate=await owner.request.patch(endpoint,{headers:{origin:new URL(page.url()).origin},data:original});assert(duplicate.ok());
+        }else await checkedSave(page,'PATCH',endpoint,submit);
+        await page.reload();await expect(worked).toHaveValue('Welcome team '+run);await expect(notes).toHaveValue(longText);
+        const stored=await owner.request.get('/api/shared/tools');assert(stored.ok());
+        const plans=(await stored.json()).state.eventPlans.filter(row=>row.eventId===id);
+        assert.equal(plans.length,1);assert.equal(plans[0].debrief.notes,longText);
+        if(kind==='RESULTS')assert.equal(plans[0].performance.notes,'Service results '+run);
+      };
+    });
+  }
   await draft('Maintenance repair step',owner,'/tools/maintenance',async page=>{
     const id='REHEARSAL-REPAIR-'+run;
     const panel=page.getByRole('region',{name:'Repair steps for Synthetic repair '+run});
@@ -438,7 +487,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(panel.getByLabel('Step owner')).toHaveValue('REHEARSAL-PERSON-'+run);
     };
   });
-  await draft('Bar delivery receipt',owner,'/tools/inspection-rehearsal-bar',async page=>{
+  await draft('Bar delivery receipt',roles.bar,'/tools/inspection-rehearsal-bar',async page=>{
     const panel=page.getByRole('region',{name:'Weekly replenishment order'});
     const units=panel.getByLabel('Synthetic rehearsal supply received now');
     const note=panel.getByLabel('Delivery note');
@@ -469,7 +518,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
           throw error;
         }
       };
-      const paymentForm=path==='/api/money/payments'?page.getByRole('form',{name:'Payment request form'}):null;
+      const paymentForm=path==='/api/money/payments'?button.locator('xpath=ancestor::form[1]'):null;
       const paymentFields=paymentForm?await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;
       const exceptionForm=path==='/api/shared/house'?page.locator('.action-drawer form'):null;
       const originalException=exceptionForm?await exceptionForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;

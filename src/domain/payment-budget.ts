@@ -6,7 +6,7 @@ export type FixedBudgetBucket='HOSTEL_OPERATING'|'BAR_FIXED';
 export const budgetBucketLabels:Record<PaymentBucket,string>={HOSTEL_OPERATING:'Hostel Operating Budget',BAR_FIXED:'Bar Fixed Budget',BAR_ALCOHOL_DYNAMIC:'Bar alcohol · dynamic cost',OUTSIDE_NORMAL:'Exception / outside normal operating budget'};
 export const validPaymentBucket=(value:unknown):value is PaymentBucket=>paymentBuckets.includes(value as PaymentBucket);
 export const fixedBudgetBucket=(value:unknown):value is FixedBudgetBucket=>value==='HOSTEL_OPERATING'||value==='BAR_FIXED';
-export type PaymentBudget={id:string;propertyId:string;period:string;bucket:FixedBudgetBucket;amount:number;revision:number;history:{beforeAmount?:number|null;amount:number;reason:string;at:string;actor:PaymentActor}[]};
+export type PaymentBudget={id:string;propertyId:string;period:string;bucket:FixedBudgetBucket;amount:number;revision:number;history:{requestId?:string;beforeAmount?:number|null;amount:number;reason:string;at:string;actor:PaymentActor}[]};
 export type BudgetPosition={
  propertyId:string;period:string;bucket:PaymentBucket;category?:ExpenseCategory;currency:'MXN';
  budgetId:string|null;budgetRevision:number|null;budget:number|null;actual:number;committed:number;request:number;remainingBefore:number|null;projected:number;remainingAfter:number|null;overage:number|null;
