@@ -24,9 +24,12 @@ export async function GET(request:Request){
 async function putHandler(request:Request){
  const user=await actor();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
  if(!await userHasPermissionResolved(user,"OWNER_FINANCIAL_HEALTH"))return permissionDenied("OWNER_FINANCIAL_HEALTH");
- const body=await request.json().catch(()=>null) as {config?:unknown}|null;if(!body?.config)return Response.json({ok:false,error:"config is required."},{status:400});
+ const body=await request.json().catch(()=>null) as {config?:unknown;expectedRevision?:number}|null;if(!body?.config)return Response.json({ok:false,error:"config is required."},{status:400});
  const config=normalizeFinancialTargetConfig(body.config);
- for(let attempt=0;attempt<4;attempt++){const doc=await getSharedDocument(SCOPE);const saved=await saveSharedDocument(SCOPE,config,doc?.revision||0,user.displayName);if(saved.ok)return Response.json({ok:true,config,revision:saved.document.revision},{headers:{"cache-control":"no-store"}})}
+ for(let attempt=0;attempt<4;attempt++){const doc=await getSharedDocument(SCOPE);
+ if(doc&&JSON.stringify(normalizeFinancialTargetConfig(doc.state))===JSON.stringify(config))return Response.json({ok:true,config,revision:doc.revision});
+ if(body.expectedRevision!==undefined&&body.expectedRevision!==(doc?.revision||0))return Response.json({ok:false,error:"The target policy changed. Review the saved policy before applying these edits."},{status:409});
+ const saved=await saveSharedDocument(SCOPE,config,doc?.revision||0,user.displayName);if(saved.ok)return Response.json({ok:true,config,revision:saved.document.revision},{headers:{"cache-control":"no-store"}})}
  return Response.json({ok:false,error:"Financial targets changed on another device. Try again."},{status:409});
 }
 

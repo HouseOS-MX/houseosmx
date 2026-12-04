@@ -1,4 +1,6 @@
 "use client";
+import {useStaffDraft} from "@/lib/use-staff-draft";
+import {useTemplateDraft} from "@/lib/use-template-draft";
 import {useState} from "react";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
@@ -27,12 +29,12 @@ const releaseText=(steps:RevenueEventReleaseStep[])=>steps.map(step=>`${step.day
 const parseRelease=(value:string)=>value.split("\n").map(line=>line.trim()).filter(Boolean).map(line=>{const [days,release,price,...note]=line.split("|").map(x=>x.trim());const daysBefore=Number(days),releasePct=Number(release)/100,priceIncreasePct=Number(price)/100;if(!Number.isFinite(daysBefore)||!Number.isFinite(releasePct)||!Number.isFinite(priceIncreasePct))return null;return{daysBefore,releasePct,priceIncreasePct,pricingNote:note.join(" | ")||"Pricing checkpoint"}}).filter(Boolean) as RevenueEventReleaseStep[];
 
 export default function StandardBuilder(){
- const {state,saveStandard,cloneStandardVersion,setStandardStatus}=useToolsRuntime();
- const [selectedId,setSelectedId]=useState(state.standards[0]?.id||"");
+ const {state,saveStandardConfirmed,cloneStandardVersion}=useToolsRuntime();
+ const selection=useStaffDraft("standard-selection");const selectedId=selection.fields.id||"";
  const selected=state.standards.find(s=>s.id===selectedId)||state.standards[0];
- const [draft,setDraft]=useState<StandardTemplateDefinition|undefined>(selected);
- const choose=(id:string)=>{setSelectedId(id);setDraft(state.standards.find(s=>s.id===id))};
- const save=()=>{if(draft)saveStandard(draft)};
+ const {draft,setDraft,save:confirm,notice}=useTemplateDraft("standard",selected,saveStandardConfirmed);
+ const choose=(id:string)=>{selection.change("id",id)};
+ const save=()=>void confirm();
  const execution=draft?.execution||defaultExecution();
  const revenue=draft?.revenueStrategy;
  const setExecution=(patch:Partial<ExecutableStandardConfig>)=>{if(!draft)return;setDraft({...draft,status:"DRAFT",execution:{...execution,...patch}})};
@@ -41,10 +43,10 @@ export default function StandardBuilder(){
  const revenueErrors=revenueStrategyErrors(revenue);
  const checklistPublished=!execution.enabled||Boolean(state.checklists.find(c=>c.id===execution.checklistId&&c.status==="PUBLISHED"));
  const canPublish=Boolean(draft)&&publishErrors.length===0&&revenueErrors.length===0&&checklistPublished;
- return <div className="page tools-page"><PageHeader eyebrow="Tools / 06" title="Standard Builder" right={<>define what correct means, then bind it to execution<br/>truth → standard/rule → requirement → work → evidence → verification</>}/><ToolsNav/>
+ return <div className="page tools-page"><PageHeader eyebrow="Tools / 06" title="Standard Builder" right={<>define what correct means, then bind it to execution<br/>truth → standard/rule → requirement → work → evidence → verification</>}/><ToolsNav/>{notice&&<p role="status">{notice}</p>}
   <div className="tool-grid">
    <section className="card tool-side"><div className="cardhead"><h3>Standards library</h3><span>{state.standards.length} versions</span></div><div className="template-list">{state.standards.map(s=><button key={s.id} onClick={()=>choose(s.id)} className={`template-row ${s.id===selectedId?"active":""}`} style={{width:"100%",textAlign:"left",background:"transparent",cursor:"pointer"}}><div><b>{s.title}</b><p>{s.area} · v{s.version} · {s.owner}</p></div><span className={`tool-status ${statusClass(s.status)}`}>{s.status.replaceAll("_"," ")}</span></button>)}</div></section>
-   <section className="card tool-main">{draft?<><div className="tool-toolbar"><div className="tool-toolbar-left"><span className={`tool-status ${statusClass(draft.status)}`}>{draft.status.replaceAll("_"," ")}</span><b style={{fontSize:12}}>{draft.title} · v{draft.version}</b></div><div className="tool-toolbar-right"><button className="btn" onClick={()=>cloneStandardVersion(draft.id)}>New version</button><button className="btn" onClick={()=>{const next={...draft,status:"IN_REVIEW" as const};setDraft(next);saveStandard(next)}}>Review</button><button className="btn primary" disabled={!canPublish} title={!canPublish?[...publishErrors,...revenueErrors,!checklistPublished?"Checklist must be published.":""].filter(Boolean).join(" "):"Publish Standard"} onClick={()=>{const next={...draft,status:"PUBLISHED" as const};setDraft(next);saveStandard(next);setStandardStatus(draft.id,"PUBLISHED")}}>Publish</button></div></div>
+   <section className="card tool-main">{draft?<><div className="tool-toolbar"><div className="tool-toolbar-left"><span className={`tool-status ${statusClass(draft.status)}`}>{draft.status.replaceAll("_"," ")}</span><b style={{fontSize:12}}>{draft.title} · v{draft.version}</b></div><div className="tool-toolbar-right"><button className="btn" onClick={()=>cloneStandardVersion(draft.id)}>New version</button><button className="btn" onClick={()=>{const next={...draft,status:"IN_REVIEW" as const};void confirm(next)}}>Review</button><button className="btn primary" disabled={!canPublish} title={!canPublish?[...publishErrors,...revenueErrors,!checklistPublished?"Checklist must be published.":""].filter(Boolean).join(" "):"Publish Standard"} onClick={()=>{const next={...draft,status:"PUBLISHED" as const};void confirm(next)}}>Publish</button></div></div>
     <div className="builder-section"><h4>Identity</h4><div className="formgrid"><input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value,status:"DRAFT"})}/><input value={draft.area} onChange={e=>setDraft({...draft,area:e.target.value,status:"DRAFT"})}/></div></div>
     <div className="builder-section"><h4>Intent</h4><textarea value={draft.intent} onChange={e=>setDraft({...draft,intent:e.target.value,status:"DRAFT"})}/></div>
     <div className="builder-section"><h4>Observable acceptance criteria · one per line</h4><textarea value={draft.criteria.join("\n")} onChange={e=>setDraft({...draft,criteria:lines(e.target.value),status:"DRAFT"})}/><div className="tag-row" style={{marginTop:7}}>{draft.criteria.map(c=><span className="mini-tag" key={c}>{c}</span>)}</div></div>

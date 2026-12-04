@@ -43,3 +43,16 @@ export function useStaffDraft(scope:string){
   operationId:()=>active.current.draft.id||write(active.current.draft.fields),
   clear:()=>write({},true)};
 }
+
+/** A receipt may arrive after a reload and before the original editor is reopened. */
+export function clearConfirmedStaffDraft(operationId:string){
+ const security=getClientSecuritySnapshot();
+ if(security.phase!=='VERIFIED'||!operationId)return;
+ const prefix=scopedClientCacheKey('staff-draft:',security);
+ for(let index=sessionStorage.length-1;index>=0;index--){
+  const key=sessionStorage.key(index);
+  if(!key?.startsWith(prefix))continue;
+  const raw=sessionStorage.getItem(key);
+  if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);
+ }
+}

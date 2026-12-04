@@ -4,7 +4,7 @@ import type {PaymentRecord,ExpenseCategory} from "@/domain/types";
 import {paymentStatusLabel} from '@/domain/payment-governance';
 import type {PaymentBudget,PaymentBucket,FixedBudgetBucket} from '@/domain/payment-budget';
 import type {paymentAuthority} from '@/domain/payment-authority';
-export type PaymentDraft={vendor:string;purpose:string;amount:number;due:string};
+export type PaymentDraft={requestId?:string;vendor:string;purpose:string;amount:number;due:string};
 type Snapshot={revision:number;payments:PaymentRecord[];budgets:PaymentBudget[];budgetError?:string;propertyId:string;actorId:string;authority:ReturnType<typeof paymentAuthority>};
 export type PaymentSettlement={paidAmount:number;paidDate:string;reference:string;note:string};
 export type PaymentReview={category:ExpenseCategory;bucket:PaymentBucket;period:string};
