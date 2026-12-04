@@ -40,6 +40,8 @@ async function expectFrontDeskWork(page,data){
  const expected=data.house.guestCases.filter(row=>row.followUpStatus==='DUE'||row.category==='Request'||row.id==='overdue');
  await expect(care.locator('[data-guest-case]')).toHaveCount(expected.length);
  await expect(actions).toContainText('10 OPEN');
+ await expect(care).toHaveCSS('background-color','rgb(139, 70, 57)');
+ await expect(care.locator('xpath=preceding-sibling::*[1]').getByText('ACTION REQUIRED',{exact:true})).toBeVisible();
  await expect(actions.getByText(/^Retained arrival outcome follow-up/i)).toHaveCount(0);
  await expect(actions.getByText(/^Retained arrival \d+/)).toHaveCount(0);
  await expect(care).not.toContainText(/retained arrival outcome follow-ups|retained follow-up/i);

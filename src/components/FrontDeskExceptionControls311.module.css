@@ -30,3 +30,23 @@
   min-height: 4.5em;
   resize: vertical;
 }
+
+.careUrgency {
+  grid-column: 1 / -1;
+  min-height: 0;
+  margin: 0;
+}
+
+.careAttention:global(.card) {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.careAttention > :global(.cardhead),
+.careAttention > :global(.cardhead) span,
+.careAttention > :global(.fd-link311),
+.careAttention > .sync,
+.careAttention > [role="status"]:not(.notice),
+.careAttention > [role="alert"] {
+  color: var(--white);
+}
