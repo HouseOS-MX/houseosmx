@@ -40,6 +40,10 @@ export function useStaffDraft(scope:string){
   read:()=>active.current.key===key?active.current.draft.fields:{},
   change:(name:string,value:string)=>write({...active.current.draft.fields,[name]:value}),
   update:(fields:Record<string,string>)=>write({...active.current.draft.fields,...fields}),
+  forget:(names:string[])=>{
+   const fields={...active.current.draft.fields};for(const name of names)delete fields[name];
+   write(fields,Object.keys(fields).length===0);
+  },
   operationId:()=>active.current.draft.id||write(active.current.draft.fields),
   clear:()=>write({},true)};
 }
