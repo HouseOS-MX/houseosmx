@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import {createHash,randomBytes,randomInt} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {stage,origin} from './stage.mjs';
+import {chromium,expect} from '@playwright/test';
+
+const [baseline,candidate]=process.argv.slice(2);
+if(![baseline,candidate].every(s=>/^[0-9a-f]{40}$/.test(s)))throw Error('Two exact source commits are required');
+const share=process.env.INSPECTION_PREVIEW_SHARE;
+if(!share)throw Error('Missing branch-only preview access');
+const run=randomBytes(8).toString('hex'),secret='Bearer '+randomBytes(32).toString('hex');
+const digest=createHash('sha256').update(secret).digest('hex');
+const localDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()-7*3600e3));
+const settings={run,digest,date:localDate,expires:Date.now()+45*60000};
+const label=(phase,source)=>[run,phase,source].join('-');
+const pins={deskPin:String(randomInt(1000,10000)),ownerPin:String(randomInt(1000,10000))};
+const browser=await chromium.launch();
+const context=()=>browser.newContext({baseURL:origin,serviceWorkers:'block'});
+const desk=await context(),owner=await context();
+async function authorize(ctx){
+  // The share credential applies only to the Git preview alias. Never follow an external redirect with it.
+  const response=await ctx.request.get(origin+'/?_vercel_share='+encodeURIComponent(share),{maxRedirects:0});
+  assert([200,302,303,307,308].includes(response.status()),'Preview access failed');
+}
+async function onlyPreview(ctx){
+  await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await authorize(ctx);
+}
+async function ready(phase,source) {
+  const sha=stage({...settings,phase,source});
+  console.log('Waiting for preview '+phase+' '+sha+' (source '+source+')');
+  const end=Date.now()+12*60000;
+  do {
+    const r=await desk.request.get('/api/health',{maxRedirects:0,timeout:15000});
+    if(r.ok()&&r.headers()['x-inspection-preview']===label(phase,source)){
+      const health=await r.json();assert(health.ok&&health.deployment==='preview'&&health.storage?.managed);
+      return;
+    }
+    await delay(5000);
+  } while(Date.now()<end);
+  throw Error('Timed out waiting for the exact isolated preview '+phase);
+}
+async function control(action,phase,source){
+  const r=await desk.request.post('/api/inspection-rehearsal',{maxRedirects:0,headers:{authorization:secret},data:{action,...(action==='prepare'?pins:{})}});
+  assert.equal(r.headers()['x-inspection-preview'],label(phase,source));
+  assert.equal(r.status(),200,'Preview fixture '+action+' failed');return r.json();
+}
+async function login(ctx,code,pin){
+  const page=await ctx.newPage();await page.goto('/app');
+  await page.getByRole('textbox',{name:'00'}).fill(code);
+  for(const digit of pin)await page.getByRole('button',{name:digit,exact:true}).click();
+  await page.getByRole('button',{name:'ENTER',exact:true}).click();
+  await page.getByRole('button',{name:'Logout',exact:true}).waitFor({timeout:45000});
+  return page;
+}
+const summaryText=/\b(\d+) inspections? completed today\b/i;
+async function count(panel){await expect(panel).toContainText(summaryText,{timeout:45000});return Number((await panel.innerText()).match(summaryText)[1])}
+let current,prepared=false;
+try{
+  await onlyPreview(desk);await onlyPreview(owner);
+  await ready('A',baseline);current=['A',baseline];prepared=true;
+  const target=await control('prepare',...current);
+  const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary');
+  const before=await count(summary),boxes=page.getByTestId('turnover-acceptance-'+target.id).getByRole('checkbox');
+  await expect(boxes).toHaveCount(12,{timeout:45000});
+  for(const box of await boxes.all())await box.check();
+  const submit=page.getByTestId('turnover-verify-'+target.id);
+  await expect(submit).toBeEnabled();
+  await ready('B',candidate);current=['B',candidate];
+  await control('refresh',...current);
+  for(const box of await boxes.all())await expect(box).toBeChecked();
+  const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
+  if(fault)await page.route('**/api/housekeeping/work',route=>route.request().method()==='POST'?route.fulfill({status:503,body:'Controlled preview save failure'}):route.continue());
+  let submissions=0;
+  page.on('request',r=>{if(r.method()==='POST'&&r.url()===origin+'/api/housekeeping/work')submissions++});
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===origin+'/api/housekeeping/work',{timeout:45000});
+  await submit.click({timeout:60000});
+  const saved=await response;
+  assert.equal(saved.status(),200,'Front Desk inspection save was rejected');
+  assert.equal(saved.headers()['x-inspection-preview'],label('B',candidate));
+  const result=await saved.json();assert(result.ok&&result.committed&&result.workState?.status==='VERIFIED');
+  await expect(page.getByTestId('inspection-save-feedback')).toContainText(/Saved and confirmed/i,{timeout:45000});
+  const after=new RegExp('\\b'+(before+1)+' inspections? completed today\\b','i');
+  await page.reload();await expect(summary).toContainText(after,{timeout:45000});
+  await expect(submit).toHaveCount(0);
+  const overview=await login(owner,'01',pins.ownerPin);await overview.goto('/operations/overview');
+  const independent=overview.getByTestId('overview-inspection-day-summary');
+  await expect(independent).toContainText(after,{timeout:45000});await overview.reload();
+  await expect(independent).toContainText(after,{timeout:45000});
+  const read=await owner.request.get('/api/shared/housekeeping-'+target.date,{maxRedirects:0});assert.equal(read.status(),200);
+  const row=(await read.json()).state[target.id];assert.equal(row.status,'VERIFIED');assert.equal(row.verifier,'Rehearsal Reception');
+  assert.equal(row.acceptance.standard,'TURNOVER_VERIFIED_READY_V1');assert.equal(new Set(row.acceptance.criteria).size,12);
+  assert.equal(submissions,1);console.log('PASS '+candidate+': twelve checks saved once and reread by Reception and Owner.');
+}finally{
+  try{if(prepared)await control('close',...current)}finally{await browser.close()}
+}

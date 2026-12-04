@@ -1,0 +1,38 @@
+name: Front Desk release rehearsal
+on:
+  push:
+    branches: [house-os-3-11-parity, main, ops/front-desk-inspection-release-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: houseos-isolated-inspection-preview
+  cancel-in-progress: false
+jobs:
+  inspection:
+    name: Front Desk inspection across preview release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: houseos-isolated-preview
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install only the browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/houseos-inspection" --ignore-scripts --no-audit --no-fund @playwright/test@1.55.0
+          ln -s "$RUNNER_TEMP/houseos-inspection/node_modules" node_modules
+          node_modules/.bin/playwright install --with-deps chromium
+      - name: Rehearse the inspection from the previous release to this exact commit
+        env:
+          INSPECTION_PREVIEW_SHARE: ${{ secrets.INSPECTION_PREVIEW_SHARE }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/inspection-preview/run.mjs "$(git rev-parse HEAD^1)" "$GITHUB_SHA"
+
