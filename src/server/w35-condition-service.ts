@@ -8,7 +8,7 @@ import {stayoverConditionSources} from "@/domain/stayover-condition";
 import {activeBlockingConditionTickets,bathroomFailureImpact,bathroomRequirement,validateBathroomFailure,validateStayoverDisposition,validateStayoverIndependentVerification,type BathroomFailureClass,type StayoverDisposition} from "@/domain/w35-condition";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
 import type {Requirement} from "@/domain/requirement";
-import {appendOperationalEvent,getRequirementByKey,listAllRequirements,listOperationalEvents,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,appendOperationalEventOnce,createRequirementIfAbsent,getRequirementByKey,listAllRequirements,listOperationalEvents,upsertRequirement} from "@/server/binding-store";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {getRequirementDetail,getRequirementQueue,housekeepingGovernanceMigrationPending,stayoverRequirementCandidates} from "@/server/requirement-engine";
@@ -43,12 +43,12 @@ export async function currentStayoverSources(){
  return{date:today.data.date,sync:today.sync,sources};
 }
 
-async function saveMaintenanceTicket(ticket:MaintenanceTicket){
+async function saveMaintenanceTicket(ticket:MaintenanceTicket, includeCompleted=false){
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("tools");
   if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("Tools state is unavailable.");
   const current=withApprovedW35Definitions(doc.state as ToolsState) as ToolsState;
-  const duplicate=current.maintenanceTickets.find(existing=>activeTicket(existing)&&existing.sourceRequirementId===ticket.sourceRequirementId&&existing.problemClass===ticket.problemClass);
+  const duplicate=current.maintenanceTickets.find(existing=>(includeCompleted||activeTicket(existing))&&existing.sourceRequirementId===ticket.sourceRequirementId&&existing.problemClass===ticket.problemClass);
   if(duplicate)return duplicate;
   const saved=await saveSharedDocument("tools",{...current,maintenanceTickets:[...current.maintenanceTickets,ticket]},doc.revision,"House OS · W3.5 condition defect");
   if(saved.ok)return ticket;
@@ -62,6 +62,7 @@ async function linkRequirements(condition:Requirement,ticket:MaintenanceTicket){
  if(!maintenance)return{condition,maintenance:null};
  const conditionLinks=[...new Set([...(condition.relatedRequirementIds||[]),maintenance.id])];
  const maintenanceLinks=[...new Set([...(maintenance.relatedRequirementIds||[]),condition.id])];
+ if(!changed(conditionLinks,condition.relatedRequirementIds||[])&&!changed(maintenanceLinks,maintenance.relatedRequirementIds||[]))return{condition,maintenance};
  const savedCondition=await upsertRequirement({...condition,relatedRequirementIds:conditionLinks,updatedAt:new Date().toISOString()});
  maintenance=await upsertRequirement({...maintenance,relatedRequirementIds:maintenanceLinks,updatedAt:new Date().toISOString()});
  return{condition:savedCondition,maintenance};
@@ -73,15 +74,19 @@ export async function reportBathroomFailure(input:{observationId?:string;locatio
  const observationId=input.observationId?.trim()||randomUUID();
  const stamp=new Date().toISOString();
  const candidate=bathroomRequirement({id:randomUUID(),propertyId:PROPERTY_ID,observationId,location:failure.location,problemClass:failure.problemClass,detail:failure.detail,roomId:input.roomId?.trim()||undefined,createdAt:stamp});
- const existing=await getRequirementByKey(candidate.key);
- let condition=existing||await upsertRequirement(candidate);
+ const saved=await createRequirementIfAbsent(candidate);
+ let condition=saved.requirement;
+ if(condition.observation!==candidate.observation)throw Error('This observation was already recorded with different details. Review the saved report.');
  let ticket:MaintenanceTicket|null=null,maintenanceRequirement:Requirement|null=null;
  const impact=bathroomFailureImpact(failure.problemClass);
  if(impact!=="SERVICE_RECOVERY"){
-  ticket=await saveMaintenanceTicket({id:`maint-condition-${randomUUID()}`,title:`Bathroom condition defect · ${failure.location}`,area:failure.location,assetId:input.roomId?.trim()||undefined,problemClass:failure.problemClass,severity:failure.priority==="CRITICAL"?"CRITICAL":failure.priority==="HIGH"?"URGENT":"NORMAL",owner:"Maintenance",status:"OPEN",reportedAt:stamp,due:"",detail:failure.detail,evidence:[],requiredOutcome:impact==="BLOCKING_MAINTENANCE"?"Repair and verify the blocking defect; bathroom condition still requires a physical re-check before acceptance.":"Repair and verify the non-blocking defect without hiding the bathroom condition record.",sourceRequirementId:condition.id,sourceWorkId:condition.id,defectImpact:impact==="BLOCKING_MAINTENANCE"?"BLOCKING":"NON_BLOCKING",discoveredBy:input.actor.name});
+  ticket=await saveMaintenanceTicket({id:`maint-condition-${randomUUID()}`,title:`Bathroom condition defect · ${failure.location}`,area:failure.location,assetId:input.roomId?.trim()||undefined,problemClass:failure.problemClass,severity:failure.priority==="CRITICAL"?"CRITICAL":failure.priority==="HIGH"?"URGENT":"NORMAL",owner:"Maintenance",status:"OPEN",reportedAt:stamp,due:"",detail:failure.detail,evidence:[],requiredOutcome:impact==="BLOCKING_MAINTENANCE"?"Repair and verify the blocking defect; bathroom condition still requires a physical re-check before acceptance.":"Repair and verify the non-blocking defect without hiding the bathroom condition record.",sourceRequirementId:condition.id,sourceWorkId:condition.id,defectImpact:impact==="BLOCKING_MAINTENANCE"?"BLOCKING":"NON_BLOCKING",discoveredBy:input.actor.name},true);
   const linked=await linkRequirements(condition,ticket);condition=linked.condition;maintenanceRequirement=linked.maintenance;
  }
- await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"BATHROOM_CONDITION_FAILED",source:"HOUSE_OS",sourceRef:candidate.sourceRef,entityType:condition.subjectType,entityId:condition.subjectId,requirementId:condition.id,personId:condition.assignedPersonId,actor:input.actor.name,correlationId:condition.key,payload:{location:failure.location,problemClass:failure.problemClass,impact,detail:failure.detail,maintenanceTicketId:ticket?.id||null,maintenanceRequirementId:maintenanceRequirement?.id||null,requiresPhysicalRecheck:true}});
+ // Older releases stored this event under a random ID. Preserve that original receipt.
+ const previouslyRecorded=!saved.created&&(await listOperationalEvents({requirementId:condition.id,limit:1000}))
+  .some(event=>event.eventType==='BATHROOM_CONDITION_FAILED'&&event.sourceRef===candidate.sourceRef);
+ if(!previouslyRecorded)await appendOperationalEventOnce({id:condition.id,propertyId:PROPERTY_ID,eventType:"BATHROOM_CONDITION_FAILED",source:"HOUSE_OS",sourceRef:candidate.sourceRef,entityType:condition.subjectType,entityId:condition.subjectId,requirementId:condition.id,personId:condition.assignedPersonId,actor:input.actor.name,correlationId:condition.key,payload:{operationId:observationId,location:failure.location,problemClass:failure.problemClass,impact,detail:failure.detail,maintenanceTicketId:ticket?.id||null,maintenanceRequirementId:maintenanceRequirement?.id||null,requiresPhysicalRecheck:true}},'replayed-operation');
  return{condition,ticket,maintenanceRequirement,impact,observationId};
 }
 

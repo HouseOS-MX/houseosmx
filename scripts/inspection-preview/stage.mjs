@@ -31,6 +31,21 @@ export function stage(config) {
     if(git(['ls-tree',config.source,'--',route.slice(0,-1)])) throw Error('Rehearsal route collides with application');
     add(route+'route.ts',readFileSync(new URL('./fixture-route.ts.template',import.meta.url)));
     add(route+'run.json',JSON.stringify(config));
+    if(config.staffSaves){
+      // Only the upstream accounting fixture and a mount for the retained editor are synthetic.
+      // Both app versions use the actual closing endpoint, storage, permissions and receipt code.
+      const source='src/server/preview-frontdesk-source.ts';
+      const original=git(['show',config.source+':'+source]);
+      const needle='const config=await readPreviewGuestConfig();';
+      if(!original.includes(needle))throw Error('Closing fixture source changed');
+      const fixture={enabled:true,runTag:'PR65-CLOSING',operatingDate:config.date,birthdaySource:'READY',frontDeskSource:'READY',
+        startedAt:new Date().toISOString(),expiresAt:new Date(config.expires).toISOString()};
+      add(source,original.replace(needle,
+        'if(process.env.VERCEL_ENV!=="preview"||process.env.HOUSEOS_PREVIEW_ISOLATED!=="true"||process.env.SUPABASE_URL!=="https://wluxojasxylcvqkgiwae.supabase.co"||Date.now()>='+config.expires+')throw Error("Synthetic accounting is unavailable");\n const config=(await readPreviewGuestConfig())||('+JSON.stringify(fixture)+' as const);'));
+      const closingPage='src/app/tools/inspection-rehearsal-closing/page.tsx';
+      if(git(['ls-tree',config.source,'--',closingPage]))throw Error('Duplicate rehearsal mount');
+      add(closingPage,'export {default} from "@/components/FrontDeskClosingCapture";');
+    }
     // Keep CI configuration on the dedicated branch unchanged across rehearsals.
     const workflows=git(['ls-files','.github/workflows'],{env});
     if(workflows) git(['update-index','--force-remove','--stdin'],{env,input:workflows+'\n'});
