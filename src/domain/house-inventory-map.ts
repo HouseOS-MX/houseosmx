@@ -62,7 +62,17 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
   const units=exact.map(({unit:u,mapping}):InventoryMapUnit=>{
    const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:mapOccupancy(u);
    const cloudbedsBlock=u.roomBlocked===true,houseHold=input.holds.has(u.roomID)||input.roomHolds.has(room.id);
-   const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,state,cloudbedsBlock,cloudbedsBlockKnown:typeof u.roomBlocked==='boolean',houseHold,inspectedToday,occupancy,reason});
+   const exactUnit=current&&!mappingUnknown&&byId.get(u.roomID)===1;
+   const pendingArrivalCount=exactUnit&&segmentCounts?(segmentCounts.get(u.roomID)??0):null;
+   // The arrival segment proves a reservation for this unit independently of inspection.
+   // Split stays can still reference this bed on older reservation-level room lists.
+   const incomingOnly=pendingArrivalCount===1&&currentCounts!==null&&!currentCounts.has(u.roomID)
+    &&u.roomBlocked===false&&!houseHold&&(occupancy==='VACANT'||occupancy==='INCOMPLETE'&&u.occupancyBasis==='CONTRADICTORY'&&u.roomOccupied===false);
+   const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({
+    unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,
+    state:state==='UNKNOWN'&&incomingOnly?'ASSIGNED' as const:state,pendingArrivalCount,cloudbedsBlock,
+    cloudbedsBlockKnown:typeof u.roomBlocked==='boolean',houseHold,inspectedToday,occupancy,reason
+   });
    if(houseHold)return result('BLOCKED','House OS hold · assignment prohibited');
    if(!current)return result('UNKNOWN','Current property/date/source evidence unavailable');
    if(cloudbedsBlock)return result('BLOCKED','Cloudbeds block · assignment prohibited');

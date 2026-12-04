@@ -4,7 +4,7 @@
 .legendItem {display:inline-flex;align-items:center;gap:5px;font-size:11px}
 .legendItem svg {width:20px;height:21px}
 .OCCUPIED {color:#23852c}
-.INCOMING {color:#91ae95}
+.INCOMING,.ASSIGNED {color:#91ae95}
 .VACANT {color:#77756f}
 .CLEANING,.INSPECTION {color:#b78913}
 .BLOCKED {color:#b13928}

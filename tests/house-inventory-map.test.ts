@@ -31,6 +31,25 @@ describe('common inventory exact-unit evidence',()=>{
   bookings[1].rooms[0].roomID='';expect(project()).toBe('UNKNOWN');
   bookings[0].rooms[0].roomStatus='checked_out';bookings[1].rooms[0].roomStatus='checked_out';expect(project()).toBe('UNKNOWN');
  });
+ it('shows an incoming bed despite an overlapping stay list or missing turnover, without inventing inspection',()=>{
+  const f=fixture();
+  const activity=f.today.activity!;
+  Object.assign(activity,{pendingArrivalUnits:1,pendingArrivalUnitIds:[unitId],inHouseUnits:0,inHouseUnitIds:[]});
+  f.work={};f.proofs=[];f.turnover=[];
+  Object.assign(f.today.housekeeping[0],{roomCondition:'dirty',occupancyState:'INCOMPLETE',occupancyBasis:'CONTRADICTORY'});
+  f.today.inHouse=[stay('earlier','checked_in'),stay('incoming','checked_in')];
+  expect(first(f)).toMatchObject({state:'ASSIGNED',inspectedToday:false,occupancy:'INCOMPLETE'});
+  f.today.housekeeping[0].occupancyState='VACANT';f.today.inHouse=[];
+  expect(first(f)).toMatchObject({state:'ASSIGNED',inspectedToday:false,occupancy:'VACANT'});
+  activity.pendingArrivalUnitIds=['different-bed'];expect(first(f).state).toBe('UNKNOWN');
+  activity.pendingArrivalUnitIds=[unitId,unitId];activity.pendingArrivalUnits=2;expect(first(f).state).toBe('UNKNOWN');
+  activity.pendingArrivalUnits=1;activity.pendingArrivalUnitIds=[unitId];activity.inHouseUnitIds=null;
+  expect(first(f).state).toBe('UNKNOWN');
+  activity.inHouseUnitIds=[];f.today.housekeeping[0].roomBlocked=true;expect(first(f).state).toBe('BLOCKED');
+  f.today.housekeeping[0].roomBlocked=false;f.current=false;expect(first(f).state).toBe('UNKNOWN');
+  f.current=true;f.today.housekeeping[0].occupancyState='OCCUPIED';f.today.housekeeping[0].roomOccupied=true;
+  activity.inHouseUnits=1;activity.inHouseUnitIds=[unitId];expect(first(f).state).toBe('OCCUPIED');
+ });
  it('colors a verified unit from its own arrival segment when another booking has partly checked in',()=>{
   const f=fixture();
   const segment=(id:string,roomStatus:string)=>({reservationRoomID:id,roomID:id,roomCheckIn:date,roomCheckOut:'2026-12-04',roomStatus,adults:1,children:0});
