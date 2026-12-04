@@ -35,7 +35,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
  it.each(['CURRENT','LAST_CONFIRMED'] as const)('shows a failed control for %s evidence, keeping coverage and score qualified',state=>{
   const s=snapshot(failed);s.condition.state=state;
   const html=render(s);assertTone(html,'CRITICAL');
-  expect(html).toContain('House health unconfirmed');expect(html).toContain('INCOMPLETE');
+  expect(html).toContain('House health unconfirmed');expect(html).toContain('UNCONFIRMED');expect(html).toContain('source coverage');
   expect(html).toContain(`${measureHouseControl(failed).score} percent`);expect(html).toContain('Physical bed truth: BLOCKED');
   expect(html).toContain('3 recorded operating signals');expect(html).toContain('Required coverage is incomplete.');
   expect(s.condition.asOf).toBe(at);expect(s.condition.data?.tone).toBe('INCOMPLETE');
