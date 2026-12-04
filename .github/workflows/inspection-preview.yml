@@ -1,0 +1,74 @@
+name: Front Desk release rehearsal
+on:
+  repository_dispatch:
+    types: [vercel.deployment.ready]
+  push:
+    branches: [ops/front-desk-inspection-release-check]
+  workflow_dispatch:
+    inputs:
+      reject_save:
+        description: Prove a rejected preview save fails the rehearsal
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  inspection:
+    name: Front Desk inspection across preview release
+    if: >-
+      github.event_name != 'repository_dispatch' ||
+      (github.event.sender.login == 'vercel[bot]' &&
+       github.event.client_payload.environment == 'production' &&
+       github.event.client_payload.project.id == 'prj_BsRFYlSb3PxMUH1L099rxprRgjBR')
+    concurrency:
+      group: houseos-isolated-inspection-preview
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: houseos-isolated-preview
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mark the release check pending
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/inspection-preview/status.mjs pending
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install only the browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/houseos-inspection" --ignore-scripts --no-audit --no-fund @playwright/test@1.55.0
+          ln -s "$RUNNER_TEMP/houseos-inspection/node_modules" node_modules
+          node_modules/.bin/playwright install --with-deps chromium
+      - name: Rehearse the inspection from the previous release to this exact commit
+        id: rehearse
+        env:
+          INSPECTION_PREVIEW_SHARE: ${{ secrets.INSPECTION_PREVIEW_SHARE }}
+          INSPECTION_NEGATIVE_CONTROL: ${{ inputs.reject_save && '1' || '0' }}
+          DEPLOYED_COMMIT: ${{ github.event.client_payload.git.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [[ "$GITHUB_EVENT_NAME" == repository_dispatch ]]; then
+            [[ "$DEPLOYED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            candidate="$DEPLOYED_COMMIT"
+            baseline_ref=$(git for-each-ref --sort=-version:refname --count=1 --format='%(refname)' refs/tags/inspection-baseline/)
+            test -n "$baseline_ref"
+            baseline=$(git rev-parse "$baseline_ref^{commit}")
+          else
+            candidate="$GITHUB_SHA"
+            baseline=$(git merge-base "$candidate" origin/house-os-3-11-parity)
+          fi
+          node scripts/inspection-preview/run.mjs "$baseline" "$candidate"
+      - name: Report the observed save result on the candidate
+        if: always() && github.event_name != 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status == 'success' && steps.rehearse.outcome == 'success' && 'success' || 'failure' }}
+        run: node scripts/inspection-preview/status.mjs "$RESULT"
