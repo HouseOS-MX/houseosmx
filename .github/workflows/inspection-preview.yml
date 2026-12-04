@@ -10,6 +10,10 @@ on:
         description: Exercise additional staff forms in the same synthetic release
         type: boolean
         default: false
+      staff_baseline:
+        description: Optional previous draft-aware commit for the staff rehearsal
+        type: string
+        default: ''
       reject_save:
         description: Prove a rejected preview save fails the rehearsal
         type: boolean
@@ -55,6 +59,7 @@ jobs:
           INSPECTION_PREVIEW_SHARE: ${{ secrets.INSPECTION_PREVIEW_SHARE }}
           INSPECTION_NEGATIVE_CONTROL: ${{ inputs.reject_save && '1' || '0' }}
           HOUSEOS_TEST_STAFF_SAVES: ${{ github.event_name == 'workflow_dispatch' && inputs.staff_saves && '1' || '0' }}
+          STAFF_BASELINE: ${{ inputs.staff_baseline }}
           DEPLOYED_COMMIT: ${{ github.event.client_payload.git.sha }}
         run: |
           set -euo pipefail
@@ -69,6 +74,11 @@ jobs:
           else
             candidate="$GITHUB_SHA"
             baseline=$(git merge-base "$candidate" origin/house-os-3-11-parity)
+          fi
+          if [[ "$HOUSEOS_TEST_STAFF_SAVES" == 1 && -n "$STAFF_BASELINE" ]]; then
+            [[ "$STAFF_BASELINE" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$STAFF_BASELINE" "$candidate"
+            baseline="$STAFF_BASELINE"
           fi
           node scripts/inspection-preview/run.mjs "$baseline" "$candidate"
       - name: Report the observed save result on the candidate
