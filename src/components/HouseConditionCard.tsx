@@ -22,6 +22,7 @@ export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorit
 /** Shared, read-free presentation. Financial reads and source ownership stay with callers. */
 export function HouseConditionCard({condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
  const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
+ const journeys=conditionSection?.guestJourneys;
  const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
  // Overall coverage and established control warnings are independent. Readers retain the original expiry.
  const age=Date.now()-Date.parse(conditionSection?.asOf||'');
@@ -49,7 +50,11 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
  {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
  <div className={layout.supportingDetails} data-house-condition-footer>
   <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
-  <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
+  {surface==='house'?<div className={styles.reasonCell} aria-label="Guest Journeys">
+   <span>Guest Journeys</span>
+   <b>{journeys?`${journeys.reachedPuebla.toLocaleString('en-US')} reached Puebla`:'Unavailable'}</b>
+   {journeys&&<><small>{journeys.uniqueCdmx>0?`${(journeys.reachedPuebla/journeys.uniqueCdmx).toLocaleString('en-US',{style:'percent',maximumFractionDigits:2})} of ${journeys.uniqueCdmx.toLocaleString('en-US')} CDMX guests`:'0 CDMX guests in this period'}</small><small>{journeys.from} – {journeys.through}</small></>}
+  </div>:<AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>}
  </div>
  </div>
  <div className={layout.conditionActions}>
