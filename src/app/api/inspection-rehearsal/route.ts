@@ -112,6 +112,11 @@ export async function POST(request: Request) {
       await upsertRequirement(bathroomRequirement({id:crypto.randomUUID(),propertyId:property,observationId:'handover-'+config.run,location:'Synthetic handover '+config.run,problemClass:'CLEANLINESS',detail:'Synthetic carry-forward work',createdAt:stamp}));
       const repair={id:'REHEARSAL-REPAIR-'+config.run,title:'Synthetic repair '+config.run,area:'Synthetic',owner:'Maintenance',detail:'Synthetic maintenance work',severity:'NORMAL',status:'OPEN',reportedAt:stamp,due:date,evidence:[]};
       Object.assign(tools,{maintenanceTickets:[repair]});
+      const template={title:'Synthetic shift '+config.run,area:'Reception',version:1,status:'DRAFT' as const,owner:'Synthetic manager',changeNote:''};
+      Object.assign(tools,{
+        checklists:[{...template,id:'CHECKLIST-'+config.run,items:[]}],
+        standards:[{...template,id:'STANDARD-'+config.run,intent:'Synthetic shift standard',criteria:[],evidence:'Inspection',verifier:'Synthetic manager',frequency:'Weekly',failureResponse:'Review'}]
+      });
       const delivery=barDeliveryDate(date),supply='synthetic-supply-'+config.run;
       await save('bar-order:'+property+':'+delivery,{id:delivery,deliveryDate:delivery,status:'ORDERED',sourceAsOf:stamp,sourceFreshness:'STALE',standardRevision:1,lines:[{uuid:supply,name:'Synthetic rehearsal supply',current:4,par:12,quantity:8,unit:'bottle',unitCost:20,estimatedAmount:160,purchaseQuantity:8,purchaseAmount:160,purchaseUnit:'bottle',outstanding:0,warnings:[],reason:null,purchaseWarning:null}],sales:{startDate:date,endDate:date,units:0,confirmedDays:1,requiredDays:1,asOf:stamp,warning:'Synthetic quantities'},createdAt:stamp,history:[]});
       await save('bar-order-index:'+property,{schemaVersion:1,open:[{id:delivery,deliveryDate:delivery,lines:[{uuid:supply,quantity:8,received:0,unit:'bottle'}]}],receipts:[]});
