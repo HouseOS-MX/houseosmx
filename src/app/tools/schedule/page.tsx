@@ -1,4 +1,5 @@
 "use client";
+import {useStaffDraft} from "@/lib/use-staff-draft";
 import {StaffIdentity} from "@/components/StaffIdentity";
 
 import {useEffect,useState,useRef} from "react";
@@ -46,10 +47,25 @@ function ManagedSchedulePage(){
  const runtime=useToolsRuntime(),{state,sync}=runtime,{profile,user}=useAccessSession();
  const propertyScope=Boolean(profile&&(['TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'] as const).some(p=>hasPermission(profile,p)));
  const self=explicitPersonForAuthUser(state.people,user.id),departments=[...new Set(self?[self.primaryFunction,...self.functions]:[])];
+ const recovery=useStaffDraft("managed-schedule-editor");
+ const fields=recovery.fields;
  const [weekStart,setWeekStart]=useState(()=>monday()),[department,setDepartment]=useState<ScheduleDepartment>("ALL");
  const [view,setView]=useState<"RESPONSIBILITY"|"PEOPLE">("RESPONSIBILITY"),[personEdit,setPersonEdit]=useState<{slotId:string;date:string;rowId?:string}|null>(null);
  const [timeEdit,setTimeEdit]=useState<{slotId:string;date:string;start:string;end:string}|null>(null);
  const [rowEdit,setRowEdit]=useState<ScheduleAssignment|null>(null);
+ useEffect(()=>{
+  if(!fields.week)return;
+  setWeekStart(fields.week);
+  setDepartment(fields.department as ScheduleDepartment);
+  if(fields.view==="PEOPLE"||fields.view==="RESPONSIBILITY")setView(fields.view);
+  if(fields.slotId)setTimeEdit({slotId:fields.slotId,date:fields.date,start:fields.start,end:fields.end});
+ },[fields.week,fields.department,fields.view,fields.slotId,fields.date,fields.start,fields.end]);
+ const editorContext=()=>({week:weekStart,department,view});
+ function changeHours(next:NonNullable<typeof timeEdit>){
+  setTimeEdit(next);
+  recovery.update({...editorContext(),...next});
+ }
+ function closeEditors(){recovery.clear();setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[failure,setFailure]=useState(""),[showCoverage,setShowCoverage]=useState(false);
  const [failureHeading,setFailureHeading]=useState('Not saved');
  const runBusy=useRef(false),pendingUi=useRef<{success:string;close:boolean}|null>(null);
@@ -94,7 +110,7 @@ function ManagedSchedulePage(){
   finally{runBusy.current=false;setBusy(false);}
  };
  const checkSaved=async()=>{if(runBusy.current)return;runBusy.current=true;setBusy(true);try{await runtime.checkScheduleSave();const ui=pendingUi.current;finishEditor(ui?.success??'Saved schedule confirmed after checking.',ui?.close??false);pendingUi.current=null;}catch(error){setFailureHeading('Save unconfirmed');setFailure(error instanceof Error?error.message:'The saved result is not confirmed.');}finally{runBusy.current=false;setBusy(false)}};
- const changeWeek=(next:string)=>{setWeekStart(next);setPersonEdit(null);setTimeEdit(null);setRowEdit(null);setClearPreview(null);setPublicationReview(null);setAcceptOpen(false);setShowCoverage(false);setFailure("");setNotice("");};
+ const changeWeek=(next:string)=>{setWeekStart(next);closeEditors();setClearPreview(null);setPublicationReview(null);setAcceptOpen(false);setShowCoverage(false);setFailure("");setNotice("");};
  const assign=(slot:ScheduleTemplateSlot,date:string,personId:string,rowId?:string)=>run(()=>runtime.assignResponsibility(weekStart,slot.id,date,personId,rowId),"Assigned · saved to the shared schedule.");
  const remove=(row:ScheduleAssignment)=>run(()=>runtime.removeScheduleAssignment(row.id),"Assignment removed · shared schedule updated.");
  const saveRow=(row:ScheduleAssignment,patch:Partial<ScheduleAssignment>)=>run(async()=>{
@@ -106,11 +122,26 @@ function ManagedSchedulePage(){
   if(slot&&patch.personId!==undefined){await runtime.assignResponsibility(sourceWeek,slot.id,row.date,patch.personId,row.id);return;}
   await runtime.updateScheduleAssignment(row.id,patch);
  },"Saved · shared schedule updated.",false);
- const openRow=(row:ScheduleAssignment)=>{setRowEdit(row);setPersonEdit(null);setTimeEdit(null);};
+ const openRow=(row:ScheduleAssignment)=>{recovery.clear();setRowEdit(row);setPersonEdit(null);setTimeEdit(null);};
  const typeLabel=(row:ScheduleAssignment)=>state.people.find(person=>person.id===row.personId)?.staffType?.toLowerCase()??"type not classified";
- const currentRow=rowEdit?visible.find(row=>row.id===rowEdit.id)??null:null;
+ const currentRow=visible.find(row=>row.id===(rowEdit?.id||fields.rowId))??null;
+ const keepRowField=(rowId:string,name:string,value:string)=>recovery.update({...editorContext(),rowId,[name]:value});
+ async function saveEditedRow(row:ScheduleAssignment,name:"start"|"end"|"notes",value:string){
+  const confirmed=await saveRow(row,name==="notes"?{notes:value}:{[name]:value,endDate:undefined});
+  const pending=recovery.read();
+  if(confirmed&&pending.rowId===row.id&&pending[name]===value){
+   if(["start","end","notes"].some(field=>field!==name&&field in pending))recovery.forget([name]);
+   else recovery.clear();
+  }
+ }
+ async function saveHours(edit:NonNullable<typeof timeEdit>,daily:boolean){
+  const confirmed=await run(()=>runtime.changeResponsibilityTimes(weekStart,edit.slotId,edit.date,edit.start,edit.end),daily?"Daily hours saved · this date only.":"Occurrence times saved.",daily);
+  const stored=recovery.read();
+  if(confirmed&&stored.slotId===edit.slotId&&stored.date===edit.date&&stored.start===edit.start&&stored.end===edit.end)recovery.clear();
+ }
  return <div className="page tools-page schedule-roster-page responsibility-schedule">
   <PageHeader eyebrow="Tools / Schedule" title="House schedule" right={<>WHO · WHAT · WHEN · WHERE</>}/><ToolsNav/>
+  {recovery.error&&<p role="alert">{recovery.error}</p>}
   <section className="schedule-command card"><div className="schedule-week-nav">
    <button className="btn" disabled={busy||scheduleUnknown} onClick={()=>changeWeek(addScheduleDays(weekStart,-7))}>← Previous</button>
    <button className="btn" disabled={busy||scheduleUnknown} onClick={()=>changeWeek(monday())}>This week</button>
@@ -140,7 +171,7 @@ function ManagedSchedulePage(){
     {clearPreview.preview.denial&&<p role="alert">{clearPreview.preview.denial}</p>}
     <button className="btn" disabled={busy} onClick={()=>setClearPreview(null)}>Cancel</button><button className="btn danger" disabled={!writable||!!clearPreview.preview.denial||!clearPreview.preview.assignments} onClick={()=>void run(async()=>{await runtime.clearScheduleWeek(clearPreview.preview.from,clearPreview.expected);setClearPreview(null);},`Selected week reset · saved as DRAFT. ${clearPreview.preview.assignments} staffing assignments removed; ${clearPreview.preview.protectedAssignments} protected assignments preserved. Other weeks, People, tasks and events preserved.`)}>Confirm Clear This Week</button>
    </section>}
-  <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].filter(value=>propertyScope||value!=='ALL'&&departments.includes(value)).map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} onClick={()=>{setDepartment(value);setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
+  <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].filter(value=>propertyScope||value!=='ALL'&&departments.includes(value)).map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} onClick={()=>{setDepartment(value);closeEditors();}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
   {!propertyScope&&!departments.length&&<p role="alert">Canonical department membership is unavailable. Department scope cannot be inferred from your role label.</p>}
   {!historical&&<nav className="schedule-view-tabs" aria-label="Schedule layout"><button aria-pressed={view==="RESPONSIBILITY"} className={view==="RESPONSIBILITY"?"active":""} onClick={()=>setView("RESPONSIBILITY")}>By responsibility</button><button aria-pressed={view==="PEOPLE"} className={view==="PEOPLE"?"active":""} onClick={()=>setView("PEOPLE")}>By person</button></nav>}
   {failure&&<div className="schedule-blockers" role="alert"><b>{failureHeading}</b><p>{failure}</p><button className="btn" onClick={()=>setFailure("")}>Dismiss</button></div>}
@@ -170,7 +201,7 @@ function ManagedSchedulePage(){
        {rows.map(value=><button key={value.id} className="responsibility-person" disabled={!canAssign&&!canRemove||!writable||protectedRow(value)} aria-label={"Change "+value.person+" "+slot.name+" "+date} onClick={()=>{setPersonEdit({slotId:slot.id,date,rowId:value.id});setTimeEdit(null);setRowEdit(null);}}><b><StaffIdentity personId={value.personId} name={value.person} surface="SCHEDULE"/></b>{canEdit&&<small>{protectedRow(value)?'Read only · '+value.status:typeLabel(value)}</small>}{value.notes&&<small>{value.notes}</small>}{(value.start!==time.start||value.end!==time.end)&&<span>{scheduleTimeLabel(value)}</span>}</button>)}
        {!editing&&hoursReady&&rows.length<slot.headcount&&<button className="responsibility-open" aria-label={"Assign "+slot.name+" "+date} disabled={!canCreate||!writable||protectedDate(date)} onClick={()=>{setPersonEdit({slotId:slot.id,date});setTimeEdit(null);setRowEdit(null);}}>{rows.length&&slot.headcount>1?"+ Person":"OPEN"}</button>}
        {editing&&<div className="responsibility-cell-editor"><SchedulePersonSelect people={state.people} label={row?"Replace person":"Choose person"} ariaLabel={slot.name+" "+date+" person"} value={row?.personId??""} currentName={row?.person} autoFocus showStaffType disabled={!canAssign||!writable} reasonFor={person=>responsibilityEligibility(state,slot,date,time.start,time.end,person,row?.id)} onChange={personId=>void assign(slot,date,personId,row?.id)}/>{row&&canRemove&&date>=today&&<button className="btn danger" disabled={!writable} onClick={()=>void remove(row)}>Remove person</button>}<button className="btn" onClick={()=>setPersonEdit(null)}>Close</button></div>}
-       {editingTime&&slot.dailyHours?<form className="responsibility-times" onSubmit={event=>{event.preventDefault();const values=new FormData(event.currentTarget);void run(()=>runtime.changeResponsibilityTimes(weekStart,slot.id,date,String(values.get("start")),String(values.get("end"))),"Daily hours saved · this date only.");}}><label>Start<input required name="start" type="time" aria-label={slot.name+" "+date+" start"} defaultValue={time.start} disabled={!writable}/></label><label>End<input required name="end" type="time" aria-label={slot.name+" "+date+" end"} defaultValue={time.end} disabled={!writable}/></label><button className="btn" disabled={!writable}>Save daily hours</button><button type="button" className="btn" onClick={()=>setTimeEdit(null)}>Cancel</button><small>This date only. Blank days remain unscheduled; future weeks keep blank hours.</small></form>:editingTime?<div className="responsibility-times"><label>Start<input type="time" aria-label={slot.name+" "+date+" start"} value={timeEdit.start} disabled={!writable} onChange={event=>setTimeEdit({...timeEdit,start:event.target.value})} onBlur={()=>{if(timeEdit.start!==time.start||timeEdit.end!==time.end)void run(()=>runtime.changeResponsibilityTimes(weekStart,slot.id,date,timeEdit.start,timeEdit.end),"Occurrence times saved.",false);}}/></label><label>End<input type="time" aria-label={slot.name+" "+date+" end"} value={timeEdit.end} disabled={!writable} onChange={event=>setTimeEdit({...timeEdit,end:event.target.value})} onBlur={()=>{if(timeEdit.start!==time.start||timeEdit.end!==time.end)void run(()=>runtime.changeResponsibilityTimes(weekStart,slot.id,date,timeEdit.start,timeEdit.end),"Occurrence times saved.",false);}}/></label><button className="btn" onClick={()=>setTimeEdit(null)}>Close</button><small>Saves when you leave a field · this date only</small></div>:<button className="responsibility-time" aria-label={"Adjust "+slot.name+" "+date+" times"} disabled={!canEdit||!writable||protectedDate(date)||rows.some(row=>row.status==="ARCHIVED")} onClick={()=>{setTimeEdit({slotId:slot.id,date,start:time.start,end:time.end});setPersonEdit(null);}}>{hoursReady?<>{time.start}–{time.end}{time.end<time.start?" +1 day":""}</>:"Set daily hours · Not scheduled"}</button>}
+       {editingTime&&slot.dailyHours?<form className="responsibility-times" onSubmit={event=>{event.preventDefault();void saveHours(timeEdit,true);}}><label>Start<input required name="start" type="time" aria-label={slot.name+" "+date+" start"} value={timeEdit.start} onChange={event=>changeHours({...timeEdit,start:event.target.value})} disabled={!writable}/></label><label>End<input required name="end" type="time" aria-label={slot.name+" "+date+" end"} value={timeEdit.end} onChange={event=>changeHours({...timeEdit,end:event.target.value})} disabled={!writable}/></label><button className="btn" disabled={!writable}>Save daily hours</button><button type="button" className="btn" onClick={closeEditors}>Cancel</button><small>This date only. Blank days remain unscheduled; future weeks keep blank hours.</small></form>:editingTime?<div className="responsibility-times"><label>Start<input type="time" aria-label={slot.name+" "+date+" start"} value={timeEdit.start} disabled={!writable} onChange={event=>changeHours({...timeEdit,start:event.target.value})} onBlur={()=>{if(timeEdit.start!==time.start||timeEdit.end!==time.end)void saveHours(timeEdit,false);}}/></label><label>End<input type="time" aria-label={slot.name+" "+date+" end"} value={timeEdit.end} disabled={!writable} onChange={event=>changeHours({...timeEdit,end:event.target.value})} onBlur={()=>{if(timeEdit.start!==time.start||timeEdit.end!==time.end)void saveHours(timeEdit,false);}}/></label><button className="btn" onClick={closeEditors}>Close</button><small>Saves when you leave a field · this date only</small></div>:<button className="responsibility-time" aria-label={"Adjust "+slot.name+" "+date+" times"} disabled={!canEdit||!writable||protectedDate(date)||rows.some(row=>row.status==="ARCHIVED")} onClick={()=>{recovery.clear();setTimeEdit({slotId:slot.id,date,start:time.start,end:time.end});setPersonEdit(null);}}>{hoursReady?<>{time.start}–{time.end}{time.end<time.start?" +1 day":""}</>:"Set daily hours · Not scheduled"}</button>}
       </td>;
      })}</tr>)}</tbody>
     </>:<>
@@ -181,11 +212,11 @@ function ManagedSchedulePage(){
    {!historical&&!boardColumns.length&&<p>No operating responsibilities defined for this department.</p>}
    {peopleView&&!visible.length&&<p>{historical?"No historical assignments in this week.":"No assignments in the defined responsibilities for this week."}</p>}
   </section>
-  {currentRow&&<section className="card responsibility-assignment-editor" aria-label="Assignment details"><header><h2>{responsibilityName(currentRow)} · {dayLabel(currentRow.date)}</h2><button className="btn" onClick={()=>setRowEdit(null)}>Close</button></header><p>{currentRow.person} · {departmentLabel(currentRow.function)} · {currentRow.location} · {scheduleTimeLabel(currentRow)}</p>{protectedRow(currentRow)&&<p role="status">{currentRow.status==="ARCHIVED"?"Archived assignment":"Historical assignment"} · read only. Earlier-day corrections require an approved amendment process.</p>}{canEdit&&!protectedRow(currentRow)&&<div className="responsibility-fields">
+  {currentRow&&<section className="card responsibility-assignment-editor" aria-label="Assignment details"><header><h2>{responsibilityName(currentRow)} · {dayLabel(currentRow.date)}</h2><button className="btn" onClick={closeEditors}>Close</button></header><p>{currentRow.person} · {departmentLabel(currentRow.function)} · {currentRow.location} · {scheduleTimeLabel(currentRow)}</p>{protectedRow(currentRow)&&<p role="status">{currentRow.status==="ARCHIVED"?"Archived assignment":"Historical assignment"} · read only. Earlier-day corrections require an approved amendment process.</p>}{canEdit&&!protectedRow(currentRow)&&<div className="responsibility-fields">
    <SchedulePersonSelect people={state.people} label="Person" ariaLabel="Assignment person" value={currentRow.personId??""} currentName={currentRow.person} disabled={!canAssign||!writable} reasonFor={person=>!person.functions.includes(currentRow.function)?"Requires "+currentRow.function:validateScheduleCandidate(state.scheduleAssignments,state.people,weekStartForDate(currentRow.date),canonicalScheduleAssignment({...currentRow,personId:person.id,person:person.name}))[0]?.message} onChange={personId=>{const person=state.people.find(value=>value.id===personId);if(person)void saveRow(currentRow,{personId:person.id,person:person.name});}}/>
-   <label>Start<input key={currentRow.id+"-"+currentRow.start} type="time" aria-label="Assignment start" defaultValue={currentRow.start} disabled={!canEdit||!writable} onBlur={event=>{if(event.target.value!==currentRow.start)void saveRow(currentRow,{start:event.target.value,endDate:undefined});}}/></label>
-   <label>End<input key={currentRow.id+"-"+currentRow.end} type="time" aria-label="Assignment end" defaultValue={currentRow.end} disabled={!canEdit||!writable} onBlur={event=>{if(event.target.value!==currentRow.end)void saveRow(currentRow,{end:event.target.value,endDate:undefined});}}/></label>
-   {currentRow.function==="Cleaning"&&<label>Shift label / notes<input key={currentRow.id+"-"+(currentRow.notes??"")} maxLength={500} aria-label="Assignment notes" defaultValue={currentRow.notes??""} disabled={!canEdit||!writable} onBlur={event=>{if(event.target.value!==(currentRow.notes??""))void saveRow(currentRow,{notes:event.target.value});}}/></label>}
+   <label>Start<input key={currentRow.id+"-"+currentRow.start} type="time" aria-label="Assignment start" value={(fields.rowId===currentRow.id?fields.start:undefined)??(currentRow.start)} onChange={event=>keepRowField(currentRow.id,"start",event.target.value)} disabled={!canEdit||!writable} onBlur={event=>{if(event.target.value!==currentRow.start)void saveEditedRow(currentRow,"start",event.target.value);}}/></label>
+   <label>End<input key={currentRow.id+"-"+currentRow.end} type="time" aria-label="Assignment end" value={(fields.rowId===currentRow.id?fields.end:undefined)??(currentRow.end)} onChange={event=>keepRowField(currentRow.id,"end",event.target.value)} disabled={!canEdit||!writable} onBlur={event=>{if(event.target.value!==currentRow.end)void saveEditedRow(currentRow,"end",event.target.value);}}/></label>
+   {currentRow.function==="Cleaning"&&<label>Shift label / notes<input key={currentRow.id+"-"+(currentRow.notes??"")} maxLength={500} aria-label="Assignment notes" value={(fields.rowId===currentRow.id?fields.notes:undefined)??(currentRow.notes??"")} onChange={event=>keepRowField(currentRow.id,"notes",event.target.value)} disabled={!canEdit||!writable} onBlur={event=>{if(event.target.value!==(currentRow.notes??""))void saveEditedRow(currentRow,"notes",event.target.value);}}/></label>}
    {canRemove&&currentRow.date>=today&&<button className="btn danger" disabled={!writable} onClick={()=>void remove(currentRow)}>Remove person</button>}
   </div>}{canEdit&&!protectedRow(currentRow)&&<small>Changes save automatically. Other weeks remain unchanged.</small>}</section>}
   {canCreate&&<details className="responsibility-secondary"><summary>Copy previous week</summary><p>Copies only today-or-later assignments matching the selected week definitions and times. Past dates are skipped. Overlaps reject the whole copy.</p><button className="btn" disabled={!writable||!copyable.length} onClick={()=>void run(()=>runtime.addScheduleAssignments(copyable),"Previous week copied · saved.")}>Copy previous week · {department==="ALL"?"All House":department}</button></details>}

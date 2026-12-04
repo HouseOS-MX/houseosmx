@@ -360,14 +360,19 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
       await page.reload();await openEditor();
       await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
-      let uploads=0;
+      let uploads=0,committedStatus=0;
       const interrupt=async route=>{
         if(route.request().method()!=='POST')return route.continue();
-        const response=await route.fetch();uploads++;assert(response.ok(),'Replacement upload must commit before losing its confirmation');
+        const response=await route.fetch();uploads++;committedStatus=response.status();
         return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic interruption after save'})});
       };
       await page.route('**'+endpoint,interrupt);
-      await panel.getByRole('button',{name:'Change photo',exact:true}).click();
+      const [interrupted]=await Promise.all([
+        page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===endpoint),
+        panel.getByRole('button',{name:'Change photo',exact:true}).click(),
+      ]);
+      await interrupted.finished();
+      assert.equal(interrupted.status(),503);assert.equal(committedStatus,200,'Replacement upload must commit before losing its confirmation');
       await expect(panel.getByRole('button',{name:'Check whether it saved'})).toBeVisible();
       await page.unroute('**'+endpoint,interrupt);
       await page.reload();await openEditor();await panel.getByRole('button',{name:'Check whether it saved'}).click();
@@ -571,6 +576,31 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       };
     });
   }
+  await draft('Roster shift hours',owner,'/tools/schedule',async page=>{
+    const shiftId='REHEARSAL-SHIFT-'+run;
+    const read=async()=>{
+      const reply=await owner.request.get('/api/shared/tools');
+      assert(reply.ok());
+      return (await reply.json()).state.scheduleAssignments.filter(row=>row.id===shiftId);
+    };
+    const [initial]=await read();
+    assert.equal(initial.end,'14:00');
+    const nextWeek=page.getByRole('button',{name:'Next →',exact:true});
+    const adjust=page.getByRole('button',{name:'Adjust FD Staff AM '+initial.date+' times',exact:true});
+    await nextWeek.click();await adjust.click();
+    const end=page.getByLabel('FD Staff AM '+initial.date+' end',{exact:true});
+    await end.fill('13:30');
+    return async checkedSave=>{
+      await expect(end).toHaveValue('13:30');
+      await end.focus();
+      await checkedSave(page,'PATCH','/api/schedule',page.getByRole('heading',{name:'House schedule',exact:true}));
+      await expect(page.getByRole('status').filter({hasText:'Occurrence times saved.'})).toBeVisible();
+      await page.reload();await nextWeek.click();
+      await expect(adjust).toHaveText('07:00–13:30');
+      const final=await read();assert.equal(final.length,1);assert.equal(final[0].end,'13:30');
+      assert.equal(final[0].start,initial.start);assert.equal(final[0].personId,initial.personId);
+    };
+  });
   await draft('Bar delivery receipt',roles.bar,'/operations/inventory',async page=>{
     const panel=page.getByRole('region',{name:'Weekly replenishment order'});
     const source=await page.request.get('/api/bar/replenishment?propertyId=8335835769864192');assert(source.ok(),'Authorized bar order read returned '+source.status());
