@@ -16,6 +16,7 @@
 .frontDesk{grid-column:1/-1;border-width:1px;gap:8px;align-content:start}
 .frontDesk>*{grid-column:1/-1}
 .frontDesk .list:empty{display:none}
+.frontDesk :is(.eyebrow,.count,.footer,.momentHead span,.observations p span,.decision small){opacity:1}
 @media(min-width:781px){
  .frontDesk:has(>.celebrations[data-celebration-inactive]){grid-template-columns:repeat(2,minmax(0,1fr))}
  .frontDesk:has(>.celebrations[data-celebration-inactive])>[data-guest-moments-source]{grid-column:1}
