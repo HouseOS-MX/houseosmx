@@ -267,6 +267,50 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(page.locator('[data-guest-action-id]').filter({hasText:'Synthetic release '+run})).toHaveCount(1);
     };
   });
+  await draft('Maintenance ticket',owner,'/tools/maintenance',async page=>{
+    const button=page.getByRole('button',{name:'Create maintenance ticket',exact:true});
+    const form=page.locator('form').filter({has:button});
+    const title='Synthetic maintenance '+run;
+    await form.locator('[name=title]').fill(title);
+    await form.locator('[name=area]').fill('Synthetic floor');
+    await form.locator('[name=detail]').fill(longText);
+    return async checkedSave=>{
+      await checkedSave(page,'PUT','/api/shared/tools',button);
+      await page.reload();
+      const saved=await owner.request.get('/api/shared/tools');
+      assert(saved.ok());
+      const rows=(await saved.json()).state.maintenanceTickets.filter(r=>r.title===title);
+      assert.equal(rows.length,1);assert.equal(rows[0].detail,longText);
+    };
+  });
+  for(const kind of ['Cash','Exception']){
+    await draft('Reception '+kind+' submission',owner,'/app',async page=>{
+      await page.getByRole('button',{name:'+ '+kind,exact:true}).click();
+      const form=page.locator('.action-drawer form');
+      const title='Synthetic '+kind+' '+run;
+      await form.locator('[name=title]').fill(title);
+      await form.locator('[name=detail]').fill(longText);
+      const isCash=kind==='Cash';
+      if(isCash){
+        await form.locator('[name=amount]').fill('35');
+        await form.locator('[name=due]').fill('2026-12-10');
+      }
+      return async checkedSave=>{
+        const path=isCash?'/api/money/cash':'/api/shared/house';
+        await checkedSave(page,isCash?'POST':'PUT',path,form.getByRole('button',{name:'Save + route'}));
+        await page.reload();
+        const saved=await owner.request.get('/api/shared/house');assert(saved.ok());
+        const {state}=await saved.json();
+        if(isCash){
+          const rows=state.cashRequests.filter(row=>row.purpose===title);
+          assert.equal(rows.length,1);assert.equal(rows[0].detail,longText);assert.equal(rows[0].amountRequested,35);
+        }else{
+          const rows=state.auditTrail.filter(row=>row.type==='EXCEPTION'&&row.record.includes(title));
+          assert.equal(rows.length,1);assert(rows[0].record.includes(longText));
+        }
+      };
+    });
+  }
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
