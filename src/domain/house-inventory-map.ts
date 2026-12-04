@@ -62,7 +62,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
   const units=exact.map(({unit:u,mapping}):InventoryMapUnit=>{
    const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:mapOccupancy(u);
    const cloudbedsBlock=u.roomBlocked===true,houseHold=input.holds.has(u.roomID)||input.roomHolds.has(room.id);
-   const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,state,cloudbedsBlock,houseHold,inspectedToday,occupancy,reason});
+   const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,state,cloudbedsBlock,cloudbedsBlockKnown:typeof u.roomBlocked==='boolean',houseHold,inspectedToday,occupancy,reason});
    if(houseHold)return result('BLOCKED','House OS hold · assignment prohibited');
    if(!current)return result('UNKNOWN','Current property/date/source evidence unavailable');
    if(cloudbedsBlock)return result('BLOCKED','Cloudbeds block · assignment prohibited');
