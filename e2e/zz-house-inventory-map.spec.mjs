@@ -45,6 +45,17 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
    for(const glyph of await glyphs.all())await expect(glyph).toHaveAttribute('href',/#hollow$/);
   }
   const volunteers=section.locator('[data-room-id="room-11"]');
+  const floorTwoFigures=await section.locator('[data-room-id="room-10"] svg,[data-room-id="room-11"] svg,[data-room-id="room-12"] svg').evaluateAll(figures=>figures.map(figure=>{
+   const icon=figure.getBoundingClientRect();
+   const card=figure.closest('article').getBoundingClientRect();
+   const number=figure.nextElementSibling.getBoundingClientRect();
+   return {size:icon.width,baseline:card.bottom-number.bottom};
+  }));
+  expect(floorTwoFigures).toHaveLength(20);
+  for(const key of ['size','baseline']){
+   const values=floorTwoFigures.map(figure=>figure[key]);
+   expect(Math.max(...values)-Math.min(...values),key).toBeLessThan(1);
+  }
   await expect(volunteers.getByText('Permanent volunteer places',{exact:true})).toHaveCount(0);
   expect(await volunteers.locator('svg').evaluateAll(figures=>figures.map(f=>getComputedStyle(f).color))).toEqual(Array(8).fill('rgb(35, 133, 44)'));
   expect(await volunteers.locator('[aria-hidden="true"] > span > span').allTextContents()).toEqual(['01','02','03','04','05','06','07','08']);

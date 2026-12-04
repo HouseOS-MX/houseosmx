@@ -17,10 +17,13 @@
 .rooms {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px}
 .room,.areas article {min-width:0;padding:9px 10px;background:var(--paper2);border:1px solid var(--line);border-radius:6px}
 .room h4 {display:flex;gap:8px;margin:0 0 7px;font:600 12px/1.4 var(--mono)}
-.units {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,32px),1fr));gap:6px 3px;align-items:start}
+.room {display:flex;flex-direction:column}
+.units {container-type:inline-size;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);column-gap:3px;align-items:end;margin-top:auto}
 .unit {display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0}
 .historical svg {opacity:.55}
 .unit svg {width:min(100%,48px);aspect-ratio:80/84}
+/* Use one figure size across numbered rooms, allowing for eight beds and seven gaps. */
+.unit > svg {width:min(48px,calc((100cqi - 21px) / 8))}
 .privatePair {display:flex;justify-content:center;gap:4px;width:100%}
 .privatePair svg {width:min(calc(50% - 2px),48px)}
 .number {font:600 11px/1.35 var(--mono);color:var(--ink);margin-top:2px}
@@ -31,4 +34,4 @@
 .notice p {margin:5px 0;color:var(--muted)}
 .held {display:flex;align-items:baseline;gap:8px;margin-top:5px}
 @container(max-width:1030px){.floors{grid-template-columns:1fr}}
-@container(max-width:520px){.rooms{grid-template-columns:1fr}.legend{gap:5px 12px}.floor{padding:8px}.floor header span{text-align:right}.units{grid-template-columns:repeat(auto-fit,minmax(min(100%,34px),1fr))}}
+@container(max-width:520px){.rooms{grid-template-columns:1fr}.legend{gap:5px 12px}.floor{padding:8px}.floor header span{text-align:right}}
