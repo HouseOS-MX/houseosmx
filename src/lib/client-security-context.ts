@@ -21,7 +21,7 @@ function purgeCaches(keepIdentity:string|null){
   for(let i=storage.length-1;i>=0;i--){
    const key=storage.key(i);
    if(key?.startsWith(cachePrefix)&&key.includes(':staff-draft:')&&(!keep||!key.startsWith(keep))){
-    if(key.includes(':staff-draft:front-desk-closing:')){
+    if(key.includes(':staff-draft:front-desk-closing:')||key.includes(':staff-draft:staff-profile-photo:')){
      try{const id=JSON.parse(storage.getItem(key)||'{}').fields?.photoId;
       if(typeof id==='string')void import('./staff-draft-photo').then(module=>module.removeDraftPhoto(id)).catch(()=>{});
      }catch{/* Still clear the inaccessible draft. */}
