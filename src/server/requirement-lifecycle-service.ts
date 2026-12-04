@@ -66,10 +66,11 @@ function mutate(requirement:Requirement,current:RequirementLifecycleControl,acti
     case"UNBLOCK":next.block=undefined;next.statusOverride=next.dependencyIds.length?"WAITING_DEPENDENCY":"OPEN";break;
     case"REASSIGN":{
       const currentOwner=effectiveRequirementOwnerPersonId(requirement,current),nextPersonId=action.nextPersonId.trim();
+      if(current.transfer&&!current.transfer.acceptedAt&&current.transfer.nextPersonId===nextPersonId&&current.transfer.reason===action.reason.trim()&&current.transfer.transferredById===actor.id)return current;
       if(nextPersonId===currentOwner)throw new Error("The current owner cannot hand the Requirement over to themselves.");
       if(current.transfer&&!current.transfer.acceptedAt&&current.transfer.nextPersonId===nextPersonId)throw new Error("This Requirement is already awaiting acceptance from that person.");
       const previousOwnerAcceptedAt=current.transfer?.acceptedAt||current.transfer?.previousOwnerAcceptedAt;
-      next.transfer={previousPersonId:currentOwner,previousOwnerAcceptedAt,nextPersonId,reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name};
+      next.transfer={previousPersonId:currentOwner,previousOwnerAcceptedAt,nextPersonId,reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name,transferredById:actor.id};
       break;
     }
     case"ACCEPT_TRANSFER":if(!next.transfer)throw new Error("No ownership transfer is waiting for acceptance.");if(next.transfer.acceptedAt)throw new Error("This ownership transfer has already been accepted.");next.transfer={...next.transfer,acceptedAt:at,acceptedBy:actor.name};break;

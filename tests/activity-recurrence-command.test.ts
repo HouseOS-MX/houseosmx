@@ -22,6 +22,14 @@ describe('bounded recurring Activity commands',()=>{
   expect(result.state.calendarEvents.slice(0,state.calendarEvents.length)).toEqual(state.calendarEvents);expect(result.state.eventPlans.slice(0,state.eventPlans.length)).toEqual(state.eventPlans);expect(result.state.activityRecurrenceSeries?.[0]).toEqual(state.activityRecurrenceSeries?.[0]);expect(result.state.scheduleAssignments).toEqual(state.scheduleAssignments);expect(result.state.standards).toEqual(state.standards);
   expect(result.state.calendarEvents.filter(row=>row.recurrenceSeriesId===series.id).at(-1)?.date).toBe('2027-01-21');
  });
+ it('recognizes the original create after a later pause and rejects a different request under its ID',()=>{
+  const {state,series}=fixture();
+  const original={action:'CREATE',series};
+  const first=applyActivityRecurrenceCommand(state,original,'Manager',clock).state;
+  const paused=applyActivityRecurrenceCommand(first,{action:'SAVE',series:{...series,active:false}},'Manager',clock).state;
+  expect(applyActivityRecurrenceCommand(paused,original,'Manager',clock).state).toBe(paused);
+  expect(()=>applyActivityRecurrenceCommand(paused,{...original,series:{...series,endDate:'2027-03-26'}},'Manager',clock)).toThrow(/another weekly series/);
+ });
  it('Refresh Horizon preserves an ended series pin and end date and creates no continuation',()=>{const {state}=fixture(),result=applyActivityRecurrenceCommand(state,{action:'REFRESH',seriesId:'old-beer'},'Manager',clock);expect(result.created).toBe(0);expect(result.state.activityRecurrenceSeries?.[0]).toMatchObject({endDate:'2026-10-29',activityStandardVersion:5});});
  it('an explicit Standard upgrade alone does not extend an ended series',()=>{const {state}=fixture(),result=upgradeRecurringSeriesStandard(state,'old-beer','beer-v6','Manager',clock);expect(result.created).toBe(0);expect(result.state.activityRecurrenceSeries?.[0]).toMatchObject({endDate:'2026-10-29',activityStandardVersion:6,previousActivityStandardVersion:5});});
  it('omits only completely blank manual placeholders in new plans, preserving the published source and all existing plans',()=>{
