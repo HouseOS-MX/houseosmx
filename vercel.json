@@ -13,7 +13,7 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "b29058a5819afb2e-B-790b99477ed429cb148b51674f00b4a00f3c92b2"
+          "value": "95aa3bde56d7e6d0-A-b18326274895c43db86be602214d22788a31d8ea"
         }
       ]
     },
@@ -22,16 +22,25 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "b29058a5819afb2e-B-790b99477ed429cb148b51674f00b4a00f3c92b2"
+          "value": "95aa3bde56d7e6d0-A-b18326274895c43db86be602214d22788a31d8ea"
         }
       ]
     },
     {
-      "source": "/operations/overview",
+      "source": "/operations/:path*",
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "b29058a5819afb2e-B-790b99477ed429cb148b51674f00b4a00f3c92b2"
+          "value": "95aa3bde56d7e6d0-A-b18326274895c43db86be602214d22788a31d8ea"
+        }
+      ]
+    },
+    {
+      "source": "/tools/:path*",
+      "headers": [
+        {
+          "key": "X-Inspection-Preview",
+          "value": "95aa3bde56d7e6d0-A-b18326274895c43db86be602214d22788a31d8ea"
         }
       ]
     }
