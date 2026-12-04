@@ -6,6 +6,9 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
   const longText = ('Synthetic release '+run+' · welcome team\n').repeat(18).trim();
   const entries = [];
   const failures = [];
+  function failureMessage(error){
+    return String(error.message).split('\n').slice(0,8).join(' ').replace(/https?:\/\/[^\s]+/g,'[preview]').slice(0,550);
+  }
   async function draft(name, context, path, setup) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -15,7 +18,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       const exercise = await setup(page);
       entries.push({name, page, exercise});
     } catch (error) {
-      console.error('DRAFT FAILED', name, error.name, String(error.message).split('\n')[0].slice(0,180));
+      console.error('DRAFT FAILED', name, error.name, failureMessage(error));
       failures.push(name);
     }
   }
@@ -194,7 +197,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     const photo='synthetic-closing-'+run+'.png';
     await expect(panel.getByLabel('Cloudbeds card payments · source truth')).toHaveValue('200');
     await terminal.fill('200');await cash.fill('100');
-    await panel.locator('[type=file]').setInputFiles({name:photo,mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AeUAAAAASUVORK5CYII=','base64')});
+    await panel.locator('[type=file]').setInputFiles({name:photo,mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAO0lEQVRIiWNwSeugKWIYtSBtNIg6RlORy2hG6xgtKlxGS9O00QrHZbTKTBttVXSMNrzSRpuOHYO6dQ0ALvPIPWjehKoAAAAASUVORK5CYII=','base64')});
     await expect(panel.getByText(photo,{exact:true})).toBeVisible();
     return async (_checkedSave,candidate)=>{
       const retained=async()=>{
@@ -212,8 +215,12 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
         committed=first.record;
         await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost closing confirmation'})});
       });
+      const firstResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing',{timeout:45000});
       await submit.click();
-      await expect(panel.getByText('Synthetic lost closing confirmation',{exact:true})).toBeVisible();
+      const interrupted=await firstResponse;
+      assert.equal(interrupted.status(),503,'The confirmed closing must reach the intentional lost-reply step');
+      assert.equal((await interrupted.json()).error,'Synthetic lost closing confirmation');
+      await expect(panel.getByText('Synthetic lost closing confirmation',{exact:true})).toBeVisible({timeout:15000});
       assert(committed?.submissionId);
       await page.reload();await retained();
       const confirmation=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing');
@@ -311,6 +318,100 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       };
     });
   }
+  await draft('Staff profile photo',owner,'/tools/people',async page=>{
+    const person='REHEARSAL-PERSON-'+run;
+    const endpoint='/api/staff-photos/'+person;
+    const panel=page.getByRole('region',{name:'Profile photo for Synthetic rehearsal colleague'});
+    const openEditor=async()=>{
+      await page.locator('summary').filter({hasText:'Synthetic rehearsal colleague'}).first().click();
+      await expect(panel).toBeVisible();
+    };
+    await openEditor();
+    const photo={name:'synthetic-avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAO0lEQVRIiWNwSeugKWIYtSBtNIg6RlORy2hG6xgtKlxGS9O00QrHZbTKTBttVXSMNrzSRpuOHYO6dQ0ALvPIPWjehKoAAAAASUVORK5CYII=','base64')};
+    await panel.locator('[type=file]').setInputFiles(photo);
+    return async (checkedSave)=>{
+      // Other roster operations advance the canonical revision. Keep the original file
+      // and use the explicit refresh path when the editor asks for a current revision.
+      const upload=panel.getByRole('button',{name:'Upload photo',exact:true});
+      const result=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===endpoint),upload.click()]);
+      if(result[0].status()===409){
+        await panel.getByRole('button',{name:'Refresh photo details'}).click();
+        await checkedSave(page,'POST',endpoint,upload);
+      }else{
+        assert(result[0].ok(),'Profile photo save returned '+result[0].status());
+        const response=await result[0].json();assert(response.version);
+        const duplicate=await page.request.post(result[0].url(),{headers:{origin:new URL(result[0].url()).origin,'content-type':result[0].request().headers()['content-type']},data:result[0].request().postDataBuffer()});
+        assert.equal(duplicate.status(),409,'A second upload on the original revision must be rejected');
+      }
+      await page.reload();await openEditor();
+      const saved=await owner.request.get('/api/shared/tools');assert(saved.ok());
+      const record=(await saved.json()).state.people.find(p=>p.id===person);
+      assert.equal(record.photoAudit.filter(r=>r.action==='UPLOAD').length,1);
+      const draftPhoto={...photo,name:'next-synthetic-avatar.png'};
+      await panel.locator('[type=file]').setInputFiles(draftPhoto);
+      await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
+      await page.reload();await openEditor();
+      await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
+    };
+  });
+  await draft('Handover transfer',owner,'/operations/handover?context=house',async page=>{
+    const row=page.locator('.carry').filter({hasText:'Synthetic handover '+run});
+    const open=()=>row.getByRole('button',{name:'Transfer ownership'}).click();
+    await open();
+    await row.getByLabel('Incoming owner').selectOption('REHEARSAL-PERSON-'+run);
+    await row.getByRole('textbox').fill(longText);
+    const list='/api/handover?context=house';
+    async function read(){
+      const reply=await owner.request.get(list);assert(reply.ok());
+      const matches=(await reply.json()).rows.filter(row=>row.requirement.observation.includes('Synthetic handover '+run));
+      assert.equal(matches.length,1);return matches[0];
+    }
+    const original=await read();
+    return async checkedSave=>{
+      await checkedSave(page,'PATCH','/api/requirements/'+original.requirement.id,row.getByRole('button',{name:'Request handover'}));
+      await page.reload();
+      const saved=await read();assert.equal(saved.requirement.id,original.requirement.id);
+      assert.equal(saved.transfer.nextPersonId,'REHEARSAL-PERSON-'+run);
+      assert.equal(saved.control.transfer.reason,longText);
+      assert.equal(saved.transfer.pending,true);
+    };
+  });
+  await draft('Reputation observation',owner,'/operations/reputation',async page=>{
+    const count=String(2000+parseInt(run.slice(0,6),16));
+    const rating=page.getByLabel('Rating (0–10)');
+    const reviews=page.getByLabel('Review count');
+    await rating.fill('8.7');await reviews.fill(count);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/operations/reputation/hostelworld',page.getByRole('button',{name:'Save snapshot'}));
+      await page.reload();
+      const saved=await owner.request.get('/api/operations/reputation/hostelworld');assert(saved.ok());
+      const rows=(await saved.json()).history.filter(row=>row.reviewCount===Number(count)&&row.rating===8.7);
+      assert.equal(rows.length,1);
+      await rating.fill('9.1');await reviews.fill('123');
+      await page.reload();await expect(rating).toHaveValue('9.1');await expect(reviews).toHaveValue('123');
+    };
+  });
+  await draft('Capacity resolution',owner,'/operations/capacity',async page=>{
+    const row=page;
+    await row.getByRole('button',{name:'Record resolution'}).first().click();
+    const note=row.getByLabel('Evidence / note').first();
+    const outcome=row.getByLabel('Confirmed outcome').first();
+    await outcome.selectOption('OTHER_CONFIRMED');
+    await note.fill(longText);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/operations/capacity',row.getByRole('button',{name:'Submit for verification'}));
+      const saved=await owner.request.get('/api/operations/capacity');assert(saved.ok());
+      const matches=(await saved.json()).controls.filter(r=>r.record.signalId==='synthetic-capacity-'+run);
+      assert.equal(matches.length,1);assert.equal(matches[0].record.resolutionItems.length,1);
+      assert.equal(matches[0].record.resolutionItems[0].note,longText);
+      const edit=page.getByRole('button',{name:'Update resolution'}).first();
+      await page.reload();await edit.click();
+      const updated=page.getByLabel('Evidence / note').first();
+      await updated.fill('Synthetic correction '+run);
+      await page.reload();await edit.click();
+      await expect(updated).toHaveValue('Synthetic correction '+run);
+    };
+  });
   return async candidate=>{
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
@@ -324,7 +425,24 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
           throw error;
         }
       };
+      const paymentForm=path==='/api/money/payments'?page.getByRole('form',{name:'Payment request form'}):null;
+      const paymentFields=paymentForm?await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;
+      const exceptionForm=path==='/api/shared/house'?page.locator('.action-drawer form'):null;
+      const originalException=exceptionForm?await exceptionForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;
       let response=await submit();
+      if(response.status()===409&&exceptionForm){
+        await expect(exceptionForm.getByRole('alert')).toBeVisible();
+        await page.reload();
+        await page.getByRole('button',{name:'+ Exception',exact:true}).click();
+        await expect(exceptionForm.locator('[name=title]')).toHaveValue(originalException.title);
+        assert.deepEqual(await exceptionForm.evaluate(node=>Object.fromEntries(new FormData(node))),originalException,'Exception conflict must retain every field');
+        response=await submit();
+      }
+      if(response.status()===409&&paymentForm){
+        await expect(page.getByRole('alert').first()).toBeVisible();
+        assert.deepEqual(await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))),paymentFields,'Conflict must preserve the complete payment request');
+        response=await submit();
+      }
       if(response.status()===409 && path==='/api/shared/tools' && new URL(page.url()).pathname==='/tools/calendar'){
         const form=page.getByRole('form',{name:'Create calendar object'});
         await expect(form.getByRole('alert')).toBeVisible();
@@ -344,7 +462,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     for (const {name,exercise} of entries) {
       try { await exercise(checkedSave,candidate); console.log('OLD TAB SAVE AND REOPEN PASSED:',name); }
       catch(error) {
-        console.error('SAVE FAILED',name,error.name,String(error.message).split('\n')[0].slice(0,180));
+        console.error('SAVE FAILED',name,error.name,failureMessage(error));
         failures.push(name);
       }
     }

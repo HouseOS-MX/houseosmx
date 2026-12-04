@@ -3,6 +3,7 @@ import { createHash, randomBytes, scryptSync } from 'node:crypto';
 import { buildPreviewGuestSource } from '@/server/preview-guest-fixtures';
 import { buildCloudbedsOperationsQueue } from '@/server/cloudbeds-operations';
 import { cloudbedsCandidates } from '@/server/requirement-engine';
+import { bathroomRequirement } from '@/domain/w35-condition';
 import { upsertRequirement } from '@/server/binding-store';
 import { withApapachoLivePolicy } from '@/config/properties/apapacho-live-policy';
 import { operatingDateFor } from '@/domain/operating-day';
@@ -77,6 +78,15 @@ export async function POST(request: Request) {
       start:'18:00',end:'19:00',location:'Synthetic',owner:'Management',status:'DRAFT',guestFacing:false,
     }]});
     if(config.staffSaves){
+      // Build the ordinary capacity queue from a single artificial conflict without any provider call.
+      const {prepareSyntheticCapacity}=await import('./capacity');
+      const id='synthetic-capacity-'+config.run;
+      const signal={id,state:'CONFIRMED_OVERBOOKING',scope:'PROPERTY',date,capacity:1,demandUnits:2,maxDemandUnits:2,excessUnits:1,propertyCapacity:1,propertyDemandUnits:2,propertyMaxDemandUnits:2,unknownPhysicalCategoryUnits:0,unknownReservationCategoryUnits:0,pressureRoomTypes:[],reason:'Synthetic pressure',reservations:[{reservationID:id,guestName:'Synthetic capacity guest',checkIn:date,checkOut:date,totalUnits:2,maxUnits:2,scopeUnits:2,unknownCategoryUnits:0,unitCountExact:true}]} as const;
+      const capacity={ok:true,source:'cloudbeds',freshness:'LIVE',status:'LIVE',property:{id:property,name:'Synthetic'},date,horizonEnd:date,asOf:stamp,coverage:{physicalCapacity:1,physicalUnitsWithExactCategory:1,unknownPhysicalCategoryUnits:0,reservations:1,exactUnitCountReservations:1,unknownUnitCountReservations:0,unknownReservationCategoryUnits:0,daysScanned:1},counts:{confirmedOverbookings:1,capacityRisks:0,confirmedDates:1,riskDates:0},signals:[{...signal,reservations:[...signal.reservations],pressureRoomTypes:[]}],sourceRule:'Synthetic save rehearsal',mutationBoundary:'Preview only'} satisfies import('@/server/cloudbeds-capacity').CloudbedsCapacitySnapshot;
+      await save('cloudbeds-capacity-snapshot-v1',{version:1,snapshot:capacity});
+      await save('tools',tools);
+      await prepareSyntheticCapacity(capacity,{});
+      await upsertRequirement(bathroomRequirement({id:crypto.randomUUID(),propertyId:property,observationId:'handover-'+config.run,location:'Synthetic handover '+config.run,problemClass:'CLEANLINESS',detail:'Synthetic carry-forward work',createdAt:stamp}));
       const eventId='REHEARSAL-SHEET-'+config.run;
       (tools.calendarEvents??=[]).push({id:eventId,title:'Synthetic shift checklist',type:'EVENT',date,start:'12:00',end:'20:00',location:'Synthetic',owner:'Management',status:'PUBLISHED',guestFacing:false});
       Object.assign(tools,{eventPlans:[{

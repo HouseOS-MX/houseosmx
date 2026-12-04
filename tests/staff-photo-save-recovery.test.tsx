@@ -5,6 +5,13 @@ import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import type {AccessProfile} from '@/config/access/permissions';
 const access=vi.hoisted(()=>({user:{id:'synthetic-operator',role:'Reception'},profile:{id:'synthetic',label:'Synthetic',mode:'USER',properties:['8335835769864192'],permissions:['USER_VIEW','SCHEDULE_PROPERTY_VIEW','HOUSE_COVERAGE_VIEW']} as AccessProfile,verification:'AUTHENTICATED'}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>access}));
+import {clearClientSecurity,establishClientSecurity} from '@/lib/client-security-context';
+const photoStorage=vi.hoisted(()=>new Map<string,File>());
+vi.mock('@/lib/staff-draft-photo',()=>({
+ saveDraftPhoto:async(id:string,file:File)=>{photoStorage.set(id,file);},
+ readDraftPhoto:async(id:string)=>photoStorage.get(id)||null,
+ removeDraftPhoto:async(id:string)=>{photoStorage.delete(id);}
+}));
 import {StaffPhotoEditor} from '@/components/StaffPhotoEditor';
 const oldVersion='11111111-1111-4111-8111-111111111111',newVersion='22222222-2222-4222-8222-222222222222',otherVersion='33333333-3333-4333-8333-333333333333';
 const snapshot=(version=oldVersion,revision=8)=>({version,revision,hasPhoto:true,cleanupPending:false,uploadPending:false});
@@ -73,3 +80,25 @@ afterEach(()=>teamExperience.reset());
 
 it('times the original photo save through exact-version recovery and never counts an ordinary hasPhoto remount as reopen proof',async()=>{enableTiming();await mount();await select();vi.mocked(fetch).mockResolvedValueOnce(Response.json({ok:true,revision:9,version:newVersion})).mockResolvedValueOnce(Response.json({error:'Read unavailable'},{status:503}));await click('Change photo');await paintTiming();expect(teamExperience.snapshot().samples).toMatchObject([{flow:'PHOTO',metric:'SAVE',outcome:'UNCONFIRMED'}]);vi.mocked(fetch).mockResolvedValueOnce(Response.json(snapshot(newVersion,10)));await click('Check whether it saved');await paintTiming();expect(teamExperience.snapshot().samples).toMatchObject([{outcome:'CONFIRMED',confirmation:'AFTER_CHECKING'}]);expect(posts()).toHaveLength(1);await act(async()=>tree!.unmount());tree=undefined;await mount();await paintTiming();expect(teamExperience.snapshot().samples).toHaveLength(1)});
 it('keeps a photo upload without its original receipt unconfirmed despite a newer populated photo',async()=>{enableTiming();await mount();await select();vi.mocked(fetch).mockRejectedValueOnce(new TypeError('lost reply'));await click('Change photo');await paintTiming();vi.mocked(fetch).mockResolvedValueOnce(Response.json(snapshot(newVersion,99)));await click('Check whether it saved');await paintTiming();expect(teamExperience.snapshot().samples).toMatchObject([{outcome:'UNCONFIRMED'}]);expect(posts()).toHaveLength(1);expect(output()).toContain('No save receipt')});
+
+it('recovers the selected file and an unconfirmed attempt after a staff member reloads',async()=>{
+ const data=new Map<string,string>();
+ const storage={get length(){return data.size;},key:(i:number)=>[...data.keys()][i],setItem:(k:string,v:string)=>data.set(k,v),getItem:(k:string)=>data.get(k)||null,removeItem:(k:string)=>data.delete(k)};
+ vi.stubGlobal('sessionStorage',storage);Object.assign(window,{sessionStorage:storage});
+ try{
+  establishClientSecurity(access.user,access.profile);
+  await mount();await select();
+  await act(async()=>tree!.unmount());tree=undefined;await mount();
+  expect(output()).toContain('selected-photo.png');
+  vi.mocked(fetch).mockRejectedValueOnce(Error('Synthetic lost confirmation'));
+  await click('Change photo');expect(posts()).toHaveLength(1);
+  await act(async()=>tree!.unmount());tree=undefined;await mount();
+  expect(output()).toContain('selected-photo.png');
+  expect(button('Change photo').props.disabled).toBe(true);
+  await click('Check whether it saved');expect(posts()).toHaveLength(1);
+  expect(output()).toContain('No save receipt');
+ }finally{
+  if(tree){await act(async()=>tree!.unmount());tree=undefined;}
+  clearClientSecurity();photoStorage.clear();
+ }
+});
