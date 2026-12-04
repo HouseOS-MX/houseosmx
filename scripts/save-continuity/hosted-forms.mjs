@@ -208,7 +208,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
         const actual=await route.fetch();
         assert.equal(actual.headers()['x-inspection-preview'],candidate);
         const first=await actual.json();
-        if(!actual.ok()||!first.ok){await route.fulfill({response:actual});return;}
+        if(!actual.ok()||!first.ok){console.error('PREVIEW CLOSING RESPONSE:',actual.status(),String(first.error||'Unavailable').slice(0,200));await route.fulfill({response:actual});return;}
         committed=first.record;
         await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost closing confirmation'})});
       });
@@ -227,6 +227,29 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       const {record}=await saved.json();
       assert.equal(record.submissionId,committed.submissionId);assert.equal(record.terminalTotal,200);assert.equal(record.countedCash,100);
       assert.equal(record.evidence.length,1);
+    };
+  });
+  await draft('Bathroom condition report',owner,'/operations/housekeeping/conditions',async page=>{
+    const location='Synthetic bathroom '+run;
+    const detail='Synthetic condition '+run;
+    const form=page.getByTestId('w35-bathroom');
+    const locationInput=form.locator('input').first();
+    const observed=form.getByPlaceholder('What physically failed the Standard?');
+    await locationInput.fill(location);
+    await observed.fill(detail);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/housekeeping/condition',form.getByRole('button',{name:'Report condition failure'}));
+      await page.reload();
+      const saved=await owner.request.get('/api/housekeeping/condition');
+      assert(saved.ok(),'Synthetic condition readback failed');
+      const matches=(await saved.json()).requirements.filter(r=>r.observation.includes(detail));
+      assert.equal(matches.length,1,'One condition after a repeated submission');
+      await expect(page.getByTestId('w35-bathroom-requirement').filter({hasText:detail})).toHaveCount(1);
+      await locationInput.fill(location+' again');
+      await observed.fill(detail+' draft');
+      await page.reload();
+      await expect(locationInput).toHaveValue(location+' again');
+      await expect(observed).toHaveValue(detail+' draft');
     };
   });
   await draft('Guest complaint',desk,'/app',async page=>{

@@ -7,12 +7,12 @@ const mexicoMinute=(date)=>{
 const at=(minutes)=>mexicoMinute(new Date(Date.now()+minutes*60_000));
 const cookie=(response)=>response.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
 
-test('Event Command projects one canonical Day Sheet and preserves role authority',async({page,browser})=>{
+test('Event Command projects one canonical Day Sheet and preserves role authority',async({page,browser,baseURL})=>{
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
  expect(login.ok()).toBe(true);
  const ownerToken=cookie(login);expect(ownerToken).toBeTruthy();
- await page.context().addCookies([{name:'houseos_session',value:ownerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+ await page.context().addCookies([{name:'houseos_session',value:ownerToken,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
  const read=async(request=page.request)=>{const r=await request.get('/api/shared/tools');expect(r.ok()).toBe(true);return r.json()};
  await page.goto('/tools/events');
  await expect.poll(async()=>Boolean((await read()).state)).toBe(true);
@@ -82,26 +82,30 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
 
  const users=[{displayName:'Synthetic Day Sheet Reception',userCode:'85',pin:'7755',role:'Reception',properties:['8335835769864192']}];
  for(const user of users){const made=await page.request.post('/api/auth/users',{data:user});expect(made.ok(),await made.text()).toBe(true)}
- const readerContext=await browser.newContext({baseURL:'http://127.0.0.1:3000'});
+ const readerContext=await browser.newContext({baseURL});
  try{
   const reader=await readerContext.newPage();
   const readerLogin=await reader.request.post('/api/auth/login',{data:{userCode:'85',pin:'7755'}});expect(readerLogin.ok()).toBe(true);
-  await readerContext.addCookies([{name:'houseos_session',value:cookie(readerLogin),url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+  await readerContext.addCookies([{name:'houseos_session',value:cookie(readerLogin),url:baseURL,httpOnly:true,sameSite:'Lax'}]);
   await reader.goto(`/operations/events/${id}`);const readerSheet=reader.getByRole('region',{name:'Event Day Sheet'});await expect(readerSheet).toContainText('Prepare quiet-hours handover');await expect(readerSheet.locator('select')).toHaveCount(0);await reader.reload();await expect(readerSheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/})).toContainText('DONE');
   const current=await read(),denied=await reader.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:current.state}});expect(denied.status()).toBe(403);
  }finally{await readerContext.close()}
  }finally{
   const current=await read();
+  // Hydration may add other Tools collections during a shift. Keep their exact values.
+  const addedCollections=Object.fromEntries(Object.entries(current.state).filter(([key])=>!(key in before.state)));
+  const restoredState={...addedCollections,...before.state};
   const cleanupPlan={...plan,status:'DRAFT',departmentWork:work.map(row=>({...row,status:'OPEN',evidence:undefined,observation:undefined,observedBy:undefined,blockedReason:undefined}))};
-  const staged=await page.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents.filter(row=>row.id!==id),{...event,status:'DRAFT'}],eventPlans:[...before.state.eventPlans.filter(row=>row.eventId!==id),cleanupPlan]}}});
+  const staged=await page.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:{...restoredState,calendarEvents:[...before.state.calendarEvents.filter(row=>row.id!==id),{...event,status:'DRAFT'}],eventPlans:[...before.state.eventPlans.filter(row=>row.eventId!==id),cleanupPlan]}}});
   expect(staged.ok(),await staged.text()).toBe(true);
   const removed=await page.request.post(`/api/events/${id}/brief-lifecycle`,{data:{action:'DELETE_DRAFT'}});
   expect(removed.ok(),await removed.text()).toBe(true);
   const latest=await read();
-  const restored=await page.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:before.state}});
+  const restored=await page.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:restoredState}});
   expect(restored.ok(),await restored.text()).toBe(true);
   const after=await read();
-  expect(after.state).toEqual(before.state);
+  expect(after.state).toEqual(restoredState);
+  expect(Object.fromEntries(Object.keys(before.state).map(key=>[key,after.state[key]]))).toEqual(before.state);
   expect(after.state.calendarEvents.some(row=>row.id===id||row.title==='Synthetic Day Sheet acceptance')).toBe(false);
  }
 });
