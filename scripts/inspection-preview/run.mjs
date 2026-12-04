@@ -60,7 +60,7 @@ try{
   await onlyPreview(desk);await onlyPreview(owner);
   await ready('A',baseline);current=['A',baseline];prepared=true;
   const target=await control('prepare',...current);
-  const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary');
+  const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary').locator('strong');
   const before=await count(summary),boxes=page.getByTestId('turnover-acceptance-'+target.id).getByRole('checkbox');
   await expect(boxes).toHaveCount(12,{timeout:45000});
   for(const box of await boxes.all())await box.check();
@@ -84,7 +84,7 @@ try{
   await page.reload();await expect(summary).toContainText(after,{timeout:45000});
   await expect(submit).toHaveCount(0);
   const overview=await login(owner,'01',pins.ownerPin);await overview.goto('/operations/overview');
-  const independent=overview.getByTestId('overview-inspection-day-summary');
+  const independent=overview.getByTestId('overview-inspection-day-summary').locator('strong');
   await expect(independent).toContainText(after,{timeout:45000});await overview.reload();
   await expect(independent).toContainText(after,{timeout:45000});
   const read=await owner.request.get('/api/shared/housekeeping-'+target.date,{maxRedirects:0});assert.equal(read.status(),200);
