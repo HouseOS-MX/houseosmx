@@ -1,1 +1,0 @@
-import {BarReplenishmentPanel} from "@/components/BarReplenishmentPanel";export default function Page(){return <BarReplenishmentPanel/>;}
