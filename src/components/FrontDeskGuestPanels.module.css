@@ -1,4 +1,4 @@
-.pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;min-width:0}
+.pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch;min-width:0}
 /* Front Desk's inherited card span is for its 12-column parent, not this pair. */
 .pair>section:global(.card){grid-column:auto}
 :global(.frontdesk311) .pair>section:global(.card),

@@ -10,11 +10,16 @@ for(const width of [1280,390])test(`Front Desk guest panels preserve qualified a
   await expect(page.getByRole('heading',{name:'Guest Moments',exact:true})).toBeVisible();await expect(returning).not.toContainText('Reading Cloudbeds');
   await expect(moments).toContainText('Birthdays · next 7 days');await expect(returning).toContainText('Today · arriving guests');
   await expect(page.locator('[data-guest-moments-host]')).toHaveCount(1);
-  const upcoming=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Upcoming birthdays',exact:true})});
+  await expect(page.getByRole('heading',{name:'Upcoming birthdays',exact:true})).toHaveCount(0);
   const planning=page.getByRole('region',{name:'Celebration planning',exact:true});
-  for(const card of [moments,returning,upcoming,planning])await expect(card).toHaveCSS('background-color','rgb(255, 90, 44)');
+  for(const card of [moments,returning,planning])await expect(card).toHaveCSS('background-color','rgb(255, 90, 44)');
   const a=await moments.boundingBox(),b=await returning.boundingBox();
-  if(width===1280){expect(Math.abs(a.y-b.y)).toBeLessThan(3);expect(b.x).toBeGreaterThan(a.x);}else expect(b.y).toBeGreaterThanOrEqual(a.y+a.height);
+  expect(Math.abs(a.width-b.width)).toBeLessThan(1);
+  if(width===1280){
+   expect(Math.abs(a.y-b.y)).toBeLessThan(1);
+   expect(Math.abs(a.height-b.height)).toBeLessThan(1);
+   expect(b.x).toBeGreaterThan(a.x);
+  }else expect(b.y).toBeGreaterThanOrEqual(a.y+a.height);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
   if(kind==='partial'){
    await expect(returning).toContainText('107 guests remain unknown.');await expect(returning.getByRole('status')).not.toContainText('0 confirmed returning');

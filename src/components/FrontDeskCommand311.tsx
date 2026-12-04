@@ -1,5 +1,4 @@
 "use client";
-import guestPanels from './FrontDeskGuestPanels.module.css';
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {currentInspectionQueue,useFrontDeskInspectionSource} from '@/lib/use-front-desk-inspection-source';
@@ -13,8 +12,6 @@ import {projectBirthdayPresence,birthdayPresenceEvidence} from '@/domain/birthda
 import {CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {birthdayView} from '@/domain/front-desk-birthdays';
-import {BookedStayBirthdays} from './BookedStayBirthdays';
-import {bookedBirthdayRows} from '@/domain/booked-birthdays';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 import dynamic from 'next/dynamic';
@@ -187,7 +184,6 @@ export default function FrontDeskCommand311(){
   const focus=()=>{const element=document.getElementById('inspection-'+next.id);element?.focus({preventScroll:true});element?.scrollIntoView({block:'start'});};
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(focus);else queueMicrotask(focus);
  };
- const upcomingBirthdays=(guestIntel??birthdaySource.lastConfirmed)?.upcomingBirthdays??[];const birthdaysToday=guestIntel?.birthdays??[];const birthdaysTomorrow=upcomingBirthdays.filter(g=>g.birthdayInDays===1);
 
  const todayLabel=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",month:"long",day:"numeric"}).format(new Date());
  const weatherText=weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Weather unavailable";
@@ -263,7 +259,6 @@ export default function FrontDeskCommand311(){
 
    <FrontDeskExceptionControls311/>
 
-<section className={`card fd-guest-care311 ${guestPanels.birthdayCard}`}><div className="cardhead"><h3>Upcoming birthdays</h3><small>Calendar · {birthdayDate} · CDMX</small><span>{projectedBirthday?.bookedBirthdays?`${bookedBirthdayRows(projectedBirthday.bookedBirthdays,birthdayDate,Date.now(),birthdaySource.refreshFailed,projectedBirthday.birthdayPresence).filter(g=>g.phase==='CURRENT').length} confirmed during booked stays`:birthdaySource.lastConfirmed?`LAST CONFIRMED · ${upcomingBirthdays.length}`:guestIntel?`${upcomingBirthdays.length} · NEXT ${guestIntel.birthdayHorizonDays} DAYS`:guestIntelError?"CLOUDBEDS DOB DATA UNAVAILABLE":"CONNECTING"}</span></div><div className="fd-guest-list311">{projectedBirthday?.bookedBirthdays?<BookedStayBirthdays rows={projectedBirthday.bookedBirthdays} date={birthdayDate} failed={birthdaySource.refreshFailed} presence={projectedBirthday.birthdayPresence}/>:upcomingBirthdays.slice(0,7).map(guest=>{const timing=guest.birthdayInDays===0?"TODAY":guest.birthdayInDays===1?"TOMORROW":`IN ${guest.birthdayInDays} DAYS`;return <div className={`fd-guest-row311 ${guest.birthdayInDays===0?"severity-high":""}`} key={`${guest.reservationID}-${guest.guestID||guest.guestName}-${guest.birthdayDate}`}><div><b>🎂 {guest.guestName}</b><p>{guest.birthdayDate} · stay {guest.checkIn||"?"} → {guest.checkOut||"?"}</p><small>{birthdaySource.phase==="EXPIRED"?"Last confirmed · verify current source before acting":guest.birthdayInDays===0?"Celebrate today":guest.birthdayInDays===1?"Prepare today for tomorrow":"Prepare before the birthday"} · confirmed from Cloudbeds DOB</small></div><span>{timing}</span></div>})}{!projectedBirthday?.bookedBirthdays&&guestIntel&&!upcomingBirthdays.length&&(birthdaySource.phase==="CURRENT"||birthdaySource.phase==="LAST_CONFIRMED")&&<p className="fd-empty311">No birthday occurs during a scheduled stay in the next {guestIntel.birthdayHorizonDays} days.</p>}{!projectedBirthday?.bookedBirthdays&&!guestIntel&&<p className="fd-empty311">{guestIntelError||"Reading upcoming reservations and guest DOB…"}</p>}</div><a className="fd-link311" href="/operations/guest-intelligence">Open Guest Intelligence →</a></section>
    <BirthdayPlanningPanel compactEvidence calendarDate={birthdayDate} data={guestIntel??birthdaySource.lastConfirmed??null} phase={birthdaySource.phase} message={birthdaySource.message}/>
 
 
