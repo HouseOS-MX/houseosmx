@@ -6,6 +6,19 @@ const tokenFrom=response=>(response.headers()["set-cookie"]||"").match(/(?:^|,\s
 async function authenticateOwner(page){let response=await page.request.post("/api/auth/bootstrap",{data:{displayName:owner.displayName,pin:owner.pin}});if(response.status()===409)response=await page.request.post("/api/auth/login",{data:{userCode:owner.userCode,pin:owner.pin}});expect(response.ok()).toBeTruthy();await page.context().addCookies([{name:"houseos_session",value:tokenFrom(response),url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);}
 const today={ok:true,source:"SYNTHETIC_PREVIEW",property:{id:propertyId,name:"SYNTHETIC CI"},date:"2026-09-15",asOf:"2026-09-15T18:00:00.000Z",arrivals:[],departures:[],inHouse:[{reservationID:"E2E-CONDUCT-R1",guestName:"E2E Conduct Guest",guestCount:1,guestCountEstimated:false,occupiedUnits:1,roomID:"unit-24-1",roomName:"24 - bed 1",assignedRooms:[{roomID:"unit-24-1",roomName:"24 - bed 1"}],status:"checked_in",checkIn:"2026-09-14",checkOut:"2026-09-16",estimatedArrivalTime:null}],rooms:[],housekeeping:[],counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:1,inHouseGuests:1,occupiedUnits:1,availableUnits:121,bookedUnits:1,configuredBedCapacity:122,liveRoomUnits:122,occupancyPct:0.82,occupancyEstimated:false,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0}};
 
+// An open tab from the earlier deployment can still present its original browser prompt.
+async function enterConductNote(page,button,note){
+ let nativePrompt=false;
+ const accept=async dialog=>{if(dialog.type()!=="prompt"){await dialog.dismiss();return;}nativePrompt=true;await dialog.accept(note);};
+ if(process.env.HOUSEOS_REHEARSAL_BASELINE)page.once("dialog",accept);
+ try{
+  await button.click();
+  if(!nativePrompt){
+   const dialog=page.getByRole("dialog");await dialog.getByRole("textbox").fill(note);
+   await dialog.getByRole("button",{name:"Continue"}).click();
+  }
+ }finally{page.off("dialog",accept);}
+}
 test("Guest Conduct is offense-first, retained through refresh, and visible to management without duplicate alert truth",async({page,browser})=>{
  await authenticateOwner(page);
  await page.route("**/api/integrations/cloudbeds/today",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(today)}));
@@ -35,13 +48,9 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  const alerts=await managerPage.request.get("/api/operations/management-alerts",{headers:{"cache-control":"no-store"}});expect(alerts.ok()).toBeTruthy();const alertBody=await alerts.json();expect(alertBody.alerts.filter(row=>row.source==="GUEST_CONDUCT")).toHaveLength(1);expect(alertBody.alerts.some(row=>row.source==="REQUIREMENT"&&row.fact.includes("E2E Conduct Guest"))).toBe(false);
 
  const incident=managerPage.locator(".guest-row").filter({hasText:"E2E Conduct Guest"});
- await incident.getByRole("button",{name:"Record final warning",exact:true}).click();
- await managerPage.getByRole('dialog').getByRole('textbox').fill("Final warning explained and acknowledged by guest.");
- await managerPage.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
+ await enterConductNote(managerPage,incident.getByRole("button",{name:"Record final warning",exact:true}),"Final warning explained and acknowledged by guest.");
  await expect(managerPage.getByText("Final warning recorded on the canonical incident.",{exact:true}).first()).toBeVisible();
- await incident.getByRole("button",{name:"Record conduct resolution",exact:true}).click();
- await managerPage.getByRole('dialog').getByRole('textbox').fill("Conduct stopped, required response complete, no outstanding action.");
- await managerPage.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
+ await enterConductNote(managerPage,incident.getByRole("button",{name:"Record conduct resolution",exact:true}),"Conduct stopped, required response complete, no outstanding action.");
  await expect(managerPage.getByText(/Conduct resolution recorded/).first()).toBeVisible();
  await managerPage.getByRole("button",{name:/^History \(/}).click();
  await expect(incident.getByText(/HISTORICAL SOURCE RESOLUTION/)).toBeVisible();
@@ -50,9 +59,7 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  await expect(incident.getByRole("button",{name:"Reopen for reassessment"})).toHaveCount(0);
  await page.reload();await page.getByRole("button",{name:/^History \(/}).click();
  const ownerIncident=page.locator(".guest-row").filter({hasText:"E2E Conduct Guest"});
- await ownerIncident.getByRole("button",{name:"Reopen for reassessment"}).click();
- await page.getByRole('dialog').getByRole('textbox').fill("New corroborated facts require reassessment.");
- await page.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
+ await enterConductNote(page,ownerIncident.getByRole("button",{name:"Reopen for reassessment"}),"New corroborated facts require reassessment.");
  await expect(page.getByText(/Case reopened. Current action is required again/).first()).toBeVisible();
  await page.getByRole("button",{name:/^Active \(/}).click();
  await ownerIncident.getByRole("button",{name:"Review classification"}).click();
