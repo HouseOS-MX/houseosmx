@@ -197,7 +197,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     const photo='synthetic-closing-'+run+'.png';
     await expect(panel.getByLabel('Cloudbeds card payments · source truth')).toHaveValue('200');
     await terminal.fill('200');await cash.fill('100');
-    await panel.locator('[type=file]').setInputFiles({name:photo,mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AeUAAAAASUVORK5CYII=','base64')});
+    await panel.locator('[type=file]').setInputFiles({name:photo,mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAO0lEQVRIiWNwSeugKWIYtSBtNIg6RlORy2hG6xgtKlxGS9O00QrHZbTKTBttVXSMNrzSRpuOHYO6dQ0ALvPIPWjehKoAAAAASUVORK5CYII=','base64')});
     await expect(panel.getByText(photo,{exact:true})).toBeVisible();
     return async (_checkedSave,candidate)=>{
       const retained=async()=>{
@@ -327,7 +327,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       await expect(panel).toBeVisible();
     };
     await openEditor();
-    const photo={name:'synthetic-avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AeUAAAAASUVORK5CYII=','base64')};
+    const photo={name:'synthetic-avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAO0lEQVRIiWNwSeugKWIYtSBtNIg6RlORy2hG6xgtKlxGS9O00QrHZbTKTBttVXSMNrzSRpuOHYO6dQ0ALvPIPWjehKoAAAAASUVORK5CYII=','base64')};
     await panel.locator('[type=file]').setInputFiles(photo);
     return async (checkedSave)=>{
       // Other roster operations advance the canonical revision. Keep the original file
@@ -427,7 +427,17 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       };
       const paymentForm=path==='/api/money/payments'?page.getByRole('form',{name:'Payment request form'}):null;
       const paymentFields=paymentForm?await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;
+      const exceptionForm=path==='/api/shared/house'?page.locator('.action-drawer form'):null;
+      const originalException=exceptionForm?await exceptionForm.evaluate(node=>Object.fromEntries(new FormData(node))):null;
       let response=await submit();
+      if(response.status()===409&&exceptionForm){
+        await expect(exceptionForm.getByRole('alert')).toBeVisible();
+        await page.reload();
+        await page.getByRole('button',{name:'+ Exception',exact:true}).click();
+        await expect(exceptionForm.locator('[name=title]')).toHaveValue(originalException.title);
+        assert.deepEqual(await exceptionForm.evaluate(node=>Object.fromEntries(new FormData(node))),originalException,'Exception conflict must retain every field');
+        response=await submit();
+      }
       if(response.status()===409&&paymentForm){
         await expect(page.getByRole('alert').first()).toBeVisible();
         assert.deepEqual(await paymentForm.evaluate(node=>Object.fromEntries(new FormData(node))),paymentFields,'Conflict must preserve the complete payment request');
