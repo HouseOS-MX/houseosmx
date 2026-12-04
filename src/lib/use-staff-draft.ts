@@ -60,3 +60,17 @@ export function clearConfirmedStaffDraft(operationId:string){
   try{if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);}catch{/* An unrelated malformed draft cannot invalidate a confirmed save. */}
  }
 }
+
+/** Bind structured editor values to one staff- and record-scoped recovery entry. */
+export function staffDraftField<T>(draft:ReturnType<typeof useStaffDraft>,name:string,initial:T):[T,(next:T|((previous:T)=>T))=>void] {
+ function decode(raw:string|undefined):T {
+  if(raw===undefined)return initial;
+  try{return JSON.parse(raw) as T;}catch{return initial;}
+ }
+ function change(next:T|((previous:T)=>T)){
+  const value=typeof next==='function'?(next as (previous:T)=>T)(decode(draft.read()[name])):next;
+  if(value===null){draft.forget([name]);return;}
+  draft.change(name,JSON.stringify(value));
+ }
+ return [decode(draft.fields[name]),change];
+}

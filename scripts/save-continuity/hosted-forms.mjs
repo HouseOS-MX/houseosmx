@@ -304,6 +304,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
       }
       return async checkedSave=>{
         const path=isCash?'/api/money/cash':'/api/shared/house';
+        if(!isCash)await expect(page.locator('.topbar')).toContainText('SYNCED',{timeout:30000});
         await checkedSave(page,isCash?'POST':'PUT',path,form.getByRole('button',{name:'Save + route'}));
         await page.reload();
         const saved=await owner.request.get('/api/shared/house');assert(saved.ok());
@@ -368,6 +369,8 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     }
     const original=await read();
     return async checkedSave=>{
+      await expect(row.getByLabel('Incoming owner')).toHaveValue('REHEARSAL-PERSON-'+run);
+      await expect(row.getByRole('textbox')).toHaveValue(longText);
       await checkedSave(page,'PATCH','/api/requirements/'+original.requirement.id,row.getByRole('button',{name:'Request handover'}));
       await page.reload();
       const saved=await read();assert.equal(saved.requirement.id,original.requirement.id);
@@ -397,19 +400,60 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
     const note=row.getByLabel('Evidence / note').first();
     const outcome=row.getByLabel('Confirmed outcome').first();
     await outcome.selectOption('OTHER_CONFIRMED');
-    await note.fill(longText);
+    const originalNote='Confirmed exact units for the synthetic arrival '+run;
+    await note.fill(originalNote);
     return async checkedSave=>{
       await checkedSave(page,'POST','/api/operations/capacity',row.getByRole('button',{name:'Submit for verification'}));
       const saved=await owner.request.get('/api/operations/capacity');assert(saved.ok());
       const matches=(await saved.json()).controls.filter(r=>r.record.signalId==='synthetic-capacity-'+run);
       assert.equal(matches.length,1);assert.equal(matches[0].record.resolutionItems.length,1);
-      assert.equal(matches[0].record.resolutionItems[0].note,longText);
+      assert.equal(matches[0].record.resolutionItems[0].note,originalNote);
       const edit=page.getByRole('button',{name:'Update resolution'}).first();
       await page.reload();await edit.click();
       const updated=page.getByLabel('Evidence / note').first();
       await updated.fill('Synthetic correction '+run);
       await page.reload();await edit.click();
       await expect(updated).toHaveValue('Synthetic correction '+run);
+    };
+  });
+  await draft('Maintenance repair step',owner,'/tools/maintenance',async page=>{
+    const id='REHEARSAL-REPAIR-'+run;
+    const panel=page.getByRole('region',{name:'Repair steps for Synthetic repair '+run});
+    const action='Inspect and replace synthetic part '+run;
+    await panel.getByRole('button',{name:'Add repair step'}).click();
+    await panel.getByLabel('Action',{exact:true}).fill(action);
+    await panel.getByLabel('Step owner').selectOption('REHEARSAL-PERSON-'+run);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/maintenance/'+id+'/steps',panel.getByRole('button',{name:'Save step'}));
+      await page.reload();
+      const saved=await owner.request.get('/api/shared/tools');assert(saved.ok());
+      const work=(await saved.json()).state.maintenanceTickets.find(row=>row.id===id).workSteps;
+      assert.equal(work.steps.filter(step=>step.action===action).length,1);
+      assert.equal(work.history.filter(entry=>entry.type==='ADD').length,1);
+      await panel.getByRole('button',{name:'Add repair step'}).click();
+      await panel.getByLabel('Action',{exact:true}).fill('Follow up '+run);
+      await panel.getByLabel('Step owner').selectOption('REHEARSAL-PERSON-'+run);
+      await page.reload();
+      await expect(panel.getByLabel('Action',{exact:true})).toHaveValue('Follow up '+run);
+      await expect(panel.getByLabel('Step owner')).toHaveValue('REHEARSAL-PERSON-'+run);
+    };
+  });
+  await draft('Bar delivery receipt',owner,'/tools/inspection-rehearsal-bar',async page=>{
+    const panel=page.getByRole('region',{name:'Weekly replenishment order'});
+    const units=panel.getByLabel('Synthetic rehearsal supply received now');
+    const note=panel.getByLabel('Delivery note');
+    const message='Received synthetic bottles '+run;
+    await units.fill('2');await note.fill(message);
+    const date=await panel.getByLabel('Tuesday delivery').inputValue();
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/bar/replenishment',panel.getByRole('button',{name:'Save actual delivery'}));
+      await page.reload();
+      const read=await owner.request.get('/api/bar/replenishment?deliveryDate='+date);assert(read.ok());
+      const rows=(await read.json()).order.history.filter(row=>row.type==='RECEIVE');
+      assert.equal(rows.length,1);assert.equal(rows[0].note,message);assert.equal(rows[0].quantities['synthetic-supply-'+run],2);
+      await units.fill('3');await note.fill('Second delivery '+run);
+      await page.reload();
+      await expect(units).toHaveValue('3');await expect(note).toHaveValue('Second delivery '+run);
     };
   });
   return async candidate=>{
@@ -435,6 +479,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
         await page.reload();
         await page.getByRole('button',{name:'+ Exception',exact:true}).click();
         await expect(exceptionForm.locator('[name=title]')).toHaveValue(originalException.title);
+        await expect(page.locator('.topbar')).toContainText('SYNCED',{timeout:30000});
         assert.deepEqual(await exceptionForm.evaluate(node=>Object.fromEntries(new FormData(node))),originalException,'Exception conflict must retain every field');
         response=await submit();
       }
@@ -453,7 +498,7 @@ export async function prepareStaffSaves({owner,desk,run,baseline}) {
         response=await submit();
       }
       assert.equal(await response.headerValue('x-inspection-preview'),candidate,'Save must reach the candidate deployment for '+path);
-      assert(response.ok(),'Save returned '+response.status());
+      if(!response.ok()){const body=await response.json().catch(()=>({}));throw Error('Save returned '+response.status()+' '+String(body.error||'').slice(0,200));}
       const replay=await page.request.fetch(response.url(),{method,headers:{origin:new URL(response.url()).origin,'content-type':response.request().headers()['content-type']||'application/json',...Object.fromEntries(Object.entries(response.request().headers()).filter(([k])=>k.startsWith('x-houseos-')))},data:response.request().postDataBuffer(),maxRedirects:0});
       assert.equal(replay.headers()['x-inspection-preview'],candidate);
       assert(replay.ok()||replay.status()===409,'Repeat submit returned '+replay.status()+' for '+path);

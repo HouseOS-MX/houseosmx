@@ -1,5 +1,6 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {staffDraftField,useStaffDraft} from '@/lib/use-staff-draft';
+import {useEffect,useRef} from 'react';
 import {barCalendarDate,type BarOrderLine} from '@/domain/bar-replenishment';
 import {supplierGroups,barSupplierKey} from '@/domain/bar-purchases';
 import table from './BarInventoryThresholdPanel.module.css';
@@ -20,8 +21,10 @@ export function BarInvoiceFields({lines,quantities,disabled,value,onChange,onMon
  </div>;
 }
 export const emptyInvoice=():BarInvoiceInput=>({purchaseDate:barCalendarDate(),supplierUuid:null,supplierLabel:null,reference:'',costs:{}});
-export function BarStandalonePurchase({lines,disabled,onSave,onMonthChange,resetVersion}:{lines:BarOrderLine[];disabled:boolean;onSave:(quantities:Record<string,number>,invoice:BarInvoiceInput)=>Promise<boolean>;onMonthChange:(month:string)=>void;resetVersion:number}){
- const [quantities,setQuantities]=useState<Record<string,string>>({}),[invoice,setInvoice]=useState(emptyInvoice);
- useEffect(()=>{setQuantities({});setInvoice(emptyInvoice());},[resetVersion]);
- return <details><summary>Record actual purchase / delivery without an outstanding order</summary><p>Use only for goods actually received. If this delivery belongs to the outstanding list above, use its receipt fields instead. This does not add stock in Parrot or send payment.</p><div className={table.tableWrap}><table><thead><tr><th>Product</th><th>Supplier</th><th>Actual received presentations</th></tr></thead><tbody>{lines.map(l=><tr key={l.uuid}><td><b>{l.name}</b><small>{l.purchaseUnit||'Purchasing unit unavailable'}</small></td><td>{l.supplier?.name||'Unassigned supplier'}</td><td><input aria-label={`${l.name} purchased quantity`} type="number" min="0" step="1" value={quantities[l.uuid]||''} disabled={disabled||!l.purchaseUnit} onChange={e=>setQuantities(q=>({...q,[l.uuid]:e.target.value}))}/></td></tr>)}</tbody></table></div><BarInvoiceFields key={resetVersion} lines={lines} quantities={quantities} disabled={disabled} value={invoice} onChange={setInvoice} onMonthChange={onMonthChange}/><button className="btn primary" disabled={disabled} onClick={async()=>{if(await onSave(Object.fromEntries(Object.entries(quantities).filter(([,n])=>n!=='').map(([id,n])=>[id,Number(n)])),invoice)){setQuantities({});setInvoice(emptyInvoice());}}}>Save actual purchase</button></details>;
+export function BarStandalonePurchase({lines,disabled,onSave,onMonthChange,resetVersion,scope='standalone'}:{scope?:string;lines:BarOrderLine[];disabled:boolean;onSave:(quantities:Record<string,number>,invoice:BarInvoiceInput)=>Promise<boolean>;onMonthChange:(month:string)=>void;resetVersion:number}){
+ const recovery=useStaffDraft('bar-standalone-purchase:'+scope);
+ const [quantities,setQuantities]=staffDraftField<Record<string,string>>(recovery,'quantities',{}),[invoice,setInvoice]=staffDraftField(recovery,'invoice',emptyInvoice());
+ const priorReset=useRef(resetVersion);
+ useEffect(()=>{if(priorReset.current!==resetVersion){priorReset.current=resetVersion;recovery.clear();}},[resetVersion,recovery]);
+ return <details><summary>Record actual purchase / delivery without an outstanding order</summary>{recovery.error&&<p role="alert">{recovery.error}</p>}<p>Use only for goods actually received. If this delivery belongs to the outstanding list above, use its receipt fields instead. This does not add stock in Parrot or send payment.</p><div className={table.tableWrap}><table><thead><tr><th>Product</th><th>Supplier</th><th>Actual received presentations</th></tr></thead><tbody>{lines.map(l=><tr key={l.uuid}><td><b>{l.name}</b><small>{l.purchaseUnit||'Purchasing unit unavailable'}</small></td><td>{l.supplier?.name||'Unassigned supplier'}</td><td><input aria-label={`${l.name} purchased quantity`} type="number" min="0" step="1" value={quantities[l.uuid]||''} disabled={disabled||!l.purchaseUnit} onChange={e=>setQuantities(q=>({...q,[l.uuid]:e.target.value}))}/></td></tr>)}</tbody></table></div><BarInvoiceFields key={resetVersion} lines={lines} quantities={quantities} disabled={disabled} value={invoice} onChange={setInvoice} onMonthChange={onMonthChange}/><button className="btn primary" disabled={disabled} onClick={async()=>{if(await onSave(Object.fromEntries(Object.entries(quantities).filter(([,n])=>n!=='').map(([id,n])=>[id,Number(n)])),invoice)){recovery.clear();}}}>Save actual purchase</button></details>;
 }

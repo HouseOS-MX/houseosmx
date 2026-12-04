@@ -1,6 +1,7 @@
 "use client";
 
-import {useState} from "react";
+import {staffDraftField,useStaffDraft} from '@/lib/use-staff-draft';
+import {useRef,useState} from "react";
 import {useAccessSession} from "./AccessGate";
 import {useToolsRuntime} from "./ToolsRuntime";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -18,10 +19,12 @@ export function ScheduleInlineRoster({snapshot,department="ALL"}:{snapshot:Sched
  const runtime=useToolsRuntime(),{state}=runtime,{profile}=useAccessSession();
  const allowed=(permission:Parameters<typeof hasPermission>[1])=>!!profile&&hasPropertyAccess(profile,snapshot.propertyId)&&hasPermission(profile,permission);
  const canReplace=allowed("SHIFT_EDIT")&&allowed("SHIFT_ASSIGN"),canAdd=canReplace&&allowed("SHIFT_CREATE"),canRemove=allowed("SHIFT_EDIT")&&allowed("SHIFT_DELETE"),canTime=allowed("SHIFT_EDIT");
- const [personEdit,setPersonEdit]=useState<CellEdit|null>(null),[timeEdit,setTimeEdit]=useState<TimeEdit|null>(null);
+ const recovery=useStaffDraft('schedule-roster:'+snapshot.propertyId+':'+snapshot.id+':'+department);
+ const [personEdit,setPersonEdit]=useState<CellEdit|null>(null),[timeEdit,setTimeEdit]=staffDraftField<TimeEdit|null>(recovery,'time',null);
+ const submitting=useRef(false);
  const [pending,setPending]=useState(""),[failure,setFailure]=useState<{key:string;message:string}|null>(null),[feedback,setFeedback]=useState("");
  const slots=snapshot.slots.filter(slot=>!slot.archived&&(department==="ALL"||slot.department===department)).sort((a,b)=>a.order-b.order);
- const run=async(key:string,action:()=>Promise<void>,success:string)=>{if(pending)return;setPending(key);setFeedback("");try{await action();setFailure(null);setFeedback(success);setPersonEdit(null);setTimeEdit(null);}catch(reason){setFailure({key,message:reason instanceof Error?reason.message:"Nothing saved. Please retry."});}finally{setPending("");}};
+ const run=async(key:string,action:()=>Promise<void>,success:string)=>{if(submitting.current)return;submitting.current=true;setPending(key);setFeedback("");try{await action();setFailure(null);setFeedback(success);setPersonEdit(null);setTimeEdit(null);}catch(reason){setFailure({key,message:reason instanceof Error?reason.message:"Nothing saved. Please retry."});}finally{submitting.current=false;setPending("");}};
  const assign=(slot:ScheduleTemplateSlot,date:string,seat:number,personId:string,row?:ScheduleAssignment)=>run(cellKey(date,slot.id),async()=>{
   if(!personId){if(row)await runtime.removeScheduleAssignment(row.id);return;}
   const canonical=templateSlotAssignment(state,snapshot.id,slot.id,date,seat,personId);
@@ -43,6 +46,7 @@ export function ScheduleInlineRoster({snapshot,department="ALL"}:{snapshot:Sched
     const shownTime=snapshot.published&&rows.length&&rows.every(row=>row.start===rows[0].start&&row.end===rows[0].end)?rows[0]:time;
     return <td key={slot.id} data-slot={slot.name} className={active?`inline-cell severity-${severity}`:"inline-cell inactive"}>{active?<>
      <span className="inline-coverage" aria-label={`${slot.name} ${date} coverage`}>{covered} / {slot.headcount}{covered<slot.headcount?` · ${slot.required?slot.severity:"INFORM"}`:" · covered"}</span>
+     {editingTime&&recovery.error&&<p role="alert">{recovery.error}</p>}
      {editingTime?<form className="inline-time-editor" onSubmit={event=>{event.preventDefault();void run(key,()=>runtime.overrideTemplateSlot(snapshot.id,slot.id,date,timeEdit.start,timeEdit.end),"This week’s times saved. Reusable template unchanged.");}}>
       <strong>Edit this week · {date}</strong>
       <label>Start<input aria-label={`${slot.name} ${date} start`} type="time" value={timeEdit.start} disabled={!!pending} onChange={event=>setTimeEdit({...timeEdit,start:event.target.value})}/></label>

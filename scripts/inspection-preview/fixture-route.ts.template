@@ -3,6 +3,7 @@ import { createHash, randomBytes, scryptSync } from 'node:crypto';
 import { buildPreviewGuestSource } from '@/server/preview-guest-fixtures';
 import { buildCloudbedsOperationsQueue } from '@/server/cloudbeds-operations';
 import { cloudbedsCandidates } from '@/server/requirement-engine';
+import { barDeliveryDate } from '@/domain/bar-replenishment';
 import { bathroomRequirement } from '@/domain/w35-condition';
 import { upsertRequirement } from '@/server/binding-store';
 import { withApapachoLivePolicy } from '@/config/properties/apapacho-live-policy';
@@ -66,6 +67,15 @@ export async function POST(request: Request) {
     if(!/^\d{4}$/.test(body.ownerPin)||!/^\d{4}$/.test(body.deskPin))return new Response(null,{status:400});
     const tools=withApapachoLivePolicy({people:[],maintenanceTickets:[],calendarEvents:[],scheduleAssignments:[],scheduleStatus:'DRAFT'});
     if(config.staffSaves){
+      const bucket='houseos-staff-photos';
+      let metadata=await fetch(db+'/storage/v1/bucket/'+bucket,{headers,redirect:'error'});
+      if(!metadata.ok){
+        const created=await fetch(db+'/storage/v1/bucket',{method:'POST',headers,redirect:'error',body:JSON.stringify({id:bucket,name:bucket,public:false,file_size_limit:2097152,allowed_mime_types:['image/webp']})});
+        if(!created.ok)throw Error('Private preview photo storage could not be prepared: '+created.status);
+        metadata=await fetch(db+'/storage/v1/bucket/'+bucket,{headers,redirect:'error'});
+      }
+      const photoStorage=await metadata.json();
+      if(!metadata.ok||photoStorage.id!==bucket||photoStorage.public!==false||Number(photoStorage.file_size_limit)!==2097152||JSON.stringify(photoStorage.allowed_mime_types)!=='["image/webp"]')throw Error('Private preview photo storage differs from the intended configuration');
       const response=await fetch(db+'/rest/v1/houseos_standards?on_conflict=id',{method:'POST',
         headers:{...headers,Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({
           id:'4a8ba9dc-e4ef-4e16-92dd-766fff765398',standard_key:'synthetic-staff-save-rehearsal',
@@ -87,6 +97,11 @@ export async function POST(request: Request) {
       await save('tools',tools);
       await prepareSyntheticCapacity(capacity,{});
       await upsertRequirement(bathroomRequirement({id:crypto.randomUUID(),propertyId:property,observationId:'handover-'+config.run,location:'Synthetic handover '+config.run,problemClass:'CLEANLINESS',detail:'Synthetic carry-forward work',createdAt:stamp}));
+      const repair={id:'REHEARSAL-REPAIR-'+config.run,title:'Synthetic repair '+config.run,area:'Synthetic',owner:'Maintenance',detail:'Synthetic maintenance work',severity:'NORMAL',status:'OPEN',reportedAt:stamp,due:date,evidence:[]};
+      Object.assign(tools,{maintenanceTickets:[repair]});
+      const delivery=barDeliveryDate(date),supply='synthetic-supply-'+config.run;
+      await save('bar-order:'+property+':'+delivery,{id:delivery,deliveryDate:delivery,status:'ORDERED',sourceAsOf:stamp,sourceFreshness:'STALE',standardRevision:1,lines:[{uuid:supply,name:'Synthetic rehearsal supply',current:4,par:12,quantity:8,unit:'bottle',unitCost:20,estimatedAmount:160,purchaseQuantity:8,purchaseAmount:160,purchaseUnit:'bottle',outstanding:0,warnings:[],reason:null,purchaseWarning:null}],sales:{startDate:date,endDate:date,units:0,confirmedDays:1,requiredDays:1,asOf:stamp,warning:'Synthetic quantities'},createdAt:stamp,history:[]});
+      await save('bar-order-index:'+property,{schemaVersion:1,open:[{id:delivery,deliveryDate:delivery,lines:[{uuid:supply,quantity:8,received:0}]}],receipts:[]});
       const eventId='REHEARSAL-SHEET-'+config.run;
       (tools.calendarEvents??=[]).push({id:eventId,title:'Synthetic shift checklist',type:'EVENT',date,start:'12:00',end:'20:00',location:'Synthetic',owner:'Management',status:'PUBLISHED',guestFacing:false});
       Object.assign(tools,{eventPlans:[{
