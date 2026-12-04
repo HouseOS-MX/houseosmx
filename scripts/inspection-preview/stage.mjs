@@ -32,7 +32,8 @@ export function stage(config) {
     add(route+'route.ts',readFileSync(new URL('./fixture-route.ts.template',import.meta.url)));
     add(route+'run.json',JSON.stringify(config));
     // Keep CI configuration on the dedicated branch unchanged across rehearsals.
-    git(['rm','--cached','-rq','--ignore-unmatch','.github/workflows'],{env});
+    const workflows=git(['ls-files','.github/workflows'],{env});
+    if(workflows) git(['update-index','--force-remove','--stdin'],{env,input:workflows+'\n'});
     if(git(['ls-tree',previous,'--','.github/workflows'])) git(['read-tree','--prefix=.github/workflows/',previous+':.github/workflows'],{env});
     const tree=git(['write-tree'],{env});
     const parents=['-p',previous];if(previous!==config.source)parents.push('-p',config.source);
