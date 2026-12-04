@@ -26,9 +26,10 @@ export function preferredInventoryMap(canonical:InventoryMap|null|undefined, phy
    if(!live)return unit;
    const blockKnown=live.cloudbedsBlock||live.cloudbedsBlockKnown===true;
    const blockChanged=blockKnown&&live.cloudbedsBlock!==unit.cloudbedsBlock;
+   // Earlier snapshots can already prove a single inspected arrival or an inspected free bed.
+   const previousCount=unit.pendingArrivalCount??(unit.state==='INCOMING'?1:unit.state==='VACANT'?0:unit.pendingArrivalCount);
    const assignmentChanged=['UNKNOWN','ASSIGNED','INCOMING','VACANT'].includes(unit.state)
-    && live.pendingArrivalCount!==undefined&&unit.pendingArrivalCount!==undefined
-    && live.pendingArrivalCount!==unit.pendingArrivalCount;
+    && live.pendingArrivalCount!==undefined&&live.pendingArrivalCount!==previousCount;
    if(newer&&(blockChanged||assignmentChanged||live.occupancy!==undefined&&live.occupancy!==unit.occupancy)){
     changed=true;
     return {...live,houseHold:unit.houseHold||live.houseHold,cloudbedsBlock:blockKnown?live.cloudbedsBlock:unit.cloudbedsBlock};

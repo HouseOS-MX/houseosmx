@@ -50,6 +50,15 @@ describe('common inventory exact-unit evidence',()=>{
   f.current=true;f.today.housekeeping[0].occupancyState='OCCUPIED';f.today.housekeeping[0].roomOccupied=true;
   activity.inHouseUnits=1;activity.inHouseUnitIds=[unitId];expect(first(f).state).toBe('OCCUPIED');
  });
+ it('moves an exact incoming assignment from unconfirmed readiness to inspected and then checked in',()=>{
+  const f=fixture(),proofs=f.proofs;
+  Object.assign(f.today.activity!,{pendingArrivalUnits:1,pendingArrivalUnitIds:[unitId],inHouseUnits:0,inHouseUnitIds:[]});
+  f.proofs=[];expect(first(f).state).toBe('ASSIGNED');
+  f.proofs=proofs;expect(first(f).state).toBe('INCOMING');
+  Object.assign(f.today.activity!,{pendingArrivalUnits:0,pendingArrivalUnitIds:[],inHouseUnits:1,inHouseUnitIds:[unitId]});
+  Object.assign(f.today.housekeeping[0],{roomOccupied:true,occupancyState:'OCCUPIED'});
+  expect(first(f).state).toBe('OCCUPIED');
+ });
  it('colors a verified unit from its own arrival segment when another booking has partly checked in',()=>{
   const f=fixture();
   const segment=(id:string,roomStatus:string)=>({reservationRoomID:id,roomID:id,roomCheckIn:date,roomCheckOut:'2026-12-04',roomStatus,adults:1,children:0});

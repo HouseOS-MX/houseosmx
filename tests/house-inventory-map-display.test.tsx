@@ -36,6 +36,10 @@ describe('shared static inventory presentation',()=>{
   expect(merged().state).toBe('UNKNOWN');
   live.asOf=saved.asOf;expect(merged().state).toBe('ASSIGNED');
   live.asOf=live.confirmedAt;prior.state='CLEANING';expect(merged().state).toBe('CLEANING');
+  // A legacy inspected arrival still agrees with a refreshed exact one-bed assignment.
+  prior.state='INCOMING';delete prior.pendingArrivalCount;
+  next.state='ASSIGNED';next.pendingArrivalCount=1;expect(merged().state).toBe('INCOMING');
+  next.state='UNKNOWN';next.pendingArrivalCount=0;expect(merged().state).toBe('UNKNOWN');
  });
  it('accepts a newer confirmed Cloudbeds unblock, and preserves a block on missing or older evidence',()=>{
   const saved=fixture(),live=fixture();
