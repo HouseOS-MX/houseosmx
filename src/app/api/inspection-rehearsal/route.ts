@@ -64,7 +64,7 @@ export async function POST(request: Request) {
   if(body.action==='prepare' && config.phase==='A') {
     if(!/^\d{4}$/.test(body.ownerPin)||!/^\d{4}$/.test(body.deskPin))return new Response(null,{status:400});
     const tools=withApapachoLivePolicy({people:[],maintenanceTickets:[],calendarEvents:[],scheduleAssignments:[],scheduleStatus:'DRAFT'});
-    if(config.staffSaves) Object.assign(tools,{calendarEvents:[{
+    if(config.staffSaves) Object.assign(tools,{people:[{id:'REHEARSAL-PERSON-'+config.run,name:'Synthetic rehearsal colleague',primaryFunction:'Front Desk',functions:['Front Desk'],active:true,capabilities:[]}],calendarEvents:[{
       id:'REHEARSAL-EVENT-'+config.run,title:'Synthetic release rehearsal',type:'EVENT',date,
       start:'18:00',end:'19:00',location:'Synthetic',owner:'Management',status:'DRAFT',guestFacing:false,
     }]});
