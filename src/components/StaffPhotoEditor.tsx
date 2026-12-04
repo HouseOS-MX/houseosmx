@@ -57,12 +57,20 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
   }).catch(()=>{if(active)setFeedback({scope,message:'',error:'The selected image could not be recovered in this browser.'});});
   return ()=>{active=false;};
  },[scope,canEdit,photoKey]);
+ const [retaining,setRetaining]=useState<string|null>(null);
+ useEffect(()=>{
+  if(!retaining)return;
+  const waitForPhoto=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+  window.addEventListener('beforeunload',waitForPhoto);
+  return ()=>window.removeEventListener('beforeunload',waitForPhoto);
+ },[retaining]);
  const selectPhoto=async(file:File|undefined)=>{
   const prior=recovery.read().photoId;
   chooseFile(file?{scope,file}:null);
   if(!file){recovery.clear();if(prior)void removeDraftPhoto(prior).catch(()=>{});return;}
   if(file.size>STAFF_PHOTO_MAX_BYTES){recovery.clear();if(prior)void removeDraftPhoto(prior).catch(()=>{});setFeedback({scope,message:'',error:'Choose an image no larger than 2 MiB.'});return;}
   const id=crypto.randomUUID();
+  setRetaining(id);
   recovery.update({ownerScope:scope,photoId:id,attempt:'',version:'',revision:''});
   try{
    await saveDraftPhoto(id,file);
@@ -70,6 +78,7 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
    if(prior)await removeDraftPhoto(prior);
   }
   catch{if(identityRef.current===scope)setFeedback({scope,message:'',error:'The browser could not retain this file through a refresh. Keep this tab open until the upload is confirmed.'});}
+  finally{setRetaining(value=>value===id?null:value);}
  };
  const canUpload=canEdit&&!needsReview&&!attempt&&Boolean(snapshot&&!(snapshot.uploadPending??snapshot.cleanupPending));
  const confirm=(fresh:Snapshot)=>{
@@ -122,7 +131,7 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
   <div><StaffAvatar personId={personId} name={name} surface={surface} context={context} hasPhoto={snapshot?.hasPhoto??false} version={snapshot?.revision}/></div>
   <p>Profile photos are required for staff identification. Use an authorized photo shared voluntarily by this person. Removal remains disabled.</p><p role="status">{photoStatus}</p><p>Person ID: {personId}</p>
   <label htmlFor={inputId}>Profile photo · JPEG, PNG or WebP · up to 2 MiB<input ref={inputRef} id={inputId} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||!canUpload} onChange={e=>void selectPhoto(e.target.files?.[0])}/></label>
-  {file&&<p>Selected image · {file.name}{attempt?' · check the saved photo before retrying.':''}</p>}
+  {file&&<p>{retaining?'Retaining image for refresh…':'Selected image · '+file.name}{attempt?' · check the saved photo before retrying.':''}</p>}
   <div className={styles.actions}><button type="button" className="btn" disabled={busy||!file||!canUpload} onClick={()=>void change()}>{busy?checkingScope===scope?'Checking…':'Saving…':snapshot?.hasPhoto?'Change photo':'Upload photo'}</button>{(!snapshot||error||attempt)&&<button type="button" className="btn" disabled={busy||!canEdit} onClick={()=>void check()}>{attempt?'Check whether it saved':'Refresh photo details'}</button>}</div>
   {snapshot?.hasPhoto&&<p>The saved photo stays visible until a replacement is saved and confirmed.</p>}
   {(snapshot?.uploadPending??snapshot?.cleanupPending)&&<p role="alert">Photo recovery is pending. Further uploads are disabled; the saved photo and pending jobs are preserved.</p>}
