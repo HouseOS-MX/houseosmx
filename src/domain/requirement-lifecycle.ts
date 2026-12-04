@@ -7,7 +7,7 @@ export type RequirementBlock=HumanAttributed&{blocker:string;impact:string;attem
 export type RequirementDeferral=HumanAttributed&{reason:string;scheduledAt:string;operationalImpact:string;guestEffect:string;temporaryControl?:string;recordedAt:string;recordedBy:string};
 export type RequirementDispute=HumanAttributed&{reason:string;evidence:string;recommendedCorrection:string;recordedAt:string;recordedBy:string};
 export type RequirementDeadlineOverride=HumanAttributed&{originalDeadline:string|null;deadline:string;reason:string;approvedAt:string;approvedBy:string;wasAlreadyLate:boolean};
-export type RequirementTransfer=HumanAttributed&{previousPersonId?:string;previousOwnerAcceptedAt?:string;nextPersonId:string;reason:string;transferredAt:string;transferredBy:string;acceptedAt?:string;acceptedBy?:string};
+export type RequirementTransfer=HumanAttributed&{previousPersonId?:string;previousOwnerAcceptedAt?:string;nextPersonId:string;reason:string;transferredAt:string;transferredBy:string;transferredById?:string;acceptedAt?:string;acceptedBy?:string};
 export type RequirementAttribution=HumanAttributed&{cause:FailureAttribution;reason:string;evidence:string;recordedAt:string;recordedBy:string};
 
 export interface RequirementLifecycleControl extends HumanAttributed{

@@ -125,3 +125,10 @@ it("pauses the inventory snapshot in a hidden tab and fetches once on return",as
   await act(async()=>{tab.dispatchEvent(new Event("visibilitychange"));});
   expect(snapshots()).toHaveLength(1);
 });
+
+it('a stock-only staff session can open Inventory without triggering a forbidden financial read',async()=>{
+ auth.profile.permissions=['BAR_STOCK_VIEW','BAR_STOCK_COUNT'];
+ await act(async()=>{renderer=create(createElement(InventoryPage));});
+ expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/integrations/parrot/inventory'))).toBe(true);
+ expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/overview-financial-pulse'))).toBe(false);
+});

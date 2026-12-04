@@ -1,5 +1,5 @@
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import type {ExpenseCategory,PaymentRecord} from '@/domain/types';
 import {paymentPolicy,paymentPolicyError,paymentTransitionPolicy,paymentReviewError,paymentRequesterId,validPaymentEvidence,type PaymentActor,type PaymentEvidence,type PaymentHistoryEntry} from '@/domain/payment-governance';
@@ -32,13 +32,21 @@ export function applyPaymentBudgetAction(state:Record<string,unknown>,body:Recor
  if(body.action!=='SET_BUDGET')throw new PaymentActionError('Unknown budget action.',400);
  const budgets=paymentBudgets(state),now=new Date().toISOString(),actor:PaymentActor={id:actorId,name:actorName};
  const auditTrail=(record:Record<string,unknown>)=>[record,...(Array.isArray(state.auditTrail)?state.auditTrail:[])].slice(0,250);
-  rejectFields(body,['action','expectedRevision','period','bucket','amount','reason']);
+  rejectFields(body,['action','expectedRevision','period','bucket','amount','reason','requestId','expectedBudgetRevision']);
   if(!validBudgetPeriod(body.period)||!fixedBudgetBucket(body.bucket)||!validMoney(body.amount,true)||typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>2000)throw new PaymentActionError('Choose a month, Hostel Operating or Bar Fixed, a non-negative MXN budget and a reason.',400);
   const bucket=body.bucket,matches=budgets.filter(b=>b.propertyId===context.propertyId&&b.period===body.period&&b.bucket===bucket);
   if(matches.length>1)throw new PaymentActionError('Conflicting canonical budgets. Nothing was saved.',409);
   const previous=matches[0];
   if(previous&&(!Number.isInteger(previous.revision)||previous.revision<1||!Array.isArray(previous.history)))throw new PaymentActionError('Canonical budget history is invalid.',409);
-  const budget:PaymentBudget={id:previous?.id||`PB-${randomUUID()}`,propertyId:context.propertyId,period:body.period,bucket,amount:body.amount,revision:(previous?.revision||0)+1,history:[...(previous?.history||[]),{beforeAmount:previous?.amount??null,amount:body.amount,reason:body.reason.trim(),at:now,actor}]};
+  const requestId=body.requestId;
+  if(requestId!==undefined&&(typeof requestId!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)))throw new PaymentActionError('Invalid budget submission reference.',400);
+  const prior=typeof requestId==='string'&&previous?.history.find(entry=>entry.actor.id===actorId&&entry.requestId===requestId);
+  if(prior&&previous){
+   if(prior.reason!==body.reason.trim()||prior.amount!==body.amount)throw new PaymentActionError('This budget submission already contains other details.',409);
+   return {budget:previous,payment:undefined,state};
+  }
+  if(body.expectedBudgetRevision!==undefined&&body.expectedBudgetRevision!==(previous?.revision??0))throw new PaymentActionError('The budget changed. Review the saved amount before applying your draft.',409);
+  const budget:PaymentBudget={id:previous?.id||`PB-${randomUUID()}`,propertyId:context.propertyId,period:body.period,bucket,amount:body.amount,revision:(previous?.revision||0)+1,history:[...(previous?.history||[]),{...(typeof requestId==='string'?{requestId}:{}),beforeAmount:previous?.amount??null,amount:body.amount,reason:body.reason.trim(),at:now,actor}]};
   return {budget,payment:undefined,state:{...state,paymentBudgets:previous?budgets.map(b=>b.id===previous.id?budget:b):[...budgets,budget],auditTrail:auditTrail({id:`AUD-${randomUUID()}`,time:now,occurredAt:now,type:'PAYMENT_BUDGET',actor:actorName,actorId,source:'HOUSE_OS',entityId:budget.id,record:`${budget.period} ${bucket} budget recorded`,before:previous?.amount,after:budget.amount})}};
 
 }
@@ -47,18 +55,36 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
  if(!Array.isArray(state.payments))throw new PaymentActionError('Canonical payments are unavailable. Nothing was saved.',409);
  const payments=state.payments as PaymentRecord[],now=new Date().toISOString(),actor:PaymentActor={id:actorId,name:actorName};
  const auditTrail=(record:Record<string,unknown>)=>[record,...(Array.isArray(state.auditTrail)?state.auditTrail:[])].slice(0,250);
+ let receipt:{requestId:string;intentHash:string}|undefined;
  let payment:PaymentRecord,previous:PaymentRecord['status']|undefined,reviewEntry:PaymentHistoryEntry|undefined;
  if(body.action==='CREATE'){
   if(body.category!==undefined)throw new PaymentActionError('Expense classification belongs to Money Control review. Submit the request without a category.',403);
-  rejectFields(body,['action','expectedRevision','vendor','purpose','amount','due']);
+  rejectFields(body,['action','expectedRevision','vendor','purpose','amount','due','requestId']);
   if(!validMoney(body.amount)||[body.vendor,body.purpose].some(v=>typeof v!=='string'||!v.trim()||v.length>2000)||typeof body.due!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.due)||!financialCalendarDate(body.due))throw new PaymentActionError('A vendor, purpose, positive MXN amount and valid due date are required.',400);
-  payment={id:`PR-${randomUUID()}`,budgetControlVersion:2,propertyId:context.propertyId,vendor:String(body.vendor).trim(),purpose:String(body.purpose).trim(),amount:body.amount,owner:actorName,requester:actor,createdAt:now,due:body.due,status:'REQUESTED',factura:'PENDING',evidence:[]};
+  if(body.requestId!==undefined&&(typeof body.requestId!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)))throw new PaymentActionError('Invalid payment request ID.',400);
+  const id=body.requestId?'PR-'+createHash('sha256').update(JSON.stringify([context.propertyId,actorId,body.requestId])).digest('hex'):'PR-'+randomUUID();
+  const prior=payments.find(p=>p.id===id);
+  if(prior){
+    if(prior.vendor!==String(body.vendor).trim()||prior.purpose!==String(body.purpose).trim()||prior.amount!==body.amount||prior.due!==body.due)throw new PaymentActionError('The original request was already saved with other details.',409);
+    return {payment:prior,budget:undefined,state};
+  }
+  payment={id,budgetControlVersion:2,propertyId:context.propertyId,vendor:String(body.vendor).trim(),purpose:String(body.purpose).trim(),amount:body.amount,owner:actorName,requester:actor,createdAt:now,due:body.due,status:'REQUESTED',factura:'PENDING',evidence:[]};
  }else{
   const current=payments.find(p=>p.id===body.paymentId);
+  if(current&&paymentBelongsTo(current,context.propertyId,context.propertyId)&&body.requestId!==undefined){
+   if(typeof body.requestId!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId))throw new PaymentActionError('Invalid payment operation ID.',400);
+   const fields=Object.keys(body).filter(key=>!['expectedRevision','requestId','expectedStatus'].includes(key)).sort();
+   receipt={requestId:body.requestId,intentHash:createHash('sha256').update(JSON.stringify(fields.map(key=>[key,body[key]]))).digest('hex')};
+   const existing=current.history?.find(item=>item.actor.id===actorId&&item.requestId===receipt!.requestId);
+   if(existing){
+    if(existing.intentHash!==receipt.intentHash)throw new PaymentActionError('An earlier payment action used this ID with different details.',409);
+    return {payment:current,budget:undefined,state};
+   }
+  }
   if(!current||current.status!==body.expectedStatus||!paymentBelongsTo(current,context.propertyId,context.propertyId))throw new PaymentActionError('Payment changed or belongs to another property. Refresh before retrying.',409);
   previous=current.status;
   if(body.action==='APPROVE'){
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','period','bucket','category']);
+   rejectFields(body,['action','expectedRevision','requestId','paymentId','expectedStatus','period','bucket','category']);
    if(!['REQUESTED','REVIEWED'].includes(current.status))throw new PaymentActionError('Only REQUESTED or REVIEWED payments can be approved. Existing approvals are preserved.',409);
    const requesterId=paymentRequesterId(current);
    if(!requesterId)throw new PaymentActionError('Original requester identity is unavailable or conflicting. Approval is blocked; historical facts are unchanged.',409);
@@ -75,12 +101,12 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
    // Both review and approval enter the one canonical CAS save below.
    payment={...reviewed,status:'APPROVED',approval:{at:now,actor,policyVersion:paymentTransitionPolicy,allocation:{propertyId:context.propertyId,period:reviewed.allocationMonth!,bucket:reviewed.budgetBucket!,category,currency:'MXN'}}};
   }else if(body.action==='SCHEDULE'){
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','scheduledPaymentDate']);
+   rejectFields(body,['action','expectedRevision','requestId','paymentId','expectedStatus','scheduledPaymentDate']);
    if(!['APPROVED','SCHEDULED'].includes(current.status))throw new PaymentActionError('Only a payment pending request can have an intended payment date.',409);
    if(typeof body.scheduledPaymentDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.scheduledPaymentDate)||!financialCalendarDate(body.scheduledPaymentDate))throw new PaymentActionError('A valid scheduled payment date is required. Due date is unchanged. Nothing was saved.',400);
    payment={...current,status:'SCHEDULED',scheduledPaymentDate:body.scheduledPaymentDate,scheduledAt:now,scheduledBy:actor};
   }else if(body.action==='RECORD_PAYMENT'){
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','paidAmount','paidDate','reference','note']);
+   rejectFields(body,['action','expectedRevision','requestId','paymentId','expectedStatus','paidAmount','paidDate','reference','note']);
    if(!['APPROVED','SCHEDULED'].includes(current.status))throw new PaymentActionError('Only an APPROVED or SCHEDULED payment pending request can be recorded paid.',409);
    if(!validMoney(current.amount)||!validMoney(body.paidAmount)||Math.round(body.paidAmount*100)!==Math.round(current.amount*100))throw new PaymentActionError('Record a valid paid amount equal to the full approved amount to close this obligation. Partial or excess settlement cannot be marked PAID / CLOSED. Nothing was saved.',400);
    if(typeof body.paidDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.paidDate)||!financialCalendarDate(body.paidDate)||body.paidDate>financialCalendarDate(now)!)throw new PaymentActionError('Record a valid actual paid date, not a future date. Nothing was saved.',400);
@@ -91,7 +117,7 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
    payment={...current,status:'PAID',paidAmount:body.paidAmount,paidAt:body.paidDate,paymentRecordedAt:now,paymentRecordedBy:actor,evidence};
   }else if(body.action==='ADVANCE'){
    // Compatibility only: old clients cannot bypass the budget/pay commands.
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','verificationConfirmed']);
+   rejectFields(body,['action','expectedRevision','requestId','paymentId','expectedStatus','verificationConfirmed']);
    if(current.status==='REQUESTED'){const reviewError=paymentReviewError(current);if(reviewError)throw new PaymentActionError(reviewError,400);payment={...current,status:'REVIEWED'};}
    else if(current.status==='APPROVED')throw new PaymentActionError('Use Schedule payment with a valid scheduled payment date. Nothing was saved.',409);
    else if(current.status==='PAID'){
@@ -99,7 +125,7 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
     payment={...current,status:'VERIFIED',verification:{at:now,actor,policyVersion:paymentPolicy.version,statement:paymentPolicy.verificationStatement,evidenceIds:(current.evidence||[]).map(e=>e.id),legacyProofReferences:[...(current.proof||[])],bankReconciled:false,independentVerifierRequired:false}};
    }else throw new PaymentActionError('Use budget approval or record payment; legacy stage advancement cannot bypass these controls.',409);
   }else if(body.action==='CLASSIFY'){
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','category','bucket','period']);
+   rejectFields(body,['action','expectedRevision','requestId','paymentId','expectedStatus','category','bucket','period']);
    if(!['REQUESTED','REVIEWED'].includes(current.status))throw new PaymentActionError('Approved and paid classification is frozen. Nothing was saved.',409);
    const category=categoryFor(body.category);
    const bucket=body.bucket??current.budgetBucket,period=body.period??defaultAllocationMonth(current);
@@ -110,14 +136,14 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
    const reviewError=paymentReviewError(classified);if(reviewError)throw new PaymentActionError(reviewError,400);
    payment={...classified,status:'REVIEWED'};
   }else if(body.action==='ADD_EVIDENCE'){
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','kind','reference','note']);
+   rejectFields(body,['action','expectedRevision','requestId','paymentId','expectedStatus','kind','reference','note']);
    if(!['INVOICE','RECEIPT','PAYMENT_PROOF','OTHER'].includes(String(body.kind))||typeof body.reference!=='string'||!body.reference.trim()||body.reference.length>2000||typeof body.note!=='string'||body.note.length>2000)throw new PaymentActionError('Choose an evidence type and enter a supporting reference. Nothing was saved.',400);
    if(current.evidence?.some(e=>e.kind===body.kind&&e.reference===String(body.reference).trim()))throw new PaymentActionError('This supporting reference is already associated with the payment.',409);
    const evidence:PaymentEvidence={id:`PE-${randomUUID()}`,kind:body.kind as PaymentEvidence['kind'],reference:body.reference.trim(),note:body.note.trim(),recordedAt:now,actor,provenance:'OPERATOR_REFERENCE'};
    payment={...current,evidence:[...(current.evidence??[]),evidence]};
   }else throw new PaymentActionError('Unknown payment action.',400);
  }
- const entry:PaymentHistoryEntry={id:`PH-${randomUUID()}`,action:body.action as PaymentHistoryEntry['action'],from:reviewEntry?'REVIEWED':previous,to:payment.status,at:now,actor,policyVersion:body.action==='ADVANCE'&&payment.status==='VERIFIED'?paymentPolicy.version:paymentTransitionPolicy,evidenceIds:(payment.evidence||[]).map(e=>e.id)};
+ const entry:PaymentHistoryEntry={...receipt,id:`PH-${randomUUID()}`,action:body.action as PaymentHistoryEntry['action'],from:reviewEntry?'REVIEWED':previous,to:payment.status,at:now,actor,policyVersion:body.action==='ADVANCE'&&payment.status==='VERIFIED'?paymentPolicy.version:paymentTransitionPolicy,evidenceIds:(payment.evidence||[]).map(e=>e.id)};
  if(body.action==='CLASSIFY'){entry.categoryBefore=payments.find(p=>p.id===payment.id)?.category;entry.categoryAfter=payment.category;entry.budgetBucket=payment.budgetBucket;entry.allocationMonth=payment.allocationMonth;}
  if(body.action==='APPROVE')entry.approval=payment.approval;
  if(body.action==='SCHEDULE')entry.scheduledPaymentDate=payment.scheduledPaymentDate;

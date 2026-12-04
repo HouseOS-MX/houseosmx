@@ -1,11 +1,11 @@
 import type {HumanAttributed} from '@/domain/human-attribution';
 import {verificationAttribution} from '@/domain/verification-attribution';
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {capacityResolutionCoverage,validateCapacityResolution,type CapacityResolutionItem,type CapacitySignal} from "@/domain/capacity-exception";
 import {requirementKey,type Requirement,type RequirementPolicySnapshot} from "@/domain/requirement";
 import {isExecutablePublishedStandard} from "@/domain/standard-execution";
 import type {StandardTemplateDefinition,ToolsState} from "@/domain/tools";
-import {appendOperationalEvent,getRequirementByKey,upsertRequirement,listRequirementsBySourceRefs} from "@/server/binding-store";
+import {appendOperationalEvent,appendOperationalEventOnce,getRequirementByKey,upsertRequirement,listRequirementsBySourceRefs} from "@/server/binding-store";
 import {getCloudbedsCapacitySnapshot,type CloudbedsCapacitySnapshot} from "@/server/cloudbeds-capacity";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {requirementJson} from "@/server/requirement-json";
@@ -23,6 +23,7 @@ export type CapacityControlRecord=HumanAttributed&{
  createdAt:string;updatedAt:string;firstSignal:CapacitySignal;latestSignal:CapacitySignal;
  requiredResolutionUnits:number;reservationUniverse:CapacityReservationUniverse[];
  sourceActive:boolean;sourceClearedAt?:string;
+ resolutionReceipts?:Record<string,{fingerprint:string;eventId:string;at:string;payload:Record<string,unknown>}>;
  resolutionItems:CapacityResolutionItem[];resolutionSubmittedAt?:string;resolutionSubmittedBy?:string;resolutionSubmittedById?:string;
  verifiedAt?:string;verifiedBy?:string;verifiedById?:string;
 };
@@ -73,13 +74,47 @@ async function readSavedCapacityControls(snapshot:CloudbedsCapacitySnapshot,comm
  if(snapshot.signals.some(s=>s.state==='CONFIRMED_OVERBOOKING'&&!active.some(r=>r.signalId===s.id&&r.sourceActive)))throw Error('Current capacity control backing is pending the shared scheduled refresh.');
  return{ledger,requirements};
 }
-export async function getCapacityControlView(options:{force?:boolean}={}){const [snapshot,commissioning]=await Promise.all([getCloudbedsCapacitySnapshot(options),listRequirementLifecycleControls()]),result=await(liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)?saveReconciled(snapshot,commissioning):readSavedCapacityControls(snapshot,commissioning)),activeControls=result.ledger.records.filter(record=>record.status!=="VERIFIED"&&!capacityCommissioningHistory(record,commissioning)),controls=activeControls.map(record=>({record,requirement:result.requirements.get(record.id)||null}));const commissioningHistory=result.ledger.records.flatMap(record=>{const retired=capacityCommissioningHistory(record,commissioning);return retired?[{id:record.id,date:record.latestSignal.date,cycle:record.cycle,recordedAt:retired.recordedAt}]:[];});return{ok:true,snapshot,controls,signals:snapshot.signals.filter(signal=>signal.state==="CAPACITY_RISK"),history:result.ledger.records.filter(record=>record.status==="VERIFIED").slice(-50).reverse(),commissioningHistory};}
+function visibleRecord(record:CapacityControlRecord){
+ const {resolutionReceipts:internal,...visible}=record;
+ return visible;
+}
+export async function getCapacityControlView(options:{force?:boolean}={}){const [snapshot,commissioning]=await Promise.all([getCloudbedsCapacitySnapshot(options),listRequirementLifecycleControls()]),result=await(liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)?saveReconciled(snapshot,commissioning):readSavedCapacityControls(snapshot,commissioning)),activeControls=result.ledger.records.filter(record=>record.status!=="VERIFIED"&&!capacityCommissioningHistory(record,commissioning)),controls=activeControls.map(record=>({record:visibleRecord(record),requirement:result.requirements.get(record.id)||null}));const commissioningHistory=result.ledger.records.flatMap(record=>{const retired=capacityCommissioningHistory(record,commissioning);return retired?[{id:record.id,date:record.latestSignal.date,cycle:record.cycle,recordedAt:retired.recordedAt}]:[];});return{ok:true,snapshot,controls,signals:snapshot.signals.filter(signal=>signal.state==="CAPACITY_RISK"),history:result.ledger.records.filter(record=>record.status==="VERIFIED").slice(-50).reverse().map(visibleRecord),commissioningHistory};}
 
-async function mutateControl(controlIdValue:string,actor:{id:string;name:string},mutator:(record:CapacityControlRecord)=>CapacityControlRecord,eventType:string,eventPayload:(record:CapacityControlRecord)=>Record<string,unknown>){
- const standard=await capacityStandard();for(let attempt=0;attempt<5;attempt++){const doc=await getSharedDocument(LEDGER_SCOPE),ledger=normalizeLedger(doc?.state),index=ledger.records.findIndex(row=>row.id===controlIdValue);if(index<0)throw new Error("Capacity control is unavailable. Refresh before acting.");const previous=ledger.records[index];if(capacityCommissioningHistory(previous,await listRequirementLifecycleControls()))throw new Error('This control is retained commissioning history, not a current capacity-resolution action.');const next=mutator(previous),records=[...ledger.records];records[index]=next;const saved=await saveSharedDocument(LEDGER_SCOPE,{version:1,records},doc?.revision||0,actor.name);if(!saved.ok)continue;const requirement=await ensureRequirement(next,standard);await appendOperationalEvent({propertyId:PROPERTY_ID,eventType,source:"HOUSE_OS",sourceRef:next.signalId,entityType:"HOUSE",entityId:`capacity:${next.latestSignal.date}`,requirementId:requirement.id,actor:actor.name,correlationId:next.requirementSourceRef,payload:{controlId:next.id,cycle:next.cycle,...eventPayload(next)}});return{record:next,requirement};}throw new Error("Capacity control changed on another device. Refresh and try again.");}
+async function mutateControl(controlIdValue:string,actor:{id:string;name:string},mutator:(record:CapacityControlRecord)=>CapacityControlRecord,eventType:string,eventPayload:(record:CapacityControlRecord)=>Record<string,unknown>,submission?:{key:string;fingerprint:string}){
+ const standard=await capacityStandard();
+ for(let attempt=0;attempt<5;attempt++){
+  const doc=await getSharedDocument(LEDGER_SCOPE),ledger=normalizeLedger(doc?.state);
+  const index=ledger.records.findIndex(row=>row.id===controlIdValue);
+  if(index<0)throw new Error("Capacity control is unavailable. Refresh before acting.");
+  const previous=ledger.records[index];
+  if(capacityCommissioningHistory(previous,await listRequirementLifecycleControls()))throw new Error('This control is retained commissioning history, not a current capacity-resolution action.');
+  let record=previous;
+  let receipt=submission?previous.resolutionReceipts?.[submission.key]:undefined;
+  if(receipt&&receipt.fingerprint!==submission?.fingerprint)throw Error('This resolution submission already contains different outcomes.');
+  if(!receipt){
+   record=mutator(previous);
+   if(submission){
+    receipt={fingerprint:submission.fingerprint,eventId:randomUUID(),at:record.updatedAt,payload:eventPayload(record)};
+    record={...record,resolutionReceipts:{...record.resolutionReceipts,[submission.key]:receipt}};
+   }
+   const records=[...ledger.records];records[index]=record;
+   const saved=await saveSharedDocument(LEDGER_SCOPE,{version:1,records},doc?.revision||0,actor.name);
+   if(!saved.ok)continue;
+  }
+  const requirement=await ensureRequirement(record,standard);
+  const event={propertyId:PROPERTY_ID,eventType,source:"HOUSE_OS",sourceRef:record.signalId,entityType:"HOUSE",entityId:'capacity:'+record.latestSignal.date,requirementId:requirement.id,actor:actor.name,correlationId:record.requirementSourceRef,payload:{controlId:record.id,cycle:record.cycle,...(receipt?.payload??eventPayload(record))}} as const;
+  if(receipt&&submission)await appendOperationalEventOnce({...event,id:receipt.eventId,occurredAt:receipt.at,payload:{...event.payload,operationId:submission.key}},'replayed-operation');
+  else await appendOperationalEvent(event);
+  return{record:visibleRecord(record),requirement};
+ }
+ throw new Error("Capacity control changed on another device. Refresh and try again.");
+}
 
-export async function submitCapacityResolution(controlIdValue:string,items:CapacityResolutionItem[],actor:{id:string;name:string}){
- await getCapacityControlView();return mutateControl(controlIdValue,actor,record=>{if(record.status==="VERIFIED")throw new Error("This capacity cycle is already verified.");const allowed=Object.fromEntries(record.reservationUniverse.map(row=>[row.reservationID,row.maxResolvableUnits])),validation=validateCapacityResolution({items,requiredUnits:record.requiredResolutionUnits,allowedUnits:allowed});if(!validation.ok)throw new Error(validation.errors.join(" "));const at=new Date().toISOString();return{...record,status:"WAITING_VERIFICATION",resolutionItems:items.map(item=>({...item,note:item.note.trim()})),resolutionSubmittedAt:at,resolutionSubmittedBy:actor.name,resolutionSubmittedById:actor.id,verifiedAt:undefined,verifiedBy:undefined,verifiedById:undefined,updatedAt:at};},"CAPACITY_RESOLUTION_SUBMITTED",record=>({date:record.latestSignal.date,scope:record.latestSignal.scope,requiredResolutionUnits:record.requiredResolutionUnits,coveredUnits:capacityResolutionCoverage(record.resolutionItems),sourceActive:record.sourceActive,outcomes:record.resolutionItems}));
+export async function submitCapacityResolution(controlIdValue:string,items:CapacityResolutionItem[],actor:{id:string;name:string},requestId?:string){
+ if(requestId!==undefined&&!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId))throw Error('Invalid capacity resolution submission ID.');
+ const fingerprint=createHash('sha256').update(JSON.stringify(items.map(i=>[i.reservationID,i.units,i.outcome,i.note.trim()]))).digest('hex');
+ const submission={key:actor.id+':'+(requestId??'legacy-'+fingerprint),fingerprint};
+ await getCapacityControlView();return mutateControl(controlIdValue,actor,record=>{if(record.status==="VERIFIED")throw new Error("This capacity cycle is already verified.");const allowed=Object.fromEntries(record.reservationUniverse.map(row=>[row.reservationID,row.maxResolvableUnits])),validation=validateCapacityResolution({items,requiredUnits:record.requiredResolutionUnits,allowedUnits:allowed});if(!validation.ok)throw new Error(validation.errors.join(" "));const at=new Date().toISOString();return{...record,status:"WAITING_VERIFICATION",resolutionItems:items.map(item=>({...item,note:item.note.trim()})),resolutionSubmittedAt:at,resolutionSubmittedBy:actor.name,resolutionSubmittedById:actor.id,verifiedAt:undefined,verifiedBy:undefined,verifiedById:undefined,updatedAt:at};},"CAPACITY_RESOLUTION_SUBMITTED",record=>({date:record.latestSignal.date,scope:record.latestSignal.scope,requiredResolutionUnits:record.requiredResolutionUnits,coveredUnits:capacityResolutionCoverage(record.resolutionItems),sourceActive:record.sourceActive,outcomes:record.resolutionItems}),submission);
 }
 
 export async function verifyCapacityResolution(controlIdValue:string,actor:{id:string;name:string}){

@@ -8,7 +8,7 @@ import {transitionMaintenanceStep} from '@/server/maintenance-steps';
 import {WorkloadConnection,constrainedConnections,enforceBudget,summarizeWorkload,type Measurement} from '../helpers/performance-workload';
 const fixture=vi.hoisted(()=>({canonical:null as ToolsState|null,revision:10,profile:{id:'synthetic',label:'Synthetic',mode:'USER',permissions:'ALL',properties:['8335835769864192']} as AccessProfile}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-auth',displayName:'Synthetic operator',role:'Owner'},profile:fixture.profile})}));
-vi.mock('@/lib/client-security-context',()=>({getClientSecuritySnapshot:()=>({epoch:1}),isClientSecurityCurrent:()=>true}));
+vi.mock('@/lib/client-security-context',async importOriginal=>({...await importOriginal<typeof import('@/lib/client-security-context')>(),isClientSecurityCurrent:()=>true}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/tools/maintenance',useRouter:()=>({push:vi.fn(),prefetch:vi.fn()})}));
 // Test storage adapter: canonical envelopes enter the unchanged Tools runtime.

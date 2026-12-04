@@ -1,4 +1,6 @@
 "use client";
+import {useStaffNotePrompt} from './StaffNotePrompt';
+import {useStaffDraft,staffSubmissionId} from '@/lib/use-staff-draft';
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {currentInspectionQueue,useFrontDeskInspectionSource} from '@/lib/use-front-desk-inspection-source';
@@ -67,6 +69,8 @@ const programmingChecklist=[["details","Know the time, location and guest promis
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog":code<=57?"Drizzle":code<=67?"Rain":code<=82?"Rain showers":"Thunderstorms";
 
 export default function FrontDeskCommand311(){
+ const inspectionNotes=useStaffNotePrompt("inspection");
+ const defectDraft=useStaffDraft("inspection-defect-submissions");
  const {profile,user,verification}=useAccessSession();
  const trainingNow=useTurnoverTrainingClock();
  const trainingAt=new Date(trainingNow);
@@ -211,18 +215,18 @@ export default function FrontDeskCommand311(){
  const toggleBedAcceptance=(workId:string,criterion:TurnoverAcceptanceCriterionId)=>setBedAcceptance(current=>{const values=current[workId]??[];const selected=values.includes(criterion);return{...current,[workId]:selected?values.filter(value=>value!==criterion):[...values,criterion]}});
  const canonicalBedAction=(item:CloudbedsWorkItem,action:"VERIFY"|"REJECT",reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[])=>inspectionAction.save(item.id,workTitle(item),action,reason,acceptanceCriteria,JSON.stringify([work[item.id]?.status,work[item.id]?.updatedAt]));
  const verifyBed=async(item:CloudbedsWorkItem)=>{if(!canVerifyBeds)return;if(item.roomID&&blockedUnitIDs.has(item.roomID)){window.alert("This bed is blocked by an unresolved Front Desk bed-assignment discrepancy. Reconcile the physical bed with Cloudbeds before verification.");return}const acceptanceCriteria=bedAcceptance[item.id]??[];const missing=missingTurnoverAcceptanceCriteria(acceptanceCriteria);if(missing.length){window.alert(`Complete the physical VERIFIED READY inspection first. Missing: ${missing.map(row=>row.label).join("; ")}.`);return}setSavingBed(item.id);try{if(!await canonicalBedAction(item,"VERIFY",undefined,acceptanceCriteria))return;setBedAcceptance(current=>{const next={...current};delete next[item.id];return next});addAudit("CLOUDBEDS_VERIFY",`${workTitle(item)} readiness VERIFIED READY · ${acceptanceCriteria.length}/${TURNOVER_ACCEPTANCE_CRITERIA.length} physical checks · verifier ${operatorName} · authority ${state.role} · source ${item.readinessReason||"DEPARTURE"} · reservation ${item.reservationID}`,operatorName)}catch(error){window.alert(error instanceof Error?error.message:"Could not verify bed ready.")}finally{setSavingBed(null)}};
- const rejectBedWithReason=async(item:CloudbedsWorkItem,reason:string,eventType="CLOUDBEDS_REJECT")=>{if(!canRejectBeds)return;if(item.roomID&&blockedUnitIDs.has(item.roomID))return;const cleanReason=reason.trim()||"Acceptance criterion not achieved";setSavingBed(item.id);try{if(!await canonicalBedAction(item,"REJECT",cleanReason))return;setBedAcceptance(current=>{const next={...current};delete next[item.id];return next});addAudit(eventType,`${workTitle(item)} readiness rejected by ${operatorName} · authority ${state.role} · source ${item.readinessReason||"DEPARTURE"} · ${cleanReason}`,operatorName)}catch(error){window.alert(error instanceof Error?error.message:"Could not reject submitted bed.")}finally{setSavingBed(null)}};
- const rejectBed=async(item:CloudbedsWorkItem)=>{const reason=window.prompt("Why is this bed not ready?","Acceptance criterion not achieved");if(reason===null)return;await rejectBedWithReason(item,reason)};
+ const rejectBedWithReason=async(item:CloudbedsWorkItem,reason:string,eventType="CLOUDBEDS_REJECT")=>{if(!canRejectBeds)return;if(item.roomID&&blockedUnitIDs.has(item.roomID))return;const cleanReason=reason.trim()||"Acceptance criterion not achieved";setSavingBed(item.id);try{if(!await canonicalBedAction(item,"REJECT",cleanReason))return;setBedAcceptance(current=>{const next={...current};delete next[item.id];return next});inspectionNotes.clear(sharedDate+":"+item.id+":reject");addAudit(eventType,`${workTitle(item)} readiness rejected by ${operatorName} · authority ${state.role} · source ${item.readinessReason||"DEPARTURE"} · ${cleanReason}`,operatorName)}catch(error){window.alert(error instanceof Error?error.message:"Could not reject submitted bed.")}finally{setSavingBed(null)}};
+ const rejectBed=async(item:CloudbedsWorkItem)=>{const reason=await inspectionNotes.ask(sharedDate+":"+item.id+":reject","Why is this bed not ready?","Acceptance criterion not achieved");if(reason===null)return;await rejectBedWithReason(item,reason)};
  const bedNotClean=async(item:CloudbedsWorkItem)=>{await rejectBedWithReason(item,"BED NOT CLEAN · cleaning / turnover acceptance failed","CLOUDBEDS_TURNOVER_FAILURE")};
  const reportDefect=async(item:CloudbedsWorkItem,impact:TurnoverDefectImpact)=>{
   if(!canReportDefects)return;
   const allowed:TurnoverDefectClass[]=impact==="BLOCKING"?["SAFETY","SECURITY","SANITATION","ELECTRICAL","SIGNIFICANT_LEAK","ESSENTIAL_FUNCTION","OTHER_BLOCKING"]:["COSMETIC","OTHER_NON_BLOCKING"];
   const defaultClass:TurnoverDefectClass=impact==="BLOCKING"?"OTHER_BLOCKING":"COSMETIC";
-  const raw=window.prompt(`Defect type · ${allowed.join(" / ")}`,defaultClass);if(raw===null)return;
+  const group=sharedDate+":"+item.id+":"+impact;const raw=await inspectionNotes.ask(group,`Defect type · ${allowed.join(" / ")}`,defaultClass);if(raw===null)return;
   const problemClass=raw.trim().toUpperCase().replaceAll(" ","_") as TurnoverDefectClass;if(!allowed.includes(problemClass)){window.alert(`Choose one of: ${allowed.join(", ")}`);return}
-  const detail=window.prompt("Describe the defect clearly.","");if(detail===null||!detail.trim())return;
+  const detail=await inspectionNotes.ask(group,"Describe the defect clearly.","");if(detail===null||!detail.trim())return;
   setSavingBed(item.id);
-  try{const response=await fetch("/api/housekeeping/defect",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date:sharedDate,workId:item.id,impact,problemClass,detail})});const body=await response.json();if(!response.ok||!body?.ok)throw new Error(body?.error||"Could not create Maintenance Requirement.");addAudit("TURNOVER_DEFECT",`${workTitle(item)} · ${impact.replaceAll("_"," ")} · ${problemClass.replaceAll("_"," ")} · Maintenance ${body.ticket?.id||"created"}`,operatorName);window.alert(impact==="BLOCKING"?"Blocking Maintenance Requirement created. This bed cannot become VERIFIED READY until Maintenance resolves the defect and Front Desk physically re-verifies it.":"Non-blocking Maintenance Requirement created. The bed may still be VERIFIED READY if it is otherwise safe, clean, functional and presentable.")}
+  try{const response=await fetch("/api/housekeeping/defect",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date:sharedDate,workId:item.id,impact,problemClass,detail,requestId:staffSubmissionId(defectDraft,JSON.stringify([group,problemClass,detail]),group)})});const body=await response.json();if(!response.ok||!body?.ok)throw new Error(body?.error||"Could not create Maintenance Requirement.");inspectionNotes.clear(group);defectDraft.forget([group+"submissionId",group+"submissionIntent"]);addAudit("TURNOVER_DEFECT",`${workTitle(item)} · ${impact.replaceAll("_"," ")} · ${problemClass.replaceAll("_"," ")} · Maintenance ${body.ticket?.id||"created"}`,operatorName);window.alert(impact==="BLOCKING"?"Blocking Maintenance Requirement created. This bed cannot become VERIFIED READY until Maintenance resolves the defect and Front Desk physically re-verifies it.":"Non-blocking Maintenance Requirement created. The bed may still be VERIFIED READY if it is otherwise safe, clean, functional and presentable.")}
   catch(error){window.alert(error instanceof Error?error.message:"Could not report turnover defect.")}
   finally{setSavingBed(null)}
  };
@@ -230,7 +234,7 @@ export default function FrontDeskCommand311(){
 
  const pmsSource={state:pmsError?(pms?"LAST_CONFIRMED" as const:"UNAVAILABLE" as const):pms?"CURRENT" as const:"UNAVAILABLE" as const,value:pms,lastConfirmedValue:pms,lastConfirmedAt:pms?.sync?.syncedAt||null,lastAttemptAt:null,latestAttempt:pmsError?"FAILED" as const:pms?"SUCCESS" as const:pmsAttempted?"FAILED" as const:null,error:pmsError,loading:reading,refresh:()=>retrySources.current?.()};
  const readinessSource={...pmsSource,value:queue,lastConfirmedValue:queue,lastConfirmedAt:null,latestAttempt:queueError?"FAILED" as const:queue?"SUCCESS" as const:null,error:queueError};
- return <div className="page frontdesk311">
+ return <div className="page frontdesk311">{inspectionNotes.element}
   <div className={`pagehead ${styles.pageHeader}`}><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className={todayStyles.headerActions}><FrontDeskPendingBalances operatingDate={state.operatingDate}/><div className={styles.sourceStatus}>current bed actions → guest follow-ups → House context<br/>{state.operatingDate} · Saved bed work · {workSync.status} · Inspection · {inspectionLabel}</div></div></div>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className={`fd-grid311 ${styles.commandGrid} ${profile&&hasPermission(profile,"HOUSE_STATE_VIEW")?'':todayStyles.partialHeader}`}>

@@ -50,13 +50,13 @@ export function useFrontDeskGuestResolution(date:string){
    report(intent,'confirmed',closesGuestCase(intent)?'Resolution confirmed':'Case update confirmed');return true;
   }catch(error){if(current())report(intent,'unconfirmed',error instanceof Error?error.message:'Resolution is unconfirmed.');return false;}
  };
- const apply=async(row:GuestCase,request:DeskAction)=>{
+ const apply=async(row:GuestCase,request:DeskAction,operationId:string=crypto.randomUUID())=>{
   if(locks.current.has(row.id)||pending.current.has(row.id)||!authorized())return false;
   const minimum=deskCaseNoteMinimum(request.type);
   if(!deskCaseActions(row,profile).includes(request.type)||('note' in request&&request.note.trim().length<minimum)||('reason' in request&&request.reason.trim().length<minimum))return false;
   if(request.type==='ROUTE_OPERATIONAL_CAUSE'&&(!request.recipientPersonId||!request.instruction||request.instruction.trim().length<5))return false;
   const captured=getClientSecuritySnapshot(),generation=epoch.current,mounted=()=>active.current===scope&&epoch.current===generation,current=()=>mounted()&&isClientSecurityCurrent(captured);
-  const intent:ResolutionIntent={id:row.id,action:request.type,request,expectedVersion:row.lifecycleVersion??0,operationId:crypto.randomUUID(),actorId:user.id};
+  const intent:ResolutionIntent={id:row.id,action:request.type,request,expectedVersion:row.lifecycleVersion??0,operationId,actorId:user.id};
   const attempt:Pending={intent,rejected:false};pending.current.set(row.id,attempt);locks.current.add(row.id);
   const warning=request.type==='RECORD_VERBAL_WARNING';
   report(intent,'saving',warning?'Saving verbal warning…':'Saving case action…');

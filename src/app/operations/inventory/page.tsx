@@ -1,4 +1,6 @@
 "use client";
+import {canReadPurchasingSales} from '@/domain/bar-alcohol-purchasing';
+import {useAccessSession} from '@/components/AccessGate';
 import {pollVisibleJson} from "@/lib/poll-visible-source";
 
 import {useEffect,useMemo,useState} from "react";
@@ -45,6 +47,7 @@ function shortDate(value:string|null){if(!value)return"Never";const date=new Dat
 function statusClass(status:InventoryStatus){return status==="NEGATIVE"||status==="OUT"?styles.statusCritical:status==="BELOW_MIN"||status==="BELOW_IDEAL"?styles.statusWatch:status==="OK"?styles.statusOk:styles.statusUnknown}
 
 export default function InventoryPage(){
+ const {profile}=useAccessSession();
  const [purchases,setPurchases]=useState<PurchasingFact|null>(null),[purchaseRefresh,setPurchaseRefresh]=useState(0);
  const [snapshot,setData]=useState<InventorySnapshot|null>(null),[error,setError]=useState("");
  const standard=useBarInventoryStandard(snapshot?.propertyId);
@@ -101,7 +104,7 @@ export default function InventoryPage(){
     <p className={styles.truthRule}><strong>COGS remains intentionally disabled.</strong> Live cost prices are available, but actual COGS is not trustworthy until the physical baseline is completed and inventory movements are consistently recorded.</p>
    </section>
 
-   <BarManualPurchase propertyId={data?.propertyId} onSaved={fact=>{if(fact.period===new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7))setPurchases(fact);setPurchaseRefresh(n=>n+1);}} render={(action,form)=><BarAlcoholDynamicCost items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error&&data?'STALE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true} asOf={data?.asOf} purchases={purchases} purchaseAction={action} purchaseForm={form}/>}/>
+   <BarManualPurchase propertyId={data?.propertyId} onSaved={fact=>{if(fact.period===new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7))setPurchases(fact);setPurchaseRefresh(n=>n+1);}} render={(action,form)=><BarAlcoholDynamicCost canReadSales={canReadPurchasingSales(profile)} items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error&&data?'STALE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true} asOf={data?.asOf} purchases={purchases} purchaseAction={action} purchaseForm={form}/>}/>
    <BarReplenishmentPanel liveDraft propertyId={data?.propertyId} sourceAsOf={data?.asOf} sourceFreshness={error?'STALE':data?.freshness} sourceTruncated={data?.coverage?.truncated??true} standardRevision={standard.sync.status==='SYNCED'?standard.sync.revision:undefined} items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} onPurchasesChange={setPurchases} purchaseRefresh={purchaseRefresh}/>
    <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 

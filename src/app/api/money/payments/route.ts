@@ -41,8 +41,10 @@ async function postUntimed(request:Request){try{
  const context={propertyId,isOwner:user.role==='Owner'};
  authorizePaymentAction(body.action,profile,context);
  const doc=await getSharedDocument("house");
- if(!doc||doc.revision!==body.expectedRevision)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
+ if(!doc||(doc.revision!==body.expectedRevision&&!body.requestId))throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
  const result=(body.action==='SET_BUDGET'?applyPaymentBudgetAction:applyPaymentAction)(doc.state as Record<string,unknown>,body,profile,user.displayName,user.id,context);
+ if(result.state===doc.state)return reply({ok:true,revision:doc.revision,...snapshot(result.state,profile,context.isOwner,user.id),payment:result.payment,budget:result.budget});
+ if(doc.revision!==body.expectedRevision)throw new PaymentActionError("Shared state changed. Refresh and retry the retained request.",409);
  const saved=await saveSharedDocument("house",result.state,doc.revision,user.displayName);
  if(!saved.ok)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
  return reply({ok:true,revision:saved.document.revision,...snapshot(result.state,profile,context.isOwner,user.id),payment:result.payment,budget:result.budget});

@@ -1,6 +1,7 @@
 "use client";
 
-import {useState} from "react";
+import {staffDraftField,useStaffDraft} from '@/lib/use-staff-draft';
+import {useRef,useState} from "react";
 import {useAccessSession} from "./AccessGate";
 import {useToolsRuntime} from "./ToolsRuntime";
 import {hasPermission} from "@/config/access/permissions";
@@ -17,11 +18,13 @@ export function ScheduleTemplates({weekStart,department="ALL",showRoster=true}:{
  const runtime=useToolsRuntime(),{state}=runtime,{profile}=useAccessSession();
  const permitted=(permission:Parameters<typeof hasPermission>[1])=>!!profile&&!!canAccessProperty(profile.properties)&&hasPermission(profile,permission);
  const canManage=permitted("SCHEDULE_TEMPLATE_MANAGE"),canApply=permitted("SHIFT_EDIT");
- const [selection,setSelection]=useState<string|null>(null),[editor,setEditor]=useState<ScheduleTemplate|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
+ const recovery=useStaffDraft('schedule-templates:'+schedulePropertyId+':'+weekStart+':'+department);
+ const submitting=useRef(false);
+ const [selection,setSelection]=staffDraftField<string|null>(recovery,'selection',null),[editor,setEditor]=staffDraftField<ScheduleTemplate|null>(recovery,'editor',null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const templates=(state.scheduleTemplates??[]).filter(row=>row.propertyId===schedulePropertyId),snapshot=templateWeekFor(state,weekStart);
- const [newSlot,setNewSlot]=useState<ScheduleTemplateSlot|null>(null);
+ const [newSlot,setNewSlot]=staffDraftField<ScheduleTemplateSlot|null>(recovery,'slot',null);
  const selectedId=selection??snapshot?.templateId??"";
- const run=async(action:()=>Promise<void>,feedback:string)=>{if(busy)return;setBusy(true);try{await action();setError("");setMessage(feedback);}catch(reason){setError(reason instanceof Error?reason.message:"Nothing was saved. Please retry.");setMessage("");}finally{setBusy(false);}};
+ const run=async(action:()=>Promise<void>,feedback:string)=>{if(submitting.current)return;submitting.current=true;setBusy(true);try{await action();setError("");setMessage(feedback);}catch(reason){setError(reason instanceof Error?reason.message:"Nothing was saved. Please retry.");setMessage("");}finally{submitting.current=false;setBusy(false);}};
  const newTemplate=()=>{setEditor({id:newId("TEMPLATE"),propertyId:schedulePropertyId,name:"",description:"",archived:false,version:1,slots:[]});setError("");};
  const selected=templates.find(row=>row.id===selectedId);
  const slotTemplate=snapshot?templates.find(row=>row.id===snapshot.templateId):selected;
@@ -42,7 +45,7 @@ export function ScheduleTemplates({weekStart,department="ALL",showRoster=true}:{
    {canApply&&<button className="btn primary" disabled={busy||!selected||selected.archived||snapshot?.published||state.schedulePublications?.[weekStart]?.status==="PUBLISHED"} onClick={()=>void run(()=>runtime.applyScheduleTemplate(selectedId,weekStart,schedulePropertyId),snapshot?"Template explicitly reapplied. Existing shifts retained; expectations updated.":"Template applied. Empty positions are ready for people.")}>{snapshot?"Reapply template to this draft":"Apply template"}</button>}
    {canManage&&selected&&<><button className="btn" disabled={busy} onClick={()=>{setEditor(structuredClone(selected));setError("");}}>Edit template</button><button className="btn" disabled={busy} onClick={()=>{setEditor({...structuredClone(selected),id:newId("TEMPLATE"),name:`${selected.name} copy`,version:1,archived:false,slots:selected.slots.map(slot=>({...slot,id:newId("SLOT")}))});setError("");}}>Duplicate template</button><button className="btn" disabled={busy||selected.archived} onClick={()=>void run(()=>runtime.saveScheduleTemplate({...selected,archived:true}),"Template archived. Applied weeks and history remain available.")}>Archive template</button></>}
   </div>
-  {error&&<div className="schedule-blockers" role="alert"><b>Change rejected · nothing saved</b><p>{error}</p></div>}
+  {recovery.error&&<p role="alert">{recovery.error}</p>}{error&&<div className="schedule-blockers" role="alert"><b>Change rejected · nothing saved</b><p>{error}</p></div>}
   {message&&!error&&<p className="schedule-notice" role="status">{message}</p>}
   {!snapshot&&<p>No template applied to this week. Custom shifts and Copy previous week remain available.</p>}
   {canManage&&slotTemplate&&!slotTemplate.archived&&<button className="btn inline-add-slot" disabled={busy||!!snapshot?.published} onClick={()=>{setNewSlot(emptySlot(slotTemplate.slots.length));setError("");}}>+ Add slot</button>}
