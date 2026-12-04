@@ -1,4 +1,5 @@
 "use client";
+import {useStaffNotePrompt} from './StaffNotePrompt';
 import {readFrontDeskSource,FRONT_DESK_QUEUE_SOURCE} from '@/lib/front-desk-source-read';
 import NoShowSourceContext from "./NoShowSourceContext";
 import {noShowSourceFromToday} from "@/domain/no-show-current";
@@ -52,6 +53,7 @@ export default function FrontDeskExceptionControls311({mode="embedded",...slots}
  return <FrontDeskExceptionControls mode={mode} resolution={resolution} {...slots}/>;
 }
 export function FrontDeskExceptionControls({mode,resolution,capture,children}:{mode:FrontDeskExceptionControlsMode;resolution:ReturnType<typeof useFrontDeskGuestResolution>}&GuestCareSlots){
+ const contactNotes=useStaffNotePrompt("departure-contact");
  const {state,addGuestCase,addAudit}=useHouseRuntime();
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
@@ -138,8 +140,8 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
   finally{setBusy("")}
  };
  const recordContact=async(stay:CloudbedsStay)=>{
-  const note=window.prompt("What contact or attempted contact was recorded?","");if(note===null)return;
-  try{await actDeparture({action:"CONTACT",reservationID:stay.reservationID,note:note.trim()||undefined});addAudit("DEPARTURE_CONTACT",`${stay.guestName} · reservation ${stay.reservationID} · contact recorded${note.trim()?` · ${note.trim()}`:""}`,operator);setNotice(`${stay.guestName} · contact recorded`)}
+  const group=stay.reservationID+":"+stay.checkOut;const note=await contactNotes.ask(group,"What contact or attempted contact was recorded?","");if(note===null)return;
+  try{await actDeparture({action:"CONTACT",reservationID:stay.reservationID,note:note.trim()||undefined});contactNotes.clear(group);addAudit("DEPARTURE_CONTACT",`${stay.guestName} · reservation ${stay.reservationID} · contact recorded${note.trim()?` · ${note.trim()}`:""}`,operator);setNotice(`${stay.guestName} · contact recorded`)}
   catch(e){setError(e instanceof Error?e.message:"Could not record departure contact.")}
  };
 
@@ -188,7 +190,7 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
  })();
 
  const seenNarratives=new Set<string>();
- return <>
+ return <>{contactNotes.element}
   {mode==="actions" && openActions.length > 0 && (
    <div className={`${signalStyles.urgency} ${styles.careUrgency}`}>
     <span className={signalStyles.dot} aria-hidden="true"/>

@@ -347,8 +347,9 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
         assert(result[0].ok(),'Profile photo save returned '+result[0].status());
         const response=await result[0].json();assert(response.version);
         const duplicate=await page.request.post(result[0].url(),{headers:{origin:new URL(result[0].url()).origin,'content-type':result[0].request().headers()['content-type']},data:result[0].request().postDataBuffer()});
-        assert.equal(duplicate.status(),409,'A second upload on the original revision must be rejected');
+        assert([200,409].includes(duplicate.status()),'The original upload must be confirmed or its stale revision rejected');
       }
+      await expect(panel.getByText('Photo saved. Confirmed from the saved profile.',{exact:true})).toBeVisible({timeout:20000});
       await page.reload();await openEditor();
       const saved=await owner.request.get('/api/shared/tools');assert(saved.ok());
       const record=(await saved.json()).state.people.find(p=>p.id===person);
@@ -359,6 +360,21 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
       await page.reload();await openEditor();
       await expect(panel.getByText('Selected image · next-synthetic-avatar.png',{exact:true})).toBeVisible();
+      let uploads=0;
+      const interrupt=async route=>{
+        if(route.request().method()!=='POST')return route.continue();
+        const response=await route.fetch();uploads++;assert(response.ok(),'Replacement upload must commit before losing its confirmation');
+        return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic interruption after save'})});
+      };
+      await page.route('**'+endpoint,interrupt);
+      await panel.getByRole('button',{name:'Change photo',exact:true}).click();
+      await expect(panel.getByRole('button',{name:'Check whether it saved'})).toBeVisible();
+      await page.unroute('**'+endpoint,interrupt);
+      await page.reload();await openEditor();await panel.getByRole('button',{name:'Check whether it saved'}).click();
+      await expect(panel.getByText('Photo saved. Confirmed from the saved profile.',{exact:true})).toBeVisible();
+      const finalPhoto=await owner.request.get('/api/shared/tools');assert(finalPhoto.ok());
+      const finalPerson=(await finalPhoto.json()).state.people.find(p=>p.id===person);
+      assert.equal(uploads,1);assert.equal(finalPerson.photoAudit.filter(r=>r.action==='REPLACE').length,1);
     };
   });
   await draft('Handover transfer',owner,'/operations/handover?context=house',async page=>{

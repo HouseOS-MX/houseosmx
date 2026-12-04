@@ -124,6 +124,9 @@ try{
   await control('refresh',...current);
   let inspectionFailure;
   try {
+  let draftFailure;
+  if(finishDrafts){try{await finishDrafts(label('B',candidate));}catch(error){draftFailure=error;}}
+  inspectionFailure=draftFailure;
   // The alias can reach a new deployment for health while the open browser still reaches
   // the earlier deployment for this route. Probe with reads only, then send exactly one save.
   await expect.poll(async()=>page.evaluate(async date=>{
@@ -131,6 +134,17 @@ try{
     const response=await fetch('/api/housekeeping/work?'+params,{cache:'no-store'});
     return response.headers.get('x-inspection-preview');
   },target.date),{timeout:60000,intervals:[500,1000,2000]}).toBe(label('B',candidate));
+  // Probe the identical POST route from this still-open document with no command or bed.
+  // Both deployed versions must reject that request at validation, before any work writes.
+  let consecutive=0;
+  await expect.poll(async()=>{
+    const probe=await page.evaluate(async()=>{
+      const res=await fetch('/api/housekeeping/work',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+      return {status:res.status,version:res.headers.get('x-inspection-preview')};
+    });
+    assert.equal(probe.status,400,'A request without an action or bed must be rejected');
+    consecutive=probe.version===label('B',candidate)?consecutive+1:0;return consecutive;
+  },{timeout:60000,intervals:[1000,1500]}).toBe(3);
   await expect(boxes).toHaveCount(12);
   for(const box of await boxes.all())await expect(box).toBeChecked();
   const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
@@ -160,10 +174,6 @@ try{
   assert.equal(submissions,1);console.log('PASS '+candidate+': twelve checks saved once and reread by Reception and Owner.');
   }catch(error){if(!staffSaves)throw error;console.error('INSPECTION FAILED',String(error.message).slice(0,420));inspectionFailure=error;}
   let staffSaveFailure=inspectionFailure;
-  if(finishDrafts){
-    try { await finishDrafts(label('B',candidate)); }
-    catch(error) { staffSaveFailure=error; }
-  }
   if(finishStaff){
     try { await finishStaff(label('B',candidate)); }
     catch(error) { staffSaveFailure=error; }

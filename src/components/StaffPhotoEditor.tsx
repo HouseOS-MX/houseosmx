@@ -9,7 +9,7 @@ import styles from './StaffIdentity.module.css';
 import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
 import type {ExperienceToken} from '@/lib/team-experience';
 
-type Snapshot={revision:number;version?:string|null;hasPhoto:boolean;cleanupPending:boolean;uploadPending?:boolean};
+type Snapshot={receipt?:Receipt;revision:number;version?:string|null;hasPhoto:boolean;cleanupPending:boolean;uploadPending?:boolean};
 type Receipt={revision:number;version:string};
 type Attempt={scope:string;receipt:Receipt|null};
 const matchesReceipt=(fresh:Snapshot,receipt:Receipt)=>fresh.hasPhoto&&fresh.version===receipt.version&&fresh.revision>=receipt.revision&&!(fresh.uploadPending??fresh.cleanupPending);
@@ -33,7 +33,8 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
  useEffect(()=>{onReady?.(Boolean(canEdit&&snapshot&&!needsReview),!canEdit||needsReview);},[onReady,canEdit,snapshot,needsReview]);
  const current=(startedScope:string,operation:number)=>identityRef.current===startedScope&&editableRef.current&&operationRef.current===operation;
  const read=async()=>{
-  const response=await fetch(`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,metadata:'1',...(context?{context}:{})})}`,{cache:'no-store'}),data=await response.json();
+  const stored=recovery.read(),submission=stored.ownerScope===scope&&stored.attempt==='pending'?stored.photoId:undefined;
+  const response=await fetch(`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,metadata:'1',...(context?{context}:{}),...(submission?{submission}:{})})}`,{cache:'no-store'}),data=await response.json();
   if(!response.ok)throw Error(data?.error||'Photo details are unavailable.');
   if(!data||!Number.isSafeInteger(data.revision)||data.revision<0||typeof data.hasPhoto!=='boolean'||typeof data.cleanupPending!=='boolean'||data.uploadPending!==undefined&&typeof data.uploadPending!=='boolean'||(data.hasPhoto?typeof data.version!=='string'||photoVersion(photoReference(data.version))!==data.version:data.version!==undefined&&data.version!==null))throw Error('Photo details are unavailable.');
   return data as Snapshot;
@@ -95,7 +96,7 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
   let sent=false,rejected=false,receipt:Receipt|null=null;
   try{
    if(file.size>STAFF_PHOTO_MAX_BYTES)throw Error('Choose an image no larger than 2 MiB.');
-   const form=new FormData();form.set('photo',file);form.set('expectedRevision',String(snapshot.revision));form.set('surface',surface);if(context)form.set('context',context);
+   const form=new FormData();const submission=recovery.read().photoId;if(submission)form.set('submission',submission);form.set('photo',file);form.set('expectedRevision',String(snapshot.revision));form.set('surface',surface);if(context)form.set('context',context);
    recovery.change('attempt','pending');setAttempt({scope,receipt:null});sent=true;
    const response=await fetch(`/api/staff-photos/${encodeURIComponent(personId)}`,{method:'POST',body:form}),data=await response.json().catch(()=>null);
    if(!current(startedScope,operation))return;
@@ -118,7 +119,11 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
   const startedScope=scope,operation=++operationRef.current;busyRef.current=scope;setBusyScope(scope);setCheckingScope(scope);setFeedback({scope,message:attempt?'Checking whether it saved…':'Checking saved photo…',error:''});
   try{
    const fresh=await read();if(!current(startedScope,operation))return;
-   if(attempt?.receipt&&matchesReceipt(fresh,attempt.receipt)){confirm(fresh);return;}
+   const receipt=attempt?.receipt||fresh.receipt;
+   if(attempt&&receipt&&matchesReceipt(fresh,receipt)){confirm(fresh);return;}
+   if(attempt&&fresh.receipt&&fresh.hasPhoto&&fresh.revision>fresh.receipt.revision&&fresh.version!==fresh.receipt.version){
+    confirm(fresh);setFeedback({scope,message:"Your photo was saved. A later change is now the current profile photo.",error:""});return;
+   }
    setLoaded({scope,value:fresh});
    if(attempt){setReviewScope(scope);setFeedback({scope,message:'Saved photo details checked. Your selected file is retained.',error:attempt.receipt?'Photo save is unconfirmed. The current photo does not match this attempt’s exact saved version. No upload was repeated.':'No save receipt was observed. The current profile cannot establish whether this upload saved. Do not upload it again.'});report('UNCONFIRMED');}
    else{setReviewScope(null);setFeedback(null);}
