@@ -101,6 +101,13 @@ export async function POST(request: Request) {
       start:'18:00',end:'19:00',location:'Synthetic',owner:'Management',status:'DRAFT',guestFacing:false,
     }]});
     if(config.staffSaves){
+      // Only a future synthetic shift is eligible for the release rehearsal.
+      const shiftDate=new Date(date+'T12:00:00Z');
+      shiftDate.setUTCDate(shiftDate.getUTCDate()+8-(shiftDate.getUTCDay()||7));
+      const shiftDay=shiftDate.toISOString().slice(0,10);
+      Object.assign(tools,{scheduleAssignments:[{id:'REHEARSAL-SHIFT-'+config.run,date:shiftDay,
+        function:'Front Desk',position:'FD Staff AM',personId:'REHEARSAL-PERSON-'+config.run,
+        person:'Synthetic rehearsal colleague',start:'07:00',end:'14:00',location:'Apapacho',status:'DRAFT'}]});
       // Build the ordinary capacity queue from a single artificial conflict without any provider call.
       const {prepareSyntheticCapacity}=await import('./capacity');
       const id='synthetic-capacity-'+config.run;
