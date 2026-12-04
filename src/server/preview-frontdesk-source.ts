@@ -4,8 +4,8 @@ import type {ClosingSource} from "@/server/front-desk-closing";
 /** The existing guard requires Vercel Preview, explicit flags, the exact isolated
  * database, DEVELOPMENT mode and an expiring Owner-configured synthetic run. */
 export async function readPreviewFrontDeskSource(){
- if(process.env.VERCEL_ENV!=="preview"||process.env.HOUSEOS_PREVIEW_ISOLATED!=="true"||process.env.SUPABASE_URL!=="https://wluxojasxylcvqkgiwae.supabase.co"||Date.now()>=1796410423707)throw Error("Synthetic accounting is unavailable");
- const config=(await readPreviewGuestConfig())||({"enabled":true,"runTag":"PR65-CLOSING","operatingDate":"2026-12-04","birthdaySource":"READY","frontDeskSource":"READY","startedAt":"2026-12-04T18:11:55.120Z","expiresAt":"2026-12-04T18:53:43.707Z"} as const);if(!config?.frontDeskSource)return null;
+ if(process.env.VERCEL_ENV!=="preview"||process.env.HOUSEOS_PREVIEW_ISOLATED!=="true"||process.env.SUPABASE_URL!=="https://wluxojasxylcvqkgiwae.supabase.co"||Date.now()>=1796411138701)throw Error("Synthetic accounting is unavailable");
+ const config=(await readPreviewGuestConfig())||({"enabled":true,"runTag":"PR65-CLOSING","operatingDate":"2026-12-04","birthdaySource":"READY","frontDeskSource":"READY","startedAt":"2026-12-04T18:20:40.302Z","expiresAt":"2026-12-04T19:05:38.701Z"} as const);if(!config?.frontDeskSource)return null;
  if(config.frontDeskSource==="RATE_LIMITED")throw new CloudbedsUnavailableError(60);
  if(config.frontDeskSource==="UNAVAILABLE")throw new CloudbedsUnavailableError(0,false);
  const closing:ClosingSource={date:config.operatingDate,currency:"MXN",status:"LIVE",fetchedAt:new Date().toISOString(),expectedCard:200,expectedCash:100,message:`SYNTHETIC ONLY · ${config.runTag} · card MXN200 / cash MXN100`};
