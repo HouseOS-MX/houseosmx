@@ -1,4 +1,5 @@
 "use client";
+import guestPanels from './FrontDeskGuestPanels.module.css';
 
 type BirthdayGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthdayDate:string|null;birthdayInDays:number|null};
 type Companion={guestID:string|null;guestName:string;contactAvailable:boolean};
@@ -15,7 +16,7 @@ const timingAction=(timing:string)=>timing==="ARRIVAL DAY"?"Coordinate before ch
 export function BirthdayPlanningPanel({data,phase,message,calendarDate,compactEvidence=false}:{data:Payload|null;phase:string;message:string;calendarDate?:string;compactEvidence?:boolean}){
  const failed=phase!=="LOADING";
  const birthdays=data?.upcomingBirthdays??[];
- return <section className="card fd-guest-care311" aria-label="Celebration planning">
+ return <section className={`card fd-guest-care311 ${guestPanels.birthdayCard}`} aria-label="Celebration planning">
   <div className="cardhead"><h3>Celebration planning</h3><span>{data?`${birthdays.length} BIRTHDAY STAY${birthdays.length===1?"":"S"}`:failed?"CLOUDBEDS UNAVAILABLE":"CONNECTING"}</span></div>
   {calendarDate&&<p className="policy">Birthday calendar date · {calendarDate} · America/Mexico_City</p>}
   <p className="policy">Only birthdays that occur on arrival day, during the stay, or on departure day appear here. Party labels describe reservation size only; House OS does not infer whether companions are partners, friends or family.</p>

@@ -1,6 +1,17 @@
 .pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;min-width:0}
 /* Front Desk's inherited card span is for its 12-column parent, not this pair. */
 .pair>section:global(.card){grid-column:auto}
+:global(.frontdesk311) .pair>section:global(.card),
+:global(.frontdesk311) .birthdayCard:global(.card){
+  --paper:var(--orange);
+  --paper2:var(--orange);
+  --muted:var(--ink);
+  --line:color-mix(in srgb,var(--ink) 40%,var(--orange));
+  background-color:var(--orange);
+  border-color:var(--orange);
+  color:var(--ink);
+}
+.birthdayCard :focus-visible{outline-color:var(--ink)}
 .pair>section:global(.card):only-child{grid-column:1/-1}
 .card{min-width:0;margin:0;border-width:1px;display:grid;align-content:start;gap:10px}
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
