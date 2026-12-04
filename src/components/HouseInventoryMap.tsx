@@ -9,7 +9,11 @@ import styles from './HouseInventoryMap.module.css';
 const floorLabels=['','Reception · rooms · bathrooms','Coworking · terrace · storage','Rooms · bathrooms · storage','Rooftop bar · terrace · bathrooms · kitchen'];
 const bedNumber=(unit:InventoryMapUnit)=>unit.bedNumber===null?'':String(unit.bedNumber).padStart(2,'0');
 function unitState(unit:InventoryMapUnit,now:number) {
- if(unit.houseHold || unit.cloudbedsBlock)return 'BLOCKED';
+ if(unit.cloudbedsBlock)return 'BLOCKED';
+ // A local hold restricts assignment. Only Cloudbeds determines the block color.
+ if(unit.houseHold || unit.state==='BLOCKED'){
+  return unit.occupancy==='OCCUPIED'||(unit.occupancy===undefined&&unit.state==='OCCUPIED')?'OCCUPIED':'UNKNOWN';
+ }
  return unit.inspectionChange && now>=unit.inspectionChange.at ? unit.inspectionChange.state : unit.state;
 }
 function Figure({state}:{state:InventoryMapState}) {
@@ -65,7 +69,7 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
   {!current&&<div role="status" className={styles.notice}><strong>Current unit evidence is unconfirmed.</strong>
    {history&&<p>Last confirmed · {displayTime(snapshotTime)} CDMX · Check current readiness before assigning a bed.</p>}
    {observed&&now-stamp<=15*60000&&<p>Last Cloudbeds count · {displayTime(stamp)} CDMX · {observed.occupied} occupied · {observed.vacant} vacant{observed.unknown?' · '+observed.unknown+' unknown':''}</p>}
-   {!layout&&data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · BLOCKED · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.slice(5).padStart(2,'0')}</b><UnconfirmedRoomHold row={r}/></div>)}
+   {!layout&&data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.slice(5).padStart(2,'0')}</b><UnconfirmedRoomHold row={r}/></div>)}
   </div>}
   {layout&&<>
   <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as InventoryMapState[]).map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure state={state}/></span>{inventoryMapLabels[state]}</span>)}</div>
@@ -77,10 +81,10 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
     const figures=row?.units.map(unit=>{
      const newest=latest?.units.find(u=>u.unitId===unit.unitId);
      const held=latest?.houseHold||newest?.houseHold;
-     return {unit:held?{...unit,houseHold:true,inspectedToday:current&&unit.inspectedToday}:unit,historical:!current&&Boolean(history)&&!held};
+     return {unit:held?{...unit,houseHold:true,inspectedToday:current&&unit.inspectedToday}:unit,historical:!current&&Boolean(history)};
     })??[];
     const number=room.id.slice(5).padStart(2,'0');
-    const states=latest?.houseHold?'BLOCKED · House OS hold · release prohibited':figures.map(f=>f.historical?'LAST_CONFIRMED':unitState(f.unit,now)).join(' · ')||'UNKNOWN · inventory mapping unconfirmed';
+    const states=figures.map(f=>f.historical?'LAST_CONFIRMED':unitState(f.unit,now)).join(' · ')||'UNKNOWN · inventory mapping unconfirmed';
     return <article className={styles.room} aria-label={'Room '+room.id.slice(5)+' · '+states} data-room-id={room.id} key={room.id}>
      <h4><b>{number}</b> {room.name.replace(/^Privada–/,'')}</h4>
      {figures.length?<div className={styles.units}>{figures.map(({unit,historical})=><Unit key={unit.unitId} unit={unit} historical={historical} now={historical?snapshotTime:now} privateRoom={room.kind==='PRIVATE'}/>)}</div>:<small>Inventory mapping unconfirmed</small>}

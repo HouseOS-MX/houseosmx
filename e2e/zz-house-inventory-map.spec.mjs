@@ -14,6 +14,8 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
  const map=inventory(date,stamp),queue={ok:true,property:{id:map.propertyId,name:'Synthetic'},date,asOf:stamp,sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[],arrivalReadiness:[],physicalBlocks:{status:'CURRENT',unitIds:[]},inventoryMap:map};
  const privateRoom=map.rooms.find(room=>room.roomId==='room-1').units[0];
  privateRoom.state='INSPECTION';privateRoom.inspectedToday=false;
+ const held=map.rooms.find(room=>room.roomId==='room-7').units[2];
+ Object.assign(held,{state:'BLOCKED',occupancy:'OCCUPIED',houseHold:true,cloudbedsBlock:false});
  const sampleRoom=map.rooms.find(room=>room.roomId==='room-2');
  const sampleStates=['OCCUPIED','OCCUPIED','INSPECTION','INSPECTION','VACANT','VACANT'];
  sampleRoom.units.forEach((unit,index)=>{unit.state=sampleStates[index];unit.cloudbedsBlock=false;unit.inspectedToday=unit.state==='VACANT'});
@@ -30,6 +32,8 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   operationsReads=0;await page.goto(url);await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
   if(name==='front-desk')expect(operationsReads,'Map, inspection and existing exception controls share the original queue read').toBe(1);
   const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
+  await expect(section.locator('[data-room-id="room-7"] [data-unit-id]').nth(2)).toHaveAttribute('data-state','OCCUPIED');
+  await expect(section.locator('[data-state="BLOCKED"]')).toHaveCount(map.rooms.flatMap(r=>r.units).filter(u=>u.cloudbedsBlock).length);
   const mappedRooms=section.locator('[data-room-id]').filter({has:page.locator('[data-unit-id]')});
   await expect(mappedRooms.getByText(/Cloudbeds block|House OS hold|Inspected today|Vacant · readiness unknown|^Occupied/i)).toHaveCount(0);
   await expect(section.getByRole('img',{name:/Cloudbeds block/i}).first()).toBeVisible();

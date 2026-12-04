@@ -1,10 +1,10 @@
 import {operatingDateFor} from './operating-day';
 export const INVENTORY_MAP_PROPERTY='8335835769864192';
 export type InventoryMapState='OCCUPIED'|'INCOMING'|'VACANT'|'CLEANING'|'INSPECTION'|'BLOCKED'|'UNKNOWN';
-export const inventoryMapLabels:Record<InventoryMapState,string>={OCCUPIED:'Checked in',INCOMING:'Awaiting arrival · ready',VACANT:'Ready to assign · inspected',CLEANING:'Cleaning pending / underway',INSPECTION:'Awaiting inspection',BLOCKED:'Assignment blocked',UNKNOWN:'State unconfirmed'};
+export const inventoryMapLabels:Record<InventoryMapState,string>={OCCUPIED:'Checked in',INCOMING:'Awaiting arrival · ready',VACANT:'Ready to assign · inspected',CLEANING:'Cleaning pending / underway',INSPECTION:'Awaiting inspection',BLOCKED:'Cloudbeds block',UNKNOWN:'State unconfirmed'};
 /** Private server proof; never send reservation/requirement identifiers to the map. */
 export type MapInspectionProof={propertyId:string;workId:string;unitId:string;reservationId:string;sourceRef:string;requirementId:string;verifiedAt:string;roomMoveId:string|null};
-export type InventoryMapUnit={unitId:string;bedNumber:number|null;state:InventoryMapState;cloudbedsBlock:boolean;houseHold:boolean;inspectedToday:boolean;occupancy?:'OCCUPIED'|'VACANT'|'INCOMPLETE';reason:string;inspectionChange?:{at:number;state:'CLEANING'|'INSPECTION'}};
+export type InventoryMapUnit={unitId:string;bedNumber:number|null;state:InventoryMapState;cloudbedsBlock:boolean;cloudbedsBlockKnown?:boolean;houseHold:boolean;inspectedToday:boolean;occupancy?:'OCCUPIED'|'VACANT'|'INCOMPLETE';reason:string;inspectionChange?:{at:number;state:'CLEANING'|'INSPECTION'}};
 export type InventoryMapRoom={roomId:string;units:InventoryMapUnit[];mappingUnknown:boolean;houseHold?:true};
 export type InventoryMap={propertyId:typeof INVENTORY_MAP_PROPERTY;date:string;asOf:string;confirmedAt:string;rooms:InventoryMapRoom[];unplacedUnits:number;current:boolean;workRevision?:number;unlocatedHolds?:number;observedOccupancy?:{occupied:number;vacant:number;unknown:number}};
 const stamp=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))?Date.parse(v):NaN;
@@ -24,10 +24,13 @@ export function preferredInventoryMap(canonical:InventoryMap|null|undefined, phy
   const units=room.units.map(unit=>{
    const live=physicalUnits.get(unit.unitId);
    if(!live)return unit;
-   if(live.houseHold&&!unit.houseHold||newer&&(live.cloudbedsBlock&&!unit.cloudbedsBlock||live.occupancy!==undefined&&live.occupancy!==unit.occupancy)){
+   const blockKnown=live.cloudbedsBlock||live.cloudbedsBlockKnown===true;
+   const blockChanged=blockKnown&&live.cloudbedsBlock!==unit.cloudbedsBlock;
+   if(newer&&(blockChanged||live.occupancy!==undefined&&live.occupancy!==unit.occupancy)){
     changed=true;
-    return {...live,houseHold:unit.houseHold||live.houseHold,cloudbedsBlock:unit.cloudbedsBlock||live.cloudbedsBlock};
+    return {...live,houseHold:unit.houseHold||live.houseHold,cloudbedsBlock:blockKnown?live.cloudbedsBlock:unit.cloudbedsBlock};
    }
+   if(live.houseHold&&!unit.houseHold){changed=true;return {...unit,houseHold:true};}
    return unit;
   });
   return {...room,units};

@@ -27,11 +27,12 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(stamp));m.date='202
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('/cloudbeds/today')?Response.json(m.pmsStatus===200?m.source:{ok:false},{status:m.pmsStatus}):Response.json({ok:false},{status:503})));
 });
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.useRealTimers();vi.unstubAllGlobals()});
+const unitLabel=()=>view!.root.find(n=>n.type==='span'&&n.props['data-unit-id']==='syn-2').props['aria-label'];
 const tile=(id:string)=>view!.root.findAll(n=>n.props['data-room-id']===id||n.type==='div'&&n.props['aria-label']?.startsWith(apapacho.rooms.find(r=>r.id===id)!.name+' ·'))[0];
 describe('Front Desk physical map authority',()=>{
  it('keeps an active physical obstruction visible to Front Desk without raw GuestCase authority',async()=>{
   m.permissions=['FRONT_DESK_VIEW','HOUSE_MAP_VIEW','ROOM_OCCUPANCY_VIEW'];m.obstructions=[{id:'SYN-ISSUE',workId:'SYN-WORK',requirementId:'SYN-REQ',date:m.date,unitId:'syn-2',location:'Room 2 · Bed 1',reason:'GUEST_BELONGINGS',note:'Bag remains',status:'OPEN',version:1,reportedAt:stamp,reportedBy:'Synthetic Cleaner'}];
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2')?.props['aria-label']).toContain('BLOCKED');expect(tile('room-2')?.props['aria-label']).not.toContain('READY');
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2')?.props['aria-label']).toBe('Room 2 · UNKNOWN');expect(unitLabel()).toContain('House OS hold');expect(unitLabel()).not.toContain('Cloudbeds block');
  });
  it('keeps a vacant clean unit unverified across the date mismatch',async()=>{await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2')?.props['aria-label']).toContain('UNKNOWN');expect(tile('room-2')?.props['aria-label']).not.toContain('READY');});
  it.each([['2026-11-04T05:59:59Z','2026-11-03','2026-11-03'],['2026-11-04T06:00:01Z','2026-11-03','2026-11-04'],['2026-11-04T12:59:59Z','2026-11-03','2026-11-04'],['2026-11-04T13:00:00Z','2026-11-04','2026-11-04']])('%s keeps the same physical states around midnight/07:00',async(at,houseDate,calendar)=>{
@@ -46,7 +47,7 @@ describe('Front Desk physical map authority',()=>{
  });
  it('preserves current occupancy/blocks ahead of legacy READY and keeps House holds through a failed read',async()=>{
   m.controls={'room-2':{status:'READY'}};const s=pms();s.housekeeping[0].roomOccupied=true;s.housekeeping[0].occupancyState='OCCUPIED';m.source=s;await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2').props['aria-label']).toContain('OCCUPIED');expect(tile('room-2').props['aria-label']).not.toContain('READY');
-  m.controls={'room-2':{status:'SPECIAL_HOLD'}};m.pmsStatus=503;await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(tile('room-2').props['aria-label']).toContain('BLOCKED');expect(tile('room-2').props['aria-label']).toContain('release prohibited');
+  m.controls={'room-2':{status:'SPECIAL_HOLD'}};m.pmsStatus=503;await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(tile('room-2').props['aria-label']).toBe('Room 2 · LAST_CONFIRMED');expect(unitLabel()).toContain('House OS hold');expect(unitLabel()).toContain('Last confirmed');expect(unitLabel()).not.toContain('Cloudbeds block');
  });
  it('recovers after refresh and accepts a genuinely newer physical state, never a stale cached occupancy',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2').props['aria-label']).toContain('UNKNOWN');const s=pms();s.housekeeping[0].roomOccupied=true;s.housekeeping[0].occupancyState='OCCUPIED';s.sync.syncedAt='2026-11-04T08:31:00Z';m.source=s;await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(tile('room-2').props['aria-label']).toContain('OCCUPIED');m.pmsStatus=503;await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(tile('room-2').props['aria-label']).toContain('LAST_CONFIRMED');expect(JSON.stringify(view!.toJSON())).toContain('Last Cloudbeds count');expect(view!.root.findAllByProps({'data-state':'OCCUPIED'})).toHaveLength(0);expect(view!.root.findAllByProps({'data-state':'LAST_CONFIRMED'})).toHaveLength(1);
