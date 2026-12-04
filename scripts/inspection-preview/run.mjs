@@ -17,7 +17,8 @@ const staffSaves=process.env.HOUSEOS_TEST_STAFF_SAVES==='1';
 if(staffSaves)assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
 const settings={run,date:localDate,expires:Date.now()+45*60000,staffSaves};
 const label=(phase,source)=>[run,phase,source].join('-');
-const pins={deskPin:String(randomInt(1000,10000)),ownerPin:String(randomInt(1000,10000))};
+const rolePins=Object.fromEntries(['81','82','83'].map(code=>[code,String(randomInt(1000,10000))]));
+const pins={...(staffSaves?{rolePins}:{}),deskPin:String(randomInt(1000,10000)),ownerPin:String(randomInt(1000,10000))};
 const browser=await chromium.launch();
 const context=()=>browser.newContext({baseURL:origin,serviceWorkers:'block'});
 const desk=await context(),owner=await context();
@@ -101,7 +102,13 @@ try{
   const submit=page.getByTestId('turnover-verify-'+target.id);
   await expect(submit).toBeEnabled();
   if(staffSaves)await login(owner,'01',pins.ownerPin);
-  const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,run,baseline:label('A',baseline)}):null;
+  const roles={};
+  if(staffSaves){
+    for(const [code,role] of [['81','bar'],['82','cleaning'],['83','maintenance']]){
+      const ctx=await context();await onlyPreview(ctx);await login(ctx,code,rolePins[code]);roles[role]=ctx;
+    }
+  }
+  const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,roles,run,baseline:label('A',baseline)}):null;
   const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);

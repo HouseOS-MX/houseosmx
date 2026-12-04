@@ -50,7 +50,7 @@ export function stage(config) {
       add(closingPage,'export {default} from "@/components/FrontDeskClosingCapture";');
       const deliveryPage='src/app/tools/inspection-rehearsal-bar/page.tsx';
       if(git(['ls-tree',config.source,'--',deliveryPage]))throw Error('Duplicate rehearsal mount');
-      add(deliveryPage,'import {BarReplenishmentPanel} from "@/components/BarReplenishmentPanel";export default function Page(){return <BarReplenishmentPanel sourceAsOf={null}/>;}');
+      add(deliveryPage,'import {BarReplenishmentPanel} from "@/components/BarReplenishmentPanel";export default function Page(){return <BarReplenishmentPanel/>;}');
     }
     // Keep CI configuration on the dedicated branch unchanged across rehearsals.
     const workflows=git(['ls-files','.github/workflows'],{env});

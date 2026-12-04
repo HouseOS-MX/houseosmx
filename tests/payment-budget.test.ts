@@ -127,3 +127,14 @@ describe('A6 record completed payment, proof and compatibility',()=>{
   for(const [key,value] of Object.entries(unchanged))expect((result.state as Record<string,unknown>)[key]).toEqual(value);
  });
 });
+
+it('replaying the first monthly budget returns the corrected budget and exactly two decisions',()=>{
+ const set=(state:Record<string,unknown>,amount:number,reason:string,id:string,revision:number)=>applyPaymentBudgetAction(state,{action:'SET_BUDGET',period,bucket:'HOSTEL_OPERATING',amount,reason,requestId:id,expectedBudgetRevision:revision},controller,'Synthetic owner','c',{propertyId,isOwner:true});
+ const firstId=crypto.randomUUID(),laterId=crypto.randomUUID();
+ const created=set({payments:[],paymentBudgets:[]},120,'Original',firstId,0);
+ const updated=set(created.state,140,'Correction',laterId,1);
+ const repeat=set(updated.state,120,'Original',firstId,0);expect(repeat.state).toBe(updated.state);
+ expect(repeat.budget.amount).toBe(140);expect(repeat.budget.history).toHaveLength(2);
+ expect(()=>set(updated.state,130,'Changed message',firstId,0)).toThrow(/other details/);
+ expect(()=>set(updated.state,145,'Unreviewed',crypto.randomUUID(),1)).toThrow(/budget changed/);
+});

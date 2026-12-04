@@ -69,7 +69,7 @@ export function staffDraftField<T>(draft:ReturnType<typeof useStaffDraft>,name:s
  }
  function change(next:T|((previous:T)=>T)){
   const value=typeof next==='function'?(next as (previous:T)=>T)(decode(draft.read()[name])):next;
-  if(value===null){draft.forget([name]);return;}
+  if(value===null||value===undefined){draft.forget([name]);return;}
   draft.change(name,JSON.stringify(value));
  }
  return [decode(draft.fields[name]),change];

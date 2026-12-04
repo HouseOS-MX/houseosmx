@@ -32,13 +32,21 @@ export function applyPaymentBudgetAction(state:Record<string,unknown>,body:Recor
  if(body.action!=='SET_BUDGET')throw new PaymentActionError('Unknown budget action.',400);
  const budgets=paymentBudgets(state),now=new Date().toISOString(),actor:PaymentActor={id:actorId,name:actorName};
  const auditTrail=(record:Record<string,unknown>)=>[record,...(Array.isArray(state.auditTrail)?state.auditTrail:[])].slice(0,250);
-  rejectFields(body,['action','expectedRevision','period','bucket','amount','reason']);
+  rejectFields(body,['action','expectedRevision','period','bucket','amount','reason','requestId','expectedBudgetRevision']);
   if(!validBudgetPeriod(body.period)||!fixedBudgetBucket(body.bucket)||!validMoney(body.amount,true)||typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>2000)throw new PaymentActionError('Choose a month, Hostel Operating or Bar Fixed, a non-negative MXN budget and a reason.',400);
   const bucket=body.bucket,matches=budgets.filter(b=>b.propertyId===context.propertyId&&b.period===body.period&&b.bucket===bucket);
   if(matches.length>1)throw new PaymentActionError('Conflicting canonical budgets. Nothing was saved.',409);
   const previous=matches[0];
   if(previous&&(!Number.isInteger(previous.revision)||previous.revision<1||!Array.isArray(previous.history)))throw new PaymentActionError('Canonical budget history is invalid.',409);
-  const budget:PaymentBudget={id:previous?.id||`PB-${randomUUID()}`,propertyId:context.propertyId,period:body.period,bucket,amount:body.amount,revision:(previous?.revision||0)+1,history:[...(previous?.history||[]),{beforeAmount:previous?.amount??null,amount:body.amount,reason:body.reason.trim(),at:now,actor}]};
+  const requestId=body.requestId;
+  if(requestId!==undefined&&(typeof requestId!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)))throw new PaymentActionError('Invalid budget submission reference.',400);
+  const prior=typeof requestId==='string'&&previous?.history.find(entry=>entry.actor.id===actorId&&entry.requestId===requestId);
+  if(prior&&previous){
+   if(prior.reason!==body.reason.trim()||prior.amount!==body.amount)throw new PaymentActionError('This budget submission already contains other details.',409);
+   return {budget:previous,payment:undefined,state};
+  }
+  if(body.expectedBudgetRevision!==undefined&&body.expectedBudgetRevision!==(previous?.revision??0))throw new PaymentActionError('The budget changed. Review the saved amount before applying your draft.',409);
+  const budget:PaymentBudget={id:previous?.id||`PB-${randomUUID()}`,propertyId:context.propertyId,period:body.period,bucket,amount:body.amount,revision:(previous?.revision||0)+1,history:[...(previous?.history||[]),{...(typeof requestId==='string'?{requestId}:{}),beforeAmount:previous?.amount??null,amount:body.amount,reason:body.reason.trim(),at:now,actor}]};
   return {budget,payment:undefined,state:{...state,paymentBudgets:previous?budgets.map(b=>b.id===previous.id?budget:b):[...budgets,budget],auditTrail:auditTrail({id:`AUD-${randomUUID()}`,time:now,occurredAt:now,type:'PAYMENT_BUDGET',actor:actorName,actorId,source:'HOUSE_OS',entityId:budget.id,record:`${budget.period} ${bucket} budget recorded`,before:previous?.amount,after:budget.amount})}};
 
 }

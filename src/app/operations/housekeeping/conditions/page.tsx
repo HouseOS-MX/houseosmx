@@ -1,6 +1,7 @@
 "use client";
 
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {removeDraftPhoto} from '@/lib/staff-draft-photo';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {BathroomReportCard} from '@/components/BathroomReportCard';
 import type {BathroomConditionsResponse} from '@/domain/bathroom-followup';
@@ -44,6 +45,7 @@ export default function HousekeepingConditionsPage(){
  const loadSequence=useRef(0),bathroomSequence=useRef(0),lastReader=useRef('');
  const clearBathroomDrafts=useCallback(()=>{
   draftsRef.current.report.clear();
+  for(const [key,id] of Object.entries(draftsRef.current.work.read()))if(key.startsWith('photoId:'))void removeDraftPhoto(id).catch(()=>{});
   draftsRef.current.work.clear();
  },[]);
  const acceptBathroom=useCallback((saved:ConditionResponse)=>{if(lastReader.current&&lastReader.current!==saved.readerKey)clearBathroomDrafts();lastReader.current=saved.readerKey;setBathroom(saved);setBathroomError('')},[clearBathroomDrafts]);
@@ -128,7 +130,7 @@ export default function HousekeepingConditionsPage(){
    <div className="formgrid"><div className="field"><label>Bathroom / location</label><input value={bathroomLocation} onChange={event=>reportDraft.change('location',event.target.value)}/></div><div className="field"><label>House OS room ID (optional)</label><input value={bathroomRoomId} onChange={event=>reportDraft.change('roomId',event.target.value)} placeholder="room-24"/></div></div>
    <div className="formgrid"><div className="field"><label>Failure class</label><select value={bathroomClass} onChange={event=>reportDraft.change('problemClass',event.target.value)}>{bathroomClasses.map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></div><div className="field"><label>Observed failure</label><input value={bathroomDetail} onChange={event=>reportDraft.change('detail',event.target.value)} placeholder="What physically failed the Standard?"/></div></div>
    <div className="actions"><button className="btn primary" disabled={!bathroom?.canReport||!!bathroomError||busy==="bathroom:REPORT"} onClick={()=>void reportBathroom()}>Report condition failure</button></div>
-   <div className="stack">{activeBathroom.map(requirement=>{const followup=bathroom?.followups.find(f=>f.requirementId===requirement.id);return followup?<BathroomReportCard key={`${bathroom!.readerKey}:${requirement.id}`} requirement={requirement} followup={followup} note={noteFor(requirement.id)} setNote={value=>setNote(requirement.id,value)} verify={()=>void verifyBathroom(requirement)} onChanged={()=>reloadBathroom(requirement.id)} busy={!!bathroomError||busy.startsWith(requirement.id)}/>:null})}{bathroom&&!bathroomError&&!activeBathroom.length&&<p className="policy">No active bathroom condition failures. Automatic inspection frequency remains disabled until an operating cadence is approved.</p>}{!bathroom&&<p role="status">Bathroom condition evidence is loading or unavailable; no absence or acceptance is inferred.</p>}</div>
+   <div className="stack">{activeBathroom.map(requirement=>{const followup=bathroom?.followups.find(f=>f.requirementId===requirement.id);return followup?<BathroomReportCard key={`${bathroom!.readerKey}:${requirement.id}`} recovery={workDraft} readerKey={bathroom!.readerKey} requirement={requirement} followup={followup} note={noteFor(requirement.id)} setNote={value=>setNote(requirement.id,value)} verify={()=>void verifyBathroom(requirement)} onChanged={()=>reloadBathroom(requirement.id)} busy={!!bathroomError||busy.startsWith(requirement.id)}/>:null})}{bathroom&&!bathroomError&&!activeBathroom.length&&<p className="policy">No active bathroom condition failures. Automatic inspection frequency remains disabled until an operating cadence is approved.</p>}{!bathroom&&<p role="status">Bathroom condition evidence is loading or unavailable; no absence or acceptance is inferred.</p>}</div>
   </section>
  </div>;
 }
