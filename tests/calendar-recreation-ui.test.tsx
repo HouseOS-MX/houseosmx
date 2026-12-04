@@ -1,6 +1,7 @@
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+import {establishClientSecurity,clearClientSecurity} from '@/lib/client-security-context';
 import {RecreateBriefPanel} from '@/components/RecreateBriefPanel';
 import {planningDefinitionFromBrief} from '@/domain/event-to-activity';
 import {recreateCalendarBrief} from '@/domain/calendar-recreation';
@@ -78,6 +79,25 @@ describe('preview-first Recreate as operator workflow',()=>{
   expect(text()).toContain('Open expected destination');const check=()=>view!.root.findAllByType('button').find(b=>b.children.join('')==='Check saved draft')!;
   await act(async()=>check().props.onClick());expect(text()).toContain('No matching saved brief');expect(text()).not.toContain('An existing result for this Save');
   mocks.recover.mockResolvedValueOnce('already-committed');await act(async()=>check().props.onClick());expect(text()).toContain('An existing result for this Save attempt');expect(mocks.save).toHaveBeenCalledTimes(1);expect(text()).toContain('Open saved draft');
+ });
+ it('restores a submitted occurrence after refresh and checks the original attempt without another save',async()=>{
+  const values=new Map<string,string>();
+  const storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value),removeItem:(key:string)=>values.delete(key),key:(index:number)=>[...values.keys()][index],get length(){return values.size;}};
+  vi.stubGlobal('sessionStorage',storage);vi.stubGlobal('window',{sessionStorage:storage});
+  establishClientSecurity({id:'recreation-test',role:'Owner'},mocks.profile);
+  try{
+   await mount();mocks.save.mockRejectedValueOnce(Error('Acknowledgement unavailable'));
+   await act(async()=>button().props.onClick());const command=mocks.save.mock.calls[0][0];
+   await act(async()=>view!.unmount());
+   await act(async()=>{view=create(<RecreateBriefPanel source={mocks.state!.calendarEvents[0]}/>);});
+   await act(async()=>view!.root.findByProps({'aria-expanded':false}).props.onClick());
+   expect(view!.root.findByProps({'aria-label':'Recreation date'}).props.value).toBe('2099-10-23');
+   mocks.recover.mockResolvedValueOnce(command.createdId);
+   const check=view!.root.findAllByType('button').find(row=>row.children.join('')==='Check saved draft')!;
+   await act(async()=>check.props.onClick());
+   expect(mocks.recover).toHaveBeenCalledWith(command);expect(mocks.save).toHaveBeenCalledTimes(1);
+   expect(view!.root.findAllByType('a').some(row=>row.props.href==='/tools/calendar?date=2099-10-23')).toBe(true);
+  }finally{await act(async()=>clearClientSecurity());}
  });
  it('does not grant creation or Standard authority to an Event editor',async()=>{
   mocks.profile={...mocks.profile!,permissions:['EVENT_EDIT']};await mount('EVENT');expect(button().props.disabled).toBe(true);expect(text()).toContain('Standard authoring authority');expect(view!.root.findAllByType('a').some(x=>String(x.props.href).includes('sourceEvent='))).toBe(false);

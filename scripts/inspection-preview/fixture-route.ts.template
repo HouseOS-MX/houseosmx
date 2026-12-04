@@ -75,6 +75,9 @@ export async function POST(request: Request) {
   }
   if(body.action==='prepare' && config.phase==='A') {
     if(!/^\d{4}$/.test(body.ownerPin)||!/^\d{4}$/.test(body.deskPin))return new Response(null,{status:400});
+    // This synthetic checkout has already been submitted by Cleaning. Exercise the
+    // regular inspection workflow at any hour, including the training turnover window.
+    await save('turnover-training-apapacho-v1',{version:1,propertyId:property,enabled:false});
     const tools=withApapachoLivePolicy({people:[],maintenanceTickets:[],calendarEvents:[],scheduleAssignments:[],scheduleStatus:'DRAFT'});
     if(config.staffSaves){
       const bucket='houseos-staff-photos';
