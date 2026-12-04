@@ -10,7 +10,7 @@ vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:m.userId
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,sync:{status:'SYNCED',revision:1},addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
-vi.mock('@/components/FrontDeskExceptionControls311',()=>({default:()=>null}));
+vi.mock('@/components/FrontDeskExceptionControls311',()=>({default:({children}:{children?:React.ReactNode})=><>{children}</>}));
 vi.mock('@/components/NoShowSourceContext',()=>({default:()=>null}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=>React.createElement('a',props,children)}));
 vi.mock('@/components/StaffAvatar',()=>({StaffAvatar:()=>null}));

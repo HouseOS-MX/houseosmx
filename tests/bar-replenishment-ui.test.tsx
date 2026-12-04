@@ -3,6 +3,7 @@ import * as React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 const f=vi.hoisted(()=>({userId:'synthetic-bar',view:null as any,calls:[] as any[],fail:false,lost:false,readFailure:false,delay:null as null|(()=>void)}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:f.userId}})}));
+import {startTestDraftSession} from './helpers/staff-draft-session';
 import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
 import {emptyBarOrderIndex} from '@/domain/bar-replenishment';
 import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
@@ -128,4 +129,21 @@ it('backdated invoice confirmation resets to the current date and matching month
   await act(async()=>{input('Synthetic invoice bottle purchased quantity').props.onChange({target:{value:'1'}});});await act(async()=>{input('Synthetic invoice bottle actual unit cost').props.onChange({target:{value:'30'}});});await act(async()=>{await button('Save actual purchase').props.onClick();});await act(async()=>{await button('Reload saved list').props.onClick();});
   expect(commands.map(c=>c.expectedPurchaseRevision)).toEqual([2,4]);expect(months['2026-10'].purchases).toHaveLength(1);expect(months['2026-11'].purchases).toHaveLength(1);expect(text()).toContain('Saved and confirmed');expect(text()).not.toContain('Wrong month revision');
  }finally{vi.useRealTimers();}
+});
+
+it('restores quantities, notes and the original submission after refresh with a lost response',async()=>{
+ startTestDraftSession();await mount();
+ await act(async()=>button('Generate order').props.onClick());
+ await act(async()=>renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}}));
+ await act(async()=>button('Confirm already ordered').props.onClick());
+ const quantity=()=>renderer!.root.findByProps({'aria-label':'Synthetic beer received now'});
+ const note=()=>renderer!.root.findByProps({'aria-label':'Delivery note'});
+ await act(async()=>{quantity().props.onChange({target:{value:'2'}});note().props.onChange({target:{value:'Two sealed cases'}});});
+ f.fail=true;await act(async()=>button('Save actual delivery').props.onClick());
+ const posted=()=>vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST').map(([,init])=>JSON.parse(String(init?.body)));
+ const original=posted().at(-1);expect(original.quantities['synthetic-supply']).toBe(2);
+ await act(async()=>renderer!.unmount());renderer=undefined;f.fail=false;await mount();
+ expect(quantity().props.value).toBe('2');expect(note().props.value).toBe('Two sealed cases');
+ await act(async()=>button('Retry same saved intent').props.onClick());
+ expect(posted().at(-1)).toEqual(original);expect(f.view.order.history.filter((event:any)=>event.type==='RECEIVE')).toHaveLength(1);
 });

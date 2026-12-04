@@ -147,7 +147,31 @@ export async function readGuestMomentApprovalState(){
 
 export async function reconcileGuestMomentApprovals(actor="SYSTEM · Guest Moment approval reconciliation"){const state=await refreshBirthdayGuestMoments();for(const record of Object.values(state)){if(record.status!=="AWAITING_APPROVAL"||!record.decision?.approvalId)continue;const approval=await getApproval(record.decision.approvalId);if(approval?.status==="DECLINED"){await saveGuestMoment({...record,status:"PLAN_READY"},actor);await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_MOMENT_SPEND_DECLINED",source:"APPROVAL",sourceRef:approval.id,entityType:"RESERVATION",entityId:record.reservationID,requirementId:record.preparationRequirementId,actor,correlationId:record.preparationRequirementId||record.key,payload:{guestMomentKey:record.key,amount:approval.amount??null}});continue;}if(approval?.status!=="APPROVED")continue;if(!withinBirthdayExecutionWindow(record))continue;await activateGuestMomentApproval(approval.id,actor);}return(await readGuestMoments()).state;}
 
-export async function addGuestMomentObservation(input:{key:string;sourceFunction:GuestMomentFunction;actualContext:GuestMomentObservation["actualContext"];socialContext:GuestMomentObservation["socialContext"];note:string},user:StoredUser){await assertBirthdayActionable(input.key);let record=await getGuestMoment(input.key);if(!record){try{record=(await refreshBirthdayGuestMoments())[input.key]||null;}catch{throw new Error("Observation was not saved because current Cloudbeds birthday truth could not be verified. Refresh and try again.");}}if(!record)throw new Error("Observation was not saved because this guest is not an eligible birthday Guest Moment in current Cloudbeds truth.");const observation:GuestMomentObservation={id:`GMO-${randomUUID()}`,sourceFunction:input.sourceFunction,actor:user.displayName,createdAt:now(),actualContext:input.actualContext,socialContext:input.socialContext,note:input.note},next=applyGuestMomentObservation(record,observation),saved=await saveGuestMoment(next,user.displayName);await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_MOMENT_OBSERVATION_ADDED",source:"HOUSE_OS",sourceRef:record.key,entityType:"RESERVATION",entityId:record.reservationID,requirementId:record.preparationRequirementId||record.requirementId,actor:user.displayName,correlationId:record.preparationRequirementId||record.key,payload:{sourceFunction:input.sourceFunction,actualContext:input.actualContext,socialContext:input.socialContext,noteRetained:Boolean(input.note.trim())}});return saved.record;}
+export async function addGuestMomentObservation(input:{key:string;requestId?:string;sourceFunction:GuestMomentFunction;actualContext:GuestMomentObservation["actualContext"];socialContext:GuestMomentObservation["socialContext"];note:string},user:StoredUser){
+ await assertBirthdayActionable(input.key);
+ let record=await getGuestMoment(input.key);
+ if(!record){
+  try{record=(await refreshBirthdayGuestMoments())[input.key]||null;}
+  catch{throw Error("Observation was not saved because current Cloudbeds birthday truth could not be verified. Refresh and try again.");}
+ }
+ if(!record)throw Error("Observation was not saved because this guest is not an eligible birthday Guest Moment in current Cloudbeds truth.");
+ if(record.personalizationRetention==="DO_NOT_RETAIN")throw Error("This guest asked House OS not to retain personalization context.");
+ const hash=input.requestId&&createHash('sha256').update(JSON.stringify([PROPERTY_ID,input.key,user.id,input.requestId])).digest('hex');
+ const id='GMO-'+(hash||randomUUID());
+ const same=(o:GuestMomentObservation)=>o.sourceFunction===input.sourceFunction&&o.actualContext===input.actualContext&&o.socialContext===input.socialContext&&o.note===input.note;
+ const prior=record.observations.find(row=>row.id===id);
+ const observation=prior||{id,sourceFunction:input.sourceFunction,actor:user.displayName,createdAt:now(),actualContext:input.actualContext,socialContext:input.socialContext,note:input.note};
+ if(prior&&!same(prior))throw Error("This observation was submitted with different details.");
+ const saved=prior?record:(await saveGuestMoment(applyGuestMomentObservation(record,observation),user.displayName)).record;
+ const committed=saved.observations.find(row=>row.id===id);
+ if(!committed||!same(committed))throw Error("The observation could not be confirmed with these details.");
+ const event={propertyId:PROPERTY_ID,eventType:"GUEST_MOMENT_OBSERVATION_ADDED",source:"HOUSE_OS",sourceRef:record.key,entityType:"RESERVATION",entityId:record.reservationID,requirementId:record.preparationRequirementId||record.requirementId,actor:user.displayName,correlationId:record.preparationRequirementId||record.key,payload:{sourceFunction:input.sourceFunction,actualContext:input.actualContext,socialContext:input.socialContext,noteRetained:Boolean(input.note.trim()),...(hash?{operationId:input.requestId}:{})}};
+ if(hash){
+  const eventId=[hash.slice(0,8),hash.slice(8,12),'5'+hash.slice(13,16),'8'+hash.slice(17,20),hash.slice(20,32)].join('-');
+  await appendOperationalEventOnce({...event,id:eventId,occurredAt:committed.createdAt},'replayed-operation');
+ }else await appendOperationalEvent(event);
+ return saved;
+}
 
 export type GuestMomentPlanInput={key:string;celebrationDate?:string;requestId?:string;fact:string;recommendation:string;plan:string;owner:string;readyBy:string;estimatedSpendMxn:number;work:GuestMomentDecision["work"]};
 export async function decideGuestMoment(input:GuestMomentPlanInput,user:StoredUser,profile:AccessProfile){

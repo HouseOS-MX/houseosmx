@@ -3,7 +3,9 @@
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
-import {BarDashboardDays} from '@/components/BarDashboardDays';
+import dynamic from 'next/dynamic';
+
+const BarDashboardDays = dynamic(() => import('./BarDashboardDays').then(module => module.BarDashboardDays));
 
 export function BarAlcoholDashboardBridge(){
  const pathname=usePathname();

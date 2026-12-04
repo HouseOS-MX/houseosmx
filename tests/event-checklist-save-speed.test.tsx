@@ -1,4 +1,5 @@
 import React from 'react';
+import {startTestDraftSession} from './helpers/staff-draft-session';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
@@ -16,7 +17,7 @@ const edit=(name:string,value:string)=>row(name).findByProps({'aria-label':`Oper
 const mount=async()=>act(async()=>{renderer=create(<EventCommandExecution event={event} plan={canonical} revision={revision} approvedActions={[]} canExecuteAssignedActions onSaved={()=>{}}/>)});
 const read=()=>Response.json({ok:true,event,plan:canonical,revision});
 const commit=(init:RequestInit)=>{const body=JSON.parse(String(init.body)),index=canonical.departmentWork!.findIndex(a=>a.id===body.actionId);expect(body.expectedAction).toEqual(canonical.departmentWork![index]);canonical={...canonical,departmentWork:canonical.departmentWork!.map((a,i)=>i===index?{...a,...body.patch}:a)};revision++;return Response.json({ok:true,plan:canonical,revision})};
-beforeEach(()=>{canonical=structuredClone(initial);revision=10;runtime.profile={permissions:'ALL',properties:'ALL'};runtime.refresh=vi.fn();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval,clearInterval})});
+beforeEach(()=>{startTestDraftSession();canonical=structuredClone(initial);revision=10;runtime.profile={permissions:'ALL',properties:'ALL'};runtime.refresh=vi.fn();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval,clearInterval})});
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals()});
 
 it('confirms from PATCH and independent occurrence GET without waiting for full Tools refresh',async()=>{

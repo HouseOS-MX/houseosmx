@@ -14,7 +14,7 @@ export type StandingResponsibilityKey=typeof standingResponsibilities[number]['k
 export type StaffIdentitySurface='PEOPLE'|'COVERAGE'|'SCHEDULE';
 /** Initial live pilot: upload once; retain every pending cleanup intent. */
 export const STAFF_PHOTO_UPLOAD_ONLY=true;
-export type StaffPhotoAudit={action:'UPLOAD'|'REPLACE'|'REMOVE';actorUserId:string;at:string;revision:number};
+export type StaffPhotoAudit={action:'UPLOAD'|'REPLACE'|'REMOVE';actorUserId:string;at:string;revision:number;submission?:{id:string;version:string;proof:string}};
 export type StandingResponsibilityAudit={personId:string|null;displayLabel:string;actorUserId:string;at:string;revision:number};
 export type StandingResponsibilityLink=StandingResponsibilityAudit&{propertyId:string;key:StandingResponsibilityKey;history?:StandingResponsibilityAudit[]};
 /** Durable intent in the existing Tools document. No storage object is untracked. */

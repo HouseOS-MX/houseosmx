@@ -54,6 +54,7 @@ export interface CalendarEvent extends HumanAttributed{
   briefArchive?:EventBriefArchive;
 }
 export interface ActivityRecurrenceSeries extends HumanAttributed{
+  creationIntent?:string;
   id:string;
   activityKey:string;
   title:string;
@@ -271,6 +272,7 @@ export interface MaintenanceTicket extends HumanAttributed{
   due:string;
   detail:string;
   evidence:string[];
+  evidenceReceipts?:Record<string,string>;
   verification?:string;
   assignedPersonId?:string;
   assignedPersonName?:string;

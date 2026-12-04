@@ -4,7 +4,7 @@ import {sameExpenseCategory,validBudgetPeriod,validPaymentBucket,bucketClassific
 export const paymentStages:PaymentStatus[]=['REQUESTED','REVIEWED','APPROVED','SCHEDULED','PAID','VERIFIED'];
 export type PaymentActor={id:string;name:string};
 export type PaymentEvidence={id:string;kind:'INVOICE'|'RECEIPT'|'PAYMENT_PROOF'|'OTHER';reference:string;note:string;recordedAt:string;actor:PaymentActor;provenance:'OPERATOR_REFERENCE'};
-export type PaymentHistoryEntry={id:string;action:'CREATE'|'ADVANCE'|'ADD_EVIDENCE'|'CLASSIFY'|'APPROVE'|'SCHEDULE'|'RECORD_PAYMENT';from?:PaymentStatus;to:PaymentStatus;at:string;actor:PaymentActor;policyVersion:string;evidenceIds:string[];categoryBefore?:PaymentRecord["category"];categoryAfter?:PaymentRecord["category"];budgetBucket?:import('./payment-budget').PaymentBucket;allocationMonth?:string;approval?:import('./payment-budget').PaymentApproval;scheduledPaymentDate?:string;paidAmount?:number;paidAt?:string};
+export type PaymentHistoryEntry={id:string;requestId?:string;intentHash?:string;action:'CREATE'|'ADVANCE'|'ADD_EVIDENCE'|'CLASSIFY'|'APPROVE'|'SCHEDULE'|'RECORD_PAYMENT';from?:PaymentStatus;to:PaymentStatus;at:string;actor:PaymentActor;policyVersion:string;evidenceIds:string[];categoryBefore?:PaymentRecord["category"];categoryAfter?:PaymentRecord["category"];budgetBucket?:import('./payment-budget').PaymentBucket;allocationMonth?:string;approval?:import('./payment-budget').PaymentApproval;scheduledPaymentDate?:string;paidAmount?:number;paidAt?:string};
 export const paymentTransitionPolicy='payment-governed-transitions-v4';
 export function paymentStatusLabel(payment:Pick<PaymentRecord,'status'|'amount'|'paidAmount'>):string{
  if(payment.status==='APPROVED'||payment.status==='SCHEDULED')return 'PAYMENT PENDING';

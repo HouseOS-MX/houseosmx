@@ -1,5 +1,6 @@
 "use client";
 
+import {staffDraftField,useStaffDraft} from '@/lib/use-staff-draft';
 import {useState,useEffect,useRef} from "react";
 import {useToolsRuntime} from "./ToolsRuntime";
 import {earliestResponsibilityWeek, isUnconfiguredBarResponsibility, latestResponsibilities, pendingBarResponsibilities, type ResponsibilityInput, type ScheduleResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
@@ -17,7 +18,8 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
   canApplyRecurring?: boolean;
 }) {
   const runtime = useToolsRuntime();
-  const [open,setOpen] = useState(false), [form,setForm] = useState<ResponsibilityInput|null>(null);
+  const recovery=useStaffDraft('schedule-responsibilities:'+department+':'+weekStart);
+  const [open,setOpen]=staffDraftField(recovery,'open',false),[form,setForm]=staffDraftField<ResponsibilityInput|null>(recovery,'form',null);
   const [saving,setSaving] = useState(false), [error,setError] = useState("");
   const pendingCompletion=useRef<{kind:'FORM'|'STAFFING';week:string;message:string}|null>(null);
   useEffect(()=>{if(runtime.scheduleSave?.phase!=='CONFIRMED'||!pendingCompletion.current)return;const saved=pendingCompletion.current;pendingCompletion.current=null;setError('');if(saved.kind==='FORM'){setForm(null);setOpen(false)}else setStaffingPreview(null);onSaved(saved.week,saved.message)},[runtime.scheduleSave?.phase,onSaved]);

@@ -44,6 +44,7 @@ export type NoShowCaseControl=NoShowSourceObservation&{
  resolutionNote?:string;
  resolutionSubmittedAt?:string;
  resolutionSubmittedBy?:string;
+ resolutionAuditId?:string;
 };
 
 const clean=(value:string|null|undefined)=>value?.trim()||"";

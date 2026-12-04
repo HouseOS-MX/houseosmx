@@ -1,3 +1,4 @@
+import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 import {barConfirmedUnit,barConfirmedBottleQuote,barUnitLabel} from './bar-count-units';
 export type AlcoholReplenishmentSupply={uuid:string;supplyId?:string|null;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;recipeUnit?:string|null;presentationToRecipeMultiplier?:number|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null;stockConfirmed?:boolean};
@@ -39,4 +40,10 @@ export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thres
 export function alcoholPurchaseRatio(purchases:PurchasingFact,sales:PurchasingFact):number|null{
  if(purchases.source!=='PARROT_PURCHASES'||sales.source!=='PARROT_SALES'||purchases.status!=='COMPLETE'||sales.status!=='COMPLETE'||purchases.period!==sales.period||purchases.amount===null||sales.amount===null||!Number.isFinite(purchases.amount)||purchases.amount<0||!Number.isFinite(sales.amount)||sales.amount<=0)return null;
  const ratio=purchases.amount/sales.amount*100;return Number.isFinite(ratio)?round(ratio):null;
+}
+
+/** Both purchasing views use the financial reader's existing visibility rules. */
+export function canReadPurchasingSales(profile:AccessProfile|null|undefined){
+ return Boolean(profile&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW')&&
+  (['BAR_VIEW','BAR_PERFORMANCE_VIEW','REPORT_FINANCE_VIEW'] as const).some(permission=>hasPermission(profile,permission)));
 }

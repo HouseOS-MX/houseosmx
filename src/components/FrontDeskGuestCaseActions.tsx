@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useId,useState,type FormEvent} from 'react';
+import {useStaffDraft} from '@/lib/use-staff-draft';
 import GuestCaseHandoffStatus from './GuestCaseHandoffStatus';
 import Link from 'next/link';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
@@ -12,7 +13,11 @@ import styles from './FrontDeskExceptionControls311.module.css';
 type Props={row:GuestCase;resolution:ReturnType<typeof useFrontDeskGuestResolution>};
 
 function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;cancel:()=>void}){
- const [note,setNote]=useState(''),[choice,setChoice]=useState(''),[deadline,setDeadline]=useState('');
+ const draft=useStaffDraft('case-action:'+resolution.scope+':'+row.id+':'+type);
+ const [firstVersion]=useState(row.lifecycleVersion??0);
+ const openedVersion=Number(draft.fields.version??firstVersion);
+ const note=draft.fields.note??'',choice=draft.fields.choice??'',deadline=draft.fields.deadline??'';
+ const change=(field:string,value:string)=>draft.update({[field]:value,version:String(openedVersion)});
  const [recipients,setRecipients]=useState<Array<{id:string;name:string;primaryFunction:string}>|null>(null),[recipientError,setRecipientError]=useState('');
  const routing=type==='ROUTE_OPERATIONAL_CAUSE';
  useEffect(()=>{
@@ -20,7 +25,6 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
   void fetch('/api/guest-care/handoff',{cache:'no-store',signal:controller.signal}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok||!Array.isArray(body.people))throw Error();if(active)setRecipients(body.people);}).catch(()=>{if(active)setRecipientError('Recipient access could not be established. Keep the case open.');});
   return()=>{active=false;controller.abort();};
  },[routing,resolution.scope]);
- const [openedVersion]=useState(row.lifecycleVersion??0);
  const helpId=useId();
  const warning=type==='RECORD_VERBAL_WARNING';
  const minimum=deskCaseNoteMinimum(type);
@@ -49,21 +53,22 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
    case 'START_CARE':request={type};break;
    default:request={type,note:detail};
   }
-  if(await resolution.apply(row,request))cancel();
+  if(await resolution.apply(row,request,draft.operationId())){draft.clear();cancel();}
  };
  return <form className={styles.caseForm} onSubmit={submit}>
   <strong>{routing&&row.status==='WAITING_OPS'?'Assign operational recipient':deskActionLabels[type]}</strong>
+  {draft.error&&<p role="status">{draft.error}</p>}
   {changed&&<p role="alert">This case changed. Cancel and review the current case before saving.</p>}
-  {needsChoice&&<label>{routing?'Send operational work to':type==='CLASSIFY'?'Policy level':'Actual outcome'}<select required value={choice} onChange={e=>setChoice(e.target.value)} disabled={disabled||routing&&!recipients}>
+  {needsChoice&&<label>{routing?'Send operational work to':type==='CLASSIFY'?'Policy level':'Actual outcome'}<select required value={choice} onChange={e=>change('choice',e.target.value)} disabled={disabled||routing&&!recipients}>
    <option value="">Choose…</option>
    {routing?recipients?.map(person=><option key={person.id} value={person.id}>{person.name} · {person.primaryFunction}</option>):type==='CLOSE_GUEST_CASE'?<><option value="HANDLED_AT_DESK">Handled at Front Desk</option><option value="GUEST_CONFIRMED_RECOVERY">Guest confirmed recovery</option></>:type==='CLASSIFY'?[1,2,3,4].map(level=><option key={level} value={level}>Level {level}</option>):<><option value="RECOVERED">Guest confirmed recovery</option><option value="NOT_RECOVERED">Still needs follow-up</option></>}
   </select></label>}
   {routing&&<p className="policy">Describe only the operational work this person needs. Reception keeps guest follow-up. Sending is not acceptance, restoration or case closure.</p>}
   {recipientError&&<p role="alert">{recipientError}</p>}
-  {needsNote&&<label>{routing?'Operational work required':type==='CLASSIFY'?'Classification reason':type==='MARK_OPERATIONAL_RESTORED'?'What confirms the issue was fixed?':type==='RECORD_VERBAL_WARNING'||type==='RECORD_FINAL_WARNING'?'Warning given and guest response':type==='CLOSE_GUEST_CASE'||type==='RESOLVE_CONDUCT'?'Closure note':'Outcome note'}<textarea required minLength={minimum} maxLength={routing?2000:undefined} rows={2} value={note} onChange={e=>setNote(e.target.value)} disabled={disabled} aria-describedby={warning&&noteMissing?helpId:undefined}/></label>}
+  {needsNote&&<label>{routing?'Operational work required':type==='CLASSIFY'?'Classification reason':type==='MARK_OPERATIONAL_RESTORED'?'What confirms the issue was fixed?':type==='RECORD_VERBAL_WARNING'||type==='RECORD_FINAL_WARNING'?'Warning given and guest response':type==='CLOSE_GUEST_CASE'||type==='RESOLVE_CONDUCT'?'Closure note':'Outcome note'}<textarea required minLength={minimum} maxLength={routing?2000:undefined} rows={2} value={note} onChange={e=>change('note',e.target.value)} disabled={disabled} aria-describedby={warning&&noteMissing?helpId:undefined}/></label>}
   {warning&&noteMissing&&<small id={helpId}>Record what was said and the guest’s response.</small>}
-  {needsDeadline&&<label>Next follow-up (Mexico City time)<input type="datetime-local" value={deadline} onChange={e=>setDeadline(e.target.value)} required disabled={disabled}/></label>}
-  <div className="buttonrow"><button type="submit" className="btn primary" disabled={disabled||(needsChoice&&!choice)||(needsNote&&noteMissing)||(needsDeadline&&!deadline)}>{saveLabel}</button><button type="button" className="btn" onClick={cancel} disabled={pending}>Cancel</button></div>
+  {needsDeadline&&<label>Next follow-up (Mexico City time)<input type="datetime-local" value={deadline} onChange={e=>change('deadline',e.target.value)} required disabled={disabled}/></label>}
+  <div className="buttonrow"><button type="submit" className="btn primary" disabled={disabled||(needsChoice&&!choice)||(needsNote&&noteMissing)||(needsDeadline&&!deadline)}>{saveLabel}</button><button type="button" className="btn" onClick={()=>{draft.clear();cancel();}} disabled={pending}>Cancel</button></div>
  </form>;
 }
 export default function FrontDeskGuestCaseActions({row,resolution}:Props){
