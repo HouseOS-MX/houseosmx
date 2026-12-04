@@ -576,6 +576,22 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       };
     });
   }
+  await draft('House Physics proposal',owner,'/operations/physics',async page=>{
+    const key='PHYS-PREVIEW-'+run.toUpperCase();
+    const form=page.locator('form').filter({has:page.getByRole('button',{name:'Create draft proposition',exact:true})});
+    const fields={key,domain:'Front Desk',title:'Synthetic shift note '+run,statement:longText,intendedState:'One record',openQuestion:'Did the full note survive?'};
+    for(const [name,value] of Object.entries(fields))await form.locator('[name="'+name+'"]').fill(value);
+    return async checkedSave=>{
+      await checkedSave(page,'POST','/api/physics/registry',form.getByRole('button',{name:'Create draft proposition'}));
+      await expect(page.getByRole('status').filter({hasText:'Physics registry updated.'})).toBeVisible();
+      await page.reload();
+      const result=await owner.request.get('/api/physics/registry');assert(result.ok());
+      const rows=(await result.json()).data.filter(row=>row.propositionKey===key);
+      assert.equal(rows.length,1);assert.equal(rows[0].versions.length,1);
+      const saved=rows[0].current;
+      for(const field of ['domain','title','statement','openQuestion','intendedState'])assert.equal(saved[field],fields[field]);
+    };
+  });
   await draft('Roster shift hours',owner,'/tools/schedule',async page=>{
     const shiftId='REHEARSAL-SHIFT-'+run;
     const read=async()=>{
