@@ -75,6 +75,12 @@ for(const width of [1280,390])test('Front Desk shows active work and omits the h
  ];
  for(const viewport of viewports){
   await page.setViewportSize(viewport);
+  const context=grid.locator('.card').filter({has:page.getByRole('heading',{name:/^Today . context$/i})});
+  const arrivalBox=await context.locator('div').filter({has:page.locator('span',{hasText:/^Arrivals$/})}).last().boundingBox();
+  const departureBox=await context.locator('div').filter({has:page.locator('span',{hasText:/^Departures$/})}).last().boundingBox();
+  expect(Math.abs(arrivalBox.y-departureBox.y)).toBeLessThan(1);
+  expect(departureBox.x).toBeGreaterThanOrEqual(arrivalBox.x+arrivalBox.width-1);
+  await expect(context.getByText('Turnover units',{exact:true})).toHaveCount(0);
   const bounds=await grid.boundingBox();
   for(const card of [care,verification]){
    const box=await card.boundingBox();
