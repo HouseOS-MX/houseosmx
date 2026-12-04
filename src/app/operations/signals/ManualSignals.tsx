@@ -1,9 +1,14 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {useStaffDraft} from '@/lib/use-staff-draft';
 import {useAccessSession} from '@/components/AccessGate';
 import type {SignalWorkspace,SignalDetail,ManualSignal} from '@/server/manual-signals';
 import type {ReviewSource,SignalIssue,SignalUpdate,ManualCommand,SignalAuthority} from '@/domain/manual-signals';
 
+function recovered<T>(raw:string|undefined,fallback:T):T{
+ if(!raw)return fallback;
+ try{return JSON.parse(raw) as T;}catch{return fallback;}
+}
 const endpoint='/api/operations/manual-signals';
 const emptySource=():ReviewSource=>({platform:'',text:'',score:null,scoreScale:10,stayMonth:null,url:null,publicationDate:null,publicationVerified:false});
 const emptyIssue=():SignalIssue=>({title:'',standardId:'',evidence:'',responsibleFunction:'',nextAction:'',followUpDate:null,severity:'ATTENTION'});
@@ -15,18 +20,32 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
  const {user}=useAccessSession(),draftIdentity=useRef(user?.id),[serverIdentityChanged,setServerIdentityChanged]=useState(false);
  if(!draftIdentity.current&&user?.id)draftIdentity.current=user.id;
  const [workspace,setWorkspace]=useState<SignalWorkspace|null>(null),[authority,setAuthority]=useState<SignalAuthority>({read:false,create:false,manage:false});
- const [create,setCreate]=useState(false),[source,setSource]=useState<ReviewSource>(emptySource),[issues,setIssues]=useState<SignalIssue[]>([emptyIssue()]);
+ const recovery=useStaffDraft('manual-signals');
+ const [create,setCreate]=useState(false);
+ const source=recovered(recovery.fields.source,emptySource());
+ const issues=recovered(recovery.fields.issues,[emptyIssue()]);
+ const setSource=(value:ReviewSource)=>recovery.change('source',JSON.stringify(value));
+ const setIssues=(update:(rows:SignalIssue[])=>SignalIssue[])=>recovery.change('issues',JSON.stringify(update(recovered(recovery.read().issues,[emptyIssue()]))));
  const [detail,setDetail]=useState<SignalDetail|null>(null),[draft,setDraft]=useState<SignalUpdate|null>(null),[conflict,setConflict]=useState<SignalDetail|null>(null);
- const [error,setError]=useState(''),[feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false),[pending,setPending]=useState<ManualCommand|null>(null);
+ const [error,setError]=useState(''),[feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false);
+ const sending=useRef(false);
+ const pending=recovered<ManualCommand|null>(recovery.fields.pending,null);
+ const setPending=(value:ManualCommand|null)=>value?recovery.change('pending',JSON.stringify(value)):recovery.forget(['pending']);
  const [readDenied,setReadDenied]=useState(false);
  const selected=useRef(''),detailRequest=useRef(0),listRequest=useRef(0),drafts=useRef(new Map<string,SignalUpdate>());
  const locked=busy||pending!==null;
  async function list(page=0){const ticket=++listRequest.current;try{const r=await fetch(endpoint+'?page='+page,{cache:'no-store'}),j=await r.json();if(ticket!==listRequest.current)return;if(r.status===403)setReadDenied(true);if(!r.ok||!j.ok)throw Error(j.error||'Signals could not be read.');if(!draftIdentity.current)draftIdentity.current=j.actorUserId;if(j.actorUserId!==draftIdentity.current){setServerIdentityChanged(true);return;}setReadDenied(false);setServerIdentityChanged(false);setWorkspace(j.workspace);setAuthority(j.authority);}catch(e){if(ticket===listRequest.current)setError((e as Error).message+' Any shown records are last confirmed; entries remain on screen.');}}
  useEffect(()=>{let current=true;if(initialSignalId){setDetail(null);setDraft(null);setError('');}void list().then(()=>{if(current&&initialSignalId)void inspect(initialSignalId);});return()=>{current=false;listRequest.current++;detailRequest.current++;};},[initialSignalId]);
- async function inspect(id:string,page=0,reset=true){if(draft)drafts.current.set(draft.signalId,draft);if(reset){setDetail(null);setDraft(null);}selected.current=id;const ticket=++detailRequest.current;try{const r=await fetch(endpoint+'?id='+encodeURIComponent(id)+'&historyPage='+page,{cache:'no-store'}),j=await r.json();if(ticket!==detailRequest.current||selected.current!==id)return;if(!r.ok||!j.ok)throw Error(j.error||'Signal detail unavailable.');if(j.actorUserId!==draftIdentity.current){setServerIdentityChanged(true);return;}setDetail(j.detail);if(reset){setDraft(drafts.current.get(id)||updateFor(j.detail.signal));setConflict(null);}return j.detail as SignalDetail;}catch(e){if(ticket===detailRequest.current)setError((e as Error).message);}}
+ async function inspect(id:string,page=0,reset=true){if(draft)drafts.current.set(draft.signalId,draft);if(reset){setDetail(null);setDraft(null);}selected.current=id;const ticket=++detailRequest.current;try{const r=await fetch(endpoint+'?id='+encodeURIComponent(id)+'&historyPage='+page,{cache:'no-store'}),j=await r.json();if(ticket!==detailRequest.current||selected.current!==id)return;if(!r.ok||!j.ok)throw Error(j.error||'Signal detail unavailable.');if(j.actorUserId!==draftIdentity.current){setServerIdentityChanged(true);return;}setDetail(j.detail);if(reset){setDraft(recovered(recovery.read()['update:'+id],drafts.current.get(id)||updateFor(j.detail.signal)));setConflict(null);}return j.detail as SignalDetail;}catch(e){if(ticket===detailRequest.current)setError((e as Error).message);}}
  function issue(index:number,key:keyof SignalIssue,value:string){setIssues(rows=>rows.map((row,i)=>i===index?{...row,[key]:key==='followUpDate'?(value||null):value}:row));}
+ function editSignal(value:SignalUpdate){
+  recovery.change('update:'+value.signalId,JSON.stringify(value));
+  setDraft(value);
+ }
  async function save(command:ManualCommand){
-  if(busy)return;setBusy(true);setError('');setFeedback('');
+  if(sending.current||busy||pending&&pending.operationId!==command.operationId)return;
+  sending.current=true;setBusy(true);setError('');setFeedback('');
+  setPending(command);
   let knownRejection=false;
   try{const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...command,expectedActorId:draftIdentity.current})}),j=await r.json();
    if(!r.ok||!j.ok){knownRejection=r.status<500;if(knownRejection)setPending(null);
@@ -36,10 +55,11 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
    const confirmed=j.records?.[0] as SignalDetail|undefined;if(!confirmed||!j.result?.signalIds?.includes(confirmed.signal.id))throw Error('Canonical readback was missing. Retry the same action.');
    setPending(null);drafts.current.delete(confirmed.signal.id);selected.current=confirmed.signal.id;detailRequest.current++;setDetail(confirmed);setDraft(updateFor(confirmed.signal));setConflict(null);
    setFeedback('Saved to House OS · canonical readback confirmed. '+(j.result.duplicates?String(j.result.duplicates)+' existing issue(s) reused; no duplicate created.':j.result.unchanged?'This update was already recorded.':''));
-   if(command.action==='REGISTER'){setCreate(false);setSource(emptySource());setIssues([emptyIssue()]);}
+   recovery.forget(command.action==='REGISTER'?['source','issues']:['update:'+confirmed.signal.id]);
+   if(command.action==='REGISTER')setCreate(false);
    await list(command.action==='REGISTER'?0:(workspace?.page||0));
   }catch(e){if(!knownRejection)setPending(command);setError((e as Error).message+' Your entries are preserved.');}
-  finally{setBusy(false);}
+  finally{sending.current=false;setBusy(false);}
  }
  if(serverIdentityChanged||(draftIdentity.current&&user?.id!==draftIdentity.current))return <section className="card"><p role="alert" className="policy">The signed-in account changed. Previous entries are hidden and cannot be submitted by this identity. Return to the original account to continue.</p><button className="btn" onClick={()=>void list()}>Check signed-in account</button></section>;
  if(readDenied)return <section className="card"><p role="alert" className="policy">Authorized management access to Apapacho is required to view manual signal records.</p><button className="btn" onClick={()=>void list()}>Check management access</button></section>;
@@ -47,6 +67,7 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
  return <section aria-label="Manual signal management">
   <div className="pagehead"><div><div className="eyebrow">Evidence / investigation / verified outcome</div><h2>Manual signals</h2></div><div className="actions">{authority.create&&<button className="btn primary" disabled={locked} onClick={()=>setCreate(v=>!v)}>{create?'Hide entry form':'Record Signal'}</button>}<button className="btn" disabled={locked} onClick={()=>void list(workspace?.page||0)}>Refresh saved signals</button></div></div>
   <p className="policy">Original reports remain available after resolution or dismissal. An allegation is not a confirmed operating condition. Automatic signals below retain their existing source controls.</p>
+  {recovery.error&&<p role="alert">{recovery.error}</p>}
   {error&&<p role="alert" className="policy">{error}</p>}{feedback&&<p role="status" className="policy">{feedback}</p>}
   {pending&&<div className="actions"><p className="policy">The last action is not confirmed. Retry its exact request before entering another action.</p><button className="btn primary" disabled={busy} onClick={()=>void save(pending)}>Retry same save</button></div>}
   {create&&<section className="card"><div className="cardhead"><h3>Record Signal</h3><span>One source / one or more issues</span></div><form onSubmit={e=>{e.preventDefault();void save({operationId:crypto.randomUUID(),action:'REGISTER',source,issues});}}><fieldset disabled={locked} style={{border:0,padding:0,margin:0,minWidth:0}}>
@@ -78,17 +99,17 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
    <h3>Investigation and audit history · newest first</h3>{detail.history.map(h=><section className="policy" key={h.id}><b>{h.payload_json.fromStatus||'Reported'}{' → '+h.payload_json.toStatus}</b><p>{when(h.occurred_at)+' · '+h.payload_json.actor.actorName+' / '+h.payload_json.actor.actorRole+' / '+h.payload_json.actor.actorUserId}</p>{h.payload_json.responsibleFunction&&<p>Responsible function: {h.payload_json.previousResponsibleFunction&&h.payload_json.previousResponsibleFunction!==h.payload_json.responsibleFunction?h.payload_json.previousResponsibleFunction+' → ':''}{h.payload_json.responsibleFunction}</p>}{h.payload_json.note&&<p>{h.payload_json.note}</p>}{h.payload_json.nextAction&&<p>Required action / next step: {h.payload_json.nextAction}</p>}{h.payload_json.followUpDate&&<p>Follow-up: {h.payload_json.followUpDate}</p>}{h.payload_json.actionTaken&&<p>Action: {h.payload_json.actionTaken}</p>}{h.payload_json.verificationEvidence&&<p>Verification: {h.payload_json.verificationEvidence}</p>}{h.payload_json.reason&&<p>Reason: {h.payload_json.reason}</p>}</section>)}
    <div className="actions"><button className="btn" disabled={locked||detail.historyPage===0} onClick={()=>void inspect(chosen.id,detail.historyPage-1,false)}>Newer history</button><span>History page {detail.historyPage+1}</span><button className="btn" disabled={locked||!detail.historyHasMore} onClick={()=>void inspect(chosen.id,detail.historyPage+1,false)}>Older history</button></div>
    {authority.manage&&draft&&<form onSubmit={e=>{e.preventDefault();void save({operationId:crypto.randomUUID(),action:'UPDATE',...draft});}}><fieldset disabled={locked} style={{border:0,padding:0,margin:0,minWidth:0}}><h3>Record investigation / update status</h3><p className="policy">Completing an action does not close a signal. RESOLVED requires completed action and verified supporting evidence. Reopen closed records to WATCHING with a reason.</p>
-    <div className="field"><label htmlFor="signal-function">Responsible operating function</label><input id="signal-function" required maxLength={160} value={draft.responsibleFunction||''} onChange={e=>setDraft({...draft,responsibleFunction:e.target.value})}/></div><div className="field"><label htmlFor="signal-status">Status</label><select id="signal-status" value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as SignalUpdate['status']})}>{statuses.map(s=><option key={s}>{s}</option>)}</select></div>
-    <div className="field"><label htmlFor="signal-note">Investigation / update note</label><textarea id="signal-note" required value={draft.note} onChange={e=>setDraft({...draft,note:e.target.value})}/></div>
-    <div className="field"><label htmlFor="signal-action">Corrective action taken</label><textarea id="signal-action" value={draft.actionTaken} onChange={e=>setDraft({...draft,actionTaken:e.target.value})}/></div>
-    <div className="field"><label htmlFor="signal-verification">Supporting verification evidence</label><textarea id="signal-verification" value={draft.verificationEvidence} onChange={e=>setDraft({...draft,verificationEvidence:e.target.value})}/></div>
-    <label><input type="checkbox" checked={draft.verified} onChange={e=>setDraft({...draft,verified:e.target.checked})}/> I verified the completed correction described above</label>
-    <div className="field"><label htmlFor="signal-reason">Dismissal / reopening reason</label><textarea id="signal-reason" value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></div>
-    <div className="field"><label htmlFor="signal-next">Next required action</label><textarea id="signal-next" required value={draft.nextAction} onChange={e=>setDraft({...draft,nextAction:e.target.value})}/></div>
-    <div className="field"><label htmlFor="signal-followup">Follow-up date</label><input id="signal-followup" type="date" value={draft.followUpDate||''} onChange={e=>setDraft({...draft,followUpDate:e.target.value||null})}/></div>
+    <div className="field"><label htmlFor="signal-function">Responsible operating function</label><input id="signal-function" required maxLength={160} value={draft.responsibleFunction||''} onChange={e=>editSignal({...draft,responsibleFunction:e.target.value})}/></div><div className="field"><label htmlFor="signal-status">Status</label><select id="signal-status" value={draft.status} onChange={e=>editSignal({...draft,status:e.target.value as SignalUpdate['status']})}>{statuses.map(s=><option key={s}>{s}</option>)}</select></div>
+    <div className="field"><label htmlFor="signal-note">Investigation / update note</label><textarea id="signal-note" required value={draft.note} onChange={e=>editSignal({...draft,note:e.target.value})}/></div>
+    <div className="field"><label htmlFor="signal-action">Corrective action taken</label><textarea id="signal-action" value={draft.actionTaken} onChange={e=>editSignal({...draft,actionTaken:e.target.value})}/></div>
+    <div className="field"><label htmlFor="signal-verification">Supporting verification evidence</label><textarea id="signal-verification" value={draft.verificationEvidence} onChange={e=>editSignal({...draft,verificationEvidence:e.target.value})}/></div>
+    <label><input type="checkbox" checked={draft.verified} onChange={e=>editSignal({...draft,verified:e.target.checked})}/> I verified the completed correction described above</label>
+    <div className="field"><label htmlFor="signal-reason">Dismissal / reopening reason</label><textarea id="signal-reason" value={draft.reason} onChange={e=>editSignal({...draft,reason:e.target.value})}/></div>
+    <div className="field"><label htmlFor="signal-next">Next required action</label><textarea id="signal-next" required value={draft.nextAction} onChange={e=>editSignal({...draft,nextAction:e.target.value})}/></div>
+    <div className="field"><label htmlFor="signal-followup">Follow-up date</label><input id="signal-followup" type="date" value={draft.followUpDate||''} onChange={e=>editSignal({...draft,followUpDate:e.target.value||null})}/></div>
     <button className="btn primary" type="submit">{busy?'Saving…':'Save investigation / status'}</button>
    </fieldset></form>}
-   {conflict&&draft&&<section className="policy" role="alert"><h3>Review newer canonical record</h3><p>{'Saved status '+conflict.signal.status+' · revision '+conflict.signal.metrics_json.manual.revision}</p><p>Responsible function: {conflict.signal.metrics_json.manual.responsibleFunction}</p><p>{conflict.signal.metrics_json.manual.nextAction}</p><p>Your notes remain above. Review the saved history before retrying.</p><button className="btn" disabled={locked} onClick={()=>{setDraft({...draft,expectedRevision:conflict.signal.metrics_json.manual.revision,status:conflict.signal.status,responsibleFunction:conflict.signal.metrics_json.manual.responsibleFunction,nextAction:conflict.signal.metrics_json.manual.nextAction,followUpDate:conflict.signal.metrics_json.manual.followUpDate});setConflict(null);setError('');setFeedback('Latest saved status, function, next action and date retained. Your notes remain unsaved; choose any further changes and save explicitly.');}}>Reviewed latest version; keep my notes</button></section>}
+   {conflict&&draft&&<section className="policy" role="alert"><h3>Review newer canonical record</h3><p>{'Saved status '+conflict.signal.status+' · revision '+conflict.signal.metrics_json.manual.revision}</p><p>Responsible function: {conflict.signal.metrics_json.manual.responsibleFunction}</p><p>{conflict.signal.metrics_json.manual.nextAction}</p><p>Your notes remain above. Review the saved history before retrying.</p><button className="btn" disabled={locked} onClick={()=>{editSignal({...draft,expectedRevision:conflict.signal.metrics_json.manual.revision,status:conflict.signal.status,responsibleFunction:conflict.signal.metrics_json.manual.responsibleFunction,nextAction:conflict.signal.metrics_json.manual.nextAction,followUpDate:conflict.signal.metrics_json.manual.followUpDate});setConflict(null);setError('');setFeedback('Latest saved status, function, next action and date retained. Your notes remain unsaved; choose any further changes and save explicitly.');}}>Reviewed latest version; keep my notes</button></section>}
   </section>}
  </section>;
 }
