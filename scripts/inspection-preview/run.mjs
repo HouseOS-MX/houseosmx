@@ -111,17 +111,19 @@ try{
   for(const box of await boxes.all())await box.check();
   const submit=page.getByTestId('turnover-verify-'+target.id);
   await expect(submit).toBeEnabled();
-  if(staffSaves)await login(owner,'01',pins.ownerPin);
+  if(staffSaves)await (await login(owner,'01',pins.ownerPin)).close();
   const roles={};
   if(staffSaves){
     for(const [code,role] of [['81','bar'],['82','cleaning'],['83','maintenance']]){
-      const ctx=await context();await onlyPreview(ctx);await login(ctx,code,rolePins[code]);roles[role]=ctx;
+      const ctx=await context();await onlyPreview(ctx);await (await login(ctx,code,rolePins[code])).close();roles[role]=ctx;
     }
   }
   const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,roles,run,baseline:label('A',baseline)}):null;
   const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
   await control('refresh',...current);
+  let inspectionFailure;
+  try {
   // The alias can reach a new deployment for health while the open browser still reaches
   // the earlier deployment for this route. Probe with reads only, then send exactly one save.
   await expect.poll(async()=>page.evaluate(async date=>{
@@ -138,7 +140,10 @@ try{
   const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===origin+'/api/housekeeping/work',{timeout:45000});
   await submit.click({timeout:60000});
   const saved=await response;
-  assert.equal(saved.status(),200,'Front Desk inspection save was rejected');
+  if(saved.status()!==200){
+    const failure=await saved.json().catch(()=>({}));
+    throw Error('Inspection save returned '+saved.status()+', committed='+String(failure.committed)+': '+String(failure.error||'No detail').slice(0,320));
+  }
   assert.equal(saved.headers()['x-inspection-preview'],label('B',candidate));
   const result=await saved.json();assert(result.ok&&result.committed&&result.workState?.status==='VERIFIED');
   await expect(page.getByTestId('inspection-save-feedback')).toContainText(/Saved and confirmed/i,{timeout:45000});
@@ -153,7 +158,8 @@ try{
   const row=(await read.json()).state[target.id];assert.equal(row.status,'VERIFIED');assert.equal(row.verifier,'Rehearsal Reception');
   assert.equal(row.acceptance.standard,'TURNOVER_VERIFIED_READY_V1');assert.equal(new Set(row.acceptance.criteria).size,12);
   assert.equal(submissions,1);console.log('PASS '+candidate+': twelve checks saved once and reread by Reception and Owner.');
-  let staffSaveFailure;
+  }catch(error){if(!staffSaves)throw error;console.error('INSPECTION FAILED',String(error.message).slice(0,420));inspectionFailure=error;}
+  let staffSaveFailure=inspectionFailure;
   if(finishDrafts){
     try { await finishDrafts(label('B',candidate)); }
     catch(error) { staffSaveFailure=error; }

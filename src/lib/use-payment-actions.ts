@@ -1,4 +1,5 @@
 "use client";
+import {useStaffDraft} from './use-staff-draft';
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {PaymentRecord,ExpenseCategory} from "@/domain/types";
 import {paymentStatusLabel} from '@/domain/payment-governance';
@@ -10,6 +11,7 @@ export type PaymentSettlement={paidAmount:number;paidDate:string;reference:strin
 export type PaymentReview={category:ExpenseCategory;bucket:PaymentBucket;period:string};
 export function usePaymentActions(refreshToken="",enabled=true){
  const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
+ const pending=useStaffDraft('payment-actions');
  const inFlight=useRef(false);
  const latestSnapshot=useRef<Pick<Snapshot,'revision'|'propertyId'|'actorId'>|null>(null);
  const acceptSnapshot=useCallback((snapshot:Snapshot)=>{
@@ -27,8 +29,16 @@ export function usePaymentActions(refreshToken="",enabled=true){
   inFlight.current=true;setBusy(true);setError("");setNotice("");
   try{
    if(!data)throw new Error("Load canonical payments before saving.");
+   const slot=typeof body.paymentId==='string'?JSON.stringify([body.paymentId,body.action]):'';
+   if(slot){
+    const intent=JSON.stringify({...body,expectedStatus:undefined}),saved=pending.read();
+    const requestId=saved[slot]===intent&&saved[slot+':id']?saved[slot+':id']:crypto.randomUUID();
+    pending.update({[slot]:intent,[slot+':id']:requestId});
+    body={...body,requestId};
+   }
    const r=await fetch("/api/money/payments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...body,expectedRevision:data.revision}),signal:AbortSignal.timeout(30000)}),b=await r.json();
    if(!r.ok||!b.ok)throw new Error(b.error||"Payment was not saved.");
+   if(slot)pending.forget([slot,slot+':id']);
    acceptSnapshot(b);setNotice(body.action==='SET_BUDGET'?`${b.budget.period} · budget saved.`:body.action==='CLASSIFY'?`${b.payment.id} · expense classification saved to shared payments.`:body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${paymentStatusLabel(b.payment)} saved to shared payments.`);if(b.payment)onSaved?.(b.payment);return true;
   }catch(e){
    // Keep the mounted form while reloading so a rejected write does not erase

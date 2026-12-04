@@ -138,3 +138,14 @@ it('replaying the first monthly budget returns the corrected budget and exactly 
  expect(()=>set(updated.state,130,'Changed message',firstId,0)).toThrow(/other details/);
  expect(()=>set(updated.state,145,'Unreviewed',crypto.randomUUID(),1)).toThrow(/budget changed/);
 });
+
+it('replaying the original scheduled date after correction preserves the corrected date and audit trail',()=>{
+ const state={payments:[approved('retry',100)]};
+ const submit={action:'SCHEDULE',paymentId:'retry',expectedStatus:'APPROVED',scheduledPaymentDate:'2026-10-19',requestId:'ade3f809-5131-4f48-95fb-4b79e12dafff'};
+ const first=applyPaymentAction(state,submit,controller,'Controller','c',context);
+ const corrected=applyPaymentAction(first.state,{...submit,expectedStatus:'SCHEDULED',requestId:'2f5af183-b037-41c5-9782-831f11993353',scheduledPaymentDate:'2026-10-20'},controller,'Controller','c',context);
+ expect(applyPaymentAction(corrected.state,submit,controller,'Controller','c',context).state).toBe(corrected.state);
+ expect(corrected.payment.scheduledPaymentDate).toBe('2026-10-20');
+ expect(corrected.payment.history?.filter(row=>row.action==='SCHEDULE')).toHaveLength(2);
+ expect(()=>applyPaymentAction(corrected.state,{...submit,scheduledPaymentDate:'2026-10-21'},controller,'Controller','c',context)).toThrow(/different details/);
+});
