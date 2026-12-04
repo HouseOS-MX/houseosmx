@@ -15,7 +15,7 @@ type Props=HouseControlInput&{
 const ringTone=(tone:Props["tone"])=>tone==="CRITICAL"?styles.ringCritical:tone==="WATCH"?styles.ringWatch:tone==="CLEAR"?styles.ringClear:styles.ringUnknown;
 
 export function HouseControlInstrument(props:Props){
-  const [paused,setPaused]=useState(false),[reduced,setReduced]=useState(false),[width,setWidth]=useState(520);
+  const [reduced,setReduced]=useState(false),[width,setWidth]=useState(520);
   const viewport=useRef<HTMLDivElement>(null),trace=useRef<SVGPathElement>(null),elapsed=useRef(0);
   const measurement=measureHouseControl(props),geometry=controlWaveGeometry(width,0);
   const scoreText=measurement.score===null?"--":String(measurement.score);
@@ -33,12 +33,12 @@ export function HouseControlInstrument(props:Props){
   },[]);
   useEffect(()=>{
     const paint=()=>trace.current?.setAttribute('d',controlWaveGeometry(width,elapsed.current).path);
-    paint();if(paused||reduced||typeof document==='undefined')return;
+    paint();if(reduced||typeof document==='undefined')return;
     let timer:ReturnType<typeof setTimeout>,last=performance.now();
     const tick=()=>{const now=performance.now();if(!document.hidden)elapsed.current+=Math.min(64,now-last);last=now;paint();timer=setTimeout(tick,1000/30)};
     timer=setTimeout(tick,1000/30);return()=>clearTimeout(timer);
-  },[width,paused,reduced]);
-  return <div ref={viewport} className={`${styles.instrument} ${ringTone(props.tone)}`} data-control-instrument data-wave-paused={paused||reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. Control subset.`}>
+  },[width,reduced]);
+  return <div ref={viewport} className={`${styles.instrument} ${ringTone(props.tone)}`} data-control-instrument data-wave-paused={reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. Control subset.`}>
     <svg className={styles.scope} viewBox={`0 0 ${width} ${geometry.height}`} aria-hidden="true">
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
       <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${measurement.score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
@@ -46,7 +46,7 @@ export function HouseControlInstrument(props:Props){
       <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>OPERATIONAL</tspan><tspan x={geometry.cx} dy="11">CONTROLS</tspan></text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
-    <div className={styles.readout}><span>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
+    <div className={styles.readout}><span>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span></div>
   </div>;
 }
 
