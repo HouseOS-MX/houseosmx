@@ -81,8 +81,17 @@ export function nextTurnoverTrainingBoundary(at = new Date()) {
 }
 
 /** Reception and the inventory map describe the same physical inspection queue. */
-export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean) {
+export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean, includeMorningHandoff = false) {
     if (item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
-    if (state.status === 'SUBMITTED') return trainingTurnoverLabel(item, state, context, at, blocked) !== 'TURNOVER';
+    // The sheet lists the same cohort before the time gate opens for inspection.
+    if (state.status === 'SUBMITTED') return includeMorningHandoff || trainingTurnoverLabel(item, state, context, at, blocked) !== 'TURNOVER';
+    if (includeMorningHandoff && turnoverTrainingPhase(context, at) === 'TURNOVER')
+        return ['OPEN', 'IN_PROGRESS', 'REJECTED'].includes(state.status) && trainingCheckoutBed(item, context, at, blocked);
     return trainingInspectionAllowed(item, state, context, at, blocked);
+}
+
+export function verificationBedList(queue: CloudbedsWorkQueue | null | undefined, work: Record<string, CloudbedsWorkState>, blocked: ReadonlySet<string>, at: Date, includeMorningHandoff = false) {
+    const context = trainingContextForQueue(queue);
+    return (queue?.turnover ?? []).filter(item => bedAwaitsInspection(item, work[item.id] ?? {status:'OPEN',evidence:[]}, context, at,
+        Boolean(item.roomID && blocked.has(item.roomID)), includeMorningHandoff)).sort((a,b) => a.dueAt.localeCompare(b.dueAt));
 }
