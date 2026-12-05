@@ -31,7 +31,7 @@
 .conditionContext :global([data-guest-experience-pulse]),.conditionContext .supportingDetails{margin:0;padding:0;border:0;min-width:0}
 .conditionContext :global([data-guest-kpi]){padding:0}
 .conditionContext .supportingDetails{grid-template-columns:1fr;gap:4px}
-.supportingDetails [aria-label="Guest Journeys"] > b { font-size: 18px; }
+.supportingDetails [aria-label="Guest Journeys"] > b { font-size: 24px; }
 .conditionActions{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;border-top:1px solid var(--line);margin-top:6px}
 .conditionActions>details{margin:0;border:0;min-width:0;max-width:100%}
 .conditionActions>details[open]{flex-basis:100%}
