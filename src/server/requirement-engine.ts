@@ -1,3 +1,4 @@
+import {retiredDeskAlert} from "@/domain/automatic-desk-alerts";
 import {commissioningRoomMoveHistory} from "@/domain/commissioning-room-move";
 import {operationalHandoffRequirement} from '@/domain/guest-operational-handoff';
 import {verificationAttribution} from '@/domain/verification-attribution';
@@ -187,6 +188,12 @@ export async function syncCloudbedsHousekeepingCandidates(input:{items:Cloudbeds
  for(const item of input.items){
   const state=effectiveCloudbedsWorkState(item,input.workState[item.id]||{status:"OPEN",evidence:[]});
   for(const raw of cloudbedsCandidates(item,state,input.tools,false)){
+   if(retiredDeskAlert(raw)){
+    if(input.createMissingOnly)continue;
+    const existing=await getRequirementByKey(raw.key);
+    if(existing)synced.push(await syncRequirement(assignFromPublishedRoster(raw,input.tools,input.operatingDate),existing,undefined,controls));
+    continue;
+   }
    if(!input.createMissingOnly){synced.push(await syncRequirement(assignFromPublishedRoster(raw,input.tools,input.operatingDate),undefined,undefined,controls));continue;}
    // Never turn legacy ungoverned work into a migration, or replace a policy.
    if(raw.policy.source!=="PUBLISHED_STANDARD"||raw.policy.standardId!=="std-cloudbeds-turnover"||raw.policy.standardVersion!==1||housekeepingGovernanceMigrationPending(raw,known))continue;
@@ -251,7 +258,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
    if(retired){const saved=await syncRequirement(retired,row,{propertyId:PROPERTY_ID,caseRecord,tasks:fresh?.tasks||[],control:controls[row.id]});known.set(saved.key,saved);}
   }
  }
-  const synced:Requirement[]=[];for(const raw of candidates){if(obsoleteCommissioningCandidate(raw,cutoff)&&!known.has(raw.key))continue;if(housekeepingGovernanceMigrationPending(raw,knownRows))continue;const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key),undefined,lifecycleControls);synced.push(saved);known.set(saved.key,saved);}
+  const synced:Requirement[]=[];for(const raw of candidates){if((retiredDeskAlert(raw)||obsoleteCommissioningCandidate(raw,cutoff))&&!known.has(raw.key))continue;if(housekeepingGovernanceMigrationPending(raw,knownRows))continue;const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key),undefined,lifecycleControls);synced.push(saved);known.set(saved.key,saved);}
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
   if(cloudbedsQueue)await autoReconcileCloudbedsRequirementLifecycle(cloudbedsQueue,runtime?.operatingDate||null);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
@@ -311,6 +318,7 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'):Pro
  const controls=await listRequirementLifecycleControls();
  for(const raw of candidates){
   const assigned=assignFromPublishedRoster(raw,tools,runtime.operatingDate);
+  if(retiredDeskAlert(assigned)&&!byKey.has(assigned.key))continue;
   await syncRequirement(assigned,byKey.get(assigned.key),undefined,controls);
  }
  const requirements=await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'GUEST',sourceRefs:[caseId],fresh:true,activeOnly:true});

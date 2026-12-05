@@ -1,3 +1,5 @@
+import {legacyCapacityFixture} from "./legacy-fixture";
+import {upsertRequirement} from "@/server/binding-store";
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import type {CapacitySignal} from "@/domain/capacity-exception";
@@ -26,6 +28,11 @@ export async function POST(request:Request){
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Fixture body required."},{status:400});const row=body as Record<string,unknown>,action=text(row.action),seed=text(row.seed)||String(Date.now()),data=fixture(seed);
  try{
   if(action==="RESET"){await saveScope(capacityControlLedgerScope(),{version:1,records:[]},"SYSTEM · E2E capacity fixture");await saveScope(capacitySnapshotScope(),{version:1,snapshot:data.clear},"SYSTEM · E2E capacity fixture");return Response.json({ok:true});}
+  if(action==="SEED_CONFLICT"||action==="SEED_WAITING_OTHER_SUBMITTER"){
+   const {record,requirement}=legacyCapacityFixture(data.signal,data.live.asOf);
+   await upsertRequirement(requirement);
+   await saveScope(capacityControlLedgerScope(),{version:1,records:[record]},"SYSTEM · E2E capacity fixture");
+  }
   if(action==="SEED_CONFLICT"){await saveScope(capacitySnapshotScope(),{version:1,snapshot:data.live},"SYSTEM · E2E capacity fixture");const view=await fixtureView();const control=view.controls.find(item=>item.record.signalId===data.signal.id);if(!control)throw new Error("E2E capacity control was not created.");return Response.json({ok:true,signal:data.signal,control:control.record});}
   if(action==="CLEAR_SOURCE"){await saveScope(capacitySnapshotScope(),{version:1,snapshot:data.clear},"SYSTEM · E2E capacity fixture");const view=await fixtureView();return Response.json({ok:true,view});}
   if(action==="SEED_WAITING_OTHER_SUBMITTER"){

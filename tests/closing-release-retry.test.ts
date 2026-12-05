@@ -32,6 +32,9 @@ it('retains a single closing submission and photo if the first save succeeds but
       terminalTotal: '200', countedCash: '100', actor: 'Synthetic Reception',
       file: new File([Uint8Array.of(1,2,3)], 'synthetic.png', {type: 'image/png'}),
     };
+    // Load the real rollover module once before Vitest starts both saves.
+    // The undated House fixture still exercises the operating-day read barrier.
+    await import('@/server/operating-day-store');
     const [first, concurrent] = await Promise.all([submitFrontDeskClosing(input),submitFrontDeskClosing(input)]);
     expect(concurrent.record.submissionId).toBe(first.record.submissionId);
     // Drop the reply at the client boundary. Replay the exact same user input.
