@@ -2,8 +2,11 @@ import {describe,it,expect,vi,beforeEach} from 'vitest';
 import {barReportDates,barGoalStreak,barLargestHourGaps,barMedian,barObservation,barTotal,emptyBarDay,canReadBarPerformance,BAR_REPORT_PERMISSIONS} from '@/domain/bar-performance-report';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import type {ArchivedParrotDay} from '@/server/parrot-history-read';
-const source=vi.hoisted(()=>({read:vi.fn()}));
+const source=vi.hoisted(()=>({read:vi.fn(),overnight:vi.fn()}));
 vi.mock('@/server/parrot-history-read',()=>({getArchivedParrotDays:source.read}));
+vi.mock('@/server/house-store',()=>({readSharedDocumentFieldsMany:source.overnight}));
+import {overnightSales,readOvernightSales} from '@/server/bar-overnight-sales';
+import {parrotLiveScope} from '@/server/parrot-live-population';
 vi.mock('@/server/bar-performance-context',()=>({additionalBarContext:async(days:unknown[])=>days}));
 vi.mock('@/server/bar-performance-reference',async original=>({...await original<typeof import('@/server/bar-performance-reference')>(),readBarReference:async()=>(await import('./helpers/bar-performance-fixture')).syntheticBarReference()}));
 import {archivedBarReportDay,getBarPerformanceReport,retainedBarDay as readRetainedBarDay} from '@/server/bar-performance-report';
@@ -28,6 +31,32 @@ describe('Bar Performance evidence semantics',()=>{
   for(const d of[a,b]){expect(barTotal(d.hours,h=>h.net)).toBe(d.net);expect(barTotal(d.hours,h=>h.checks)).toBe(d.checks);expect(d.hours).toHaveLength(24);expect(d.basis).toBe('RETAINED_STUDY');expect(d.contextAt).toContain('2026-12-02');}
   expect(a.taps).toBe(10);expect(b.taps).toBe(12);expect(a.occupancy).toBe(b.occupancy);
   const gaps=barLargestHourGaps(b,[a]);expect(gaps).toHaveLength(1);expect(gaps[0]).toMatchObject({hour:23,gap:-600,sample:1});
+ });
+ it('compares a completed service night before the next calendar archive closes',async()=>{
+  const date='2026-11-28',next='2026-11-29';
+  const payment=(id:string,clock:string,net:number)=>({uuid:id,createdAt:clock+'-06:00',status:'FINISHED',total:net});
+  const item=(id:string)=>({orderUuid:id,itemStatus:'ACTIVE',quantity:1,total:10});
+  const first=archive(date,[payment('evening',date+'T23:10:00',100)],[item('evening')]);
+  const second=archive(next,[payment('late',next+'T06:59:59',25),payment('day',next+'T07:00:00',80)],[item('late'),item('day')]);
+  const detail=second.itemDetail!,through=next+'T08:00:00-06:00';
+  const receipt=overnightSales(next,through,detail,true);
+  expect(readOvernightSales(receipt,next)).toEqual(receipt);
+  expect(receipt?.hours[6]).toMatchObject({net:25,checks:1});
+  expect(overnightSales(next,next+'T06:59:59-06:00',detail,true)).toBeNull();
+  expect(overnightSales(next,through,detail,false)).toBeNull();
+  const open={...detail.orders[0],uuid:'still-open',status:'OPEN'};
+  expect(overnightSales(next,through,{...detail,orders:[...detail.orders,open]},true)).toBeNull();
+  const later={...open,createdAt:next+'T07:15:00-06:00'};
+  expect(overnightSales(next,through,{...detail,orders:[...detail.orders,later]},true)).toEqual(receipt);
+  expect(readOvernightSales(receipt,date)).toBeNull();
+  source.read.mockResolvedValue(new Map([[date,first]]));
+  source.overnight.mockResolvedValue(new Map([[parrotLiveScope(next),{state:{overnightSales:receipt}}]]));
+  const result=await getBarPerformanceReport(date,date,next);
+  expect(result.days[0]).toMatchObject({net:125,checks:2,basis:'SAVED_OVERNIGHT',units:null});
+  const final=archivedBarReportDay(date,new Map([[date,first],[next,second]]),undefined,undefined,receipt);
+  expect(final).toMatchObject({net:125,checks:2,basis:'SAVED_ARCHIVE',units:2});
+  source.overnight.mockResolvedValue(new Map());
+  expect((await getBarPerformanceReport(date,date,next)).days[0].net).toBeNull();
  });
  it('keeps quiet zero hours distinct from unknown and includes overnight calendar dates',()=>{
   const day=retainedBarDay('2026-11-28')!;expect(day.hours.find(h=>h.hour===18)).toBeDefined();expect(day.hours.find(h=>h.hour===0)?.calendarDate).toBe('2026-11-29');expect(day.hours.some(h=>h.net===0)).toBe(true);
