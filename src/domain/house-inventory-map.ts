@@ -1,11 +1,11 @@
 import {apapacho} from '@/config/properties/apapacho';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
-import type {CloudbedsTodaySnapshot,CloudbedsStay,CloudbedsHousekeepingUnit} from '@/server/cloudbeds';
+import type {CloudbedsTodaySnapshot,CloudbedsStay} from '@/server/cloudbeds';
 import type {CloudbedsWorkItem,CloudbedsWorkState} from './cloudbeds-work';
 import {turnoverAcceptanceRecord} from './turnover-acceptance';
 import {bedAwaitsInspection,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from './turnover-training';
 import {operatingDateFor} from './operating-day';
-import {physicalOccupancyState} from './room-physical-state';
+import {currentBedOccupancy,exactUnitCounts} from './room-physical-state';
 import {cloudbedsRequirementSourceRef} from './cloudbeds-work';
 
 export * from './house-inventory-map-presentation';
@@ -18,12 +18,6 @@ const active=new Set(['checked_in','in_house','inhouse']);
 const sourceStatus=(stay:CloudbedsStay)=>status(stay.sourceStatus??stay.status);
 const onUnit=(s:CloudbedsStay,id:string)=>Array.isArray(s.assignedRooms)&&s.assignedRooms.some(u=>u.roomID===id);
 const date=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
-function exactUnitCounts(ids:unknown,total:unknown){
- if(!Array.isArray(ids)||ids.length!==total||!ids.every(id=>typeof id==='string'&&id.trim().length>0))return null;
- const counts=new Map<string,number>();
- for(const id of ids)counts.set(id,(counts.get(id)??0)+1);
- return counts;
-}
 export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;confirmedAt:string|null;current:boolean;workCurrent:boolean;training?:TurnoverTrainingContext|null;governanceIssues?:ReadonlySet<string>;holds:ReadonlySet<string>;holdsKnown:boolean;roomHolds:ReadonlySet<string>;turnover:CloudbedsWorkItem[];work:Record<string,CloudbedsWorkState>;requirementIds:ReadonlyMap<string,string>;unconfirmed:ReadonlySet<string>;proofs:MapInspectionProof[];now:number}):InventoryMap{
  const p=input.today,base={propertyId:INVENTORY_MAP_PROPERTY as typeof INVENTORY_MAP_PROPERTY,date:p?.date||'',asOf:p?.asOf||'',confirmedAt:input.confirmedAt||''};
  const current=Boolean(p?.property?.id===INVENTORY_MAP_PROPERTY&&p.counts?.housekeepingAvailable===true&&input.current&&inventoryMapCurrent(base,input.now));
@@ -42,15 +36,6 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  const segmentIds=p?.activity?.pendingArrivalUnitIds;
  const segmentCounts=exactUnitCounts(segmentIds,expected);
  const currentCounts=exactUnitCounts(p?.activity?.inHouseUnitIds,p?.activity?.inHouseUnits);
- const mapOccupancy=(unit:CloudbedsHousekeepingUnit)=>{
-  const occupancy=physicalOccupancyState(unit);
-  const activeSegments=currentCounts?.get(unit.roomID)??0;
-  if(activeSegments>1||(activeSegments===1&&occupancy==='VACANT'))return 'INCOMPLETE' as const;
-  // Reservation-level room lists include earlier beds during a split stay.
-  // Only one independently current segment can resolve such an overlap.
-  if(occupancy==='INCOMPLETE'&&unit.occupancyBasis==='CONTRADICTORY'&&activeSegments===1)return 'OCCUPIED' as const;
-  return occupancy;
- };
  const arrivalCoverage=Boolean(assignmentShape&&Number.isSafeInteger(expected)&&expected!>=0&&pendingPairs.size===expected&&p?.activity?.diagnostics?.arrivals?.unassignedUnits===0);
  const all=p?.housekeeping||[],byId=new Map<string,number>();for(const u of all)byId.set(u.roomID,(byId.get(u.roomID)||0)+1);
  const mapped=all.map(unit=>({unit,mapping:mapCloudbedsUnit(unit.roomID,unit.roomName)}));
@@ -60,7 +45,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
   // An ambiguous private-room mapping cannot manufacture multiple assignable units.
   const exact=room.kind==='PRIVATE'&&rows.length!==1?[]:rows;
   const units=exact.map(({unit:u,mapping}):InventoryMapUnit=>{
-   const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:mapOccupancy(u);
+   const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:currentBedOccupancy(u,currentCounts?.get(u.roomID)??0);
    const cloudbedsBlock=u.roomBlocked===true,houseHold=input.holds.has(u.roomID)||input.roomHolds.has(room.id);
    const exactUnit=current&&!mappingUnknown&&byId.get(u.roomID)===1;
    const pendingArrivalCount=exactUnit&&segmentCounts?(segmentCounts.get(u.roomID)??0):null;
@@ -128,7 +113,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  for(const unit of all) {
   const count=byId.get(unit.roomID);
   if(!count)continue;
-  const occupancy=count===1?mapOccupancy(unit):'INCOMPLETE';
+  const occupancy=count===1?currentBedOccupancy(unit,currentCounts?.get(unit.roomID)??0):'INCOMPLETE';
   byId.delete(unit.roomID);
   if(occupancy==='OCCUPIED')observedOccupancy.occupied++;
   else if(occupancy==='VACANT')observedOccupancy.vacant++;

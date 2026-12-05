@@ -1,6 +1,7 @@
 import type {CloudbedsAssignedUnit,CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {cloudbedsDepartureSubjects} from "@/server/cloudbeds-departures";
+import {currentBedOccupancy,exactUnitCounts} from "@/domain/room-physical-state";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {compareCloudbedsTurnoverRoute,compareCloudbedsWork,type CloudbedsWorkItem,type CloudbedsWorkQueue,type TurnoverReleaseState} from "@/domain/cloudbeds-work";
 import {lateCheckoutDisposition,lateCheckoutScope,normalizeLateCheckoutState,type LateCheckoutRecord} from "@/domain/late-checkout";
@@ -205,9 +206,12 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   // workflow. Vacant + dirty stays informational; confirmed departure or a
   // confirmed in-house assignment move is the authoritative turnover trigger.
   const vacantDirtyGenerated=0;
+  const currentUnits=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
   for(const unit of snapshot.housekeeping.filter(row=>row.occupancyState==="INCOMPLETE")){
     const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);
     turnoverByRoom.delete(unit.roomID);
+    const resolved=currentBedOccupancy(unit,currentUnits?.get(unit.roomID)??0)==="OCCUPIED";
+    if(resolved&&snapshot.counts.housekeepingAvailable&&mapping.confidence!=="UNMAPPED"&&snapshot.housekeeping.filter(row=>row.roomID===unit.roomID).length===1)continue;
     for(let index=reconciliationRows.length-1;index>=0;index--)if(reconciliationRows[index].roomID===unit.roomID)reconciliationRows.splice(index,1);
     const current=snapshot.inHouse.filter(stay=>stay.assignedRooms.some(room=>room.roomID===unit.roomID));
     reconciliationRows.push({
