@@ -74,6 +74,21 @@ describe("Deeper House read model",()=>{
     expect(model.requirements).toHaveLength(40);
   });
 
+  it("excludes elapsed capacity cycles before counting and limiting current outcomes",()=>{
+    const capacity=(id:string,date:string,scope:string)=>queueItem({id,requirementId:id,requirementSource:"CLOUDBEDS",standardId:"std-capacity-exception",sourceRef:["capacity",date,scope,"cycle",1].join(":")});
+    const old=Array.from({length:42},(_,i)=>capacity("old-"+i,"2026-12-03",i%2?"ROOM_TYPE:4":"PROPERTY"));
+    const today=capacity("today","2026-12-04","ROOM_TYPE:4"),future=capacity("future","2026-12-05","PROPERTY"),guest=queueItem();
+    const queue={...fixtureQueue(),asOf:"2026-12-05T01:00:00Z",items:[...old,today,future,guest]};
+    const model=buildDeeperHouseReadModel(queue,[],[event]);
+    expect(model.requirements.map(row=>row.id)).toEqual(["today","future",guest.id]);
+    expect(model.attentionSummary).toEqual({needsAttention:3,atRisk:3});
+    expect(model.metrics.awaitingVerification).toBe(3);
+    expect(model.requirementPopulation).toMatchObject({total:3,visible:3});
+    expect(model.changes[0].id).toBe(event.id);
+    const nextDay=buildDeeperHouseReadModel({...queue,asOf:"2026-12-05T13:00:00Z"},[],[]);
+    expect(nextDay.requirements.map(row=>row.id)).toEqual(["future",guest.id]);
+  });
+
   it("brings actionable work into the visible forty without reordering equally actionable rows",()=>{
     const items=Array.from({length:45},(_,index)=>queueItem({id:`row-${index}`,requirementId:`row-${index}`,actionableNow:index===41||index===44}));
     const model=buildDeeperHouseReadModel({...fixtureQueue(),items},[],[]);
