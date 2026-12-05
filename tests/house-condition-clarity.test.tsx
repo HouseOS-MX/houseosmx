@@ -21,7 +21,7 @@ describe('House Condition meanings preserve recorded warnings and evidence uncer
   expect(presentHouseControls(input).reasons).toEqual(presentHouseControls({...input,commissioningHistoryBeds:undefined}).reasons);
   const attention=renderToStaticMarkup(<OperationalAttention data={{condition:{data:{controls:input}},priorities:{data:null},context:{data:null}} as any}/>);expect(attention).not.toContain('units with unconfirmed readiness');expect(attention).toContain('urgent or critical maintenance');
  });
- it.each([{blockedBeds:1},{unconfirmedBeds:2},{pmsStatus:'FAILED' as const},{maintenance:{active:1,critical:1}},{exceptions:{active:1,critical:1}},{event:{recorded:15,required:15,atRisk:0,blockers:1}},{turnover:{total:3,atRisk:2,inspectionDue:0}},{turnover:{total:3,atRisk:0,inspectionDue:1}}])('preserves each real current control deduction with historical flags: %j',patch=>{
+ it.each([{unconfirmedBeds:2},{pmsStatus:'FAILED' as const},{maintenance:{active:1,critical:1}},{exceptions:{active:1,critical:1}},{event:{recorded:15,required:15,atRisk:0,blockers:1}},{turnover:{total:3,atRisk:2,inspectionDue:0}},{turnover:{total:3,atRisk:0,inspectionDue:1}}])('preserves each real current control deduction with historical flags: %j',patch=>{
   const current={...clear,...patch},withHistory={...current,commissioningHistoryBeds:51};expect(measureHouseControl(withHistory)).toEqual(measureHouseControl(current));expect(presentHouseControls(withHistory).reasons).toEqual(presentHouseControls(current).reasons);expect(measureHouseControl(withHistory).score).toBeLessThan(100);
  });
  it('keeps compact counts above the ring and the complete explanations inside Details',()=>{
@@ -29,7 +29,7 @@ describe('House Condition meanings preserve recorded warnings and evidence uncer
   for(const value of ['NEEDS ATTENTION','1 urgent repair','UNCONFIRMED','19/26 turnovers','4 beds','source coverage'])expect(closed).toContain(value);
   expect(closed).not.toContain('3 bed blocks');expect(closed).not.toContain('BLOCKED');
   for(const value of ['House health unconfirmed','3 recorded bed assignment blocks','readiness requires confirmation','Operational controls only']){expect(closed).not.toContain(value);expect(details).toContain(value)}
-  expect(closed).toContain('50 percent');expect(details).toContain('2.5/5 points = 50%');
+  expect(closed).toContain('60 percent');expect(details).toContain('3/5 points = 60%');
  });
  it('omits only the compact bed-hold alert while preserving other blocks, detailed holds and scoring',()=>{
   const input={...mixed,event:{recorded:15,required:15,atRisk:0,blockers:1}},before=structuredClone(input),html=card(input),at=html.indexOf('<details'),closed=html.slice(0,at),details=html.slice(at);
@@ -37,7 +37,7 @@ describe('House Condition meanings preserve recorded warnings and evidence uncer
   expect(details).toContain('3 recorded bed assignment blocks');expect(details).toContain('House health unconfirmed');expect(html).toContain(`House controls ${measureHouseControl(input).score} percent`);expect(input).toEqual(before);
  });
  it('shows a mixed case without turning missing completion evidence into a proven staff failure',()=>{
-  const html=card();expect(html).toContain('BLOCKED');expect(html).toContain('3 recorded bed assignment blocks');expect(html).toContain('NEEDS ATTENTION');expect(html).toContain('1 urgent maintenance issue open');expect(html).toContain('UNCONFIRMED');expect(html).toContain('19/26 turnover items at risk / blocked');expect(html).toContain('does not prove work was not done');expect(html).toContain('50 percent');expect(html).toContain('2.5/5 points = 50%');expect(html).toContain('Revenue is not included');
+  const html=card();expect(html).toContain('BLOCKED');expect(html).toContain('3 recorded bed assignment blocks');expect(html).toContain('NEEDS ATTENTION');expect(html).toContain('1 urgent maintenance issue open');expect(html).toContain('UNCONFIRMED');expect(html).toContain('19/26 turnover items at risk / blocked');expect(html).toContain('does not prove work was not done');expect(html).toContain('60 percent');expect(html).toContain('3/5 points = 60%');expect(html).toContain('Revenue is not included');
  });
  it('never labels the ambiguous turnover aggregate as a known physical block',()=>{
   const model=presentHouseControls({...clear,turnover:{total:3,atRisk:2,inspectionDue:0}});

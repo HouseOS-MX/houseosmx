@@ -6,7 +6,6 @@ import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import type {CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
-import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {turnoverProgressStats} from "@/domain/turnover-progress";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {TurnoverProgressCard} from './TurnoverProgressCard';
@@ -30,7 +29,7 @@ function ActiveTurnoverProgressBridge(){
   const [mode,setMode]=useState<HostMode|null>(null);
   const sharedDate=queue?.date||state.operatingDate;
   const {work,sync,reconcileVerifiedSourceTruth}=useCloudbedsWorkState(sharedDate);
-  const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
+  const blockedUnitIDs=useMemo(()=>new Set(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:queue?.turnover.flatMap(item=>item.roomID?[item.roomID]:[])),[queue]);
 
   useEffect(()=>{
     if(pathname!=="/operations/overview"&&pathname!=="/operations/housekeeping"){setQueue(null);return;}
@@ -80,8 +79,10 @@ function ActiveTurnoverProgressBridge(){
   },[queue,work,blockedUnitIDs]);
 
   useEffect(()=>{
-    if(!queue)return;
-    void reconcileVerifiedSourceTruth(queue.turnover,blockedUnitIDs);
+    if(queue?.physicalBlocks?.status!=='CURRENT')return;
+    const age=Date.now()-Date.parse(queue.asOf);
+    if(!(age>=0&&age<=5*60_000))return;
+    void reconcileVerifiedSourceTruth(queue.turnover,blockedUnitIDs,queue.asOf);
   },[queue,work,reconcileVerifiedSourceTruth,blockedUnitIDs]);
 
   const stats=useMemo(()=>turnoverProgressStats(queue,work,blockedUnitIDs),[queue,work,blockedUnitIDs]);

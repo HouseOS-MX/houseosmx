@@ -67,7 +67,7 @@ export function useCloudbedsWorkState(date:string){
     if(!committed)throw new Error("Housekeeping state could not be committed.");
     return committed;
   },[saveWorkAction,commit,state,user.displayName]);
-  const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>)=>{
+  const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>,sourceAt:string)=>{
     const candidates=items.filter(item=>{
       const current=state[item.id];if(current?.status!=="VERIFIED")return false;
       const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
@@ -79,7 +79,7 @@ export function useCloudbedsWorkState(date:string){
     await commit(current=>{
       const next={...current};
       for(const item of candidates){
-        const existing=current[item.id];if(existing?.status!=="VERIFIED")continue;
+        const existing=current[item.id];if(existing?.status!=="VERIFIED"||!(Date.parse(existing.updatedAt||"")<=Date.parse(sourceAt)))continue;
         const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
         const reason=cloudbedsVerificationInvalidationReason(item,blocked);if(!reason)continue;
         next[item.id]={...existing,status:"OPEN",verifier:undefined,rejectionReason:`Verification invalidated automatically: ${reason}`,updatedAt:now,updatedBy:"House OS · source truth"};

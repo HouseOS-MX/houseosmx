@@ -114,7 +114,9 @@ async function postUntimed(request:Request){
  }
  const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
  const physicalContext=roomMoveBlockContext(queue,normalizeCloudbedsWorkRecord(workDocument?.state));
- const bridged=guestCases.some(row=>(roomMovePhysicalReconciled(row,physicalContext)||roomMoveHandledByTurnover(row,physicalContext))&&row.blockedUnitIds?.includes(item.roomID!));
+ const unitCases=guestCases.filter(row=>row.blockedUnitIds?.includes(item.roomID!));
+ const reconciled=unitCases.filter(row=>roomMovePhysicalReconciled(row,physicalContext));
+ const bridged=reconciled.length>0||unitCases.some(row=>roomMoveHandledByTurnover(row,physicalContext));
  const blocked=openBedBlockUnitIds(guestCases,physicalContext);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
  const requirementSourceRef=cloudbedsRequirementSourceRef(item);
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
@@ -127,7 +129,16 @@ async function postUntimed(request:Request){
  const requirement=applyRequirementLifecycle(bound,control);
  const retainedRequirement=population.retainedRequirements.find(candidate=>candidate.id===bound.id);
  if(!retainedRequirement)return Response.json({error:"Canonical retained Requirement backing is unavailable."},{status:409});
- if(bridged&&(!activeRequirement(retainedRequirement)||guestCases.some(row=>row.roomMovePhysicalReconciliations?.at(-1)?.workId===item.id&&row.roomMovePhysicalReconciliations.at(-1)!.requirementId!==retainedRequirement.id)))return Response.json({error:'The reconciled current turnover binding is no longer active. No terminal record was reopened.'},{status:409});
+ // A fresh physical inspection after invalidation can use the current departure
+ // even when an older automatic move mentioned the same unit.
+ const priorWork=physicalContext.work[item.id];
+ const freshInspection=(action==='VERIFY'||action==='REJECT')&&item.readinessReason==='DEPARTURE'
+  &&reconciled.length===0&&retainedRequirement.status==='VERIFIED'&&bound.currentDemand?.sourceRef===requirementSourceRef
+  &&bound.currentDemand.unitId===item.roomID&&!bound.currentDemand.physicalExecutionBlocked
+  &&priorWork?.status==='OPEN'&&priorWork.rejectionReason==='Verification invalidated automatically: House OS reports an unresolved physical-bed discrepancy.'
+  &&priorWork.acceptance&&Date.parse(priorWork.updatedAt||'')>Date.parse(priorWork.acceptance.verifiedAt)
+  &&!control?.block&&!control?.dispute&&!control?.deferral&&!control?.dependencyIds?.length&&!control?.statusOverride;
+ if(bridged&&(!activeRequirement(retainedRequirement)&&!freshInspection||guestCases.some(row=>row.roomMovePhysicalReconciliations?.at(-1)?.workId===item.id&&row.roomMovePhysicalReconciliations.at(-1)!.requirementId!==retainedRequirement.id)))return Response.json({error:'The reconciled current turnover binding is no longer active. No terminal record was reopened.'},{status:409});
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
  const personId=explicitPersonForAuthUser(tools.people||[],user.id,user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";

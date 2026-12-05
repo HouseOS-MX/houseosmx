@@ -4,7 +4,7 @@ import type {AccessProfile} from "@/config/access/permissions";
 import type {Requirement} from "@/domain/requirement";
 import type {RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
-import {TURNOVER_ACCEPTANCE_CRITERIA} from "@/domain/turnover-acceptance";
+import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from "@/domain/turnover-acceptance";
 import {activeRequirement} from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';
@@ -228,6 +228,18 @@ describe('training actual authorized action route',()=>{
   return target;
  }
  const act=(target:CloudbedsWorkItem,action='VERIFY',extra={})=>post(target.id,action,{date:'2026-12-01',acceptanceCriteria,...extra});
+ it.each(['confirmed','independent hold','partial checklist','different unit','unrelated terminal'] as const)('handles a reopened departure bed after an old automatic move: %s',async scenario=>{
+  const {row,target}=routineMoveFixture();training('15:00');
+  const day=mock.queue.date;Object.assign(target,{id:'turnover-'+day+'-123-3',readinessReason:'DEPARTURE',requirementSourceRef:undefined,sourceObservedAt:mock.queue.asOf,roomMoveId:undefined,assignmentChangedAt:undefined});
+  mock.house.guestCases=[row];mock.queue.turnover=[target];
+  const acceptedAt='2026-12-01T19:30:00Z';
+  mock.work[target.id]={status:'OPEN',updatedAt:'2026-12-01T20:00:00Z',rejectionReason:'Verification invalidated automatically: House OS reports an unresolved physical-bed discrepancy.',evidence:[],acceptance:{standard:TURNOVER_VERIFIED_READY_STANDARD,verifiedAt:acceptedAt,verifiedBy:'Earlier verifier',criteria:acceptanceCriteria}};
+  const req=requirement(target);req.status=scenario==='unrelated terminal'?'CANCELLED':'VERIFIED';req.currentDemand={projectionOnly:true,storedStatus:req.status,unitId:scenario==='different unit'?'other':target.roomID!,sourceRef:req.sourceRef,physicalExecutionBlocked:false,workStatus:'OPEN',reason:'Fresh released bed'};mock.rows=[req];
+  if(scenario==='independent hold')mock.house.guestCases.push({id:'separate-hold',status:'OPEN',blockedUnitIds:[target.roomID]});
+  const response=await act(target,'VERIFY',{acceptanceCriteria:scenario==='partial checklist'?acceptanceCriteria.slice(1):acceptanceCriteria});
+  expect(response.status).toBe(scenario==='confirmed'?200:scenario==='partial checklist'?400:409);expect(mock.physicalCommit).toHaveBeenCalledTimes(scenario==='confirmed'?1:0);
+  if(scenario==='confirmed')expect(mock.work[target.id].acceptance?.verifiedAt).not.toBe(acceptedAt);
+ });
  it('saves a real direct OPEN inspection with all source/policy fences and no invented submission',async()=>{
   const target=training();mock.work['other']=normalizeCloudbedsWorkRecord({other:{status:'OPEN',evidence:['Preserved']}}).other;const originalOther=structuredClone(mock.work.other);
   const response=await act(target);expect(response.status).toBe(200);const body=await response.json();expect(body.workState.status).toBe('VERIFIED');expect(body.workState.verifier).toBe(mock.user!.displayName);
