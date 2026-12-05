@@ -13,6 +13,8 @@ export async function GET(request:Request) {
     const now=new Date(),date=operatingDateFor(now);
     const params=new URL(request.url).searchParams;
     const original=params.get('view')==='original';
+    const summary=params.get('view')==='summary';
+    const summaryResponse=(data:object,status=200)=>Response.json({date,...data},{status,headers:{'cache-control':'private, no-store',vary:'Cookie'}});
     const originalLink='<a href="?view=original">View original 11 a.m. sheet</a>';
     let status=200, body:string, hasOriginal=false;
     try {
@@ -22,6 +24,11 @@ export async function GET(request:Request) {
             const report=original
                 ? {sourceAsOf:sheet.capturedAt,beds:sheet.beds.map(label=>({label,added:false}))}
                 : await readTurnoverReprint(sheet);
+            if(summary){
+                const added=report.beds.filter(bed=>bed.added).length;
+                const removed=sheet.beds.length-(report.beds.length-added);
+                return summaryResponse({state:'current',added,removed,sourceAsOf:report.sourceAsOf});
+            }
             const rows=report.beds.map(({label,added})=>`<li><span class="box" aria-hidden="true"></span>${escapeText(label)}${added?' <strong>Added since 11</strong>':''}</li>`).join('');
             const print=original?'<button type="button" onclick="window.print()">Print</button>':
                 '<form method="get"><input type="hidden" name="print" value="1"><button type="submit">Print current sheet</button></form>';
@@ -32,11 +39,13 @@ export async function GET(request:Request) {
         } else {
             const clock=turnoverTrainingClock(now)!;
             const upcoming=clock.date===date && clock.minute<TURNOVER_TRAINING_START_MINUTE;
+            if(summary)return summaryResponse({state:upcoming?'scheduled':'unavailable'},upcoming?200:503);
             body=upcoming?`<p>The sheet for ${date} is scheduled for 11:00 a.m. Mexico City time.</p>`:
                 `<p>The turnover sheet for ${date} is unavailable. Check again shortly.</p>`;
             if (!upcoming) status=503;
         }
     } catch {
+        if(summary)return summaryResponse({state:'unavailable'},503);
         status=503;
         body=hasOriginal?`<p>The current turnover list could not be verified. Please try again.</p><nav><a href="?">Try again</a>${originalLink}</nav>`:'<p>The saved turnover sheet could not be opened. Please try again.</p>';
     }
