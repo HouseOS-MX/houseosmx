@@ -1,4 +1,5 @@
 "use client";
+import type {DeeperHouseRisk} from '@/lib/use-deeper-house-risk';
 import type {ReactNode} from 'react';
 import Link from 'next/link';
 import {useAccessSession} from './AccessGate';
@@ -20,10 +21,11 @@ function AuthorizedLink({href,children,className}:{href:string;children:ReactNod
 function SourceState({section}:{section:StaffOverview['condition']|StaffOverview['priorities']|undefined}){if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>}
 export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorities:StaffOverview['priorities'];verificationDetail?:string};
 /** Shared, read-free presentation. Financial reads and source ownership stay with callers. */
-export function HouseConditionCard({condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
+export function HouseConditionCard({deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
  const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
  const journeys=conditionSection?.guestJourneys;
  const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
+ const atRisk=deeperRisk?deeperRisk.count:summary?.atRisk;
  // Overall coverage and established control warnings are independent. Readers retain the original expiry.
  const age=Date.now()-Date.parse(conditionSection?.asOf||'');
  const checks=controls&&(conditionSection?.state==='CURRENT'||conditionSection?.state==='LAST_CONFIRMED')&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?measureHouseControl(controls).checks:[];
@@ -49,7 +51,7 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
  <div className={layout.conditionContext}>
  {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
  <div className={layout.supportingDetails} data-house-condition-footer>
-  <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
+  <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{atRisk!=null?`${atRisk} at risk`:'Unavailable'}{summary&&` · ${summary.verificationRequired} verification required`}</b>{deeperRisk?.lastConfirmed?<small>LAST CONFIRMED</small>:summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
   {surface==='house'?<div className={styles.reasonCell} aria-label="Guest Journeys">
    <span>Guest Journeys</span>
    <b>{journeys&&journeys.uniqueCdmx>0?(journeys.reachedPuebla/journeys.uniqueCdmx).toLocaleString('en-US',{style:'percent',maximumFractionDigits:2}):'—'}</b>

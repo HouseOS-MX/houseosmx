@@ -96,9 +96,11 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
   }));
 }
 
-export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
-  const retiredIds=new Set([...history,...currentRequirements].filter(retiredDeskRecord).map(row=>row.id));
-  const requirementMap=new Map([...history,...currentRequirements].map(requirement=>[requirement.id,requirement]));
+const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
+
+function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[]){
+  const requirementMap=new Map(rows.map(row=>[row.id,row]));
+  const retiredIds=new Set(rows.filter(retiredDeskRecord).map(row=>row.id));
   const operatingDate=operatingDateFor(new Date(queue.asOf));
   const panelItems=queue.items.filter(item=>{
     if(retiredIds.has(item.requirementId))return false;
@@ -107,8 +109,12 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
     return !capacityDate||capacityDate>=operatingDate;
   });
   const alertItems=panelItems.filter(item=>!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
-  const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
   const attentionSummary={needsAttention:alertItems.filter(item=>item.actionableNow!==false).length,atRisk:alertItems.filter(isAtRisk).length};
+  return {panelItems,alertItems,attentionSummary,requirementMap,retiredIds};
+}
+
+export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
+  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements]);
   const requirements=panelItems.filter(item=>item.actionableNow!==false).slice(0,40);
   if(requirements.length<40)requirements.push(...panelItems.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
   const currentIds=new Set(queue.items.map(item=>item.requirementId));
@@ -134,17 +140,27 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
   };
 }
 
+async function readDeeperHouseQueue(){
+  const documents=readCurrentDemandDocuments();
+  const population=await getCurrentRequirementPopulation({documents});
+  const queue=await getRetainedControlQueue({population,documents});
+  return {queue,population,tools:await documents.tools};
+}
+
+export async function getDeeperHouseRiskCount(){
+  const {queue,population}=await readDeeperHouseQueue();
+  const {attentionSummary}=selectDeeperHouseAlerts(queue,population.current);
+  const complete=population.sourceEstablished&&population.uncertain.length===0;
+  return {atRisk:attentionSummary.atRisk||complete?attentionSummary.atRisk:null,asOf:queue.asOf};
+}
+
 export async function getDeeperHouseReadModel(){
   // Deeper House is a read model. It must be able to render durable canonical
   // state even when a live source or reconciliation pass is temporarily down.
   // Reconciliation remains the job of the Requirement engine; this page reads
   // the Requirements and Operational Events already committed to history.
-  const historyPromise=listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200});
-  const documents=readCurrentDemandDocuments();
-  const populationPromise=getCurrentRequirementPopulation({documents});
-  const [queue,history,events,tools,population]=await Promise.all([
-    populationPromise.then(population=>getRetainedControlQueue({population,documents})),
-    historyPromise,listOperationalEvents({limit:40}),documents.tools,populationPromise,
+  const [{queue,population,tools},history,events]=await Promise.all([
+    readDeeperHouseQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200}),listOperationalEvents({limit:40}),
   ]);
   const runtime={guestCases:population.context.guestCases,tasks:population.context.tasks};
   const model=buildDeeperHouseReadModel(queue,history,events,runtime,(tools?.state||{}) as Partial<ToolsState>,population.current);

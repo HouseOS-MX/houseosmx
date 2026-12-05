@@ -1,4 +1,5 @@
 "use client";
+import {useDeeperHouseRisk} from '@/lib/use-deeper-house-risk';
 import type {ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
@@ -13,7 +14,8 @@ export function FrontDeskGuestExperience({snapshot,source,children}:{snapshot?:H
  const verified=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192');
  const experienceAllowed=verified&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');
  const conditionAllowed=verified&&hasPermission(profile,'HOUSE_STATE_VIEW');
- const condition=<HouseConditionCard {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
+ const risk=useDeeperHouseRisk(conditionAllowed);
+ const condition=<HouseConditionCard deeperRisk={risk} {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
  const content=<>{conditionAllowed&&(source?<SourceBoundary source={source} label="House condition">{condition}</SourceBoundary>:condition)}{children}{experienceAllowed?<HouseGuestSignals/>:<section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>}</>;
  return experienceAllowed?<HouseGuestExperienceProvider>{content}</HouseGuestExperienceProvider>:content;
 }
