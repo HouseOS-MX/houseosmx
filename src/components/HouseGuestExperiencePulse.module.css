@@ -46,9 +46,11 @@
 
 .pulse .cell .meta{font-size:12px;line-height:1.5;text-align:left;margin-top:0}
 
-.reputationLink{display:grid;gap:3px;color:inherit;text-decoration:none}
+.reputationLink{display:grid;gap:10px;color:inherit;text-decoration:none}
 .reputationLink:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
-.ratingLine,.reviewLine{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;min-width:0}
+.reputationLink .ratingLine,.reputationLink .reviewLine{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 8px;min-width:0}
+.ratingLine .label{flex-basis:100%}
+.ratingLine .value,.ratingLine .support{white-space:nowrap}
 .ratingLine .value,.reviewLine .value{min-height:0}
 .ratingLine .meta,.reviewLine .meta{margin:0;padding:0}
 .ratingLine .sourceState,.reviewLine .sourceState{font-size:12px}
