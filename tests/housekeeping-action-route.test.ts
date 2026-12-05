@@ -228,6 +228,16 @@ describe('training actual authorized action route',()=>{
   return target;
  }
  const act=(target:CloudbedsWorkItem,action='VERIFY',extra={})=>post(target.id,action,{date:'2026-12-01',acceptanceCriteria,...extra});
+ it('saves an inspection against the released room-move cycle directly from open work',async()=>{
+  const target=training(),moveId='room-move:2026-12-01:synthetic:old>new';
+  Object.assign(target,{readinessReason:'ROOM_MOVE',roomMoveId:moveId,roomMoveVacancyConfirmed:true,previousRoomIDs:[target.roomID],assignmentChangedAt:mock.queue.asOf,requirementSourceRef:`${target.id}:move:${moveId}`});
+  mock.rows=[requirement(target)];
+  expect((await act(target,'VERIFY',{acceptanceCriteria:acceptanceCriteria.slice(1)})).status).toBe(400);
+  expect((await act(target)).status).toBe(200);
+  expect(mock.work[target.id].status).toBe('VERIFIED');
+  expect(mock.work[target.id].acceptance?.criteria).toHaveLength(12);
+  expect(mock.physicalCommit).toHaveBeenCalledTimes(1);
+ });
  it.each(['confirmed','independent hold','partial checklist','different unit','unrelated terminal'] as const)('handles a reopened departure bed after an old automatic move: %s',async scenario=>{
   const {row,target}=routineMoveFixture();training('15:00');
   const day=mock.queue.date;Object.assign(target,{id:'turnover-'+day+'-123-3',readinessReason:'DEPARTURE',requirementSourceRef:undefined,sourceObservedAt:mock.queue.asOf,roomMoveId:undefined,assignmentChangedAt:undefined});
