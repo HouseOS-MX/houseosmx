@@ -6,6 +6,8 @@ import {staffOverviewAccess,type StaffSection} from '@/domain/staff-overview';
 import type {WorldGuestMapSummary} from '@/components/WorldGuestMap';
 import {OVERVIEW_DOB_DETAILS_OPEN} from '@/components/BirthdayCoverageBridge';
 import ContextualHandover from '@/components/ContextualHandover';
+import {FrontDeskAnnouncement} from '@/components/FrontDeskAnnouncement';
+import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {PageHeader} from '@/components/Primitives';
 import {useAccessSession} from '@/components/AccessGate';
 import {HouseGuestExperienceProvider} from '@/components/HouseGuestExperiencePulse';
@@ -101,6 +103,7 @@ export default function OverviewPage(){
  const yesterdayAssessments={...assessOverviewAccommodationKpis(accommodationSource.value?.yesterday,accommodationYesterday,accommodationSource.state,"YESTERDAY"),"Money collected":assessUntargetedOverviewMetric("Money collected",accommodationYesterday,collected,historicalCash?{source:'Cloudbeds Accounting service-date ledger',date:historicalCash.date,asOf:ledger?.confirmedAt??null,freshness:ledger?.state??'UNAVAILABLE',complete:ledger?.value!==null&&ledger?.value!==undefined,phase:'CLOSED'}:yesterdayEvidence),"Revenue":assessUntargetedOverviewMetric("Revenue",accommodationYesterday,closed?.totalRevenue,revenueEvidence),"Bar sales":assessClosedBarKpi(parrotYesterday,accommodationYesterday,parrotYesterdaySource.state)};
  const assessedTodayFinancialMetrics=assessedMetrics(todayFinancialMetrics,todayAssessments),assessedYesterdayMetrics=assessedMetrics(yesterdayMetrics,yesterdayAssessments);
  return <HouseGuestExperienceProvider><div className="page overview311"><PageHeader eyebrow="House command · live context + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {data?.operatingDateConfirmed?data.operatingDate:source.latestAttempt===null?'Loading operating date…':'Operating date unavailable'}</>}/><OverviewOperationalSurface tomorrowGuestIntel={visibleGuests} onOpenDobDetails={staffOverviewAccess(profile).birthdays?()=>window.dispatchEvent(new Event(OVERVIEW_DOB_DETAILS_OPEN)):undefined} countrySection={countrySection} data={data} source={source} weather={weather}
+ announcement={verification==='AUTHENTICATED'&&canAccessProductionPath(profile,'/operations/overview')?<FrontDeskAnnouncement key={accessScope}/>:null}
  heroFinancial={financialAccess.any?<OverviewHeroRevenuePulses {...financialPulse}/>:undefined}
  businessPlan={<BusinessPlanCard operatingDate={data?.operatingDateConfirmed?data.operatingDate:null}/>}
  financialPulses={<OverviewFinancialPulses showFinancial={financialAccess.any} attention={[]} {...financialPulse}/>}

@@ -7,11 +7,24 @@ test('Messages publishes, updates and removes a shared Front Desk announcement',
   expect((await page.request.get(endpoint)).status()).toBe(401);
   await signInGuestPanelPreview(page,baseURL,'Owner');
   await page.goto('/tools/messages');
-  const editor=page.getByRole('region',{name:'Front Desk announcement'});
+  const editor=page.getByRole('region',{name:'House announcement'});
   const input=editor.getByRole('textbox');
   const publish=editor.getByRole('button',{name:'Publish announcement'});
   await input.fill(message);await page.reload();await expect(input).toHaveValue(message);
-  await publish.click();await expect(editor.getByRole('status')).toHaveText('Published on Front Desk.');
+  await publish.click();await expect(editor.getByRole('status')).toHaveText('Published on Front Desk and House Overview.');
+  const overview=await page.context().newPage();
+  const houseBanner=overview.getByRole('complementary',{name:'Special announcement'});
+  await overview.goto('/operations/overview');
+  for(const width of [1280,390]){
+    await overview.setViewportSize({width,height:844});
+    await overview.reload();
+    await expect(houseBanner.getByRole('button')).toHaveAccessibleName(message+' — Pause scrolling');
+    await expect(houseBanner).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+    const between=await houseBanner.evaluate(el=>
+      el.previousElementSibling?.getAttribute('data-overview-slot')==='programming'&&
+      el.nextElementSibling?.getAttribute('data-overview-slot')==='signals');
+    expect(between).toBe(true);
+  }
   const first=await (await page.request.get(endpoint)).json();
   const duplicate=await page.request.put(endpoint,{data:{text:message,revision:first.revision-1}});
   expect(await duplicate.json()).toEqual(first);
@@ -40,8 +53,11 @@ test('Messages publishes, updates and removes a shared Front Desk announcement',
     await input.fill('Updated announcement');await publish.click();
     await expect(input).toHaveValue('Updated announcement');await expect(publish).toBeDisabled();
     await desk.reload();await expect(banner.getByRole('button')).toHaveAccessibleName(/Updated announcement/);
-    await editor.getByRole('button',{name:'Remove announcement'}).click();await expect(editor.getByRole('status')).toHaveText('Removed from Front Desk.');
+    await overview.reload();await expect(houseBanner.getByRole('button')).toHaveAccessibleName(/Updated announcement/);
+    await editor.getByRole('button',{name:'Remove announcement'}).click();await expect(editor.getByRole('status')).toHaveText('Removed from Front Desk and House Overview.');
     await desk.reload();await expect(desk.getByRole('link',{name:'View and print turnover sheet'})).toBeVisible();
     await expect(banner).toHaveCount(0);
+    const emptyRead=overview.waitForResponse(r=>new URL(r.url()).pathname===endpoint&&r.ok());
+    await overview.reload();await emptyRead;await expect(houseBanner).toHaveCount(0);
   }finally{await other.close();}
 });
