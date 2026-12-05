@@ -53,7 +53,10 @@ describe("Overview Guest Experience composition",()=>{
     vi.stubGlobal("window",Object.assign(new EventTarget(),{setInterval:vi.fn(()=>1),clearInterval:vi.fn()}));
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
     expect(text(view!.toJSON())).toContain("9.4 / 10");
-    expect(text(view!.toJSON())).toContain(`1,252 reviews${sourceStatus} · SEP 28`);
+    const rating=text(view!.root.findByProps({'data-guest-kpi':'hostelworld'}));
+    expect(rating).toContain("1,252 reviews");
+    if(sourceStatus==="CURRENT")expect(rating).not.toContain("CURRENT");
+    else expect(rating).toContain(sourceStatus+" · Sep 28");
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledWith("/api/operations/guest-experience-pulse?section=hostelworld",{cache:"no-store",signal:expect.any(AbortSignal)});
     expect(fetchMock).toHaveBeenCalledWith("/api/operations/guest-experience-pulse?section=signals",{cache:"no-store",signal:expect.any(AbortSignal)});
