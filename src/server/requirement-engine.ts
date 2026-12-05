@@ -1,4 +1,4 @@
-import {retiredDeskAlert} from "@/domain/automatic-desk-alerts";
+import {retiredDeskAlert,retiredDeskRecord,retiredDeskCase} from "@/domain/automatic-desk-alerts";
 import {commissioningRoomMoveHistory} from "@/domain/commissioning-room-move";
 import {operationalHandoffRequirement} from '@/domain/guest-operational-handoff';
 import {verificationAttribution} from '@/domain/verification-attribution';
@@ -205,12 +205,12 @@ export async function syncCloudbedsHousekeepingCandidates(input:{items:Cloudbeds
  return synced;
 }
 async function reconcileRequirementsWithReadinessUntimed(){const [houseDoc,toolsDoc]=await Promise.all([getSharedDocument("house"),getSharedDocument("tools")]);const runtime=(houseDoc?.state||null) as RuntimeState|null;const tools=safeTools(toolsDoc?.state);const candidates:Requirement[]=[];const creationIssues:RequirementCreationIssue[]=[];let legacyVerificationDebt:ReturnType<typeof classifyLegacyVerificationDebt>[]=[];
-  const collect=(build:()=>Requirement[],rawDeadline?:string)=>{try{candidates.push(...build());}catch(error){if(!(error instanceof RequirementCreationTimeError))throw error;creationIssues.push({code:"UNRESOLVED_CREATION_TIMESTAMP",status:"UNRESOLVED",sourceRef:error.sourceRef,rawCreation:error.rawValue??null,rawDeadline});}};
+  const collect=(build:()=>Requirement[],rawDeadline?:string)=>{try{candidates.push(...build().filter(row=>!retiredDeskRecord(row)));}catch(error){if(!(error instanceof RequirementCreationTimeError))throw error;creationIssues.push({code:"UNRESOLVED_CREATION_TIMESTAMP",status:"UNRESOLVED",sourceRef:error.sourceRef,rawCreation:error.rawValue??null,rawDeadline});}};
 let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMoveLedger>>["moves"];items:CloudbedsWorkItem[]}|null=null,cloudbedsQueue:Awaited<ReturnType<typeof getCloudbedsOperationsQueue>>|null=null;
   if(runtime){
     for(const task of runtime.tasks)collect(()=>runtimeTaskRequirementCandidates(task,tools),task.dueAt);
     for(const x of runtime.exceptions)collect(()=>exceptionCandidates(x),x.deadline);
-    for(const x of runtime.guestCases)collect(()=>guestCandidates(x,tools));
+    for(const x of runtime.guestCases)if(!retiredDeskCase(x))collect(()=>guestCandidates(x,tools));
     for(const x of runtime.handovers.slice(0,50))collect(()=>handoverCandidates(x,tools));
     for(const x of runtime.eventItems)collect(()=>eventItemCandidates(x,tools));
     for(const [roomId,status] of Object.entries(runtime.rooms))collect(()=>roomStateCandidates(roomId,status,runtime.roomControls[roomId],tools));
@@ -248,7 +248,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
  const cutoff=needsCutoff?commissioningCutoff((await getSharedDocument(COMMISSIONING_SCOPE))?.state):null;
  // Refresh source and lifecycle controls before retiring legacy routine work.
  // Keep every historical row/task/evidence; no display-only count filtering.
- const routineRows=knownRows.filter(row=>activeRequirement(row)&&row.policy.standardId==="std-frontdesk-late-checkout");
+ const routineRows=knownRows.filter(row=>!retiredDeskRecord(row)&&activeRequirement(row)&&row.policy.standardId==="std-frontdesk-late-checkout");
  if(routineRows.length){
   const freshHouse=await getSharedDocument("house"),controls=lifecycleControls;
   const fresh=freshHouse?.state as RuntimeState|undefined;
@@ -262,7 +262,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
   if(cloudbedsQueue)await autoReconcileCloudbedsRequirementLifecycle(cloudbedsQueue,runtime?.operatingDate||null);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
-  const retained=await listAllRequirements({propertyId:PROPERTY_ID});
+  const retained=(await listAllRequirements({propertyId:PROPERTY_ID})).filter(row=>!retiredDeskRecord(row));
   for(const row of retained){const issue=creationIssues.find(x=>x.sourceRef===row.sourceRef);if(issue&&requirementJson(row.policy.creationIssue)!==requirementJson(issue)){await upsertRequirement({...row,policy:{...row.policy,creationIssue:issue}});}}
   const active=(await getCurrentRequirementPopulation({runtime:runtime||undefined,tools,queue:cloudbedsQueue,controls:lifecycleControls})).current.filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues),legacyVerificationDebt};
 }
@@ -318,7 +318,7 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'):Pro
  const controls=await listRequirementLifecycleControls();
  for(const raw of candidates){
   const assigned=assignFromPublishedRoster(raw,tools,runtime.operatingDate);
-  if(retiredDeskAlert(assigned)&&!byKey.has(assigned.key))continue;
+  if(retiredDeskRecord(assigned)||retiredDeskAlert(assigned)&&!byKey.has(assigned.key))continue;
   await syncRequirement(assigned,byKey.get(assigned.key),undefined,controls);
  }
  const requirements=await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'GUEST',sourceRefs:[caseId],fresh:true,activeOnly:true});

@@ -13,7 +13,7 @@ import {liveCalendarDate,readLiveCoreReadiness} from './live-core-readiness';
 import {sourceAge,LIVE_REFRESH_MS} from './live-source-policy';
 import {sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure} from './supporting-refresh-outcome';
 import {runFrontDeskAutomation} from './front-desk-automation';
-import {getCapacityControlView} from './capacity-control';
+
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
@@ -69,13 +69,8 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
   try{if(returningGuestHistoryAllowed()){history.attempted=true;history.ok=await withOptionalCloudbedsReads(()=>history.run!(20,6000));}}
   catch{history.attempted=true;history.ok=false;}
  }
- let capacityControls:Promise<boolean>|null=null;
  const native=await Promise.allSettled([
-  getCanonicalCloudbedsNationalities(),getCloudbedsTravelPartySource(),getCloudbedsCapacitySnapshot({force:true}).then(value=>{
-   // Keep its original start: delaying this call could expire the 60s source
-   // cache and cause another capacity collection. Its completion is not Money proof.
-   capacityControls=getCapacityControlView().then(()=>value.freshness==='LIVE');void capacityControls.catch(()=>{});return value;
-  }),
+  getCanonicalCloudbedsNationalities(),getCloudbedsTravelPartySource(),getCloudbedsCapacitySnapshot({force:true}),
   getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data,reportProfile:{date:guests.data.date,asOf:guests.sync.syncedAt}},false,{requireRefreshOutcome:true,deferHorizon:horizon}),
  ]);
  const [nationality,travel,capacity,currentDob]=native,date=today.data.date;
@@ -98,7 +93,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  const extras=await Promise.allSettled([
   nationality.status==='fulfilled'?Promise.resolve(nationality.value.sync.freshness==='LIVE'):Promise.reject(nationality.reason),
   travel.status==='fulfilled'?Promise.resolve(true):Promise.reject(travel.reason),
-  capacity.status==='fulfilled'?capacityControls!:Promise.reject(capacity.reason),
+  capacity.status==='fulfilled'?Promise.resolve(capacity.value.freshness==='LIVE'):Promise.reject(capacity.reason),
   currentDob.status==='fulfilled'?(async()=>{await getBirthdayPartyContexts(currentDob.value.birthdays.upcomingBirthdays);return currentDob.value;})():Promise.reject(currentDob.reason),
  ]);
  for(let i=0;i<3;i++){const extra=extras[i];phases.push({name:['nationalities','travel-party','capacity'][i],ok:extra.status==='fulfilled'&&extra.value===true});}

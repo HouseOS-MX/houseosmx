@@ -1,6 +1,7 @@
+import {routineArrivalOrDeparture,retiredDeskRecord} from '@/domain/automatic-desk-alerts';
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {HOUSEKEEPING_REBUILD_DUPLICATE,HOUSEKEEPING_REBUILD_RESOLVED,planHousekeepingRebuild,type HousekeepingRebuildEvidence} from "@/domain/housekeeping-rebuild";
-import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
+import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
 import type {RuntimeState} from "@/domain/types";
 import type {ToolsState} from "@/domain/tools";
 import {appendOperationalEvents,listAllRequirements,supersedeRequirements,terminalizeRequirements} from "@/server/binding-store";
@@ -22,7 +23,7 @@ async function currentPlan(){
  const blocked=new Set(today.data.housekeeping.filter(row=>row.roomBlocked).map(row=>row.roomID));for(const id of openBedBlockUnitIds(runtime.guestCases||[]))blocked.add(id);
  const unitIds=new Set(today.data.housekeeping.map(row=>row.roomID));for(const item of queue.turnover)if(item.roomID)unitIds.add(item.roomID);
  const evidence:HousekeepingRebuildEvidence={source:"CLOUDBEDS_PMS",freshness:queue.sourceFreshness==="LIVE"?"LIVE":queue.sourceFreshness==="STALE"?"STALE":"UNAVAILABLE",authoritative:queue.sourceFreshness==="LIVE",complete:queue.housekeepingAvailable===true&&today.data.counts.housekeepingAvailable===true,serviceDate:queue.date,operatingDate:houseDate,refreshedAt:queue.asOf};
- const workState=normalizeCloudbedsWorkRecord(work?.state),plan=planHousekeepingRebuild({requirements,turnover:queue.turnover,workState,evidence,unitsEvaluated:unitIds.size,blockedUnitIds:blocked});
+ const workState=normalizeCloudbedsWorkRecord(work?.state),plan=planHousekeepingRebuild({requirements:requirements.filter(row=>!retiredDeskRecord(row)),turnover:queue.turnover.filter(item=>!routineArrivalOrDeparture(cloudbedsRequirementSourceRef(item))),workState,evidence,unitsEvaluated:unitIds.size,blockedUnitIds:blocked});
  return{toolsState,workState,plan};
 }
 

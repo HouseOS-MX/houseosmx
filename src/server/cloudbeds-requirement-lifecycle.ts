@@ -1,3 +1,4 @@
+import {retiredDeskRecord} from '@/domain/automatic-desk-alerts';
 import {cloudbedsRequirementSourceRef,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {planCloudbedsRequirementLifecycle} from "@/domain/cloudbeds-requirement-lifecycle";
 import {appendOperationalEvents,listAllRequirements,terminalizeRequirements} from "@/server/binding-store";
@@ -18,7 +19,7 @@ function operatingDate(value:unknown){if(!value||typeof value!=="object"||Array.
 
 async function reconcileFromQueue(mode:CloudbedsLifecycleMode,queue:CloudbedsWorkQueue,houseDate:string,actor:string){
  const requirements=await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true});
- const plan=planCloudbedsRequirementLifecycle(requirements,{source:"CLOUDBEDS_PMS",freshness:queue.sourceFreshness==="LIVE"?"LIVE":queue.sourceFreshness==="STALE"?"STALE":"UNAVAILABLE",authoritative:queue.sourceFreshness==="LIVE",complete:queue.housekeepingAvailable===true,serviceDate:queue.date,operatingDate:houseDate,refreshedAt:queue.asOf,currentSourceRefs:currentOperationalCloudbedsSourceRefs(queue)});
+ const plan=planCloudbedsRequirementLifecycle(requirements.filter(row=>!retiredDeskRecord(row)),{source:"CLOUDBEDS_PMS",freshness:queue.sourceFreshness==="LIVE"?"LIVE":queue.sourceFreshness==="STALE"?"STALE":"UNAVAILABLE",authoritative:queue.sourceFreshness==="LIVE",complete:queue.housekeepingAvailable===true,serviceDate:queue.date,operatingDate:houseDate,refreshedAt:queue.asOf,currentSourceRefs:currentOperationalCloudbedsSourceRefs(queue)});
  if(mode==="DRY_RUN"||!plan.safe||!plan.proposedClosures.length)return{mode,applied:0,plan};
  const closedAt=new Date().toISOString(),reason=`SOURCE_CONDITION_RESOLVED · absent from complete authoritative Cloudbeds operational candidates refreshed ${queue.asOf}`;
  const closed=await terminalizeRequirements(plan.proposedClosures,{closedAt,verifiedBy:actor,reason});

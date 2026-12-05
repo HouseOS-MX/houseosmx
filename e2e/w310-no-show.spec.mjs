@@ -13,7 +13,7 @@ async function authenticateOwner(page){
 async function getShared(page,scope){const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});expect(response.ok()).toBeTruthy();return response.json()}
 async function initialize(page){await page.goto("/operations");await expect.poll(async()=>Boolean((await getShared(page,"tools")).state),{timeout:15_000}).toBe(true)}
 
-for(const explicit of [true,false])test(`W3.10 ${explicit?"explicit no-show":"overdue arrival"} requires structured consequences before functional-lead verification`,async({page})=>{
+for(const explicit of [true,false])test(`W3.10 ${explicit?"explicit no-show":"overdue arrival"} preserves staff-recorded outcomes without reopening automatic follow-up`,async({page})=>{
  await authenticateOwner(page);await initialize(page);
  const reservationID=`E2E-NS-${Date.now()}`,date=operatingDateFor(),add=days=>new Date(Date.parse(date+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);
  const seeded=await page.request.post("/api/system/e2e/no-show",{data:{reservationID,guestName:"No Show E2E",operatingDate:date,checkIn:explicit?date:add(-1),checkOut:add(2),status:explicit?"no_show":"confirmed"}});
@@ -36,7 +36,7 @@ for(const explicit of [true,false])test(`W3.10 ${explicit?"explicit no-show":"ov
  await dialog.getByRole("button",{name:explicit?"Submit no-show resolution":"Submit arrival review"}).click();
  const response=await responsePromise;expect(response.ok()).toBeTruthy();const body=await response.json();expect(body.ok).toBe(true);
  expect(body.caseRecord.status).toBe("RESOLVED");expect(body.caseRecord.guestOutcome).toBe("UNKNOWN");expect(body.caseRecord.noShow.paymentOutcome).toBe("NO_CHARGE");
- expect(body.requirements.some(row=>row.policy?.standardId==="std-frontdesk-noshow"&&row.status==="WAITING_VERIFICATION")).toBe(true);
- await expect(page.getByText(explicit?/no-show resolution submitted for functional-lead verification/i:/arrival follow-up review submitted for functional-lead verification/i)).toBeVisible();
+ expect(body.requirements.filter(row=>row.sourceRef===fixture.caseRecord.id)).toHaveLength(0);
+ await expect(page.getByText(explicit?/no-show resolution saved/i:/arrival follow-up review saved/i)).toBeVisible();
  const saved=await getShared(page,"house");expect(saved.state.guestCases.find(row=>row.id===body.caseRecord.id).noShow.reservationOutcome).toBe(explicit?"NO_SHOW_CONFIRMED":"OTHER_TRUTHFUL_STATUS");
 });
