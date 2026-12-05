@@ -12,7 +12,7 @@ import {getSharedDocument,saveSharedDocument,saveFrontDeskHouseChanges} from "@/
 import {listAllRequirements,appendOperationalEvent} from "@/server/binding-store";
 import {reconcileRequirementsWithReadiness} from "@/server/requirement-engine";
 import {closingVariance,currentAssignments,detectRoomMoves,lateCheckoutSignals,type AssignmentRecord,type ClosingReconciliationRecord,type LateCheckoutOverride} from "@/domain/front-desk-live-controls";
-import {noShowObservationDetail,noShowPathLabel,mergeNoShowSource,newNoShowCaseControl,noShowSourceObservation,type NoShowCaseControl} from "@/domain/front-desk-no-show";
+import {noShowObservationDetail,mergeNoShowSource,newNoShowCaseControl,noShowSourceObservation,type NoShowCaseControl} from "@/domain/front-desk-no-show";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const ASSIGNMENT_SCOPE="frontdesk-assignment-history";
@@ -62,24 +62,26 @@ export async function runFrontDeskAutomation(){
   await saveHouse(state=>{
     lateEvents=[];
     let changed=false;const cases=[...state.guestCases];const tasks=[...state.tasks];const audits=[] as ReturnType<typeof audit>[];
-    const ensure=(row:GuestCase)=>{const index=cases.findIndex(item=>item.id===row.id);if(index<0){cases.unshift(row);created++;changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition detected`));if(row.category==="Late checkout")lateEvents.push({row,eventType:"LATE_CHECKOUT_DETECTED"});}else if(cases[index].status==="RESOLVED"){
-      // Do not overwrite material flags or operator evidence with detector defaults.
-      if(row.category==="Late checkout"){
-        if(!routineLateCheckout(cases[index]))return;
-        cases[index]={...cases[index],status:"OPEN",followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",followUpNote:undefined,guestOutcomeAt:undefined,guestOutcomeBy:undefined,lifecycleVersion:(cases[index].lifecycleVersion??0)+1};
-        lateEvents.push({row:cases[index],eventType:"LATE_CHECKOUT_REOPENED"});
-      }else cases[index]={...cases[index],...row,status:"OPEN"};
-      changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition reopened`));}};
-    for(const subject of late){const stay=subject.current||subject.departure;const unit=stay.assignedRooms[0];const mapped=unit?mapCloudbedsUnit(unit.roomID,unit.roomName):null;const id=`${latePrefix}${snapshot.date}-${subject.key}`;ensure(autoCase({id,guest:stay.guestName,category:"Late checkout",reservationID:stay.reservationID,roomId:mapped?.houseRoomId||undefined,location:mapped?.houseRoomNumber?`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`:unit?.roomName,opsOwner:"Reception",detail:`Cloudbeds shows the scheduled departure still checked in after the effective checkout time. Confirm extension/override truth, contact the guest, and protect physical turnover before release.`}));}
+    const ensureRoomMove=(row:GuestCase)=>{
+      const index=cases.findIndex(item=>item.id===row.id);
+      if(index<0){cases.unshift(row);created++;}
+      else if(cases[index].status==="RESOLVED"){cases[index]={...cases[index],...row,status:"OPEN"};}
+      else return;
+      changed=true;
+      audits.push(audit(`${row.category} · ${row.guest} · source condition ${index<0?"detected":"reopened"}`));
+    };
     for(const {stay,observation} of noShowObservations){
-      const unit=stay.assignedRooms[0],mapped=unit?mapCloudbedsUnit(unit.roomID,unit.roomName):null,id=`${noShowPrefix}${stay.reservationID}`,index=cases.findIndex(item=>item.id===id),existing=index>=0?cases[index]:undefined;
-      const control=existing?.noShow?mergeNoShowSource(existing.noShow,observation):newNoShowCaseControl(observation);
-      const detail=noShowObservationDetail(control);
-      const next=autoCase({id,guest:stay.guestName,category:"No-show",reservationID:stay.reservationID,roomId:mapped?.houseRoomId||undefined,location:mapped?.houseRoomNumber?`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`:unit?.roomName,opsOwner:"Reception",detail,noShow:control});
-      if(index<0){cases.unshift(next);created++;changed=true;audits.push(audit(`${guestCaseEvidenceLabel(next)} · ${stay.guestName} · ${observation.detectionKind} · ${noShowPathLabel(control)} · governed resolution opened`));}
-      else if(existing&&existing.status!=="RESOLVED"&&(JSON.stringify(existing.noShow)!==JSON.stringify(control)||existing.detail!==detail)){cases[index]={...existing,...next,status:existing.status,noShow:control};changed=true;}
+      const index=cases.findIndex(item=>item.id===noShowPrefix+stay.reservationID);
+      const existing=cases[index];
+      if(!existing||existing.status==="RESOLVED")continue;
+      const control=existing.noShow?mergeNoShowSource(existing.noShow,observation):newNoShowCaseControl(observation);
+      if(JSON.stringify(existing.noShow)!==JSON.stringify(control)){
+        const detail=existing.noShow&&existing.detail===noShowObservationDetail(existing.noShow)?noShowObservationDetail(control):existing.detail;
+        cases[index]={...existing,detail,noShow:control};
+        changed=true;
+      }
     }
-    for(const move of moves){const mapped=mapCloudbedsUnit(move.oldUnit.roomID,move.oldUnit.roomName);if(!mapped.houseRoomId)continue;const newLabel=move.newUnits.map(unit=>unit.roomName).join(", ");const id=`${movePrefix}${move.reservationID}-${move.oldUnit.roomID}-${snapshot.date}`;const row=autoCase({id,guest:move.guestName,category:"Room move turnover",reservationID:move.reservationID,roomId:mapped.houseRoomId,location:`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`,opsOwner:"Cleaning",blockedUnitIds:[move.oldUnit.roomID],detail:`Cloudbeds assignment moved from ${move.oldUnit.roomName} to ${newLabel}. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.`});const before=cases.length;ensure(row);if(cases.length>before)moveCreated++;}
+    for(const move of moves){const mapped=mapCloudbedsUnit(move.oldUnit.roomID,move.oldUnit.roomName);if(!mapped.houseRoomId)continue;const newLabel=move.newUnits.map(unit=>unit.roomName).join(", ");const id=`${movePrefix}${move.reservationID}-${move.oldUnit.roomID}-${snapshot.date}`;const row=autoCase({id,guest:move.guestName,category:"Room move turnover",reservationID:move.reservationID,roomId:mapped.houseRoomId,location:`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`,opsOwner:"Cleaning",blockedUnitIds:[move.oldUnit.roomID],detail:`Cloudbeds assignment moved from ${move.oldUnit.roomName} to ${newLabel}. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.`});const before=cases.length;ensureRoomMove(row);if(cases.length>before)moveCreated++;}
     for(let i=0;i<cases.length;i++){
       const row=cases[i];if(!caseOpen(row))continue;
       if(lateStandard&&row.id.startsWith(latePrefix)&&!lateIds.has(row.id)&&routineLateCheckout(row)){cases[i]=closeRoutineLateCheckout(row,"Live departure/approved expectation no longer reports this overdue condition; physical turnover remains governed by Cloudbeds departure truth.","SYSTEM · Front Desk controls",snapshot.asOf);resolved++;changed=true;lateEvents.push({row:cases[i],eventType:"LATE_CHECKOUT_RESOLVED"});audits.push(audit(`${row.category} · ${row.guest} · routine outcome recorded and closed`));}

@@ -1,3 +1,4 @@
+import {routineArrivalOrDeparture} from "@/domain/automatic-desk-alerts";
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields,type CurrentDemandDocuments} from './operational-read-projections';
 import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
@@ -48,7 +49,7 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
    freshness:queue.sourceFreshness==='LIVE'&&today.sync.freshness==='LIVE'?'LIVE':'UNAVAILABLE',authoritative:coherent,
    complete:coherent&&queue.housekeepingAvailable===true&&today.data.counts?.housekeepingAvailable===true,
    currentSourceRefs:new Set([...queue.turnover,...queue.arrivalReadiness].map(cloudbedsRequirementSourceRef)),currentStayoverRefs:stayoverRefs,
-   requiredCanonicalSourceRefs:currentOperationalCloudbedsSourceRefs(queue),
+   requiredCanonicalSourceRefs:new Set([...currentOperationalCloudbedsSourceRefs(queue)].filter(ref=>!routineArrivalOrDeparture(ref))),
    currentTurnovers,
    physicalUnits:Object.fromEntries((today.data.housekeeping||[]).map(unit=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);return[unit.roomID,{houseRoomId:mapping.houseRoomId,mappingConfidence:mapping.confidence}];})),
    turnoverSuccessorRefs:new Set(queue.turnover.filter(item=>item.kind==='TURNOVER'&&item.workReleased!==false&&item.roomOccupied!==true&&['DEPARTURE','ROOM_MOVE'].includes(item.readinessReason||'')).map(cloudbedsRequirementSourceRef))}:null};

@@ -1,6 +1,7 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 
 const mocks=vi.hoisted(()=>({documents:new Map<string,unknown>(),permission:true,actor:{id:'synthetic-owner',displayName:'Synthetic Owner'},writes:[] as Array<{scope:string;state:any}>}));
+vi.mock('@/server/binding-store',()=>({upsertRequirement:vi.fn()}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/access-control',()=>({permissionDenied:()=>Response.json({error:'Permission required'},{status:403}),userHasPermissionResolved:async()=>mocks.permission}));
 vi.mock('@/server/house-store',()=>({sessionUser:async()=>mocks.actor,getSharedDocument:async(scope:string)=>mocks.documents.get(scope)??null,saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{mocks.writes.push({scope,state});mocks.documents.set(scope,{state,revision:revision+1});return {ok:true};}}));
