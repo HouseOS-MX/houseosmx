@@ -36,6 +36,7 @@ import todayStyles from "./FrontDeskToday.module.css";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
+import {FrontDeskAnnouncement} from '@/components/FrontDeskAnnouncement';
 import GuestIssueCapture311 from "@/components/GuestIssueCapture311";
 import FrontDeskExceptionControls311 from "@/components/FrontDeskExceptionControls311";
 import {apapacho} from "@/config/properties/apapacho";
@@ -245,6 +246,7 @@ export default function FrontDeskCommand311(){
    {toolsSync?.status==='LOADING'?<LoadingCard label="House programming" className={todayStyles.programming}/>:<HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}>{birthdaySource.phase!=='RESTRICTED'&&<TodayBirthdayProgramming evidenceMessage={birthdayAssessment.message} bookedBirthdays={projectedBirthday?.bookedBirthdays} bookedBirthdayFailed={birthdaySource.refreshFailed} date={birthdayDate} count={birthdayCountRetained?null:birthdayAssessment.counts.today} lastConfirmedCount={birthdayAssessment.lastConfirmed?.today??(birthdayCountRetained?birthdayAssessment.counts.today:null)} names={todayBirthdayNames} state={birthdaySource.phase} confirmedAt={birthdayAssessment.asOf} history={todayBirthdayHistory}/>}<TomorrowLookAhead birthdayEntriesShownElsewhere={Boolean(projectedBirthday?.bookedBirthdays)} tools={tools} baseDate={contextDate} birthdayBaseDate={birthdayDate} birthdayIncomplete={birthdaySource.phase==="INCOMPLETE"} birthdayExpired={birthdaySource.phase==="EXPIRED"} lastConfirmedBirthdays={birthdayAssessment.lastConfirmed?.tomorrow??null} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>}
 
 
+   {verification==='AUTHENTICATED'&&profile&&hasPermission(profile,'FRONT_DESK_VIEW')&&<FrontDeskAnnouncement key={conditionScope}/>}
    </FrontDeskSavedHouseContext>
    <FrontDeskHouseTeam date={birthdayDate}/>
    <FrontDeskExceptionControls311 mode="actions" capture={<div className={styles.guestAction}><GuestIssueCapture311 compact/></div>}>
