@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/birthday-alert-spacing": false,
       "fix/compact-birthday-alert-copy": false,
       "fix/booked-stay-birthday-candle": false,
       "fix/house-team-parity-20261204": false,
