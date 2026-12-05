@@ -83,10 +83,10 @@ export function HouseControlOverviewBridge(){
  const eventAtRisk=eventRisks.filter(([,value])=>value==="AT_RISK").length;
  const recordedPreflight=Object.keys(state.eventPreflight).length;
  const turnoverUnits=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER");
- const atRiskTurnovers=turnoverUnits.filter(item=>(item.roomID&&blockedUnitIDs.has(item.roomID))||((workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN")))).length;
- const inspectionDue=turnoverUnits.filter(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED"&&(!item.roomID||!blockedUnitIDs.has(item.roomID))).length;
+ const atRiskTurnovers=turnoverUnits.filter(item=>!item.roomBlocked&&!(item.roomID&&blockedUnitIDs.has(item.roomID))&&((workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN")))).length;
+ const inspectionDue=turnoverUnits.filter(item=>!item.roomBlocked&&(workState[item.id]?.status??"OPEN")==="SUBMITTED"&&(!item.roomID||!blockedUnitIDs.has(item.roomID))).length;
  const commissioningHistoryBeds=[...commissioningUnconfirmedUnitIds(state.guestCases,turnoverUnits,workState,sharedDate)].filter(id=>!blockedUnitIDs.has(id)).length;
- const signalCount=activeExceptions.length+activeMaintenance.length+eventRisks.length+atRiskTurnovers+inspectionDue+blockedUnitIDs.size;
+ const signalCount=activeExceptions.length+activeMaintenance.length+eventRisks.length+atRiskTurnovers+inspectionDue;
  const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
  const tone=hasCritical?"CRITICAL":signalCount>0?"WATCH":pmsFailed?"INCOMPLETE":"CLEAR";
 

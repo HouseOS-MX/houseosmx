@@ -57,8 +57,8 @@ export function measureHouseControl(input:HouseControlInput):HouseControlMeasure
   checks.push({
     id:"bed-truth",
     label:"Physical bed truth",
-    level:input.blockedBeds>0?"FAILED":(input.unconfirmedBeds??0)>0?"WATCH":"CLEAR",
-    detail:input.blockedBeds>0?`${input.blockedBeds} blocked by assignment discrepancy`:(input.unconfirmedBeds??0)>0?`${input.unconfirmedBeds} units have unconfirmed current readiness · independent verification still required`:"No physical assignment block",
+    level:(input.unconfirmedBeds??0)>0?"WATCH":"CLEAR",
+    detail:(input.unconfirmedBeds??0)>0?`${input.unconfirmedBeds} units have unconfirmed current readiness · independent verification still required`:"No unconfirmed bed readiness reported",
   });
 
   if(input.event.recorded>0){

@@ -23,7 +23,7 @@ function snapshot(controls:HouseControlInput=clear):HouseConditionSnapshot{retur
  priorities:{state:'UNAVAILABLE',asOf:null,source:'Synthetic unavailable population',data:null},
 }}
 const render=(s:HouseConditionSnapshot|null)=>renderToStaticMarkup(<HouseConditionCard {...s} showUnconfirmedInstrument/>);
-const failed={...clear,blockedBeds:1},watch={...clear,maintenance:{active:1,critical:0}};
+const failed={...clear,blockedBeds:1,exceptions:{active:1,critical:1}},watch={...clear,maintenance:{active:1,critical:0}};
 const assertTone=(html:string,tone:'CRITICAL'|'WATCH'|'INCOMPLETE')=>{
  expect(html).toContain(tone==='CRITICAL'?styles.ringCritical:tone==='WATCH'?styles.ringWatch:styles.ringUnknown);
  expect(html).toContain(`control state ${tone}`);
@@ -36,7 +36,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   const s=snapshot(failed);s.condition.state=state;
   const html=render(s);assertTone(html,'CRITICAL');
   expect(html).toContain('House health unconfirmed');expect(html).toContain('UNCONFIRMED');expect(html).toContain('source coverage');
-  expect(html).toContain(`${measureHouseControl(failed).score} percent`);expect(html).toContain('Physical bed truth: BLOCKED');
+  expect(html).toContain(`${measureHouseControl(failed).score} percent`);expect(html).toContain('Physical bed truth: CLEAR');
   expect(html).toContain('3 recorded operating signals');expect(html).toContain('Required coverage is incomplete.');
   expect(s.condition.asOf).toBe(at);expect(s.condition.data?.tone).toBe('INCOMPLETE');
  });
@@ -44,7 +44,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   const s=snapshot(watch);s.condition.state=state;const html=render(s);assertTone(html,'WATCH');
   expect(html).not.toContain(styles.ringCritical);expect(html).toContain('Maintenance: NEEDS ATTENTION');
  });
- it('lets FAILED outrank WATCH using the existing checks',()=>assertTone(render(snapshot({...watch,blockedBeds:1})),'CRITICAL'));
+ it('lets FAILED outrank WATCH using the existing checks',()=>assertTone(render(snapshot({...watch,exceptions:{active:1,critical:1}})),'CRITICAL'));
  it.each([
   ['exceptions',{...clear,exceptions:{active:1,critical:1}}],
   ['maintenance',{...clear,maintenance:{active:1,critical:1}}],
@@ -83,7 +83,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   expect(retained.condition.state).toBe('LAST_CONFIRMED');expect(retained.condition.asOf).toBe(at);
   retained=retainHouseCondition(retained,old,now+CONTROL_CONFIRMATION_MAX_MS)!;vi.setSystemTime(now+CONTROL_CONFIRMATION_MAX_MS);assertTone(render(retained),'CRITICAL');
   vi.setSystemTime(now+CONTROL_CONFIRMATION_MAX_MS+1);const expired=render(retainHouseCondition(retained,old,Date.now()));
-  expect(expired).toContain(styles.ringUnknown);expect(expired).toContain('Control score unavailable');expect(expired).not.toContain('Physical bed truth: BLOCKED');
+  expect(expired).toContain(styles.ringUnknown);expect(expired).toContain('Control score unavailable');expect(expired).not.toContain('Physical bed truth: CLEAR');
  });
  it('honors newer authoritative warning, incomplete and complete-clear changes',()=>{
   const before=snapshot(failed),next=snapshot(watch);next.condition.asOf=new Date(now+2000).toISOString();vi.setSystemTime(now+2000);
