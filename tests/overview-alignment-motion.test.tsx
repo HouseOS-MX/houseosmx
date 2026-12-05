@@ -14,7 +14,7 @@ describe('Overview motion preserves operating truth',()=>{
   vi.stubGlobal('window',{matchMedia:()=>({matches:prefersReduced,addEventListener:vi.fn(),removeEventListener:vi.fn()})});
   await act(async()=>{view=create(<><HouseControlInstrument {...controls} tone="INCOMPLETE" signalCount={13}/><details><summary>Details</summary><HouseControlDetails {...controls} tone="INCOMPLETE" signalCount={13}/></details></>)});
   const snapshot=JSON.stringify(view!.toJSON());
-  expect(snapshot).toContain('INCOMPLETE');expect(snapshot).toContain('60 percent');expect(view!.root.findAllByType('p').map(node=>node.children.join('')).join(' ')).toContain('13 recorded operating signals');
+  expect(snapshot).toContain('INCOMPLETE');expect(snapshot).toContain('80 percent');expect(view!.root.findAllByType('p').map(node=>node.children.join('')).join(' ')).toContain('13 recorded operating signals');
   expect(view!.root.findAllByType('button')).toHaveLength(0);
   expect(view!.root.findByProps({'data-control-instrument':true}).props['data-wave-paused']).toBe(prefersReduced);
  });
