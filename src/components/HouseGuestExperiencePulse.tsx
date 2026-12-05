@@ -25,7 +25,7 @@ function calendarDate(value:string){
   const date=new Date(Date.UTC(Number(parts[1]),Number(parts[2])-1,Number(parts[3])));
   return date.toISOString().slice(0,10)===value?date:null;
 }
-function shortDate(value:string){const date=calendarDate(value);return date?`${monthName.format(date).toUpperCase()} ${date.getUTCDate()}`:value;}
+function shortDate(value:string){const date=calendarDate(value);return date?`${monthName.format(date)} ${date.getUTCDate()}`:value;}
 function shortRange(from:string,to:string){
   const start=calendarDate(from),end=calendarDate(to);
   if(!start||!end)return `${from} → ${to}`;
@@ -79,12 +79,12 @@ export function HouseGuestExperiencePulse(){
         <span className={styles.label}>Hostelworld</span>
         <b className={`${styles.value} ${!snapshot?styles.sourceState:""}`}>{snapshot?`${new Intl.NumberFormat("en-US",{minimumFractionDigits:1,maximumFractionDigits:2}).format(snapshot.rating)} / ${snapshot.scale}`:reputationPending?"…":noSnapshot?"NO SNAPSHOT":"SOURCE UNAVAILABLE"}</b>
         <span className={styles.support}>{snapshot?`${snapshot.reviewCount.toLocaleString()} reviews`:reputationPending?"Loading reputation state":noSnapshot?"Reputation unavailable":"Canonical reputation read unavailable"}</span>
-        <small className={styles.meta}>{snapshot?<>{reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}{snapshot.sourceStatus} · <time dateTime={snapshot.asOf} title={snapshot.asOf} aria-label={snapshot.asOf}>{shortDate(snapshot.asOf)}</time></>:noSnapshot?"NO SNAPSHOT":reputationPending?"Reading source":"SOURCE UNAVAILABLE"}</small>
+        {(!snapshot||snapshot.sourceStatus!=="CURRENT"||reputation.state==="LAST_CONFIRMED")&&<small className={styles.meta}>{snapshot?<>{reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}{snapshot.sourceStatus} · <time dateTime={snapshot.asOf} title={snapshot.asOf} aria-label={snapshot.asOf}>{shortDate(snapshot.asOf)}</time></>:noSnapshot?"NO SNAPSHOT":reputationPending?"Reading source":"SOURCE UNAVAILABLE"}</small>}
       </span>
       <span role="group" className={styles.reviewLine} aria-label={`Review change ${countLabel}${countAvailable?` net reviews, ${comparison.fromDate} to ${comparison.toDate}, ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED, refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:`. ${countMeta}`}`} data-guest-kpi="reviews">
-        <span className={styles.label}>Review change</span>
+        {!countAvailable&&<span className={styles.label}>Review change</span>}
         <b className={`${styles.value} ${styles.reviewValue} ${countAvailable?"":styles.sourceState}`}>{countLabel}</b>
-        <span className={styles.support}>Net reviews</span>
+        {countAvailable&&<span className={styles.support}>{Math.abs(comparison.net)===1?"review":"reviews"}</span>}
         <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta}</small>
       </span>
     </Link>
