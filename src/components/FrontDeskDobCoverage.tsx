@@ -29,7 +29,9 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false,render}:
  const birthdayEvidence=source.value??(source.phase==='LAST_CONFIRMED'?source.lastConfirmed:null);
  const bookedEvidence=source.value??source.lastConfirmed;
  const age=Date.now()-Date.parse(source.confirmedAt??'');
- const birthdayToday=allowed&&(bookedEvidence?.bookedBirthdays!==undefined?hasUnexpiredBookedBirthday(bookedEvidence.bookedBirthdays,calendarDate,Date.now(),bookedEvidence.birthdayPresence):age>=0&&age<=BIRTHDAY_CONFIRMATION_MS&&birthdayEvidence?.date===calendarDate&&Boolean(birthdayEvidence.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??''))));
+ const needsBirthdayVerification=bookedEvidence?.date===calendarDate&&Boolean(bookedEvidence.birthdayVerification?.length);
+ const activeBirthday=(bookedEvidence?.bookedBirthdays!==undefined?hasUnexpiredBookedBirthday(bookedEvidence.bookedBirthdays,calendarDate,Date.now(),bookedEvidence.birthdayPresence):age>=0&&age<=BIRTHDAY_CONFIRMATION_MS&&birthdayEvidence?.date===calendarDate&&Boolean(birthdayEvidence.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??''))));
+ const birthdayToday=allowed&&(needsBirthdayVerification||activeBirthday);
  const percent=coverage?Math.round(coverage.coveragePct??0):0;
  const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${dobGapSummary(coverage)}.`:'DOB coverage unavailable';
  const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong>{!(compact&&render)&&<span>{coverage?`${percent}% · ${dobGapSummary(coverage)}`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span>}</>;
