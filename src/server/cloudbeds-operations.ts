@@ -52,6 +52,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const latestMoveByReservation=new Map<string,RoomMoveEvent>();
   for(const move of roomMoves){const prior=latestMoveByReservation.get(move.reservationID);if(!prior||Date.parse(move.detectedAt)>=Date.parse(prior.detectedAt))latestMoveByReservation.set(move.reservationID,move);}
   const housekeepingByRoom=new Map(snapshot.housekeeping.map(unit=>[unit.roomID,unit]));
+  const currentUnits=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
   const pendingArrivals=snapshot.arrivals.filter(pendingArrival);
   const arrivalUnits:ArrivalUnit[]=[];
 
@@ -114,6 +115,11 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       lateCheckoutApprovedAt:late?.approvedAt??null,
       lateCheckoutNote:late?.note??null,
       roomMoveId:move?.id??null,
+      ...(move?{roomMoveVacancyConfirmed:Boolean(snapshot.counts.housekeepingAvailable&&
+        hk?.occupancyState==="VACANT"&&hk.roomOccupied===false&&hk.roomBlocked===false&&
+        currentUnits&&!currentUnits.has(unit.roomID)&&
+        snapshot.housekeeping.filter(row=>row.roomID===unit.roomID).length===1&&
+        Date.parse(move.detectedAt)<=Date.parse(snapshot.asOf))}:{}),
       assignmentChangedAt:move?.detectedAt??null,
       previousRoomIDs:move?.fromUnits.map(row=>row.roomID),
       requirementSourceRef:move?`${id}:move:${move.id}`:null,
@@ -206,7 +212,6 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   // workflow. Vacant + dirty stays informational; confirmed departure or a
   // confirmed in-house assignment move is the authoritative turnover trigger.
   const vacantDirtyGenerated=0;
-  const currentUnits=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
   for(const unit of snapshot.housekeeping.filter(row=>row.occupancyState==="INCOMPLETE")){
     const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);
     turnoverByRoom.delete(unit.roomID);

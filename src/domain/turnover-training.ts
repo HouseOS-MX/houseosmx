@@ -53,8 +53,11 @@ export function turnoverTrainingPhase(context: TurnoverTrainingContext | null | 
 }
 /** A training handoff never supplies physical release, mapping or source authority. */
 export function trainingCheckoutBed(item: CloudbedsWorkItem, context: TurnoverTrainingContext | null | undefined, at = new Date(), blocked = false) {
+    const releasedByMove=item.readinessReason==='ROOM_MOVE'&&item.roomMoveVacancyConfirmed===true&&
+        Boolean(item.roomMoveId&&item.roomID&&item.previousRoomIDs?.includes(item.roomID))&&
+        item.requirementSourceRef===`${item.id}:move:${item.roomMoveId}`;
     return Boolean(currentTurnoverTraining(context, at) && !blocked && item.kind === 'TURNOVER' &&
-        item.ownerFunction === 'Cleaning' && item.readinessReason === 'DEPARTURE' &&
+        item.ownerFunction === 'Cleaning' && (item.readinessReason === 'DEPARTURE'||releasedByMove) &&
         item.roomID && item.houseRoomId && ['EXACT_ID', 'EXACT_LABEL'].includes(item.mappingConfidence || '') &&
         item.workReleased === true && item.releaseState === 'RELEASED' &&
         item.roomOccupied === false && item.roomBlocked === false);

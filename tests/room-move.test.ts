@@ -4,6 +4,8 @@ import type {CloudbedsWorkItem,CloudbedsWorkState} from "@/domain/cloudbeds-work
 import {emptyRoomMoveLedger,physicalInHouseRoomMove,reconcileRoomMoveLedger,type RoomMoveEvent} from "@/domain/room-move";
 import type {Requirement} from "@/domain/requirement";
 import {buildCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {cloudbedsActivity} from "@/domain/cloudbeds-activity";
+import {verificationBedList, trainingTurnoverLabel, trainingContextForQueue} from "@/domain/turnover-training";
 import {requirementSupersededByRoomMove,staleRoomMoveSourceRefs} from "@/server/room-move-requirements";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 
@@ -15,6 +17,25 @@ const move:RoomMoveEvent={id:"room-move:2026-09-05:MOVE-1:old>new",operatingDate
 const requirement=(sourceRef:string):Requirement=>({id:`req-${sourceRef}`,key:`key-${sourceRef}`,propertyId:"8335835769864192",source:"CLOUDBEDS",sourceRef,subjectType:"ROOM",subjectId:"room-24",observation:"old demand",requiredOutcome:"ready",priority:"NORMAL",status:"OPEN",ownerFunction:"Cleaning",policy:{source:"SOURCE_TRUTH",evidencePolicy:[],verificationPolicy:"HOUSE_OS_VERIFICATION",independentVerification:false,deadlinePolicy:"SOURCE",escalationPolicy:[]},evidenceIds:[],createdAt:"2026-09-05T16:00:00.000Z",updatedAt:"2026-09-05T16:00:00.000Z"});
 
 describe("W3.8 room-move invalidation",()=>{
+ it("hands only the confirmed vacated move bed to inspection after the checkout cutoff",()=>{
+  const date="2026-12-05", at=new Date(date+"T14:00:00-06:00");
+  const source=snapshot({asOf:at.toISOString(),inHouse:[stay("MOVE-1","checked_in","new","24 - bed 2")]});
+  source.date=date;
+  const change={...move,operatingDate:date,detectedAt:at.toISOString()};
+  source.housekeeping=[{roomID:"old",roomName:"24 - bed 1",roomTypeID:null,roomTypeName:null,roomOccupied:false,roomBlocked:false,occupancyState:"VACANT",roomCondition:"dirty",doNotDisturb:false,refusedService:false,vacantPickup:false}];
+  source.activity={...cloudbedsActivity(date,[],[],[]),inHouseUnits:1,inHouseUnitIds:["new"]};
+  const trainingPolicy={propertyId:source.property.id,enabled:true,available:true,revision:0};
+  const queue=()=>({...buildCloudbedsOperationsQueue(source,{roomMoves:[change],trainingPolicy}),sourceFreshness:"LIVE"});
+  const pending=()=>verificationBedList(queue(),{},new Set(),at);
+  expect(pending().map(row=>row.roomID)).toEqual(["old"]);
+  expect(trainingTurnoverLabel(pending()[0],{status:"OPEN",evidence:[]},trainingContextForQueue(queue()),at)).toBe("AWAITING_INSPECTION");
+  expect(verificationBedList(queue(),{},new Set(["old"]),at)).toEqual([]);
+  source.housekeeping[0].roomBlocked=true;expect(pending()).toEqual([]);
+  source.housekeeping[0].roomBlocked=false;
+  source.activity.inHouseUnitIds=["old"];expect(pending()).toEqual([]);
+  source.activity.inHouseUnitIds=null;expect(pending()).toEqual([]);
+  source.activity.inHouseUnitIds=["new"];source.housekeeping=[];expect(pending()).toEqual([]);
+ });
  it("does not let a retained older move retire the newer canonical turnover, regardless of ledger order",()=>{
   const ref="turnover-2026-09-05-old:move:NEWER",current:CloudbedsWorkItem={id:"turnover-2026-09-05-old",kind:"TURNOVER",reservationID:"MOVE-1",guestName:"Synthetic",roomID:"old",roomName:"24 - bed 1",units:1,priority:"STANDARD",ownerFunction:"Cleaning",dueAt:"Today",outcome:"Ready",evidence:"Move",roomMoveId:"NEWER",requirementSourceRef:ref};
   const row={...requirement(ref),createdAt:"2026-09-05T19:00:00.000Z"};
