@@ -28,6 +28,7 @@ function Ticker({text}:{text:string}){
 export function FrontDeskAnnouncement(){
   const [text,setText]=useState('');
   useEffect(()=>{
+    if(typeof document==='undefined'||typeof document.addEventListener!=='function')return;
     let active=true,controller:AbortController|undefined;
     async function read(){
       if(document.hidden)return;
