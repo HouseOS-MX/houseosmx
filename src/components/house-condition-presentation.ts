@@ -11,8 +11,8 @@ export function presentHouseControls(input:HouseControlInput){
    label='PMS data availability';meaning=input.pmsStatus==='LIVE'?'CLEAR':'UNCONFIRMED';
    detail=input.pmsStatus==='LIVE'?'Confirmed PMS data available within its source validity window.':'PMS data unavailable; the current state cannot be confirmed.';
   }else if(check.id==='bed-truth'){
-   meaning=input.blockedBeds>0?'BLOCKED':(input.unconfirmedBeds??0)>0?'UNCONFIRMED':'CLEAR';
-   detail=input.blockedBeds>0?`${input.blockedBeds} recorded physical assignment block${input.blockedBeds===1?'':'s'}.`:check.detail;
+   meaning=(input.unconfirmedBeds??0)>0?'UNCONFIRMED':'CLEAR';
+   detail=input.blockedBeds>0?`${input.blockedBeds} recorded physical assignment block${input.blockedBeds===1?'':'s'} (informational).`:check.detail;
    if(input.blockedBeds>0&&(input.unconfirmedBeds??0)>0)detail+=` Separately, ${input.unconfirmedBeds} units have unconfirmed readiness.`;
   }else if(check.id==='turnover-readiness'&&input.turnover.atRisk>0){
    meaning='UNCONFIRMED';

@@ -57,7 +57,7 @@ export function HouseControlDetails(props:Props){
   <p>{props.signalCount} recorded operating signals · not a health score. This control subset is not the overall House condition.</p>
   <p>{measurement.satisfied}/{measurement.total} controls clear · control state {props.tone}.</p>
   <p>Equal weights: clear = 1 point, watch = ½, failed = 0. {measurement.score===null?'Score unavailable.':`${measurement.checks.reduce((sum,check)=>sum+check.points,0)}/${measurement.total} points = ${measurement.score}%.`} Revenue is not included.</p>
-  <p>Recorded blocks, items needing attention and unconfirmed evidence can coexist. Missing evidence does not prove that staff failed. The original scoring and critical warning rules are unchanged.</p>
+  <p>Recorded blocks, items needing attention and unconfirmed evidence can coexist. Missing evidence does not prove that staff failed. Assignment blocks are shown for inventory control and carry no score deduction.</p>
   <ul>{measurement.checks.map(check=><li key={check.id}><b>{check.label}: {check.meaning}</b> · {check.detail} <small>Score: {check.points}/1 ({check.level.toLowerCase()}).</small></li>)}</ul>
   {(props.commissioningHistoryBeds??0)>0&&<p data-commissioning-history>Commissioning history · {props.commissioningHistoryBeds} units with retired commissioning flags. Excluded from today's operational-control score and current alerts. This does not verify a bed, Cleaning work or READY capacity. Original records remain in Guest Care → History.</p>}
   {props.event.recorded===0&&<p>Event preflight is not recorded in this control subset and is not scored.</p>}

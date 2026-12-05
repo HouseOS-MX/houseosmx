@@ -58,7 +58,7 @@ it.each(['house','staff','frontdesk'] as const)('%s separates retired commission
  const options=surface==='frontdesk'?{conditionOnly:true}:{surface},before=JSON.stringify([...mocks.docs]),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),options),controls=v.condition.data!.controls!;
  expect(controls.commissioningHistoryBeds).toBe(1);expect(controls.unconfirmedBeds).toBeUndefined();expect(controls.blockedBeds).toBe(0);expect(controls.maintenance).toEqual({active:1,critical:0});expect(measureHouseControl(controls).checks.find(c=>c.id==='bed-truth')?.level).toBe('CLEAR');if(surface!=='frontdesk')expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
  house.guestCases.push({...house.guestCases[0],id:`FD-AUTO-MOVE-RNEW-123-4-${staffDate}`,reservationID:'RNEW',commissioningDisposition:undefined});
- const current=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),options);expect(current.condition.data?.controls?.blockedBeds).toBe(1);expect(measureHouseControl(current.condition.data!.controls!).checks.find(c=>c.id==='bed-truth')?.level).toBe('FAILED');
+ const current=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),options);expect(current.condition.data?.controls?.blockedBeds).toBe(1);expect(measureHouseControl(current.condition.data!.controls!).checks.find(c=>c.id==='bed-truth')?.level).toBe('CLEAR');
 });
 it.each(['house','staff'] as const)('%s scopes physical room-move reconciliation to current work without closing Guest recovery or inventing READY',async surface=>{
  const source=(mocks.canonical.get('pms-today') as any).data,house=mocks.docs.get('house') as any,unit='123-3',workId=`turnover-${staffDate}-${unit}`;
@@ -429,14 +429,14 @@ describe('current PMS availability is independent of the House operating-date jo
   return pms;
  }
  const card=(v:Awaited<ReturnType<typeof loadStaffOverview>>)=>renderToStaticMarkup(React.createElement(HouseConditionCard,{condition:v.condition,priorities:v.priorities}));
- it.each(['house','staff','front-desk'] as const)('%s retains the genuine current PMS confirmation and existing critical colour during incomplete coverage',async surface=>{
+ it.each(['house','staff','front-desk'] as const)('%s retains the genuine current PMS confirmation and event warning during incomplete coverage',async surface=>{
   const pms=mismatch(),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),surface==='front-desk'?{conditionOnly:true,canonicalToday:pms as never}:{surface});
   if(surface==='house'&&process.env.PMS_DATE_EVIDENCE_FILE)writeFileSync(process.env.PMS_DATE_EVIDENCE_FILE,JSON.stringify({operatingDate:v.operatingDate,asOf:v.asOf,condition:v.condition,priorities:v.priorities},null,2));
   expect(v.operatingDate).toBe(op);expect(v.calendarDate).toBe(calendar);
   expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.asOf).toBe(confirmed);expect(v.condition.asOf).not.toBe(v.asOf);
   expect(v.condition.state).toBe('CURRENT');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(v.condition.data?.controls?.blockedBeds).toBe(1);
   expect(v.condition.source).toContain('PMS service date '+calendar);expect(v.condition.source).toContain('House operating date '+op);
-  const html=card(v);expect(html).toContain(controlStyles.ringCritical);expect(html).toContain('control state CRITICAL');expect(html).toContain('House health unconfirmed');
+  const html=card(v);expect(html).toContain(controlStyles.ringWatch);expect(html).toContain('control state WATCH');expect(html).toContain('House health unconfirmed');
   if(surface==='front-desk')expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();else{expect(getCanonicalCloudbedsToday).toHaveBeenCalledTimes(1);expect(getCanonicalCloudbedsToday).toHaveBeenCalledWith()}
   expect(fetch).not.toHaveBeenCalled();
  });
@@ -457,7 +457,7 @@ describe('current PMS availability is independent of the House operating-date jo
  });
  it('keeps a real stale confirmation LAST_CONFIRMED without changing its timestamp',async()=>{
   const p=mismatch();p.sync.freshness='STALE';p.sync.ageMs=40_000;
-  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('LAST_CONFIRMED');expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringCritical);
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('LAST_CONFIRMED');expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringWatch);
  });
  it('keeps incomplete coverage grey when the valid controls establish no warning',async()=>{
   mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[],eventPreflight:{}});
@@ -468,7 +468,7 @@ describe('current PMS availability is independent of the House operating-date jo
   const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.tone).toBe('WATCH');expect(card(v)).toContain(controlStyles.ringWatch);expect(card(v)).not.toContain(controlStyles.ringCritical);
  });
  it('expires at the original fifteen-minute source boundary despite a cached age field',async()=>{
-  mismatch();vi.setSystemTime(new Date(Date.parse(confirmed)+900_000));let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringCritical);
+  mismatch();vi.setSystemTime(new Date(Date.parse(confirmed)+900_000));let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringWatch);
   vi.setSystemTime(new Date(Date.parse(confirmed)+900_001));v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('UNAVAILABLE');expect(v.condition.asOf).toBeNull();expect(card(v)).toContain(controlStyles.ringUnknown);
  });
  it.each(['property','old-date','future-date','invalid-time','future-time','negative-age','expired-age'] as const)('rejects %s instead of manufacturing a confirmation',async kind=>{

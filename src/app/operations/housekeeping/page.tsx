@@ -3,6 +3,7 @@
 import {useStaffDraft,staffDraftField} from '@/lib/use-staff-draft';
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {departureQueuePresentation,partitionDepartureQueue} from '@/domain/front-desk-queue-presentation';
 import {housekeepingWorkDateAllowed} from '@/domain/housekeeping-day-view';
@@ -50,7 +51,7 @@ export default function HousekeepingPage(){
   const {work:remoteWork,sync}=useCloudbedsWorkState(sharedDate);
   const canonicalWork=useMemo(()=>workAfterCleaningClearance(queue?.turnover||[],mergeCloudbedsWorkRecords(remoteWork,serverWork,{remoteRevision:sync.revision,revisions:serverRevisions}),state.cleaningObstructions||[]),[queue,remoteWork,serverWork,serverRevisions,sync.revision,state.cleaningObstructions]);
   const work=useMemo(()=>{const next={...canonicalWork};for(const [id,pending] of Object.entries(itemActions))if(pending.busy&&pending.optimistic)next[id]=pending.optimistic;return next;},[canonicalWork,itemActions]);
-  const blockedUnitIDs=useMemo(()=>new Set([...openBedBlockUnitIds(state.guestCases,queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:queue?.physicalBlocks?.status==='UNAVAILABLE'?queue.turnover.flatMap(item=>item.roomID?[item.roomID]:[]):[]),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId)]),[state.guestCases,state.cleaningObstructions,queue,work]);
+  const blockedUnitIDs=useMemo(()=>new Set([...openBedBlockUnitIds(state.guestCases,queue?roomMoveBlockContext(queue,work):undefined),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:queue?.physicalBlocks?.status==='UNAVAILABLE'?queue.turnover.flatMap(item=>item.roomID?[item.roomID]:[]):[]),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId)]),[state.guestCases,state.cleaningObstructions,queue,work]);
 
   useEffect(()=>{
     let active=true,pending=false;
