@@ -41,7 +41,7 @@ f.pms.mockImplementation(async()=>({sync:sync('pms-today',emptyParrot().date),da
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
 it('starts critical Money after committed native sources before derived controls, holds the same lease through its save, and preserves separate bulk-finance failure',async()=>{
  let release!:(value:unknown)=>void;f.money.mockImplementation(async()=>{
-  expect(f.dob).toHaveBeenCalledOnce();expect(f.guestControls).not.toHaveBeenCalled();expect(f.capacityControl).toHaveBeenCalledOnce();expect(f.birthday).not.toHaveBeenCalled();expect((await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS')).attempts[0]).toMatchObject({status:'RUNNING',completedAt:null});
+  expect(f.dob).toHaveBeenCalledOnce();expect(f.guestControls).not.toHaveBeenCalled();expect(f.capacityControl).not.toHaveBeenCalled();expect(f.birthday).not.toHaveBeenCalled();expect((await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS')).attempts[0]).toMatchObject({status:'RUNNING',completedAt:null});
   return new Promise(resolve=>{release=resolve;});
  });f.financial.mockResolvedValue({finance:false,business:false,management:false,revenue:false,futureOccupancy:false,accommodation:true});
  let done=false;const job=refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS').then(value=>{done=true;return value});for(let i=0;i<250;i++)await Promise.resolve();
@@ -71,10 +71,10 @@ it.each(['pms-property','pms-scope','pms-clock','guest-scope','guest-clock','nat
   if(kind==='dob-date')value.date='2026-11-02';if(kind==='dob-horizon')value.horizonEnd='2026-11-05';if(kind==='dob-scope')value.todayCheck.scope='UNVERIFIED';if(kind==='dob-clock')value.todayCheck.confirmedAt=null;if(kind==='dob-future')value.todayCheck.confirmedAt='2026-11-05T06:00:00Z';if(kind==='dob-incomplete')value.todayCheck.status='INCOMPLETE';return value;
  });await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(f.money).toHaveBeenCalledTimes(kind.startsWith('pms-')?0:1);
 });
-it.each(['front-desk','capacity-control','companion','guest-controls','completion-conflict'])('settles the single Money promise before lease exit after %s failure, preserving the failed phase',async failure=>{
+it.each(['front-desk','capacity-source','companion','guest-controls','completion-conflict'])('settles the single Money promise before lease exit after %s failure, preserving the failed phase',async failure=>{
  let release!:(value:unknown)=>void;f.money.mockImplementation(()=>new Promise(resolve=>{release=resolve}));
  if(failure==='front-desk')f.frontDesk.mockRejectedValue(Error('Synthetic unchanged Front Desk failure'));
- if(failure==='capacity-control')f.capacityControl.mockRejectedValue(Error('Synthetic capacity control failure'));
+ if(failure==='capacity-source')f.capacity.mockRejectedValue(Error('Synthetic capacity source failure'));
  if(failure==='companion')f.birthday.mockRejectedValue(Error('Synthetic companion failure'));
  if(failure==='guest-controls')f.guestControls.mockRejectedValue(Error('Synthetic guest controls failure'));
  if(failure==='completion-conflict')f.denyCompletion=true;
@@ -210,7 +210,7 @@ it('publishes core confirmation before optional guests finish, while 15 readers 
  expect(receipts.every(r=>r?.state==='CURRENT'&&r.value.readiness==='INCOMPLETE')).toBe(true);
  expect((await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS')).attempts[0].status).toBe('RUNNING');
  await Promise.all(Array.from({length:15},()=>refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')));expect(f.frontDesk).toHaveBeenCalledOnce();
- release(await complete());await job;expect(f.frontDesk).toHaveBeenCalledOnce();expect(f.capacityControl).toHaveBeenCalledOnce();expect(f.guestControls).toHaveBeenCalledOnce();
+ release(await complete());await job;expect(f.frontDesk).toHaveBeenCalledOnce();expect(f.capacityControl).not.toHaveBeenCalled();expect(f.guestControls).toHaveBeenCalledOnce();
 });
 it('keeps a confirmed Front Desk phase usable when optional Guest Intelligence fails',async()=>{
  f.guests.mockRejectedValueOnce(new Error('Synthetic optional failure'));const result=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');

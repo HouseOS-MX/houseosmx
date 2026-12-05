@@ -1,3 +1,4 @@
+import {retiredDeskRecord} from './automatic-desk-alerts';
 import {activeRequirement,type Requirement} from './requirement';
 import type {OperatingMode} from './operating-mode';
 import type {GuestCase} from './types';
@@ -7,7 +8,7 @@ import {guestCareQueueTreatment} from './guest-care-queue';
  * projections change visibility only, never chronology, verification or policy. */
 export function currentRequirementProjection(input:Requirement[],mode:OperatingMode,date:string|null,currentCloudbedsRefs:ReadonlySet<string>|null,guestCases:GuestCase[]=[],currentBirthdayRefs:ReadonlySet<string>=new Set()){
  return input.filter(row=>{
-  if(!activeRequirement(row)||row.policy.creationIssue)return false;
+  if(retiredDeskRecord(row)||!activeRequirement(row)||row.policy.creationIssue)return false;
   // Cloudbeds requirements are current-state projections in every operating
   // mode. A successfully read current queue resolves rows absent from it while
   // preserving their stored history. A null set means the source was unreadable.

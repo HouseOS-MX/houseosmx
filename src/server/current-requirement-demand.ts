@@ -1,4 +1,4 @@
-import {routineArrivalOrDeparture} from "@/domain/automatic-desk-alerts";
+import {retiredDeskRecord,routineArrivalOrDeparture} from "@/domain/automatic-desk-alerts";
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields,type CurrentDemandDocuments} from './operational-read-projections';
 import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
@@ -80,7 +80,7 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  // Normal current consumers still load the whole active + current-source population.
  const sourceRefs=input.sourceRefs?[]:Object.keys(context.source?.currentTurnovers||{}),currentSourceRows:Requirement[]=[];
  for(let i=0;i<sourceRefs.length;i+=80)currentSourceRows.push(...await measureActionPhase('overview_requirements_current_refs',()=>listAllRequirements({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:sourceRefs.slice(i,i+80)})));
- const population=[...new Map([...requirements,...currentSourceRows].map(row=>[row.id,row])).values()];
+ const population=[...new Map([...requirements,...currentSourceRows].map(row=>[row.id,row])).values()].filter(row=>!retiredDeskRecord(row));
  // Bounded linked-object reads allow a terminal consequence to be distinguished
  // from a missing one without scanning history in a normal current-work read.
  const present=new Set(population.map(row=>row.id));

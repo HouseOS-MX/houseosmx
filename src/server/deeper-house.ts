@@ -1,3 +1,4 @@
+import {retiredDeskRecord,retiredDeskCase} from '@/domain/automatic-desk-alerts';
 import {operatingDateFor} from "@/domain/operating-day";
 import {activeRequirement,type Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
@@ -96,9 +97,11 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 }
 
 export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
+  const retiredIds=new Set([...history,...currentRequirements].filter(retiredDeskRecord).map(row=>row.id));
   const requirementMap=new Map([...history,...currentRequirements].map(requirement=>[requirement.id,requirement]));
   const operatingDate=operatingDateFor(new Date(queue.asOf));
   const panelItems=queue.items.filter(item=>{
+    if(retiredIds.has(item.requirementId))return false;
     if(item.requirementSource!=="CLOUDBEDS"||item.standardId!=="std-capacity-exception")return true;
     const capacityDate=/^capacity:(\d{4}-\d{2}-\d{2}):(?:PROPERTY|ROOM_TYPE:[^:]+):cycle:\d+$/.exec(item.sourceRef)?.[1];
     return !capacityDate||capacityDate>=operatingDate;
@@ -111,7 +114,7 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
   const currentIds=new Set(queue.items.map(item=>item.requirementId));
   const names=new Map((tools.people||[]).map(person=>[person.id,person.name]));
   const guestConsequence=buildGuestConsequenceVerificationQueue({
-    requirements:[...requirementMap.values()].filter(row=>currentIds.has(row.id)),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],
+    requirements:[...requirementMap.values()].filter(row=>currentIds.has(row.id)),guestCases:(runtime.guestCases||[]).filter(row=>!retiredDeskCase(row)),tasks:runtime.tasks||[],
   });
   const doing=alertItems.length||!panelItems.length?executionSummary(alertItems):[];
   return{
@@ -122,7 +125,7 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
       withoutStandard:panelItems.filter(item=>item.policySource==="LEGACY_UNBOUND").length,
     },
     understands:alertItems.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing,
-    changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),
+    changes:events.filter(event=>!retiredIds.has(event.requirementId||"")&&!/^(arrival-ready-|departure-reconcile-|capacity:|FD-AUTO-(NOSHOW|LATE)-)/.test(event.sourceRef||"")).slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history.filter(row=>!retiredDeskRecord(row))),
     requirementPopulation:{status:"COMPLETE",total:panelItems.length,visible:requirements.length},requirements,
     guestConsequenceVerification:{
       counts:guestConsequence.counts,

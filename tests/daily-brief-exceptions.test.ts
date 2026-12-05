@@ -75,8 +75,8 @@ describe("Daily Brief actionable exception truth",()=>{
   expect(JSON.stringify(result)).not.toContain("Not configured");
  });
  it("uses current authoritative references in live mode while preserving history when the source is unavailable",()=>{
-  const active=requirement(),stale=requirement({id:"stale",sourceRef:"stale-source"});
-  expect(currentRequirementProjection([active,stale],"LIVE","2026-09-24",new Set([active.sourceRef]))).toEqual([active]);
-  expect(currentRequirementProjection([active,stale],"LIVE","2026-09-24",null)).toEqual([active,stale]);
+  const retired=requirement(),active=requirement({id:"physical",sourceRef:"turnover-bed-1"}),stale=requirement({id:"stale",sourceRef:"stale-source"});
+  expect(currentRequirementProjection([retired,active,stale],"LIVE","2026-09-24",new Set([active.sourceRef,retired.sourceRef]))).toEqual([active]);
+  expect(currentRequirementProjection([retired,active,stale],"LIVE","2026-09-24",null)).toEqual([active,stale]);
  });
 });
