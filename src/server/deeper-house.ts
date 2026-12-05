@@ -1,3 +1,4 @@
+import {operatingDateFor} from "@/domain/operating-day";
 import {activeRequirement,type Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
 import {getRetainedControlQueue} from "@/server/control-engine";
@@ -96,27 +97,33 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 
 export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
   const requirementMap=new Map([...history,...currentRequirements].map(requirement=>[requirement.id,requirement]));
-  const alertItems=queue.items.filter(item=>!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
+  const operatingDate=operatingDateFor(new Date(queue.asOf));
+  const panelItems=queue.items.filter(item=>{
+    if(item.requirementSource!=="CLOUDBEDS"||item.standardId!=="std-capacity-exception")return true;
+    const capacityDate=/^capacity:(\d{4}-\d{2}-\d{2}):(?:PROPERTY|ROOM_TYPE:[^:]+):cycle:\d+$/.exec(item.sourceRef)?.[1];
+    return !capacityDate||capacityDate>=operatingDate;
+  });
+  const alertItems=panelItems.filter(item=>!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
   const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
   const attentionSummary={needsAttention:alertItems.filter(item=>item.actionableNow!==false).length,atRisk:alertItems.filter(isAtRisk).length};
-  const requirements=queue.items.filter(item=>item.actionableNow!==false).slice(0,40);
-  if(requirements.length<40)requirements.push(...queue.items.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
+  const requirements=panelItems.filter(item=>item.actionableNow!==false).slice(0,40);
+  if(requirements.length<40)requirements.push(...panelItems.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
   const currentIds=new Set(queue.items.map(item=>item.requirementId));
   const names=new Map((tools.people||[]).map(person=>[person.id,person.name]));
   const guestConsequence=buildGuestConsequenceVerificationQueue({
     requirements:[...requirementMap.values()].filter(row=>currentIds.has(row.id)),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],
   });
-  const doing=alertItems.length||!queue.items.length?executionSummary(alertItems):[];
+  const doing=alertItems.length||!panelItems.length?executionSummary(alertItems):[];
   return{
     ok:true,asOf:new Date().toISOString(),attentionSummary,
     metrics:{
-      needsAttention:queue.items.filter(item=>item.actionableNow!==false).length,atRisk:queue.items.filter(isAtRisk).length,
-      awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,
-      withoutStandard:queue.items.filter(item=>item.policySource==="LEGACY_UNBOUND").length,
+      needsAttention:panelItems.filter(item=>item.actionableNow!==false).length,atRisk:panelItems.filter(isAtRisk).length,
+      awaitingVerification:panelItems.filter(item=>item.status==="WAITING_VERIFICATION").length,
+      withoutStandard:panelItems.filter(item=>item.policySource==="LEGACY_UNBOUND").length,
     },
     understands:alertItems.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing,
     changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),
-    requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,
+    requirementPopulation:{status:"COMPLETE",total:panelItems.length,visible:requirements.length},requirements,
     guestConsequenceVerification:{
       counts:guestConsequence.counts,
       items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"})),
