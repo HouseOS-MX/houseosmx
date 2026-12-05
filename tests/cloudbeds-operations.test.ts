@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {buildCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {cloudbedsActivity} from "@/domain/cloudbeds-activity";
 import {compareCloudbedsTurnoverRoute,workRisk,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 
@@ -124,6 +125,14 @@ describe("Cloudbeds canonical operations queue",()=>{
     expect(queue.turnover).toHaveLength(1);
     expect(queue.turnover[0]).toMatchObject({kind:"RECONCILE",readinessReason:"OCCUPANCY_CONFLICT",ownerFunction:"Front Desk",mappingConfidence:"EXACT_LABEL"});
     expect(queue.turnover[0].outcome).toContain("one authoritative physical-unit occupant");
+    const ids=["cb-24-1","another-bed"];
+    const activity=cloudbedsActivity(snapshot.date,[],[],[]);
+    snapshot.activity={...activity,inHouseUnits:2,inHouseUnitIds:ids};
+    expect(buildCloudbedsOperationsQueue(snapshot).turnover).toEqual([]);
+    snapshot.activity.inHouseUnitIds=["cb-24-1","cb-24-1"];
+    expect(buildCloudbedsOperationsQueue(snapshot).turnover).toHaveLength(1);
+    snapshot.activity.inHouseUnitIds=["cb-24-1"];
+    expect(buildCloudbedsOperationsQueue(snapshot).turnover).toHaveLength(1);
   });
 
   it("keeps a dirty housekeeping flag informational even when the exact bed has a pending arrival",()=>{

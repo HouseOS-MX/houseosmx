@@ -6,6 +6,20 @@ export type PhysicalUnitLike={
 };
 
 export function physicalOccupancyState(unit:PhysicalUnitLike){return unit.occupancyState??(unit.roomOccupied?"OCCUPIED":"VACANT");}
+export function exactUnitCounts(ids:unknown,total:unknown){
+ if(!Array.isArray(ids)||ids.length!==total||!ids.every(id=>typeof id==='string'&&id.trim().length>0))return null;
+ const counts=new Map<string,number>();
+ for(const id of ids)counts.set(id,(counts.get(id)??0)+1);
+ return counts;
+}
+
+export function currentBedOccupancy(unit:PhysicalUnitLike&{occupancyBasis?:string},activeSegments:number){
+ const occupancy=physicalOccupancyState(unit);
+ if(activeSegments>1||(activeSegments===1&&occupancy==='VACANT'))return 'INCOMPLETE' as const;
+ // Whole-reservation room lists can include an earlier bed after a move.
+ if(occupancy==='INCOMPLETE'&&unit.occupancyBasis==='CONTRADICTORY'&&activeSegments===1)return 'OCCUPIED' as const;
+ return occupancy;
+}
 export function physicalUnitAxes(unit:PhysicalUnitLike,blocked=unit.roomBlocked,unconfirmed=false){
  const occupancy=physicalOccupancyState(unit);
  const readiness=unconfirmed?'UNCONFIRMED · commissioning history is not verification':(unit.roomCondition||"UNKNOWN").toUpperCase();
