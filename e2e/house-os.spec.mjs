@@ -149,6 +149,12 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await page.goto("/operations/automation");
     await expect(page.getByRole("heading",{name:"Deeper House"})).toBeVisible();
     await expect(page.getByText("E2E guest recovery is verified complete.").first()).toBeVisible();
+    const full=await (await page.request.get("/api/deeper-house")).json();
+    const compact=await (await page.request.get("/api/deeper-house?view=risk-count")).json();
+    const complete=full.currentRelevance.status==="ESTABLISHED"&&full.currentRelevance.uncertain===0;
+    expect(compact.atRisk).toBe(full.attentionSummary.atRisk||complete?full.attentionSummary.atRisk:null);
+    expect(Object.keys(compact).sort()).toEqual(["asOf","atRisk"]);
+
     await expect(page.getByRole("heading",{name:"Required outcomes"})).toBeVisible();
     await page.getByText("Patterns and operating context",{exact:true}).click();
     await expect(page.getByRole("heading",{name:"House OS understands"})).toBeVisible();

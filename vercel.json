@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/deeper-house-risk-count": false,
       "fix/retire-existing-desk-alerts": false,
       "feat/front-desk-announcement": false,
       "feat/front-desk-turnover-sheet": false,
