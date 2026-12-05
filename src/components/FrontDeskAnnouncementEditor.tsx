@@ -33,12 +33,12 @@ export function FrontDeskAnnouncementEditor(){
       }
       setSaved(result);
       draft.clear();
-      setFeedback(result.text?'Published on Front Desk.':'Removed from Front Desk.');
+      setFeedback(result.text?'Published on Front Desk and House Overview.':'Removed from Front Desk and House Overview.');
     }catch(error){setFeedback(error instanceof Error?error.message:'Save unconfirmed. Reopen Messages to check.');}
     finally{setBusy(false);}
   }
-  return <section className="card tool-full" aria-label="Front Desk announcement">
-    <div className="cardhead"><h3><label htmlFor="desk-announcement">Front Desk announcement</label></h3></div>
+  return <section className="card tool-full" aria-label="House announcement">
+    <div className="cardhead"><h3><label htmlFor="desk-announcement">House announcement</label></h3></div>
     <textarea id="desk-announcement" rows={2} maxLength={240} value={value} disabled={busy||!saved} style={{width:'100%'}}
       onChange={e=>{draft.update({text:e.target.value,revision:draft.fields.revision??String(saved?.revision)});setFeedback('');}}/>
     {changed&&<p>Current announcement: {saved?.text||'None'} <button className="btn" onClick={()=>draft.update({revision:String(saved?.revision)})}>Keep my edit</button> <button className="btn" onClick={()=>draft.clear()}>Use current message</button></p>}

@@ -14,7 +14,7 @@ async function current(){
 }
 
 export async function GET(){
-  const auth=await authorizeDataAccess(['FRONT_DESK_VIEW','HANDOVER_VIEW']);
+  const auth=await authorizeDataAccess(['FRONT_DESK_VIEW','HOUSE_OVERVIEW_VIEW','HANDOVER_VIEW']);
   if('response' in auth)return auth.response;
   try{return json(await current());}
   catch{return json({error:'Announcement unavailable.'},503);}
