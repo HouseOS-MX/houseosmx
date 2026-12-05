@@ -10,11 +10,11 @@ const COOKIE="houseos_session";
 
 async function actor(){const store=await cookies();return sessionUser(store.get(COOKIE)?.value)}
 
-export async function GET(request?:Request){
+export async function GET(request:Request){
   const user=await actor();
   if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
   if(!await userHasPermissionResolved(user,"OPERATIONS_VIEW"))return permissionDenied("OPERATIONS_VIEW");
-  try{const countOnly=request&&new URL(request.url).searchParams.get("view")==="risk-count";
+  try{const countOnly=new URL(request.url).searchParams.get("view")==="risk-count";
   return Response.json(countOnly?await getDeeperHouseRiskCount():await getDeeperHouseReadModel(),{headers:{"cache-control":"no-store"}})}
   catch(error){
     console.error("Deeper House read model failed",error);
