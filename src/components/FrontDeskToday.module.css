@@ -13,3 +13,24 @@
 .dobCake{flex-basis:80px}.context [data-birthday-copy="true"]{flex:1 1 160px}@media(max-width:520px){.context [data-birthday-copy="true"]{flex-basis:100%}.dobCake{flex-basis:80px}}
 
 .context [data-frontdesk-birthday-cell="true"]{display:flow-root}.context .dobCake{float:right;width:80px;margin:0 0 6px 10px}
+
+.turnoverSheet { grid-column: 1 / -1; }
+.turnoverSheetActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.turnoverSheetActions > span { font-size: 13px; }
+.turnoverSheetActions > a { min-height: 44px; }
+.turnoverChanged { font-weight: 650; }
+.turnoverChanged::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--orange);
+}
