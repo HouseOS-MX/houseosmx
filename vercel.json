@@ -393,7 +393,8 @@
       "fix/birthday-desk-verification-20261205": false,
       "fix/bar-completed-night-coverage": false,
       "fix/birthday-verification-candle-20261205": false,
-      "fix/current-turnover-reprint-dec05": false
+      "fix/current-turnover-reprint-dec05": false,
+      "fix/turnover-card-change-count": false
     }
   },
   "crons": [

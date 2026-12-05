@@ -36,6 +36,12 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       await page.setViewportSize({width,height:844});await page.goto('/app');
       const link=page.getByRole('link',{name:'View and print turnover sheet'});
       await expect(link).toBeVisible();
+      const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Housekeeping turnover report'})}).last();
+      await expect(card.getByRole('status')).toHaveText('1 bed added · 1 off the list since 11 a.m.');
+      await expect(link).toHaveCSS('background-color',await link.evaluate(el=>{
+        const chip=document.createElement('span');chip.style.color='var(--orange)';
+        el.appendChild(chip);const color=getComputedStyle(chip).color;chip.remove();return color;
+      }));
       const headings=await page.locator('section > .cardhead > h3').allTextContents();
       const index=headings.indexOf('Housekeeping turnover report');
       expect(headings.slice(index-1,index+2)).toEqual(['House map','Housekeeping turnover report','Beds awaiting verification']);
@@ -53,6 +59,9 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
       await sheet.emulateMedia({media:'print'});await expect(sheet.getByRole('button',{name:'Print'})).toBeHidden();
       await expect(sheet.getByRole('listitem').last()).toBeVisible();await sheet.close();
+      await page.reload();
+      await expect(card.getByRole('status')).toHaveText('2 beds added · 2 off the list since 11 a.m.');
+      expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     }
   }finally{
     for (const [key,row] of backups) {
