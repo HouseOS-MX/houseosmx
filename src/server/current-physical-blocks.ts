@@ -10,7 +10,7 @@ import type {MapSavedSources} from './house-inventory-map';
 
 /** Saved-only operational projection. Cleaning receives unit IDs, never Guest
  * records, reservation IDs, reconciliation notes, or actor identities. */
-export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue,sources?:MapSavedSources):Promise<NonNullable<CloudbedsWorkQueue['physicalBlocks']>>{
+export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue,sources?:Partial<Pick<MapSavedSources,'house'|'tools'|'work'>>):Promise<NonNullable<CloudbedsWorkQueue['physicalBlocks']>>{
  try{
   const training=queue.turnoverTraining?.enabled&&queue.turnoverTraining.available;
   const [projection,workRecord,tools]=await Promise.all([
