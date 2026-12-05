@@ -392,7 +392,8 @@
       "fix/control-map-refresh-continuity-20261203": false,
       "fix/birthday-desk-verification-20261205": false,
       "fix/bar-completed-night-coverage": false,
-      "fix/birthday-verification-candle-20261205": false
+      "fix/birthday-verification-candle-20261205": false,
+      "fix/current-turnover-reprint-dec05": false
     }
   },
   "crons": [

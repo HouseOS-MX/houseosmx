@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {DatabaseSync} from 'node:sqlite';
 import {signInGuestPanelPreview} from './helpers/front-desk-guest-panels.mjs';
 
-test('Front Desk and Owner open and print the same saved turnover sheet',async({page,baseURL})=>{
+test('Front Desk and Owner reprint current beds and can reopen the original sheet',async({page,baseURL})=>{
   const dateParts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
   const parts=Object.fromEntries(dateParts.map(p=>[p.type,p.value]));
   const day=new Date(parts.year+'-'+parts.month+'-'+parts.day+'T12:00:00Z');
@@ -12,9 +12,26 @@ test('Front Desk and Owner open and print the same saved turnover sheet',async({
   await signInGuestPanelPreview(page,baseURL,'Owner');
   const db=new DatabaseSync(process.env.HOUSEOS_DB_PATH);
   const at=date+'T17:00:00Z',scope='front-desk-turnover-sheet-'+date;
+  const pms='canonical:8335835769864192:pms-today',work='housekeeping-'+date;
+  const backups=new Map();
+  const read=key=>db.prepare('SELECT * FROM shared_documents WHERE scope=?').get(key);
+  const put=(key,state)=>{
+    if(!backups.has(key))backups.set(key,read(key));
+    db.prepare('INSERT OR REPLACE INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,1,?,?,?)').run(key,JSON.stringify(state),new Date().toISOString(),'Turnover test');
+  };
+  const source=JSON.parse(read(pms).state_json);
+  const publishBeds=(numbers)=>{
+    const stamp=new Date().toISOString();
+    const units=numbers.map(n=>({roomID:'sheet-6-'+n,roomName:'06 - Bed '+n,roomOccupied:false,roomBlocked:false,occupancyState:'VACANT'}));
+    const departures=units.map(unit=>({reservationID:'sheet-res-'+unit.roomID,guestName:'Synthetic checkout',guestCount:1,occupiedUnits:1,status:'checked_out',checkIn:date,checkOut:date,assignedRooms:[unit]}));
+    put(pms,{...source,serviceDate:date,syncedAt:stamp,data:{...source.data,date,asOf:stamp,inHouse:[],departures,arrivals:[],housekeeping:units,counts:{...source.data.counts,departures:units.length,housekeepingAvailable:true}}});
+    put(work,Object.fromEntries(units.map(unit=>['turnover-'+date+'-'+unit.roomID,{status:'SUBMITTED',evidence:[]}])));
+  };
   try{
-    db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,1,?,?,?)').run(scope,JSON.stringify({date,capturedAt:at,beds}),at,'Synthetic sheet');
+    put(scope,{date,capturedAt:at,beds});
+    put('house',{...JSON.parse(read('house')?.state_json??'{}'),operatingDate:date,guestCases:[],rooms:{},roomControls:{}});
     for (const [role,width] of [['Owner',1280],['Reception',390]]) {
+      publishBeds([3,4]);
       if(role==='Reception')await signInGuestPanelPreview(page,baseURL,role);
       await page.setViewportSize({width,height:844});await page.goto('/app');
       const link=page.getByRole('link',{name:'View and print turnover sheet'});
@@ -23,12 +40,25 @@ test('Front Desk and Owner open and print the same saved turnover sheet',async({
       const index=headings.indexOf('Housekeeping turnover report');
       expect(headings.slice(index-1,index+2)).toEqual(['House map','Housekeeping turnover report','Beds awaiting verification']);
       const popupPromise=page.waitForEvent('popup');await link.click();const sheet=await popupPromise;
+      const current=['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4 Added since 11'];
+      await expect(sheet.getByRole('listitem')).toHaveText(current);
+      await sheet.reload();await expect(sheet.getByRole('listitem')).toHaveText(current);
+      publishBeds([4,5]);
+      await sheet.addInitScript(()=>{window.print=()=>{document.body.dataset.printed='yes'}});
+      await sheet.getByRole('button',{name:'Print current sheet'}).click();await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
+      await expect(sheet.getByRole('listitem')).toHaveText([current[1],'06 · El Popcorn · Bed 5 Added since 11']);
+      await sheet.getByRole('link',{name:'View original 11 a.m. sheet'}).click();
       await expect(sheet.getByRole('listitem')).toHaveText(beds);
-      await sheet.reload();await expect(sheet.getByRole('listitem')).toHaveText(beds);
-      await sheet.evaluate(()=>{window.print=()=>{document.body.dataset.printed='yes'}});
-      await sheet.getByRole('button',{name:'Print'}).click();await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
+      await sheet.getByRole('button',{name:'Print',exact:true}).click();
+      await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
       await sheet.emulateMedia({media:'print'});await expect(sheet.getByRole('button',{name:'Print'})).toBeHidden();
       await expect(sheet.getByRole('listitem').last()).toBeVisible();await sheet.close();
     }
-  }finally{db.prepare('DELETE FROM shared_documents WHERE scope=?').run(scope);db.close()}
+  }finally{
+    for (const [key,row] of backups) {
+      if(row)db.prepare('INSERT OR REPLACE INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?)').run(key,row.revision,row.state_json,row.updated_at,row.updated_by);
+      else db.prepare('DELETE FROM shared_documents WHERE scope=?').run(key);
+    }
+    db.close();
+  }
 });
