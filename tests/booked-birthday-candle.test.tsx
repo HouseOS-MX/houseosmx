@@ -31,7 +31,15 @@ for(const surface of ['house','staff','frontdesk']){
   expect(html).toContain('data-dob-coverage-band="LOW"');expect(html).toContain('82.8%');
   expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Today</time>');expect(html).toContain('In-house birthdays today: 0');expect(html).toContain(status);expect(flames(html)).toBe(1);expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
  });
- it(`${surface}: does not light for tomorrow-only evidence`,()=>{const r={...row(),birthdayDate:'2026-11-10',birthdayInDays:1};const html=render(surface,[r]);expect(html).toContain('Tomorrow</time>');expect(flames(html)).toBe(0)});
+ it.each(['Expected','Arriving','In house'] as const)(`${surface}: lights an upcoming booked birthday for %s`,status=>{
+  const tomorrow={...row(status),birthdayDate:'2026-11-10',birthdayInDays:1};
+  const html=render(surface,[tomorrow]);
+  expect(html).toContain('Tomorrow</time>');expect(html).toContain('In-house birthdays today: 0');expect(flames(html)).toBe(1);
+ });
+ it(`${surface}: includes the departure day and excludes a birthday after the stay`,()=>{
+  expect(flames(render(surface,[{...row(),birthdayDate:'2026-11-12',birthdayInDays:3}]))).toBe(1);
+  expect(flames(render(surface,[{...row(),birthdayDate:'2026-11-13',birthdayInDays:4}]))).toBe(0);
+ });
  it.each(['failed','retained','expired'])(`${surface}: keeps %s names Last confirmed and honors the original candle expiry`,mode=>{
   if(mode==='expired')vi.setSystemTime(Date.parse(stamp)+600001);
   const html=render(surface,[{...row(),retained:mode==='retained'}],{failed:mode==='failed'});expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Last confirmed · current status unconfirmed');expect(flames(html)).toBe(mode==='expired'?0:1);

@@ -16,9 +16,10 @@ export function bookedBirthdayRows(rows:BookedBirthday[]|undefined,date:string,n
 
 /** A retained positive can sustain the candle without becoming a current count.
  * Use its original confirmation window and the same identity/presence exclusions. */
-export function hasUnexpiredBookedBirthdayToday(rows:BookedBirthday[]|undefined,date:string,now=Date.now(),presence?:BirthdayPresenceEvidence){
+export function hasUnexpiredBookedBirthday(rows:BookedBirthday[]|undefined,date:string,now=Date.now(),presence?:BirthdayPresenceEvidence){
  return bookedBirthdayRows(rows,date,now,false,presence).some(row=>{
   const age=now-Date.parse(row.confirmedAt);
-  return row.birthdayDate===date&&row.birthdayInDays===0&&birthdayCalendarDate(row.confirmedAt)===date&&age>=0&&age<=BIRTHDAY_CONFIRMATION_MS;
+  const withinStay=row.checkIn<=row.birthdayDate&&row.birthdayDate<=row.checkOut;
+  return withinStay&&birthdayCalendarDate(row.confirmedAt)===date&&age>=0&&age<=BIRTHDAY_CONFIRMATION_MS;
  });
 }
