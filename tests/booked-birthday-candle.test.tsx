@@ -29,12 +29,12 @@ for(const surface of ['house','staff','frontdesk']){
  for(const status of ['Expected','Arriving','In house'] as const)it(`${surface}: lights today's ${status} booked birthday with zero verified in-house birthdays`,()=>{
   const rows=[row(status)],before=structuredClone(rows),html=render(surface,rows);
   expect(html).toContain('data-dob-coverage-band="LOW"');expect(html).toContain('82.8%');
-  expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Today</time>');expect(html).toContain('In-house birthdays today: 0');expect(html).toContain(status);expect(flames(html)).toBe(1);expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
+  expect(html).toContain('Synthetic Today Guest');expect(html).toContain(status==='Arriving'?'birthday today</time>':'Today</time>');expect(html).toContain('In-house birthdays today: 0');expect(html).toContain(status);expect(flames(html)).toBe(1);expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
  });
  it.each(['Expected','Arriving','In house'] as const)(`${surface}: lights an upcoming booked birthday for %s`,status=>{
   const tomorrow={...row(status),birthdayDate:'2026-11-10',birthdayInDays:1};
   const html=render(surface,[tomorrow]);
-  expect(html).toContain('Tomorrow</time>');expect(html).toContain('In-house birthdays today: 0');expect(flames(html)).toBe(1);
+  expect(html).toContain(status==='Arriving'?'birthday tomorrow</time>':'Tomorrow</time>');expect(html).toContain('In-house birthdays today: 0');expect(flames(html)).toBe(1);
  });
  it(`${surface}: includes the departure day and excludes a birthday after the stay`,()=>{
   expect(flames(render(surface,[{...row(),birthdayDate:'2026-11-12',birthdayInDays:3}]))).toBe(1);
