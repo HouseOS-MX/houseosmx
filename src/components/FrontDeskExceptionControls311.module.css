@@ -42,6 +42,15 @@
   border-color: var(--red);
 }
 
+.caseActions > :global(.buttonrow) {
+  gap: 10px 12px;
+}
+
+.caseActions > :global(.buttonrow) > button {
+  min-height: 44px;
+  white-space: normal;
+}
+
 .careAttention .list {
   --paper: var(--red);
   --paper2: var(--red);
