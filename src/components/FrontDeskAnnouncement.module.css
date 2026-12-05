@@ -5,7 +5,7 @@
   font-weight: 600;
   font-display: swap;
 }
-.banner {grid-column:1/-1;min-width:0;background:var(--paper2,#f6f5f0);color:var(--ink,#24231f)}
+.banner {grid-column:1/-1;min-width:0;background:transparent;color:var(--ink,#24231f)}
 .ticker {display:block;width:100%;overflow:hidden;container-type:inline-size;text-align:left;border:0;background:transparent;color:inherit;padding:5px 0;font:600 24px/1.2 'House Bitcount',monospace;cursor:pointer}
 .ticker:focus-visible {outline:2px solid currentColor;outline-offset:2px}
 .track {display:flex;width:max-content;animation:travel linear infinite}
