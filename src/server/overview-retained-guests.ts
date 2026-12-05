@@ -1,3 +1,4 @@
+import {readBirthdayDeskVerification} from '@/server/birthday-desk-verification';
 import {projectBirthdayPresence,birthdayPresenceEvidence,type BirthdayPresenceEvidence} from '@/domain/birthday-presence';
 import {readCanonicalDataMany} from "@/server/canonical-data";
 import {readCloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
@@ -18,7 +19,7 @@ export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot,member
  return projectBirthdayPresence({date:snapshot.date,...(snapshot.roster.membershipObservedAt||snapshot.birthdays.membershipObservedAt?{bookedBirthdays:projectBookedBirthdays(snapshot)}:{}),birthdayPresence,birthdays:today??(Array.isArray(upcoming)?upcoming.filter(g=>g?.birthdayToday):[]),upcomingBirthdays:upcoming,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:check?check.confirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,...(check?{todayCheck:{date:check.date,lastAttemptAt:check.lastAttemptAt,confirmedAt:check.confirmedAt,status:check.status,partialCoverage:check.partialCoverage,...(check.scope?{scope:check.scope}:{})},horizonConfirmedAt:snapshot.birthdays.confirmedAt}:{}),refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}});
 }
 /** Independent projections of existing canonical documents; no provider calls or writes. */
-export async function readOverviewRetainedGuests(){
+export async function readOverviewRetainedGuests(includeBirthdayVerification=false){
  const date=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const [dob,documents]=await Promise.all([readCloudbedsDobSnapshot(date),readCanonicalDataMany<CloudbedsGuestIntelligence|CloudbedsTodaySnapshot>(["guests-current-v5","guest-nationalities-current-v6","pms-today"],propertyId)]);
  const snapshot=dob?.date===date?dob:null;
@@ -30,7 +31,7 @@ export async function readOverviewRetainedGuests(){
  const expectedGuests=dobProjection.coverage.expectedGuests;
  const coverage=snapshot?calculateGuestDataCoverage({guests:dobProjection.guests,nationalities:geo?.data.nationalities??{countries:[],representedGuests:0,unknownGuests:expectedGuests,totalGuests:expectedGuests},expectedGuests,serviceDate:date,dobCoverage:dobProjection.coverage}):undefined;
  return {ok:true,date,retained:true,
-  ...(snapshot?{guests:snapshot.roster.guests,...canonicalBirthdayProjection(snapshot,documents.get('pms-today') as {data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|undefined),guestDataCoverage:coverage}:{}),
+  ...(snapshot?{guests:snapshot.roster.guests,...(includeBirthdayVerification?{birthdayVerification:await readBirthdayDeskVerification(snapshot)}:{}),...canonicalBirthdayProjection(snapshot,documents.get('pms-today') as {data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|undefined),guestDataCoverage:coverage}:{}),
   ...(geo?{nationalities:geo.data.nationalities,nationalityTruth:geo.data.nationalityTruth,residenceCountries:geo.data.residenceCountries,residenceCountryTruth:geo.data.residenceCountryTruth,guestCountriesRepresented:geo.data.guestCountriesRepresented,nationalityConfirmedAt:geo.sync.syncedAt}:{}),
  };
 }
