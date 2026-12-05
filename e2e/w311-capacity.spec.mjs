@@ -4,18 +4,37 @@ const owner={displayName:"E2E Owner",pin:"2468",userCode:"01"};
 async function authenticateOwner(page){let response=await page.request.post("/api/auth/bootstrap",{data:{displayName:owner.displayName,pin:owner.pin}});if(response.status()===409)response=await page.request.post("/api/auth/login",{data:{userCode:owner.userCode,pin:owner.pin}});expect(response.ok(),"E2E Owner bootstrap/login").toBeTruthy();const token=(response.headers()["set-cookie"]||"").match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);}
 async function fixture(page,action,seed){const response=await page.request.post("/api/system/e2e/capacity",{data:{action,seed}});expect(response.ok(),`capacity fixture ${action}: ${await response.text()}`).toBeTruthy();const body=await response.json();expect(body.ok).toBe(true);return body;}
 async function reset(page){await fixture(page,"RESET",`reset-${Date.now()}`)}
-async function cardFor(page,roomTypeName){const heading=page.getByRole('heading',{name:new RegExp(roomTypeName),includeHidden:true});await expect(heading).toBeAttached();if(!await heading.isVisible())await page.locator('details').filter({has:heading}).locator(':scope > summary').click();await expect(heading).toBeVisible();return heading.locator("xpath=ancestor::section[@data-testid='capacity-control']");}
+async function expectNoCapacityAlerts(page){
+ await page.goto("/operations/capacity");
+ await expect(page.getByText("Physical capacity",{exact:true})).toBeVisible();
+ for(const label of ["Confirmed conflict signals","Verified capacity history","Retained outcomes awaiting proof"]){
+  await expect(page.getByText(label,{exact:false})).toHaveCount(0);
+ }
+ await expect(page.locator('[data-testid="capacity-control"]')).toHaveCount(0);
+}
 
-test("W3.11 confirmed overbooking requires explicit outcomes and blocks self-verification",async({page})=>{
- await authenticateOwner(page);await reset(page);const seed=`submit-${Date.now()}`,seeded=await fixture(page,"SEED_CONFLICT",seed),roomTypeName=seeded.signal.roomTypeName;
- expect(seeded.signal.demandUnits).toBe(2);expect(seeded.signal.capacity).toBe(1);expect(seeded.signal.excessUnits).toBe(1);expect(seeded.signal.state).toBe("CONFIRMED_OVERBOOKING");
- await page.goto("/operations/capacity");let card=await cardFor(page,roomTypeName);await expect(card.getByText("CONFIRMED OVERBOOKING",{exact:true})).toBeVisible();
- await card.getByRole("button",{name:"Record resolution"}).click();const guestRow=card.getByText(`Capacity Guest ${seed} A`,{exact:true}).locator("..").locator("..");await guestRow.locator("select").selectOption("REASSIGNED_WITHIN_PROPERTY");await guestRow.getByPlaceholder("What was actually confirmed?").fill("Moved to another verified physical unit after management confirmation");
- const submitResponse=page.waitForResponse(response=>response.url().includes("/api/operations/capacity")&&response.request().method()==="POST");await card.getByRole("button",{name:"Submit for verification"}).click();const submitted=await submitResponse;expect(submitted.ok()).toBeTruthy();const submittedBody=await submitted.json();expect(submittedBody.record.status).toBe("WAITING_VERIFICATION");expect(submittedBody.record.requiredResolutionUnits).toBe(1);
- await fixture(page,"CLEAR_SOURCE",seed);await page.reload();card=await cardFor(page,roomTypeName);const verifyButton=card.getByRole("button",{name:"Verify restored capacity"});await expect(verifyButton).toBeEnabled();const verifyResponse=page.waitForResponse(response=>response.url().includes("/api/operations/capacity")&&response.request().method()==="POST");await verifyButton.click();const rejected=await verifyResponse;expect(rejected.status()).toBe(409);await expect(card.getByText("Independent verification is required; the resolution submitter cannot verify",{exact:false})).toBeVisible();
+test("current and past capacity alerts stay out of staff lists after refresh; saved source and staff controls are preserved",async({page})=>{
+ await authenticateOwner(page);await reset(page);
+ const seed=`retained-${Date.now()}`,fixtureRow=await fixture(page,"SEED_CONFLICT",seed);
+ expect(fixtureRow.signal.excessUnits).toBe(1);
+ await expectNoCapacityAlerts(page);await page.reload();
+ await expect(page.getByText("Physical capacity",{exact:true})).toBeVisible();
+ await expect(page.locator('[data-testid="capacity-control"]')).toHaveCount(0);
+ const data=await (await page.request.get("/api/operations/capacity")).json();
+ expect(data.snapshot.signals.some(row=>row.id===fixtureRow.signal.id)).toBe(true);
+ expect(data.controls).toEqual([]);
+ const submit=await page.request.post("/api/operations/capacity",{data:{action:"SUBMIT_RESOLUTION",controlId:fixtureRow.control.id,items:[{reservationID:`${seed}-A`,units:1,outcome:"REASSIGNED_WITHIN_PROPERTY",note:"Synthetic staff reassignment confirmed"}]}});
+ expect(submit.ok()).toBe(true);expect((await submit.json()).record.status).toBe("WAITING_VERIFICATION");
+ await fixture(page,"CLEAR_SOURCE",seed);
+ const rejected=await page.request.post("/api/operations/capacity",{data:{action:"VERIFY",controlId:fixtureRow.control.id}});
+ expect(rejected.status()).toBe(409);expect((await rejected.json()).error).toMatch(/independent verification/i);
+ await expectNoCapacityAlerts(page);
 });
 
-test("W3.11 independent lead verifies only after the source conflict clears",async({page})=>{
- await authenticateOwner(page);await reset(page);const seed=`verify-${Date.now()}`,seeded=await fixture(page,"SEED_WAITING_OTHER_SUBMITTER",seed),roomTypeName=seeded.signal.roomTypeName;
- await page.goto("/operations/capacity");const card=await cardFor(page,roomTypeName);await expect(card.getByText(/SOURCE CLEARED · WAITING VERIFICATION/)).toBeVisible();const verifyResponse=page.waitForResponse(response=>response.url().includes("/api/operations/capacity")&&response.request().method()==="POST");await card.getByRole("button",{name:"Verify restored capacity"}).click();const verified=await verifyResponse;expect(verified.ok()).toBeTruthy();const body=await verified.json();expect(body.record.status).toBe("VERIFIED");expect(body.record.verifiedBy).toBe(owner.displayName);await expect(page.getByRole("heading",{name:new RegExp(roomTypeName)})).toHaveCount(0);await expect(page.getByText("Verified capacity history")).toBeVisible();await expect(page.getByText(roomTypeName,{exact:false})).toBeVisible();
+test("a separately recorded staff verification survives without returning its alert to a staff queue",async({page})=>{
+ await authenticateOwner(page);await reset(page);
+ const saved=await fixture(page,"SEED_WAITING_OTHER_SUBMITTER",`other-${Date.now()}`);
+ const verify=await page.request.post("/api/operations/capacity",{data:{action:"VERIFY",controlId:saved.control.id}});
+ expect(verify.ok()).toBe(true);const result=await verify.json();expect(result.record.status).toBe("VERIFIED");expect(result.record.verifiedBy).toBe(owner.displayName);
+ await expectNoCapacityAlerts(page);
 });

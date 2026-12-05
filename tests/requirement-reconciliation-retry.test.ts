@@ -99,7 +99,7 @@ describe('one saved verbal warning',()=>{
 });
 describe('late checkout routine reconciliation',()=>{
  const incident=()=>({id:'FD-AUTO-LATE-2026-09-07-LOCAL:UNIT',time:'2026-09-07T19:31:00Z',guest:'Synthetic local case',category:'Late checkout',severity:'medium',detail:'Synthetic overdue departure',guestOwner:'Reception',opsOwner:'Reception',status:'OPEN',followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN'});
- it('retires existing routine work once, preserving all rows, tasks and evidence after reload',async()=>{
+ it('freezes existing routine work, preserving all rows, tasks and evidence after reload',async()=>{
   f.house.exceptions=[];f.tools.standards=apapachoFrontDeskLiveStandards;
   // Build the previous governed requirement, then return the case to routine.
   const legacy=guestCandidates({...incident(),severity:'high'} as import('@/domain/types').GuestCase,{standards:apapachoFrontDeskLiveStandards})[0];f.rows.set(legacy.key,legacy);
@@ -108,7 +108,7 @@ describe('late checkout routine reconciliation',()=>{
   f.house.guestCases=[{...incident(),status:'RESOLVED',followUpStatus:'COMPLETED',followUpNote:'Cloudbeds no longer reports the overdue departure condition.'}];
   const taskHistory=JSON.stringify(f.house.tasks),eventCount=f.events.length;
   const read=vi.spyOn(bindingStore,'listAllRequirements').mockImplementation(async(input={})=>[...f.rows.values()].filter(row=>!input.activeOnly||activeRequirement(row)));
-  await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(f.rows.get(original.key)?.status).toBe('SUPERSEDED');expect(f.rows.get(original.key)?.evidenceIds).toEqual(['prior-evidence']);expect(JSON.stringify(f.house.tasks)).toBe(taskHistory);expect(f.events.length).toBe(eventCount+1);
+  await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(f.rows.get(original.key)?.status).toBe(original.status);expect(f.rows.get(original.key)?.evidenceIds).toEqual(['prior-evidence']);expect(JSON.stringify(f.house.tasks)).toBe(taskHistory);expect(f.events.length).toBe(eventCount);
   const writes=f.writes;await reconcileRequirementsWithReadiness();expect(f.writes).toBe(writes);expect(f.rows.size).toBe(1);read.mockRestore();
  });
  it('preserves the case and containment without generating a late-checkout checklist',async()=>{
@@ -121,11 +121,10 @@ describe('late checkout routine reconciliation',()=>{
   const legacy=guestCandidates({...incident(),severity:'high'} as import('@/domain/types').GuestCase,{standards:apapachoFrontDeskLiveStandards})[0];f.rows.set(legacy.key,legacy);
   const row=[...f.rows.values()][0];row.priority='NORMAL';
   f.house.guestCases=[{...incident(),status:'RESOLVED',followUpStatus:'COMPLETED',followUpNote:'Cloudbeds no longer reports the overdue departure condition.'}];
-  const read=vi.spyOn(bindingStore,'getRequirementByKey').mockImplementationOnce(async key=>{
-   const current=f.rows.get(key)!;current.priority='HIGH';current.relatedRequirementIds=['unresolved-turnover'];return current;
-  });
+  row.priority='HIGH';row.relatedRequirementIds=['unresolved-turnover'];
+  const read=vi.spyOn(bindingStore,'getRequirementByKey');
   await reconcileRequirementsWithReadiness();expect(activeRequirement(f.rows.get(row.key)!)).toBe(true);
-  expect(f.rows.get(row.key)?.relatedRequirementIds).toEqual(['unresolved-turnover']);read.mockRestore();
+  expect(f.rows.get(row.key)?.relatedRequirementIds).toEqual(['unresolved-turnover']);expect(read).not.toHaveBeenCalledWith(row.key);read.mockRestore();
  });
 });
 describe("partial reconciliation retries",()=>{
@@ -262,7 +261,8 @@ describe("real readiness producer followed by saved HTTP retrieval with syntheti
   const arrivals=vi.spyOn(arrivalSource,'getCloudbedsFrontDeskArrivalWindow').mockResolvedValue({arrivals:[{...stay,reservationID:"synthetic-no-show",status:"no_show"}],asOf:at} as Awaited<ReturnType<typeof arrivalSource.getCloudbedsFrontDeskArrivalWindow>>);
   const today=vi.spyOn(todaySource,'getCanonicalCloudbedsToday').mockResolvedValue({sync:{freshness:'LIVE'},data:{date,asOf:at,departures:[stay],inHouse:[stay],housekeeping:[]}} as unknown as Awaited<ReturnType<typeof todaySource.getCanonicalCloudbedsToday>>);
   try{
-   for(let pass=0;pass<2;pass++)expect(await produce()).toMatchObject({created:0,lateCheckoutDetected:1,noShowDetected:1});
+   for(let pass=0;pass<2;pass++){const result=await produce();expect(result.created).toBe(0);expect(result).not.toHaveProperty("noShowDetected");expect(result).not.toHaveProperty("lateCheckoutDetected");}
+   expect(arrivals).not.toHaveBeenCalled();
    expect(f.house).toEqual(before);expect([...f.rows.values()].filter(r=>r.source==='GUEST')).toEqual([]);
   }finally{today.mockRestore();arrivals.mockRestore();vi.useRealTimers();}
  });

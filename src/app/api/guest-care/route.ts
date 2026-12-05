@@ -1,3 +1,4 @@
+import {retiredDeskCase} from '@/domain/automatic-desk-alerts';
 import {readCurrentHouseFields} from '@/server/operational-read-projections';
 import {guestHandoffProof,routeGuestCaseCause} from '@/server/guest-case-handoff';
 import {withHumanAttribution} from '@/server/human-attribution-context';
@@ -63,7 +64,8 @@ export async function GET(request:Request){
    const [linked,context]=await Promise.all([listAllRequirements({propertyId:PROPERTY_ID,linkedGuestCaseId:caseId}),arrivalContext(matches)]);
    return Response.json({ok:true,propertyId:PROPERTY_ID,caseRecord,queueEntry:queueEntry(caseRecord,linked,context),conductCapabilities:conductCapabilities(access.profile)},{headers});
   }
-  const [cases,requirements]=await Promise.all([listGuestCases(),listAllRequirements({propertyId:PROPERTY_ID})]);
+  const [savedCases,requirements]=await Promise.all([listGuestCases(),listAllRequirements({propertyId:PROPERTY_ID})]);
+  const cases=savedCases.filter(row=>!retiredDeskCase(row));
   const context=await arrivalContext(cases);
   const queue=cases.map(row=>queueEntry(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id),context));
   return Response.json({ok:true,cases,queue,conductCapabilities:conductCapabilities(access.profile)},{headers});

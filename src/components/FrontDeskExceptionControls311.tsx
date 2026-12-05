@@ -1,6 +1,7 @@
 "use client";
 import {useStaffNotePrompt} from './StaffNotePrompt';
 import {readFrontDeskSource,FRONT_DESK_QUEUE_SOURCE} from '@/lib/front-desk-source-read';
+import {retiredDeskCase} from "@/domain/automatic-desk-alerts";
 import NoShowSourceContext from "./NoShowSourceContext";
 import {noShowSourceFromToday} from "@/domain/no-show-current";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
@@ -180,7 +181,7 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
    rows.push({kind:"departure",key:`departure-${stay.reservationID}`,priority:stateLabel==="OVERDUE"?0:1,state:stateLabel,stay,record});
   }
   for(const item of guestCases){
-   if(!frontDeskGuestFollowUp(item,arrivalContext))continue;
+   if(retiredDeskCase(item)||!frontDeskGuestFollowUp(item,arrivalContext))continue;
    if(item.category==="Late checkout"&&item.reservationID&&liveDepartureIds.has(item.reservationID))continue;
    const blocking=(item.blockedUnitIds?.length??0)>0;
    const stateLabel:QueueState=blocking?"BLOCKING OPERATION":item.followUpStatus==="DUE"?"FOLLOW-UP DUE":"WAITING";
@@ -203,7 +204,7 @@ export function FrontDeskExceptionControls({mode,resolution,capture,children}:{m
     const repeated=!isNoShow&&seenNarratives.has(narrativeKey);
     seenNarratives.add(narrativeKey);
     return <div className={`${styles.row} ${row.state==="BLOCKING OPERATION"?styles.blocked:""}`} key={row.key} id={'front-desk-case-'+row.item.id} tabIndex={-1} data-guest-case={row.item.id} data-guest-action-id={row.item.id}><div><span className={`${styles.queueState} ${styles[`state${row.priority}`]}`}>{row.state}</span><b>{row.item.guest} · {guestCaseEvidenceLabel(row.item)}</b><NoShowSourceContext row={row.item} context={arrivalContext}/><GuestCaseNarrative detail={row.item.detail} caseId={row.item.id} repeated={repeated}/>{row.item.immediateAction&&!row.item.immediateAction.startsWith("AUTO_DETECTED")&&<p>Recorded action · {row.item.immediateAction}</p>}{row.item.followUpNote&&<p>Follow-up · {row.item.followUpNote}</p>}<small>{isNoShow&&control?`${(control.path||"Arrival review").replaceAll("_"," ")} · ${control.nights??"?"} NIGHT${control.nights===1?"":"S"} · CLOUDBEDS ${control.sourceStatus}`:`${row.item.location||"location not recorded"} · ${row.item.followUpDue||row.item.status.replaceAll("_"," ")}`} · {row.item.severity} · Guest owner {row.item.guestOwner} · Ops {row.item.opsOwner} · Case {row.item.id}</small></div>{isNoShow?<button type="button" className="btn" onClick={()=>setNoShowModal(row.item)}>{control?.detectionKind==="EXPLICIT_NO_SHOW"?"Resolve no-show":"Review arrival follow-up"}</button>:caseAction(row.item)}</div>}
-   const stay=row.stay,record=row.record,openLateCases=guestCases.filter(item=>frontDeskGuestFollowUp(item,arrivalContext)&&item.category==="Late checkout"&&item.reservationID===stay.reservationID);
+   const stay=row.stay,record=row.record,openLateCases=guestCases.filter(item=>!retiredDeskCase(item)&&frontDeskGuestFollowUp(item,arrivalContext)&&item.category==="Late checkout"&&item.reservationID===stay.reservationID);
    return <div className={`${styles.row} ${row.state==="OVERDUE"?styles.overdue:""}`} key={row.key}><div><span className={`${styles.queueState} ${styles[`state${row.priority}`]}`}>{row.state}</span><b>{stay.guestName} · {record?.checkoutTime?`LATE CHECKOUT ${record.checkoutTime}`:"Departure exception"}</b><p>Reservation {stay.reservationID} · {departureLocation(stay).location}</p><small>{record?.checkoutMinute!==undefined?`EXPLICITLY APPROVED BY ${record.approvedBy||"Front Desk"} · ${remainingLabel(nowMinute,record.checkoutMinute)}`:"SCHEDULED DEPARTURE TODAY · NO HOUSE OS TIME POLICY APPLIED"} · STILL CHECKED IN IN CLOUDBEDS{record?.checkoutTime?" · CLEANING HOLD ACTIVE":""}{record?.contactAt?` · CONTACT RECORDED BY ${record.contactBy||"Front Desk"}`:""}</small></div><div className={styles.actions}><button className="btn" onClick={()=>openLateApproval(stay)}>{record?.checkoutTime?`Edit late checkout · ${record.checkoutTime}`:"Approve late checkout"}</button><button className="btn" onClick={()=>void recordContact(stay)}>{record?.contactAt?"Update contact record":"Record contact"}</button>{openLateCases.map(item=><div key={item.id} id={'front-desk-case-'+item.id} data-guest-case={item.id} data-guest-action-id={item.id} tabIndex={-1}><b>{guestCaseEvidenceLabel(item)}</b><p>{item.detail}</p><small>Case {item.id} · {item.severity} · {item.status.replaceAll("_"," ")}</small>{item.followUpNote&&<p>Follow-up · {item.followUpNote}</p>}{caseAction(item)}</div>)}</div></div>;
   })}{!openActions.length&&pms&&<p className="fd-empty311">No open guest action currently requires Front Desk attention.</p>}{!pms&&!sourceError&&<p className="fd-empty311">Reading guest actions…</p>}</div><small className={styles.sync}>Guest actions · {sync.status} · server-owned departure/no-show controls · {departureSync.status}</small>{children}</section>}
 
