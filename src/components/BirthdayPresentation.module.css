@@ -5,12 +5,13 @@
 .card{min-width:0;display:grid;gap:6px}
 .cardHeading{display:flex;align-items:flex-start;gap:12px;min-width:0}
 .headline{flex:1;min-width:0;overflow-wrap:anywhere}.card .headline>b{line-height:1.25;margin:4px 0 0}
-.indicator{flex:0 0 80px;min-width:0;align-self:flex-start;padding-top:12px}.card .indicator [data-frontdesk-dob-cake]{float:none;width:80px;margin:0}
+.indicator{flex:0 0 80px;min-width:0;align-self:flex-start;margin-inline-end:12px;padding-top:12px}.card .indicator [data-frontdesk-dob-cake]{float:none;width:80px;margin:0}
 .card .details{margin-top:0}.card .details>summary{padding:8px 0}
 .card .freshness{margin:0}.card [data-booked-birthdays]{display:grid;gap:6px}
 .row.row{margin:0;line-height:1.5;font-size:14px}
 .row.row b{font-weight:650}.row .guestMeta,.row .stayStatus{display:inline;font:inherit;text-transform:none;letter-spacing:normal;color:inherit}
 .row .stayStatus{color:var(--muted)}
+.card .row .guestMeta{font-size:12px}
 .programming [data-booked-birthdays]{display:grid;gap:6px;margin:6px 0}
 .card.card>small{font-size:12px;line-height:1.45}
 
