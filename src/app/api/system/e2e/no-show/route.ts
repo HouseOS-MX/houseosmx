@@ -1,10 +1,12 @@
+import {upsertRequirement} from "@/server/binding-store";
+import type {ToolsState} from "@/domain/tools";
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {newNoShowCaseControl,noShowSourceObservation} from "@/domain/front-desk-no-show";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import type {CloudbedsStay} from "@/server/cloudbeds";
 import {sessionUser,getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {reconcileRequirements} from "@/server/requirement-engine";
+import {guestCandidates,reconcileRequirements} from "@/server/requirement-engine";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";const COOKIE="houseos_session";
 async function actor(){const store=await cookies();return sessionUser(store.get(COOKIE)?.value)}
@@ -23,7 +25,7 @@ export async function POST(request:Request){
  for(let attempt=0;attempt<5;attempt++){
   const doc=await getSharedDocument("house"),state=stateFrom(doc?.state);if(!state)return Response.json({ok:false,error:"House state unavailable."},{status:409});
   const next={...state,guestCases:[caseRecord,...state.guestCases.filter(item=>item.id!==caseId)]};
-  const saved=await saveSharedDocument("house",next,doc?.revision||0,"SYSTEM · E2E no-show source fixture");if(saved.ok){await reconcileRequirements();return Response.json({ok:true,caseRecord},{status:201,headers:{"cache-control":"no-store"}})}
+  const saved=await saveSharedDocument("house",next,doc?.revision||0,"SYSTEM · E2E no-show source fixture");if(saved.ok){const tools=await getSharedDocument("tools");for(const legacy of guestCandidates(caseRecord,(tools?.state||{}) as Partial<ToolsState>))await upsertRequirement(legacy);await reconcileRequirements();return Response.json({ok:true,caseRecord},{status:201,headers:{"cache-control":"no-store"}})}
  }
  return Response.json({ok:false,error:"Fixture state changed concurrently."},{status:409});
 }
