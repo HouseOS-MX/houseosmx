@@ -1,3 +1,4 @@
+import {readBirthdayDeskVerification} from '@/server/birthday-desk-verification';
 import {readScheduledOperationalReceipt} from '@/server/scheduled-operational-status';
 import type {refreshScheduledGuestControls} from '@/server/scheduled-guest-controls';
 import {isDrinkCounterCountryRequest} from "@/config/access/drink-counter";
@@ -29,7 +30,7 @@ export async function GET(request:Request){
  if(!canViewGuests&&!canViewPreviewAsBar&&!canViewGameContext)return permissionDenied("GUEST_VIEW");
  try{
   if(request&&new URL(request.url).searchParams.get("view")==="retained"){
-   const retained=await readOverviewRetainedGuests();
+   const retained=await readOverviewRetainedGuests(canViewBirthdayContext&&new URL(request.url).searchParams.get("projection")!=="country-context");
    if(new URL(request.url).searchParams.get("projection")==="country-context"){
     if(!retained?.guestCountriesRepresented)return Response.json({ok:false,error:"No retained country context for this date."},{status:404,headers:{"cache-control":"no-store"}});
     const aggregate=retained.guestCountriesRepresented;
@@ -85,6 +86,7 @@ export async function GET(request:Request){
    ...publicData,
    guests,
    ...birthdayProjection,
+   ...(canViewBirthdayContext?{birthdayVerification:await readBirthdayDeskVerification(dobSnapshot)}:{}),
    ...(!canViewBirthdayContext?{birthdayPresence:undefined,birthdayHistory:undefined}:{}),
    birthdayPlanning,
    ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityConfirmedAt:nationality.sync.syncedAt,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),

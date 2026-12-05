@@ -6,7 +6,7 @@ import type {GuestDataCoverage} from '@/server/guest-data-completeness-control';
 import {assessBirthdaySource,hasNewerBirthdayCheck,BIRTHDAY_CONFIRMATION_MS,type TodayBirthdayEvidence} from './birthday-source';
 export const BIRTHDAY_FRESH_MS=BIRTHDAY_CONFIRMATION_MS;
 export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthdays'|'upcomingBirthdays'|'birthdayHorizonDays'> & {
- bookedBirthdays?:BookedBirthday[];
+ birthdayVerification?:string[]|null;bookedBirthdays?:BookedBirthday[];
  guests?:CloudbedsGuestIntelligence['guests'];
  birthdayHorizonEnd?:string;
  birthdayPlanning?:Record<string,BirthdayPartyContext>;
@@ -23,7 +23,7 @@ export function birthdayView(snapshot:BirthdaySnapshot|null,date:string,now:numb
  const evidence=assessBirthdaySource(snapshot,date,now,attempt==='FAILED');
  const booked=bookedBirthdayRows(snapshot.bookedBirthdays,date,now,attempt==='FAILED'||snapshot.dobSync?.status==='FAILED',snapshot.birthdayPresence),currentBooked=booked.some(g=>g.phase==='CURRENT');
  const eligible=evidence.counts.today!==null||evidence.counts.upcoming!==null||currentBooked;
- return{phase:currentBooked&&evidence.phase==='UNAVAILABLE'?'INCOMPLETE':evidence.phase,value:eligible?snapshot:null,lastConfirmed:(evidence.phase==='EXPIRED'||evidence.phase==='LAST_CONFIRMED'||!eligible)&& (evidence.lastConfirmed||booked.length)?snapshot:null,confirmedAt:evidence.asOf??booked.map(g=>g.confirmedAt).sort()[0]??null,message:evidence.message+(currentBooked?' Known birthdays during booked stays are available; in-house counts remain separate.':'')+(error?' '+error:'')};
+ return{phase:currentBooked&&evidence.phase==='UNAVAILABLE'?'INCOMPLETE':evidence.phase,value:eligible?snapshot:null,lastConfirmed:(evidence.phase==='EXPIRED'||evidence.phase==='LAST_CONFIRMED'||!eligible)&& (evidence.lastConfirmed||booked.length||snapshot.birthdayVerification?.length)?snapshot:null,confirmedAt:evidence.asOf??booked.map(g=>g.confirmedAt).sort()[0]??null,message:evidence.message+(currentBooked?' Known birthdays during booked stays are available; in-house counts remain separate.':'')+(error?' '+error:'')};
 }
 /** Never let a delayed retained read replace newer evidence from the same birthday calendar date. */
 export function newerBirthday(current:BirthdaySnapshot|null,incoming:BirthdaySnapshot,date:string){
