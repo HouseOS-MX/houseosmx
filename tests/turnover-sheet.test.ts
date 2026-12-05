@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {captureTurnoverSheet,readTurnoverSheet} from '@/server/turnover-sheet';
+import {captureTurnoverSheet,readTurnoverSheet,readTurnoverReprint} from '@/server/turnover-sheet';
 import {verificationBedList} from '@/domain/turnover-training';
 import type {CloudbedsWorkItem,CloudbedsWorkQueue,CloudbedsWorkState} from '@/domain/cloudbeds-work';
 
@@ -34,6 +34,23 @@ beforeEach(()=>{
     });
 });
 afterEach(()=>vi.useRealTimers());
+it.each(['12:10','13:30'])('uses fresh turnover eligibility on reprint at %s and preserves the original',async(time)=>{
+    await captureTurnoverSheet();
+    const original=(await readTurnoverSheet(date))!;
+    vi.setSystemTime(at(time));
+    f.queue.mockResolvedValue({...queue(time),turnover:[bed(6,{houseRoomName:'Renamed room'}),bed(7),bed(8,{workReleased:false}),bed(9,{roomOccupied:true})]});
+    const current=await readTurnoverReprint(original);
+    expect(current.beds).toEqual([{label:'02 · Renamed room · Bed 6',added:false},{label:'02 · El Backpacker · Bed 7',added:true}]);
+    expect(await readTurnoverSheet(date)).toEqual(original);
+    expect(f.save).toHaveBeenCalledTimes(1);
+});
+it('compares existing label-only sheets and refuses stale Cloudbeds data',async()=>{
+    const original={date,capturedAt:at('11:00').toISOString(),beds:['02 · El Backpacker · Bed 6']};
+    expect((await readTurnoverReprint(original)).beds.map(b=>b.added)).toEqual([true,false]);
+    vi.setSystemTime(at('11:10'));
+    await expect(readTurnoverReprint(original)).rejects.toThrow('Current verification list unavailable');
+    expect(f.save).not.toHaveBeenCalled();
+});
 it('prints the exact room and bed list that enters verification at handoff with the same evidence',async()=>{
     expect(await captureTurnoverSheet()).toBe('SAVED');
     const sheet=await readTurnoverSheet(date);
