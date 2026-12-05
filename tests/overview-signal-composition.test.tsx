@@ -17,7 +17,7 @@ let view:ReactTestRenderer|undefined;
 const text=(v:any):string=>typeof v==='string'?v:(v?.children??[]).map(text).join('');
 async function mount(m:ThreeSOverview,allowed=true){
  const projected=projectGuestSignals(m,allowed);
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.endsWith('=signals')?{ok:true,signals:projected}:{ok:true,hostelworld:{rating:9.34,scale:10,reviewCount:1290,asOf:'2026-10-27',sourceStatus:'CURRENT'},hostelworldReadState:'AVAILABLE',reviewCountChange:{state:'AVAILABLE',net:24,fromDate:'2026-10-20',toDate:'2026-10-27'}})));
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url==='/api/deeper-house?view=risk-count'?{atRisk:4}:url.endsWith('=signals')?{ok:true,signals:projected}:{ok:true,hostelworld:{rating:9.34,scale:10,reviewCount:1290,asOf:'2026-10-27',sourceStatus:'CURRENT'},hostelworldReadState:'AVAILABLE',reviewCountChange:{state:'AVAILABLE',net:24,fromDate:'2026-10-20',toDate:'2026-10-27'}})));
  await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});return projected;
 }
 beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval:vi.fn(()=>1),clearInterval:vi.fn()})});
@@ -93,11 +93,13 @@ describe('Overview independent reported-problem composition',()=>{
  });
  it.each(['House','Staff','Front Desk'])('supports the same four/all/collapse behavior through the %s shared consumer',async surface=>{
   const records=model(Array.from({length:7},(_,i)=>row(`shared-${i}`,{title:`Synthetic shared concern ${i}`,detected_at:`2026-11-${String(10+i).padStart(2,'0')}T12:00:00Z`}))),projected=projectGuestSignals(records,true);
-  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.endsWith('=signals')?{ok:true,signals:projected}:{ok:true,hostelworld:null,hostelworldReadState:'NO_SNAPSHOT',reviewCountChange:{state:'NO_BASELINE',net:null,fromDate:null,toDate:null}})));
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url==='/api/deeper-house?view=risk-count'?{atRisk:4}:url.endsWith('=signals')?{ok:true,signals:projected}:{ok:true,hostelworld:null,hostelworldReadState:'NO_SNAPSHOT',reviewCountChange:{state:'NO_BASELINE',net:null,fromDate:null,toDate:null}})));
   const child=createElement(HouseGuestSignals),section={state:'CURRENT',asOf:'2026-11-17T12:00:00Z',source:'Synthetic saved operational source',data:{reputation:null,signals:projectOperationalGuestSignals(records,false)}} as Parameters<typeof HouseGuestExperienceSnapshotProvider>[0]['section'];
   await act(async()=>{view=create(surface==='Front Desk'?createElement(FrontDeskGuestExperience):surface==='Staff'?createElement(HouseGuestExperienceSnapshotProvider,{section,children:child}):createElement(HouseGuestExperienceProvider,{children:child}))});
   const card=view!.root.findByProps({'data-guest-kpi':'signals'}),titles=()=>card.findAllByType('li').map(li=>text(li));expect(card.findAllByType('li')).toHaveLength(4);expect(titles()[0]).toContain('Synthetic shared concern 6');expect(text(card.findByType('b'))).toBe('7');
-  const calls=vi.mocked(fetch).mock.calls.length,toggle=card.findAllByType('button').find(b=>b.props['aria-controls'])!;await act(async()=>toggle.props.onClick());expect(card.findAllByType('li')).toHaveLength(7);await act(async()=>toggle.props.onClick());expect(card.findAllByType('li')).toHaveLength(4);expect(fetch).toHaveBeenCalledTimes(calls);expect(calls).toBe(surface==='Staff'?0:2);
+  const calls=vi.mocked(fetch).mock.calls.length,toggle=card.findAllByType('button').find(b=>b.props['aria-controls'])!;await act(async()=>toggle.props.onClick());expect(card.findAllByType('li')).toHaveLength(7);await act(async()=>toggle.props.onClick());expect(card.findAllByType('li')).toHaveLength(4);expect(fetch).toHaveBeenCalledTimes(calls);expect(calls).toBe(surface==='Staff'?0:surface==='Front Desk'?3:2);
+  const riskReads=vi.mocked(fetch).mock.calls.filter(([url])=>String(url)==='/api/deeper-house?view=risk-count');
+  expect(riskReads).toHaveLength(surface==='Front Desk'?1:0);
   if(surface==='Staff')expect(card.findAllByType('a')).toHaveLength(1);expect(text(card)).not.toContain('PRIVATE');
  });
  it('keeps restricted rows redacted without complaint copy, Standard, record links or private material',async()=>{
