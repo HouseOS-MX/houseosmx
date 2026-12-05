@@ -6,26 +6,27 @@ import {BAR_DAILY_AVERAGE_TARGET_MXN} from '@/domain/bar-performance';
 import {additionalBarContext} from '@/server/bar-performance-context';
 import {EMPTY_BAR_REFERENCE,readBarReference,type BarReference} from '@/server/bar-performance-reference';
 
-const local=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hour12:false});
+import {finishedOrdersByCreation,readOvernightSales,type OvernightSales} from './bar-overnight-sales';
+import {readSharedDocumentFieldsMany} from './house-store';
+import {parrotLiveScope} from './parrot-live-population';
 const number=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&v.trim()&&Number.isFinite(Number(v))?Number(v):null;
-type TimedOrder={id:string;date:string;hour:number;net:number};
-function timedOrders(day:ArchivedParrotDay):TimedOrder[]|null{
- const rows=day.itemDetail?.orders;if(!rows)return null;const out:TimedOrder[]=[];
- for(const row of rows.filter(x=>x.status==='FINISHED')){
-  if(typeof row.uuid!=='string'||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt))||number(row.total)===null||!['fff7b098-dea1-435b-9e98-0fbe4ca677df','3bb8bf9f-36b0-4a54-8263-e59c44424013'].includes(String(row.storeUuid)))return null;
-  const items=day.itemDetail!.items.filter(i=>i.orderUuid===row.uuid&&i.itemStatus==='ACTIVE');
-  if(items.some(i=>i.currencyCode!=='MXN')||(number(row.total)!==0&&!items.length))return null;
-  const parts=local.format(new Date(row.createdAt)),date=parts.slice(0,10),hour=Number(parts.slice(11,13));
-  if(date!==day.date||!Number.isInteger(hour)||hour<0||hour>23)return null;
-  out.push({id:row.uuid,date,hour,net:number(row.total)!});
- }
- return out.length===day.orders?out:null;
+function timedOrders(day:ArchivedParrotDay){
+ const orders=day.itemDetail && finishedOrdersByCreation(day.date,day.itemDetail);
+ return orders?.length===day.orders?orders:null;
 }
-export function archivedBarReportDay(date:string,archives:Map<string,ArchivedParrotDay>,retained?:BarReportDay,reference=EMPTY_BAR_REFERENCE):BarReportDay{
- const result=emptyBarDay(date),calendar=archives.get(date);result.calendarNet=calendar&&timedOrders(calendar)?calendar.revenue:null;
+export function archivedBarReportDay(date:string,archives:Map<string,ArchivedParrotDay>,retained?:BarReportDay,reference=EMPTY_BAR_REFERENCE,overnight:OvernightSales|null=null):BarReportDay{
+ const result=emptyBarDay(date),calendar=archives.get(date);
+ const boundary=shiftServiceDate(date,1);
+ const useOvernight=overnight?.date===boundary && !archives.has(boundary);
+ const timed=new Map([date,boundary].map(key=>{const day=archives.get(key);return [key,day?timedOrders(day):null] as const}));
+ result.calendarNet=calendar&&timed.get(date)?calendar.revenue:null;
  let sourceAt:string|null=null;
  result.hours=result.hours.map(empty=>{
-  const archive=archives.get(empty.calendarDate),orders=archive?timedOrders(archive):null;
+  const archive=archives.get(empty.calendarDate),orders=timed.get(empty.calendarDate);
+  if(useOvernight && overnight && empty.calendarDate===boundary){
+   if(!sourceAt || overnight.through<sourceAt)sourceAt=overnight.through;
+   return {...empty,...overnight.hours[empty.hour]};
+  }
   if(!archive||!orders)return empty;
   if(archive.lastSyncAt&&(!sourceAt||archive.lastSyncAt<sourceAt))sourceAt=archive.lastSyncAt;
   const selected=orders.filter(x=>x.hour===empty.hour),ids=new Set(selected.map(x=>x.id)),lines=archive.itemDetail!.items.filter(x=>x.itemStatus==='ACTIVE'&&ids.has(String(x.orderUuid)));
@@ -35,9 +36,10 @@ export function archivedBarReportDay(date:string,archives:Map<string,ArchivedPar
   return{...empty,net:barRound(selected.reduce((n,x)=>n+x.net,0)),checks:selected.length,positiveChecks:selected.filter(x=>x.net>0).length,zeroChecks:selected.filter(x=>x.net===0).length,units:validItems?lines.reduce((n,x)=>n+number(x.quantity)!,0):null,zeroUnits:validItems?lines.filter(x=>number(x.total)===0).reduce((n,x)=>n+number(x.quantity)!,0):null,discounts:null,products:validItems?[...products.values()]:null};
  });
  const hasCoverage=result.hours.some(x=>x.net!==null);
- result.basis=hasCoverage?'SAVED_ARCHIVE':'UNAVAILABLE';result.sourceAt=sourceAt;
+ result.basis=useOvernight?'SAVED_OVERNIGHT':hasCoverage?'SAVED_ARCHIVE':'UNAVAILABLE';result.sourceAt=sourceAt;
  result.net=barTotal(result.hours,h=>h.net);result.checks=barTotal(result.hours,h=>h.checks);result.units=barTotal(result.hours,h=>h.units);
- result.limitation='Saved finished checks in the configured Apapacho stores, MXN confirmed from active item currency, assigned by creation time in CDMX. Each 07:00 service night needs two certified calendar archives; the newest overnight boundary can remain unavailable until its next calendar archive closes. Missing hours or unconfirmed store/currency remain unknown. No provider request or refresh. Separate refunds/settlement are not established.';
+ result.limitation='Saved finished checks in the configured Apapacho stores, MXN confirmed from active item currency, assigned by creation time in CDMX. The 07:00 service night includes the following morning through 06:59. Sales need saved coverage for both parts. Missing hours or unconfirmed store/currency remain unknown. No provider request or refresh. Separate refunds/settlement are not established.';
+ if(useOvernight)result.limitation='Saved Parrot finished checks by creation time in Mexico City. Overnight sales use the saved midnight–06:59 receipts. Overnight item detail follows when the calendar archive closes.';
  if(retained){
   result.contextAt=reference.capturedAt;result.guestAt=retained.guestAt;result.occupancy=retained.occupancy;result.guests=retained.guests;result.arrivals=retained.arrivals;result.taps=retained.taps;result.countries=retained.countries;result.unknownNationality=retained.unknownNationality;result.unknownCountry=retained.unknownCountry;result.roster=retained.roster;result.events=retained.events;
   result.referenceNet=retained.net;result.referenceDifference=result.net===null?null:barRound(result.net-retained.net!);
@@ -59,11 +61,15 @@ export async function getBarPerformanceReport(startDate:string,endDate:string,to
  // Bound to at most two calendar months, including the next-date overnight fence.
  const dates=[...new Set([...comparisonDates,...selected])].sort();let archives=new Map<string,ArchivedParrotDay>(),archiveRead:'AVAILABLE'|'UNAVAILABLE'='AVAILABLE';
  try{archives=await getArchivedParrotDays(dates[0],shiftServiceDate(dates.at(-1)!,1),true)}catch{archiveRead='UNAVAILABLE';}
+ const boundaries=dates.filter(date=>archives.has(date)).map(date=>shiftServiceDate(date,1)).filter(date=>date<=today&&!archives.has(date));
+ const saved=boundaries.length ? await readSharedDocumentFieldsMany(boundaries.map(parrotLiveScope),['overnightSales']).catch(()=>new Map()) : new Map();
  let all=dates.map(date=>{
+  const boundary=shiftServiceDate(date,1);
+  const overnight=readOvernightSales(saved.get(parrotLiveScope(boundary))?.state?.overnightSales,boundary);
   const retained=retainedBarDay(date,reference);
   // An actual missing/partial archive is visible, never silently filled from the study.
   // On a failed read only, the explicitly labelled historical reference remains useful.
-  return archiveRead==='UNAVAILABLE'&&retained?retained:archivedBarReportDay(date,archives,retained??undefined,reference);
+  return archiveRead==='UNAVAILABLE'&&retained?retained:archivedBarReportDay(date,archives,retained??undefined,reference,overnight);
  });
  const later=await additionalBarContext(all.filter(d=>selected.includes(d.date)&&!retainedBarDay(d.date,reference)));
  const additional=new Map(later.map(d=>[d.date,d]));all=all.map(d=>additional.get(d.date)??d);

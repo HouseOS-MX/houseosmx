@@ -6,7 +6,7 @@ const money=(n:number|null)=>n===null?'Unavailable':new Intl.NumberFormat('en-MX
 const count=(n:number|null)=>n===null?'Unknown':new Intl.NumberFormat('en').format(n);
 const pct=(n:number|null)=>n===null?'Unknown':`${n.toFixed(1)}%`;
 const hour=(h:number)=>`${String(h).padStart(2,'0')}:00`;
-const basis=(day:BarReportDay)=>day.basis==='SAVED_ARCHIVE'?'Saved POS archive':day.basis==='RETAINED_STUDY'?'Retained study · not current':'Unavailable';
+const basis=(day:BarReportDay)=>day.basis==='SAVED_ARCHIVE'?'Saved POS archive':day.basis==='SAVED_OVERNIGHT'?'Saved archive + overnight receipts':day.basis==='RETAINED_STUDY'?'Retained study · not current':'Unavailable';
 
 export function BarPerformanceReportBody({report:r,allowEventLinks=false}:{report:Report;allowEventLinks?:boolean}){
  const all=[...r.days,...r.comparisons],complete=r.days.filter(d=>d.net!==null),total=barTotal(r.days,d=>d.net),checks=barTotal(r.days,d=>d.checks);

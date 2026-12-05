@@ -8,6 +8,7 @@ import {beerNamesFromInventoryState,hourlyBeerOther,type BarHourlyDrinkMix} from
 import {isClosedParrotSnapshot} from "@/server/parrot-date-coverage";
 import type {BarSourceState} from "@/domain/bar-source-state";
 import {getArchivedParrotDays} from "@/server/parrot-history-read";
+import {overnightSales} from './bar-overnight-sales';
 import {parrotLiveScope,parrotLiveIdentity} from './parrot-live-population';
 
 const API_BASE="https://api.parrot.rest/external";
@@ -186,7 +187,8 @@ async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;s
     const normalized=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining,inventoryBeerNames});
     const liveSales=historical?undefined:normalizeParrotSnapshot({date,asOf:normalized.asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:normalized.coverage.rateLimitRemaining,truncated:orders.truncated||items.truncated});
     const liveDrinkGame=historical?undefined:normalizeParrotDrinkGame({date,asOf:normalized.asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:normalized.coverage.rateLimitRemaining,truncated:orders.truncated||items.truncated});
-    const snapshot={...normalized,liveSales,liveDrinkGame,...(!historical?{coordinatedVersion:1,propertyId:process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'}:{}),sourceState:normalized.sourceState==="INCOMPLETE"?"INCOMPLETE" as const:historical?"PROVISIONAL" as const:"LIVE" as const,warning:archiveWarning};
+    const overnight = historical ? null : overnightSales(date,endTimestamp,{orders:orders.rows,items:items.rows},!normalized.coverage.truncated && normalized.coverage.itemsComplete);
+    const snapshot={...normalized,liveSales,liveDrinkGame,...(overnight?{overnightSales:overnight}:{}),...(!historical?{coordinatedVersion:1,propertyId:process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'}:{}),sourceState:normalized.sourceState==="INCOMPLETE"?"INCOMPLETE" as const:historical?"PROVISIONAL" as const:"LIVE" as const,warning:archiveWarning};
     const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
     const concurrent=readCached((await getSharedDocument(scope))?.state);
     if(concurrent&&(!historical||isClosedParrotSnapshot(date,concurrent.asOf,now)))return concurrent;
@@ -200,6 +202,6 @@ async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;s
 /** Internal projections share a durable population but never inflate public report views. */
 export async function getParrotSoldItemsReport(date:string,options:{refresh?:boolean;savedOnly?:boolean;allowRetainedDay?:boolean}={}):Promise<ParrotSoldItemsReport>{
  const value=await readParrotSoldItemsReport(date,options);
- const {liveSales:_sales,liveDrinkGame:_drinks,coordinatedVersion:_version,propertyId:_property,...report}=value as ParrotSoldItemsReport&{liveDrinkGame?:unknown;coordinatedVersion?:number;propertyId?:string};
+ const {overnightSales:_overnight,liveSales:_sales,liveDrinkGame:_drinks,coordinatedVersion:_version,propertyId:_property,...report}=value as ParrotSoldItemsReport&{overnightSales?:unknown;liveDrinkGame?:unknown;coordinatedVersion?:number;propertyId?:string};
  return report;
 }
