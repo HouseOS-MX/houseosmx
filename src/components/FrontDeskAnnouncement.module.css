@@ -1,0 +1,18 @@
+@font-face {
+  font-family: 'House Bitcount';
+  src: url('/fonts/bitcount-prop-single-latin-600.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+.banner {grid-column:1/-1;min-width:0;background:var(--paper2,#f6f5f0);color:var(--ink,#24231f)}
+.ticker {display:block;width:100%;overflow:hidden;container-type:inline-size;text-align:left;border:0;background:transparent;color:inherit;padding:5px 0;font:600 24px/1.2 'House Bitcount',monospace;cursor:pointer}
+.ticker:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.track {display:flex;width:max-content;animation:travel linear infinite}
+.copy {box-sizing:border-box;flex:none;min-width:100cqw;padding:0 2rem 0 .5rem;white-space:nowrap}
+@keyframes travel {from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){
+  .track {width:auto;animation:none}
+  .copy {min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere}
+  .copy + .copy {display:none}
+}
