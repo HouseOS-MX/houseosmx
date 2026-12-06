@@ -64,13 +64,14 @@ async function sourceRows(now:Date){
 }
 
 /** Explicit planning reads existing documents only; it never starts a producer. */
-export async function birthdayPlanningMoment(key:string):Promise<GuestMomentRecord>{
+export async function birthdayPlanningMoment(key:string,purpose:'in-house'|'pre-arrival'='in-house'):Promise<GuestMomentRecord>{
  const now=new Date(),date=birthdayCalendarDate(now.toISOString());
  const [snapshot,membership,moments]=await Promise.all([readCloudbedsDobSnapshot(date),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',propertyId),readGuestMoments()]);
  const source=snapshot?.date===date?{ok:true as const,...canonicalBirthdayProjection(snapshot,membership),birthdayHistory:undefined}:null;
  const records=Object.values(moments.state),guest=guestMomentList(source,records,date,'FRONT_DESK').current.find(g=>birthdayPlanningKey(g,records)===key);
- const proof=guest&&birthdayPlanningEvidence(source,guest,now.getTime());
+ const proof=guest&&birthdayPlanningEvidence(source,guest,now.getTime(),purpose);
  const match=guest&&birthdayMomentForGuest(guest,records);
+ if(purpose==='pre-arrival'&&(!proof||match?.record&&match.record.reservationID!==guest?.reservationID))throw Error('Refresh the guest’s booking before saving a pre-arrival plan.');
  if(!proof||match?.ambiguous)throw new Error('Plan was not saved: current canonical birthday, checked-in stay and saved planning horizon must be confirmed. Refresh and retry.');
  const record=match?.record,g=proof.guest;
  if(record&&(record.personalizationRetention==='DO_NOT_RETAIN'||guestMomentIsTerminal(record)))throw new Error('This birthday occurrence cannot accept a new plan. Its privacy choice and history are preserved.');
