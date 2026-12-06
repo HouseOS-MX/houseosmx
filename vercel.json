@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/deeper-house-reoccupied-bed": false,
       "fix/room-move-inspection-handoff": false,
       "fix/current-bed-conflict-evidence": false,
       "fix/house-block-score-and-reinspection": false,
