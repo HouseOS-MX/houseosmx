@@ -80,6 +80,17 @@ it.each(positions)('%s receives only authorized booked-birthday names without DO
  expect(payload).not.toMatch(/1990-10-28|birthDate|payments|cashRequests/);expect(fetch).not.toHaveBeenCalled();
 });
 const userFor=(role:Position):StoredUser=>({id:'synthetic-user',userCode:'91',displayName:'Synthetic Operator',role,active:true,createdAt:staffInstant});
+it('counts distinct Cloudbeds blocks independently of internal holds',async()=>{
+ const snapshot=(mocks.canonical.get('pms-today') as {data:ReturnType<typeof staffSourceFixture>['today']}).data;
+ const read=async()=>(await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'})).condition.data?.controls;
+ snapshot.housekeeping[0].roomBlocked=true;
+ snapshot.housekeeping.push({...snapshot.housekeeping[0]});
+ expect((await read())?.cloudbedsBlockedBeds).toBe(1);
+ for(const unit of snapshot.housekeeping)unit.roomBlocked=false;
+ expect((await read())?.cloudbedsBlockedBeds).toBe(0);
+ snapshot.counts.housekeepingAvailable=false;
+ expect((await read())?.cloudbedsBlockedBeds).toBeNull();
+});
 it.each(['house','staff'] as const)('%s map preserves an exact active Maintenance hold independently of training mode',async surface=>{
  const tools=mocks.docs.get('tools') as any;tools.maintenanceTickets=[{id:'synthetic-defect',sourceWorkId:`turnover-${staffDate}-cb-24-1`,defectImpact:'BLOCKING',status:'OPEN'}];
  const before=JSON.stringify([...mocks.docs]),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
