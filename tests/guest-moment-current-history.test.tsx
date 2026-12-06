@@ -62,6 +62,29 @@ it.each(['permission','property'])('does not render saved history across denied 
  model.authorized=boundary!=='permission';model.property=boundary!=='property';await mount();expect(tree!.toJSON()).toBeNull();expect(fetch).not.toHaveBeenCalled();
 });
 
+it('saves an arrival draft and reopens its plan after the guest checks in',async()=>{
+ const g={...guest('ARRIVAL','2026-11-05',1),checkIn:model.date,status:'confirmed'};
+ model.state={};model.data={...model.data,upcomingBirthdays:[g]};model.current=model.data;
+ await mount();
+ const button=(label:string)=>tree!.root.findAllByType('button').find(b=>b.children.join('')===label)!;
+ expect(tree!.root.findAllByType('fieldset')[0].props.disabled).toBe(false);
+ expect(button('Add observation').props.disabled).toBe(true);
+ await act(async()=>button('Prepare plan').props.onClick());
+ vi.stubGlobal('FormData',class{get(){return 'Set aside a birthday card'}});
+ vi.stubGlobal('fetch',vi.fn(async(_url:string,init:RequestInit)=>{
+  const body=JSON.parse(String(init.body));
+  expect(body).toMatchObject({action:'SAVE_PRE_ARRIVAL_PLAN',baseVersion:'',birthdayDate:g.birthdayDate});
+  const saved={...record('ARRIVAL',g.birthdayDate),preArrivalPlan:{text:body.plan,version:body.requestId,author:'Front Desk'}};
+  model.state={[saved.key]:saved};return Response.json({ok:true,record:saved});
+ }));
+ await act(async()=>{await tree!.root.findByType('form').props.onSubmit({preventDefault(){},currentTarget:{}})});
+ expect(tree!.root.findAllByProps({role:'dialog'})).toHaveLength(0);
+ g.status='checked_in';model.data={...model.data,upcomingBirthdays:[{...g}]};model.current=model.data;
+ await act(async()=>tree!.update(<GuestMomentsBridge/>));
+ await act(async()=>button('Prepare plan').props.onClick());
+ expect(tree!.root.findAllByType('textarea').find(t=>t.props.name==='plan')!.props.defaultValue).toBe('Set aside a birthday card');
+ expect(fetch).toHaveBeenCalledTimes(1);
+});
 it('opens exactly one plan editor for a fresh four-day-ahead birthday before a saved Moment exists, then saves and finds it after reopening',async()=>{
  const g=guest('ADVANCE','2026-11-08',4);model.data={...model.data,upcomingBirthdays:[g]};model.current=model.data;model.state={};
  await mount();expect(tree!.root.findAllByType('fieldset').every(f=>!f.props.disabled)).toBe(true);expect(tree!.root.findAllByType('button').find(b=>b.children.join('')==='Add observation')!.props.disabled).toBe(true);expect(tree!.root.findAllByType('button').find(b=>b.children.join('')==='Record missed')!.props.disabled).toBe(true);

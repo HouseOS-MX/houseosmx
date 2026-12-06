@@ -7,7 +7,8 @@ import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import type {GuestMomentActualContext,GuestMomentCompletionDisposition,GuestMomentFunction,GuestMomentRecord,GuestMomentSocialContext,GuestMomentWork} from "@/domain/guest-moments";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {addGuestMomentObservation,completeGuestMoment,decideGuestMoment,optOutGuestMomentRetention,readGuestMomentApprovalState} from "@/server/guest-moment-service";
-import {readGuestMoments} from "@/server/guest-moment-store";
+import {birthdayPlanningMoment} from '@/server/birthday-activation-three-s';
+import {readGuestMoments,savePreArrivalPlan} from "@/server/guest-moment-store";
 import {sessionUser} from "@/server/house-store";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
@@ -17,7 +18,7 @@ const accessAllowed=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAcces
 async function access(){const store=await cookies(),user=await sessionUser(store.get("houseos_session")?.value);if(!user)return{user:null,profile:null,response:Response.json({ok:false,error:"Unauthorized"},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({ok:false,error:"Property access required."},{status:403})};if(!accessAllowed(profile))return{user:null,profile:null,response:permissionDenied("GUEST_MOMENTS_VIEW")};return{user,profile,response:null};}
 const sourceFunction=(role:string):GuestMomentFunction=>role==="Bar"||role==="Bar Manager"?"Bar":role==="Volunteer"?"Activities":role==="Owner"||role==="General Manager"||role==="Operations Manager"?"Management":"Front Desk";
 const barEligible=(record:GuestMomentRecord)=>!record.celebrationForKey&&record.sourceFacts?.status?.trim().toLowerCase()==="checked_in"&&record.sourceFacts.birthdayInDays!==null&&record.sourceFacts.birthdayInDays!==undefined&&record.sourceFacts.birthdayInDays>=0&&record.sourceFacts.birthdayInDays<=1;
-const projectState=(state:Record<string,GuestMomentRecord>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>hasPermission(profile,"GUEST_MOMENTS_VIEW")?state:Object.fromEntries(Object.entries(state).filter(([,record])=>barEligible(record)));
+const projectState=(state:Record<string,GuestMomentRecord>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>hasPermission(profile,"GUEST_MOMENTS_VIEW")?state:Object.fromEntries(Object.entries(state).filter(([,record])=>barEligible(record)).map(([key,{preArrivalPlan:_,...record}])=>[key,record]));
 
 export async function GET(){const auth=await access();if(auth.response||!auth.profile)return auth.response!;try{const state=await readGuestMomentApprovalState();const celebrations=hasPermission(auth.profile,"GUEST_MOMENTS_VIEW")&&hasPermission(auth.profile,"GUEST_VIEW")?await readBirthdayCelebrations(state).catch(()=>unavailableCelebrations(birthdayCalendarDate(new Date().toISOString()))):undefined;return Response.json({ok:true,state:projectState(state,auth.profile),...(celebrations?{celebrations}:{})},{headers:{"cache-control":"no-store"}})}catch{return Response.json({ok:false,error:"Saved Guest Moments are unavailable. Retry without changing the plan."},{status:503,headers:{"cache-control":"no-store"}})}}
 
@@ -29,6 +30,15 @@ async function postHandler(request:Request){const auth=await access();if(auth.re
    const actual=text(row.actualContext) as GuestMomentActualContext,social=text(row.socialContext) as GuestMomentSocialContext;if(!["ALONE","WITH_GROUP","MEETING_PEOPLE","UNCLEAR"].includes(actual)||!["PRIVATE","OPEN","SOCIAL","UNCLEAR"].includes(social))return Response.json({ok:false,error:"Valid actualContext and socialContext are required."},{status:400});const record=await addGuestMomentObservation({key,...(requestId?{requestId}:{}),sourceFunction:sourceFunction(auth.user.role),actualContext:actual,socialContext:social,note:text(row.note)},auth.user);return Response.json({ok:true,record},{headers:{"cache-control":"no-store"}});
   }
   if(!canManage)return permissionDenied("GUEST_MOMENTS_VIEW");
+  if(action==="SAVE_PRE_ARRIVAL_PLAN"){
+   if(!hasPermission(auth.profile,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
+   const version=text(row.requestId);
+   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(version))return Response.json({ok:false,error:"A valid draft request ID is required."},{status:400});
+   const source=await birthdayPlanningMoment(key,'pre-arrival');
+   if(source.birthdayDate!==row.birthdayDate)throw Error('The birthday date changed. Reopen the current plan.');
+   const record=await savePreArrivalPlan(source,text(row.plan),text(row.baseVersion),version,auth.user.displayName);
+   return Response.json({ok:true,record},{headers:{'cache-control':'no-store'}});
+  }
   if(action==="DECIDE"||action==="DECIDE_CELEBRATION"){
    if(action==="DECIDE_CELEBRATION"&&!hasPermission(auth.profile,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
    const requestId=text(row.requestId);if(requestId&&!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId))return Response.json({ok:false,error:"A valid save request ID is required."},{status:400});

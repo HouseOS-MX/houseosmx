@@ -66,6 +66,23 @@ it.each(['signed out','wrong property','Volunteer','Bar'])('preserves the opt-ou
 });
 it('requires the immutable existing canonical record rather than creating one from a supplied key',async()=>{const before=await raw();await expect(optOutGuestMomentRetention('SYN-MISSING',user)).rejects.toThrow('not found');expect(await raw()).toEqual(before)});
 
+it('shares a pre-arrival draft across staff and protects it against stale saves and duplicate requests',async()=>{
+ const source={...base(),status:'OBSERVING' as const,decision:undefined};
+ const doc=await storage.getSharedDocument('guest-moments');
+ await storage.saveSharedDocument('guest-moments',{[key]:source},doc!.revision,'Synthetic setup');
+ const body={action:'SAVE_PRE_ARRIVAL_PLAN',key,birthdayDate:source.birthdayDate,plan:'Prepare a card',requestId:'00000000-0000-4000-8000-000000000001',baseVersion:''};
+ const post=(payload:typeof body)=>POST(new Request('http://synthetic.local/api/guest-moments',{method:'POST',body:JSON.stringify(payload)}));
+ auth.role='Reception';
+ expect((await post(body)).status).toBe(200);
+ const first=await readGuestMoments();
+ expect((await post(body)).status).toBe(200);expect((await readGuestMoments()).revision).toBe(first.revision);
+ auth.role='Owner';
+ expect((await (await GET()).json()).state[key].preArrivalPlan.text).toBe(body.plan);
+ auth.role='Reception';
+ expect((await post({...body,plan:'Overwrite',requestId:'00000000-0000-4000-8000-000000000002'})).status).toBe(409);
+ expect(first.state[key].decision).toBeUndefined();expect(first.state[key].status).toBe('OBSERVING');
+ await optOutGuestMomentRetention(key,user);expect((await raw())[key].preArrivalPlan).toBeUndefined();
+});
 it('opens saved Guest Moments without provider calls, reconciliation, audit writes or revision changes',async()=>{
  const before=await storage.getSharedDocument('guest-moments'),events=await listOperationalEvents();
  const write=vi.spyOn(storage,'saveSharedDocument'),network=vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('Unexpected provider call'));
