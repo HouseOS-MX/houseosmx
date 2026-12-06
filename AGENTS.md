@@ -77,6 +77,8 @@ If canonical backing cannot be established from the authoritative source, fail c
 
 ## Release Authority Rule
 
+Group small, non-urgent changes into one release pull request. Collect them on a shared batch branch, run focused checks as each change lands there, and open the pull request against the release branch when the batch is ready for its full checks. Put each included change in the pull request description. An urgent operational fix or an explicitly requested separate release can ship on its own. The Front Desk inspection rehearsal applies to each production release, including a batch.
+
 Work may investigate, create isolated branches, implement code, run tests, and prepare isolated Preview deployments when those actions are within the requested task.
 
 Work must not perform any of the following without the user's explicit authorization for that specific action:

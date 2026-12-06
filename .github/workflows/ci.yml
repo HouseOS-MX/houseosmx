@@ -7,15 +7,41 @@ on:
     branches: [main, house-os-3-11-parity]
 
 jobs:
-  unit-workloads:
+  check-reuse:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      run: ${{ steps.lookup.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Find a passing check for this exact merged tree
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/find-tested-merge.mjs
+
+  unit-workloads:
+    needs: check-reuse
+    if: ${{ !cancelled() && !needs.check-reuse.outputs.run }}
+    runs-on: ubuntu-24.04
+    outputs:
+      tree: ${{ steps.checkout-tree.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: checkout-tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: node --test scripts/find-tested-merge.test.mjs
       - name: Run tests and collect modeled workloads
         run: |
           results="$(mktemp "$RUNNER_TEMP/houseos-workloads.XXXXXX")"
@@ -26,10 +52,16 @@ jobs:
         run: node scripts/summarize-performance-workloads.mjs "$HOUSEOS_PERF_RESULTS"
 
   build-browser:
+    needs: check-reuse
+    if: ${{ !cancelled() && !needs.check-reuse.outputs.run }}
     # Playwright 1.55 ships Chromium for Ubuntu 24.04.
     runs-on: ubuntu-24.04
+    outputs:
+      tree: ${{ steps.checkout-tree.outputs.tree }}
     steps:
       - uses: actions/checkout@v4
+      - id: checkout-tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -50,15 +82,26 @@ jobs:
         run: npx playwright test --config playwright.house-transport.config.mjs
 
   test-build-and-browser:
-    needs: [unit-workloads, build-browser]
+    needs: [check-reuse, unit-workloads, build-browser]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Require both jobs to pass
+      - name: Require a complete passing suite or a verified prior run
         env:
           UNIT_RESULT: ${{ needs.unit-workloads.result }}
           BROWSER_RESULT: ${{ needs.build-browser.result }}
+          UNIT_TREE: ${{ needs.unit-workloads.outputs.tree }}
+          BROWSER_TREE: ${{ needs.build-browser.outputs.tree }}
+          PRIOR_RUN: ${{ needs.check-reuse.outputs.run }}
+          LOOKUP_RESULT: ${{ needs.check-reuse.result }}
         run: |
-          echo "Unit tests and modeled workloads: $UNIT_RESULT"
-          echo "Build and browser tests: $BROWSER_RESULT"
-          [[ "$UNIT_RESULT" == "success" && "$BROWSER_RESULT" == "success" ]]
+          if [[ "$GITHUB_EVENT_NAME" == push && "$LOOKUP_RESULT" == success && "$PRIOR_RUN" =~ ^[0-9]+$ ]]; then
+            [[ "$UNIT_RESULT" == skipped && "$BROWSER_RESULT" == skipped ]] || exit 1
+            echo "Reused the full passing suite: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
+          else
+            [[ "$UNIT_RESULT" == success && "$BROWSER_RESULT" == success ]] || exit 1
+            [[ "$UNIT_TREE" =~ ^[0-9a-f]{40}$ && "$UNIT_TREE" == "$BROWSER_TREE" ]]
+          fi
+      - name: "Passed PR ${{ github.event.number }} tree ${{ needs.unit-workloads.outputs.tree }}"
+        if: success() && github.event_name == 'pull_request'
+        run: echo "Both jobs passed on the recorded checkout."
