@@ -14,19 +14,33 @@ export function birthdayPlanningKey(guest:BirthdaySourceGuest,records:readonly G
 }
 
 /** Qualify this exact occurrence, never renew a different row from a newer clock. */
-export function birthdayPlanningEvidence(source:BirthdaySnapshot|null|undefined,guest:{reservationID:string;guestID:string|null;birthdayDate:string|null},now=Date.now()){
+export function birthdayPlanningEvidence(source:BirthdaySnapshot|null|undefined,guest:{reservationID:string;guestID:string|null;birthdayDate:string|null},now=Date.now(),purpose:'in-house'|'pre-arrival'='in-house'){
  if(!source||source.date!==birthdayCalendarDate(new Date(now).toISOString())||source.dobSync?.status==='FAILED'||!guest.guestID||!guest.birthdayDate)return null;
  const days=Math.round((Date.parse(guest.birthdayDate+'T12:00:00Z')-Date.parse(source.date+'T12:00:00Z'))/86400000);
  if(!Number.isInteger(days)||days<0||!Number.isInteger(source.birthdayHorizonDays)||days>source.birthdayHorizonDays)return null;
  const fresh=(at:string|null|undefined)=>Boolean(at&&Number.isFinite(Date.parse(at))&&now-Date.parse(at)>=0&&now-Date.parse(at)<=BIRTHDAY_CONFIRMATION_MS&&birthdayCalendarDate(at)===source.date);
  const same=(row:{reservationID:string;guestID:string|null;birthdayDate:string|null})=>row.reservationID===guest.reservationID&&row.guestID===guest.guestID&&row.birthdayDate===guest.birthdayDate;
- const eligible=(row:BirthdaySourceGuest)=>row.status.toLowerCase().replace(/[ -]/g,'_')==='checked_in'&&Boolean(row.checkIn&&row.checkOut&&row.checkIn.slice(0,10)<=source.date&&source.date<=row.checkOut.slice(0,10)&&row.checkIn.slice(0,10)<=guest.birthdayDate!&&guest.birthdayDate!<=row.checkOut.slice(0,10));
+ const preArrival=purpose==='pre-arrival';
+ const eligible=(row:BirthdaySourceGuest)=>Boolean(row.checkIn&&row.checkOut&&
+  (preArrival?row.status.toLowerCase()==='confirmed'&&row.checkIn.slice(0,10)>=source.date:row.status.toLowerCase().replace(/[ -]/g,'_')==='checked_in'&&row.checkIn.slice(0,10)<=source.date)&&source.date<=row.checkOut.slice(0,10)&&row.checkIn.slice(0,10)<=guest.birthdayDate!&&guest.birthdayDate!<=row.checkOut.slice(0,10));
  const current=projectBirthdayPresence(source).upcomingBirthdays?.find(same),check=source.dobSync?.todayCheck;
+ if(preArrival&&current&&current.status.toLowerCase().replace(/[ -]/g,'_')!=='confirmed')return null;
  // Saved-only delivery can be marked retained while its independent current-guest
  // check is still valid. An older booked row must not veto that exact positive.
  if(days<=1&&current&&eligible(current)&&check?.scope==='VERIFIED_CURRENT_GUESTS'&&assessBirthdaySource(source,source.date,now).phase==='CURRENT'&&fresh(check.confirmedAt))return {guest:current,observedAt:check.confirmedAt!};
  const booked=bookedBirthdayRows(source.bookedBirthdays,source.date,now,false,source.birthdayPresence).find(same);
- if(booked?.phase==='CURRENT'&&booked.stayStatus==='In house'&&fresh(booked.reservationConfirmedAt)){
+ if(preArrival&&booked&&booked.stayStatus!=='In house'){
+  // A draft uses an established birthday and a currently confirmed booking.
+  // The birthday observation keeps its own date and cannot authorize execution.
+  const presence=source.birthdayPresence;
+  const stays=presence?.date===source.date&&fresh(presence.asOf)&&Date.parse(presence.asOf)>=Date.parse(booked.reservationConfirmedAt)
+   ?presence.stays.filter(stay=>stay.reservationID===booked.reservationID):[];
+  const confirmed=stays.length?stays.every(stay=>stay.status.toLowerCase()==='confirmed'&&stay.checkIn?.slice(0,10)===booked.checkIn&&stay.checkOut?.slice(0,10)===booked.checkOut)
+   :booked.reservationStatus==='confirmed'&&fresh(booked.reservationConfirmedAt);
+  const row={...booked,status:'confirmed'};
+  if(confirmed&&eligible(row))return {guest:row,observedAt:booked.confirmedAt};
+ }
+ if(!preArrival&&booked?.phase==='CURRENT'&&booked.stayStatus==='In house'&&fresh(booked.reservationConfirmedAt)){
   const row={...booked,status:'checked_in'};
   if(eligible(row))return {guest:row,observedAt:booked.confirmedAt};
  }

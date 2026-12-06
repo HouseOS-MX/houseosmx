@@ -1,7 +1,9 @@
+
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/birthday-prearrival-dec05": false,
       "fix/deeper-house-reoccupied-bed": false,
       "fix/room-move-inspection-handoff": false,
       "fix/current-bed-conflict-evidence": false,
