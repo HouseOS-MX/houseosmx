@@ -1,5 +1,7 @@
 import {retiredDeskRecord,retiredDeskCase} from '@/domain/automatic-desk-alerts';
 import {operatingDateFor} from "@/domain/operating-day";
+import {assignmentHistoryScope,roomMoveClearedFromPanel,type BedOccupancyHistory} from '@/domain/reoccupied-room-moves';
+import {readSharedDocumentFields} from './house-store';
 import {activeRequirement,type Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
 import {getRetainedControlQueue} from "@/server/control-engine";
@@ -98,12 +100,14 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 
 const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
 
-function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[]){
+function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied:BedOccupancyHistory){
   const requirementMap=new Map(rows.map(row=>[row.id,row]));
   const retiredIds=new Set(rows.filter(retiredDeskRecord).map(row=>row.id));
   const operatingDate=operatingDateFor(new Date(queue.asOf));
   const panelItems=queue.items.filter(item=>{
     if(retiredIds.has(item.requirementId))return false;
+    const requirement=requirementMap.get(item.requirementId);
+    if(requirement&&roomMoveClearedFromPanel(requirement,occupied,queue.asOf))return false;
     if(item.requirementSource!=="CLOUDBEDS"||item.standardId!=="std-capacity-exception")return true;
     const capacityDate=/^capacity:(\d{4}-\d{2}-\d{2}):(?:PROPERTY|ROOM_TYPE:[^:]+):cycle:\d+$/.exec(item.sourceRef)?.[1];
     return !capacityDate||capacityDate>=operatingDate;
@@ -113,11 +117,11 @@ function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[]){
   return {panelItems,alertItems,attentionSummary,requirementMap,retiredIds};
 }
 
-export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
-  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements]);
+export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[],occupied:BedOccupancyHistory={}):DeeperHouseReadModel{
+  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements],occupied);
   const requirements=panelItems.filter(item=>item.actionableNow!==false).slice(0,40);
   if(requirements.length<40)requirements.push(...panelItems.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
-  const currentIds=new Set(queue.items.map(item=>item.requirementId));
+  const currentIds=new Set(panelItems.map(item=>item.requirementId));
   const names=new Map((tools.people||[]).map(person=>[person.id,person.name]));
   const guestConsequence=buildGuestConsequenceVerificationQueue({
     requirements:[...requirementMap.values()].filter(row=>currentIds.has(row.id)),guestCases:(runtime.guestCases||[]).filter(row=>!retiredDeskCase(row)),tasks:runtime.tasks||[],
@@ -144,12 +148,15 @@ async function readDeeperHouseQueue(){
   const documents=readCurrentDemandDocuments();
   const population=await getCurrentRequirementPopulation({documents});
   const queue=await getRetainedControlQueue({population,documents});
-  return {queue,population,tools:await documents.tools};
+  const needsOccupancy=population.current.some(row=>row.sourceRef.startsWith('FD-AUTO-MOVE-')||row.sourceRef.includes(':move:room-move:'));
+  const saved=needsOccupancy?await readSharedDocumentFields(assignmentHistoryScope,['lastOccupiedAt']):null;
+  const occupied=(saved?.state as {lastOccupiedAt?:BedOccupancyHistory}|undefined)?.lastOccupiedAt||{};
+  return {queue,population,tools:await documents.tools,occupied};
 }
 
 export async function getDeeperHouseRiskCount(){
-  const {queue,population}=await readDeeperHouseQueue();
-  const {attentionSummary}=selectDeeperHouseAlerts(queue,population.current);
+  const {queue,population,occupied}=await readDeeperHouseQueue();
+  const {attentionSummary}=selectDeeperHouseAlerts(queue,population.current,occupied);
   const complete=population.sourceEstablished&&population.uncertain.length===0;
   return {atRisk:attentionSummary.atRisk||complete?attentionSummary.atRisk:null,asOf:queue.asOf};
 }
@@ -159,11 +166,11 @@ export async function getDeeperHouseReadModel(){
   // state even when a live source or reconciliation pass is temporarily down.
   // Reconciliation remains the job of the Requirement engine; this page reads
   // the Requirements and Operational Events already committed to history.
-  const [{queue,population,tools},history,events]=await Promise.all([
+  const [{queue,population,tools,occupied},history,events]=await Promise.all([
     readDeeperHouseQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200}),listOperationalEvents({limit:40}),
   ]);
   const runtime={guestCases:population.context.guestCases,tasks:population.context.tasks};
-  const model=buildDeeperHouseReadModel(queue,history,events,runtime,(tools?.state||{}) as Partial<ToolsState>,population.current);
+  const model=buildDeeperHouseReadModel(queue,history,events,runtime,(tools?.state||{}) as Partial<ToolsState>,population.current,occupied);
   return {...model,currentRelevance:{status:population.sourceEstablished?'ESTABLISHED' as const:'INCOMPLETE' as const,uncertain:population.uncertain.length},patterns:model.patterns.map(row=>({...row,title:`Recent retained history · ${row.title}`,detail:`Recent retained history sample (up to 200 records). ${row.detail}`})),historyCoverage:{scope:"RECENT" as const,limit:200}};
 }
 
