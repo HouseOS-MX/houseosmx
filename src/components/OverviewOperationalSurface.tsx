@@ -103,7 +103,15 @@ export function OperationalAttention({data,deeperRisk}:{data:StaffOverview|undef
  }
  if(!controls&&!visiblePriorities&&!context)return null;
  const rows:Array<{label:string;title:string;detail:string;href:string}>=[];
- if(controls?.blockedBeds)rows.push({label:'Physical bed truth',title:`${controls.blockedBeds} beds with recorded blocks`,detail:'Review the underlying physical block and its required clearance in the source workflow. READY must not be inferred from assignment or routing alone.',href:'/operations/rooms'});
+ const blockCount=controls?.cloudbedsBlockedBeds;
+ const blockSource=data?.condition.state;
+ if(controls&&blockSource!=='RESTRICTED'){
+  const known=blockCount!=null&&blockSource!=='UNAVAILABLE';
+  if(!known||blockCount>0||blockSource==='LAST_CONFIRMED'){
+   const title=known?`${blockCount} ${blockCount===1?'bed':'beds'} blocked in Cloudbeds${blockSource==='LAST_CONFIRMED'?' · last confirmed':''}`:'Cloudbeds bed-block count unavailable';
+   rows.push({label:'Cloudbeds inventory',title,detail:'Counts distinct units flagged as blocked in the Cloudbeds housekeeping inventory. READY must not be inferred from assignment or routing alone.',href:'/operations/rooms'});
+  }
+ }
  if(!HOUSEKEEPING_ALERTS_PAUSED&&controls?.unconfirmedBeds)rows.push({label:'Physical readiness',title:`${controls.unconfirmedBeds} units with unconfirmed readiness`,detail:'Current physical readiness is not established. Cleaning and independent verification remain required.',href:'/operations/housekeeping'});
  if(!HOUSEKEEPING_ALERTS_PAUSED&&(controls?.turnover.atRisk||controls?.turnover.inspectionDue))rows.push({label:'Housekeeping readiness',title:`${controls.turnover.atRisk} turnovers at risk · ${controls.turnover.inspectionDue} awaiting verification`,detail:context?.verificationEvidence?.detail||'Independent verification is required.',href:'/operations/housekeeping'});
  if(controls?.exceptions.active)rows.push({label:'Operational exceptions',title:`${controls.exceptions.active} material exceptions`,detail:`${controls.exceptions.critical} critical · canonical operational follow-up required.`,href:'/operations'});

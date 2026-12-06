@@ -14,6 +14,7 @@ export type HouseControlInput={
   event:{recorded:number;required:number;atRisk:number;blockers:number};
   turnover:{total:number;atRisk:number;inspectionDue:number};
   blockedBeds:number;
+  cloudbedsBlockedBeds?:number|null;
   unconfirmedBeds?:number;
   /** Retired commissioning context only; never a current alert or physical acceptance. */
   commissioningHistoryBeds?:number;
