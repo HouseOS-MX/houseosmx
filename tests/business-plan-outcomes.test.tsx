@@ -29,7 +29,7 @@ it('makes dated evidence scannable without turning real results into an on-sched
  const groups=panel().findAllByProps({role:'group'});
  expect(groups.map(group=>group.props['aria-label'])).toEqual(snapshot.review!.outcomes!.items.map(item=>item.result));
  expect(groups.map(group=>group.props['data-evidence-kind'])).toEqual(['MEASURED','RECORDED','RECORDED','MILESTONE','RECORDED']);
- expect(groups.map(group=>group.findByType('strong').children.join(''))).toEqual(['+31.9%','16 · 30','7 / 7','Approved','Saved']);
+ expect(groups.map(group=>group.findByType('strong').children.join(''))).toEqual(['+31.9%','16 · 30','7 / 7','Started','Saved']);
  for(const group of groups)expect(group.findByType('p').props['aria-hidden']).toBe('true');
  expect(businessPlanReview(snapshot,'2026-11-22').schedule.state).toBe('AWAITING_CONFIRMATION');expect(view!.root.findByProps({'aria-label':'Planner reported progress'})).toBeDefined();
  expect(text()).toContain('Dated evidence · not this week’s delivery rating');expect(text()).not.toContain('46 participants');
@@ -45,6 +45,8 @@ it('does not equate publication, manual participation or policy with adoption an
  expect(items[1].result).toContain('16; Karaoke 30 recorded participants');expect(items[1].proof[0].text).toContain('no debrief saved');expect(items[1].proof[0].text).toContain('VERIFIED_MANUAL');expect(items[1].proof[1].text).toContain('10/67');
  expect(items[2].result).toContain('use not verified');expect(items[2].proof[0].text).toContain('not evidence that management reviewed and acted');expect(items[2].proof[2].text).toContain('DEVELOPMENT');
  expect(items[3].proof[0].text).toContain('APPROVED–CLOSED');expect(items[3].proof[2].text).toContain('No complete, comparable');expect(items[4].proof[1].text).toContain('Different grains and contradictory claims are preserved');
+ expect(items[3].signal?.label).toContain('4 avoidable interventions');
+ expect(items[3].proof.find(p=>p.source==='Open owner intervention log')?.url).toContain('3ACD1F90-7C71-4D02-A84E-6383E2F62D26');
 });
 it('separates governing-document clocks from later saved observations and accounting results',()=>{
  const items=source().review!.outcomes!.items;
