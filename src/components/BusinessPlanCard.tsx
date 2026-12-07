@@ -24,7 +24,7 @@ function PlannerProgress({progress}:{progress:PlannerProgressReview}){
 function PlannerDetails({progress}:{progress:PlannerProgressReview}){
  return <section aria-label="Planner progress details">
   <h3>Planner-reported delivery</h3><p>{progress.scope}: all {progress.coverage.observed} listed items read <time dateTime={progress.observedAt}>{evidenceTime(progress.observedAt)} CDMX</time>. Task counts use the live board’s reported completion and overdue flags; separate items with the same title remain separate. This is not a weighted progress score or verified business benefit.</p>
-  <h3>Overdue in Planner · {progress.counts.overdue}</h3><ul className={styles.plannerItems}>{progress.overdueItems.map((item,index)=><li key={index}>{item.title} <span>· Finish {dateLabel(item.finish)}</span></li>)}</ul>
+  <h3>Overdue in Planner on {dateLabel(progress.observedAt)} · {progress.counts.overdue}</h3><ul className={styles.plannerItems}>{progress.overdueItems.map((item,index)=><li key={index}>{item.title} <span>· Finish {dateLabel(item.finish)}</span></li>)}</ul>
   <h3>Completed in Planner · {progress.counts.completed}</h3><ul className={styles.plannerItems}>{progress.completedItems.map((item,index)=><li key={index}>{item.title} <span>· {item.finish?`Finish ${dateLabel(item.finish)}`:'Finish unavailable'}</span></li>)}</ul>
   <p>{progress.counts.undated} other open items have no finish date recorded in Planner. Their missing dates do not establish that they are overdue. Completion reports and linked acceptance evidence are separate.</p>
   <p>Reloading House OS rereads this dated saved review; it does not query or change Planner. Later Planner changes need a new reviewed snapshot. <a href={progress.url}>Check the current board ↗</a></p>
