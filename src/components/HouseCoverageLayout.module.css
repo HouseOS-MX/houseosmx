@@ -139,3 +139,40 @@
  }
 }
 .activityOwner{grid-column:1/-1;min-width:0;display:grid;gap:2px;margin-bottom:4px;overflow-wrap:anywhere}.activityOwner>b{font-size:12px}.activityOwner>small{font-size:9px;line-height:1.35}
+
+/* The published shift and standing night responsibility each occupy a person column. */
+.departmentRows > .pairedNight[data-coverage-department="Night"] {
+ grid-template-columns: repeat(2, minmax(0, 1fr));
+ grid-template-rows: auto;
+ align-items: start;
+}
+.nightColumn { min-width: 0; padding-inline: 10px; }
+.nightColumn > .departmentPeople { grid-template-columns: minmax(0, 1fr); }
+.nightColumn > .departmentPeople > :is(.shift, .shiftGroup) { padding-left: 0; }
+.nightColumn > span {
+ display: block;
+ margin-bottom: 6px;
+ color: var(--muted);
+ font: 8px/1.4 var(--mono);
+ letter-spacing: .04em;
+ text-transform: uppercase;
+}
+@supports (grid-template-columns: subgrid) {
+ @media (min-width: 1000px) {
+  .departmentRows:has(> .pairedNight) { --person-columns: 4; --bottom-start: 4; }
+  .departmentRows:has(> .pairedNight):has(> [data-coverage-department="Maintenance"]) { --bottom-start: 3; }
+  .departmentRows:has(> .pairedNight):has(> [data-coverage-department="Maintenance"]) > .pairedNight { grid-column: var(--bottom-start) / -2; padding-inline: 0; }
+  .departmentRows:has(> .pairedNight) > [data-coverage-department="Maintenance"] { grid-column: -2 / -1; grid-template-columns: minmax(0, 1fr); }
+  .departmentRows:has(> .pairedNight) > [data-coverage-department="Maintenance"] > .departmentPeople { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
+ }
+ @media (min-width: 361px) and (max-width: 999px) {
+  .departmentRows:has(> .pairedNight):has(> [data-coverage-department="Activities"]) > [data-coverage-department="Activities"],
+  .departmentRows:has(> .pairedNight) > .pairedNight[data-coverage-department="Night"],
+  .departmentRows.maintenanceLayout:has(> .pairedNight) > [data-coverage-department="Maintenance"] {
+   grid-column: 1 / -1;
+  }
+ }
+}
+@media (max-width: 360px) {
+ .departmentRows > .pairedNight[data-coverage-department="Night"] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
