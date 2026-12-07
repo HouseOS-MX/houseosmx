@@ -12,7 +12,12 @@ type Props=HouseControlInput&{
   signalCount:number;
   sourceState?:StaffSourceState;
 };
-const ringTone=(tone:Props["tone"])=>tone==="CRITICAL"?styles.ringCritical:tone==="WATCH"?styles.ringWatch:tone==="CLEAR"?styles.ringClear:styles.ringUnknown;
+export function houseControlScoreClass(score:number|null){
+  if(score===null)return styles.ringUnknown;
+  if(score>=90)return styles.ringClear;
+  if(score>=80)return styles.ringWatch;
+  return styles.ringCritical;
+}
 
 export function HouseControlInstrument(props:Props){
   const [reduced,setReduced]=useState(false),[width,setWidth]=useState(520);
@@ -38,7 +43,7 @@ export function HouseControlInstrument(props:Props){
     const tick=()=>{const now=performance.now();if(!document.hidden)elapsed.current+=Math.min(64,now-last);last=now;paint();timer=setTimeout(tick,1000/30)};
     timer=setTimeout(tick,1000/30);return()=>clearTimeout(timer);
   },[width,reduced]);
-  return <div ref={viewport} className={`${styles.instrument} ${ringTone(props.tone)}`} data-control-instrument data-wave-paused={reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. Control subset.`}>
+  return <div ref={viewport} className={`${styles.instrument} ${houseControlScoreClass(measurement.score)}`} data-control-instrument data-wave-paused={reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. Control subset.`}>
     <svg className={styles.scope} viewBox={`0 0 ${width} ${geometry.height}`} aria-hidden="true">
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
       <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${measurement.score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>

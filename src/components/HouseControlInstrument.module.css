@@ -1,5 +1,5 @@
 .instrument{width:100%;min-width:0;margin:2px 0 4px;color:var(--color-on-dark-secondary)}
-.ringClear{color:var(--color-on-dark-success)}.ringWatch{color:var(--color-on-dark-warning)}.ringCritical{color:var(--orange)}.ringUnknown{color:#aaa79e}
+.ringClear{color:var(--color-on-dark-success)}.ringWatch{color:var(--color-on-dark-warning)}.ringCritical{color:#ff7373}.ringUnknown{color:#aaa79e}
 .tone{font:11px/1.4 var(--mono);letter-spacing:.06em;color:var(--color-on-dark-secondary)}
 .scope{display:block;width:100%;height:auto;overflow:visible}
 .ringTrack,.ring{fill:none;stroke-width:10}.ringTrack{stroke:rgba(255,255,255,.1)}.ring{stroke:currentColor}
