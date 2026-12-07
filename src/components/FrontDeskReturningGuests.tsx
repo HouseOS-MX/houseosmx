@@ -48,17 +48,18 @@ export default function FrontDeskReturningGuests({embedded=false}:{embedded?:boo
  const panel=<div className={panels.pair} data-front-desk-guest-panels><section className={`card ${panels.card}`} aria-label="Returning guests" data-front-desk-returning-guests>
   <div className={panels.head}><div><h3>Returning guests</h3><span className={panels.period}>Today · arriving guests</span></div><span className={panels.status}>{status}</span></div>
   <p role="status" className={panels.summary}>{!value&&!error?'Reading saved arrival history…':summary}{lane&&<Coverage lane={lane}/>}</p>
-  {lane&&<p className={panels.period}>{lane.reservations.length} recorded expected reservation{lane.reservations.length===1?'':'s'}{lane.expectedGuests!==null?` · ${lane.expectedGuests} guests${lane.membershipComplete?'':' represented'}`:''}{value?.membershipFreshness==='LAST_CONFIRMED'?' · Last confirmed membership':!lane.membershipComplete?' · Arrival coverage incomplete':''}</p>}
+  {value?.membershipFreshness==='LAST_CONFIRMED'?<p className={panels.period}>Last confirmed arrival list</p>:lane&&!lane.membershipComplete?<p className={panels.period}>Arrival coverage incomplete</p>:null}
   {lane&&known>0&&<People guests={lane.returning}/>}
   {value&&<details className={panels.details}><summary>{`Already in house · ${value.inHouse.returning.length?`${value.inHouse.returning.length}${value.inHouse.complete?'':'+'} confirmed returning`:value.inHouse.complete?'0 confirmed returning':'Returning status unknown'}`}</summary><Coverage lane={value.inHouse}/><People guests={value.inHouse.returning}/>{value.inHouse.confirmedReturning===0&&<p>No confirmed returning guests in the complete matching in-house histories.</p>}</details>}
   <details className={panels.details}><summary>Source and definition</summary>
+  {lane&&<p className={panels.period}>{lane.reservations.length} recorded expected reservation{lane.reservations.length===1?'':'s'}{lane.expectedGuests!==null?` · ${lane.expectedGuests} guests${lane.membershipComplete?'':' represented'}`:''}</p>}
    <p>Returning means a completed prior stay matched by guest ID. Cloudbeds Repeat Guest Flag is not supplied. Names are never used to match history.</p>
    {lane?.confirmedReturning===0?<p>No completed prior stay was found in the complete matching guest-ID histories.</p>:<p>Available history does not confirm a complete zero; additional returning guests may be unconfirmed.</p>}
    {value?.baseline.status==='UNAVAILABLE'?<p>{value.baseline.publishedAt?'Today’s published brief has no usable returning-arrivals baseline.':'A published returning-arrivals baseline is unavailable.'} Existing arrivals are included; no added-since-brief timing is inferred.</p>:value&&<p>{value.baseline.status==='PARTIAL'?'Partial brief baseline. ':''}Added since brief means a new reservation in the current saved arrival list; history now confirmed refers to an arrival already in the brief.</p>}
    {value&&<><p>Arrival membership <time dateTime={value.sourceAsOf}>{guestPanelTime(value.sourceAsOf)}</time></p><p>Guest roster {value.historySourceAsOf?<time dateTime={value.historySourceAsOf}>{guestPanelTime(value.historySourceAsOf)}</time>:'unavailable'}. Individual prior-stay confirmations retain their original clocks.</p><p>Pending histories are retried in bounded batches by the existing Cloudbeds sync. This screen reads saved results on its existing one-minute schedule.</p></>}
    {error&&<p>{error}</p>}
   </details>
-  <div className={panels.footer}><span>Completed prior guest-ID stays</span><a href="/operations/guest-intelligence">Open Guest Intelligence →</a></div>
+  <div className={panels.footer}><a href="/operations/guest-intelligence">Open Guest Intelligence →</a></div>
  </section></div>;
  return embedded?panel:<div className={styles.wrap}>{panel}</div>;
 }

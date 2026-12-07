@@ -96,8 +96,9 @@ describe('compact attention presentation',()=>{
   const html=renderToStaticMarkup(<OperationalAttention data={data}/>),primary=html.slice(0,html.indexOf('<details'));
   for(const fact of ['4 beds blocked in Cloudbeds','1 urgent or critical maintenance items','172 Requirements at risk'])expect(primary).toContain(fact);
   for(const href of ['/operations/rooms','/tools/maintenance','/operations/automation'])expect(primary).toContain(`href="${href}"`);
-  expect(primary).not.toContain('6 turnovers at risk');expect(primary).not.toContain('180 Requirements at risk');expect(primary).toContain('Related counts may overlap');expect(primary).not.toContain('Owner decisions');expect(primary).not.toContain('handled');
+  expect(primary).not.toContain('6 turnovers at risk');expect(primary).not.toContain('180 Requirements at risk');expect(primary).not.toContain('Related counts may overlap');expect(primary).not.toContain('Owner decisions');expect(primary).not.toContain('handled');
   expect(html.match(/<details[\s>]/g)).toHaveLength(1);expect(html).toContain('<summary>Work &amp; source details</summary>');
+  expect(html.slice(html.indexOf('<details'))).toContain('Related counts may overlap');
   expect(html).toContain('2 awaiting verification · 12 escalated · 20 overdue');expect(html).toContain('READY must not be inferred from assignment or routing alone.');
   expect(html).not.toContain('assignment discrepancy');expect(html).not.toContain('Front Desk must');
  });
