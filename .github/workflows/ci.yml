@@ -76,6 +76,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E
         run: npx playwright test
+      - name: Run isolated House Manager E2E
+        run: npx playwright test --config playwright.house-manager.config.mjs
       - name: Run isolated login-security E2E
         run: npx playwright test --config playwright.login-security.config.mjs
       - name: Run isolated historical House transport E2E
