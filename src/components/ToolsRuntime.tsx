@@ -78,6 +78,7 @@ interface ToolsContextValue{
   applyRecurringStaffing:(command:RecurringStaffingCommand)=>Promise<void>;
   saveMaintenanceStep:(ticketId:string,command:MaintenanceStepCommand)=>Promise<{ok:boolean;error?:string;uncertain?:boolean;warning?:string}>;
   refreshMaintenanceSteps:()=>Promise<void>;
+  closeMaintenanceWithoutVerification:(ticket:MaintenanceTicket)=>Promise<void>;
   assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
   changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
@@ -157,6 +158,16 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     scheduleSave,checkScheduleSave:()=>scheduleRecovery.current!.check(),
     correctActivityTime:async(correction)=>{await scheduleRequest({mode:'ACTIVITY_TIME',correction});},
     state,sync,
+    closeMaintenanceWithoutVerification:async(ticket)=>{
+      const authority=getClientSecuritySnapshot();
+      if(maintenanceSaving.current||sync.status!=='SYNCED'||authority.phase!=='VERIFIED')throw Error('Refresh Maintenance before closing this ticket.');
+      maintenanceSaving.current=true;
+      try{
+        const response=await fetch(`/api/maintenance/${encodeURIComponent(ticket.id)}/owner-close`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({status:ticket.status,stepsRevision:ticket.workSteps?.revision??0}),signal:AbortSignal.timeout(15000)});
+        const saved=await acceptMaintenance(response,authority);
+        if(!saved.state.maintenanceTickets?.some((row:MaintenanceTicket)=>row.id===ticket.id&&row.ownerClosure))throw Error('Owner closure was not confirmed. Refresh and check the queue.');
+      }finally{maintenanceSaving.current=false;}
+    },
     refreshMaintenanceSteps:async()=>{if(maintenanceSaving.current)throw Error('A repair step is already saving.');const authority=getClientSecuritySnapshot();await acceptMaintenance(await fetch('/api/shared/tools',{cache:'no-store',signal:AbortSignal.timeout(15000)}),authority);},
     saveMaintenanceStep:async(ticketId,command)=>{
       if(maintenanceSaving.current)return{ok:false,error:'A repair step is already saving.'};
