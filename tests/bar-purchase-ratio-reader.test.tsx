@@ -27,8 +27,8 @@ afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer
 
 it('automatically divides recorded manual totals by complete fresh saved MTD and survives reopening',async()=>{
  await act(async()=>{renderer=create(render())});expect(ratio()).toBe('20%');
- expect(requests).toEqual(['/api/operations/overview-financial-pulse?section=bar']);
- await act(async()=>renderer!.update(render({...purchases,amount:1800})));expect(ratio()).toBe('30%');expect(requests).toHaveLength(1);
+ expect(requests).toEqual(expect.arrayContaining(['/api/bar/replenishment?view=week','/api/operations/overview-financial-pulse?section=bar']));
+ await act(async()=>renderer!.update(render({...purchases,amount:1800})));expect(ratio()).toBe('30%');expect(requests).toHaveLength(2);
  await act(async()=>poll());expect(ratio()).toBe('30%');
  await act(async()=>renderer!.unmount());renderer=undefined;await act(async()=>{renderer=create(render({...purchases,amount:1800}))});expect(ratio()).toBe('30%');
  expect(JSON.stringify(renderer!.toJSON())).toContain('Recorded purchases only; denominator requires complete month-to-date sales');

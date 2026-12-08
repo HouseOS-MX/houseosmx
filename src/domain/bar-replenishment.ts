@@ -5,8 +5,8 @@ import {barConfirmedUnit,barUnitLabel} from './bar-count-units';
 
 export type BarSupply=AlcoholReplenishmentSupply&{lastPurchaseAt?:string|null;stockConfirmed?:boolean;supplier?:string|null;supplierUuid?:string|null;supplyId?:string|null;recipeUnit?:string|null;presentationToRecipeMultiplier?:number|null};
 export type BarOrderLine=AlcoholReplenishmentRow&{purchaseQuantity:number|null;purchaseUnit:string|null;outstanding:number;purchaseAmount:number|null;purchaseWarning:string|null;supplier?:{uuid:string|null;name:string|null};presentation?:{name:string|null;unit:string|null;recipeUnit:string|null;multiplier:number|null};supplyId?:string|null};
-export type BarSalesContext={startDate:string;endDate:string;confirmedDays:number;requiredDays:number;units:number|null;asOf:string|null;warning:string;products?:Array<{name:string;category:string|null;quantity:number}>;sourceDays?:Array<{date:string;asOf:string;complete:boolean}>;missingDates?:string[];consumption?:'UNAVAILABLE'};
-export type BarOrder={id:string;deliveryDate:string;status:'DRAFT'|'ORDERED'|'PART_RECEIVED'|'RECEIVED'|'SHORT_DELIVERY';sourceAsOf:string;sourceFreshness:'LIVE'|'STALE';standardRevision:number;lines:BarOrderLine[];sales:BarSalesContext;createdAt:string;history:Array<BarOrderEvent|BarAutomaticDraftEvent>;calculationBasis?:'PARROT_STOCK_TO_PAR';automaticReview?:{operationId:string;scheduledFor:string;preparedAt:string}};
+export type BarSalesContext={startDate:string;endDate:string;confirmedDays:number;requiredDays:number;units:number|null;asOf:string|null;warning:string;products?:Array<{name:string;category:string|null;quantity:number}>;sourceDays?:Array<{date:string;asOf:string;complete:boolean}>;missingDates?:string[];unmappedProducts?:string[];consumption?:'UNAVAILABLE'};
+export type BarOrder={id:string;deliveryDate:string;status:'DRAFT'|'ORDERED'|'PART_RECEIVED'|'RECEIVED'|'SHORT_DELIVERY';sourceAsOf:string;sourceFreshness:'LIVE'|'STALE';standardRevision:number;lines:BarOrderLine[];sales:BarSalesContext;createdAt:string;history:Array<BarOrderEvent|BarAutomaticDraftEvent>;calculationBasis?:'PARROT_STOCK_TO_PAR'|'WEEKLY_SALES';automaticReview?:{operationId:string;scheduledFor:string;preparedAt:string}};
 export type BarOrderEvent={operationId:string;intent:string;type:'GENERATE'|'ORDER'|'RECEIVE';at:string;actor:HumanActorAttribution;quantities?:Record<string,number>;note?:string;previousReview?:Pick<BarOrder,'sourceAsOf'|'sourceFreshness'|'standardRevision'|'lines'|'sales'>};
 export type BarAutomaticDraftEvent={operationId:string;intent:string;type:'AUTO_GENERATE';at:string;actor:{actorName:string;kind:'SYSTEM';actorUserId?:never};note?:undefined;previousReview?:Pick<BarOrder,'sourceAsOf'|'sourceFreshness'|'standardRevision'|'lines'|'sales'>};
 export type BarOutstanding={id:string;deliveryDate:string;lines:Array<{uuid:string;unit:string;quantity:number;received:number}>};
@@ -16,7 +16,7 @@ export type BarDraftSource={items:BarSupply[];thresholds:BarInventoryThreshold[]
 /** A draft is a view of saved stock and policy. Only explicit confirmation freezes it. */
 export const barDraftSourceKey=(source:BarDraftSource)=>JSON.stringify(['PARROT_STOCK_TO_PAR',source.asOf,source.standardRevision,source.indexRevision]);
 export function barLiveDraft(order:BarOrder,source:BarDraftSource):BarOrder{
- if(order.status!=='DRAFT')return order;
+ if(order.status!=='DRAFT'||order.calculationBasis==='WEEKLY_SALES')return order;
  const lines=barOrderLines(source.items,source.thresholds,source.freshness,source.index,'PARROT_STOCK_TO_PAR');
  if(source.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
  return {...order,calculationBasis:'PARROT_STOCK_TO_PAR',sourceAsOf:source.asOf,sourceFreshness:source.freshness,standardRevision:source.standardRevision,lines};

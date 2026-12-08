@@ -1,3 +1,5 @@
+import {currentServiceWeek} from '@/server/bar-weekly-sales';
+import {canReadPurchasingSales} from '@/domain/bar-alcohol-purchasing';
 import {cookies} from 'next/headers';
 import {sessionUser} from '@/server/house-store';
 import {resolvedAccessProfileForUser} from '@/server/access-control';
@@ -16,7 +18,10 @@ async function access(request:Request){
  if(!profile||!barReplenishmentAuthority(profile,propertyId).read)throw new BarOrderError('Property Bar inventory access is required.',403);
  return{user,profile,propertyId,permissions:barReplenishmentAuthority(profile,propertyId)};
 }
-export async function GET(request:Request){try{const auth=await access(request);const params=new URL(request.url).searchParams;const saved=params.get('view')==='purchases'?await readBarPurchaseMonth(auth.propertyId,params.get('purchaseMonth')||undefined):await readBarReplenishment(auth.propertyId,params.get('deliveryDate')||undefined,params.get('purchaseMonth')||undefined);const view=await withPurchaseExpenseCoverage(saved,auth.profile);return Response.json({...view,permissions:auth.permissions},{headers});}catch(error){return failure(error);}}
+export async function GET(request:Request){try{const auth=await access(request);const params=new URL(request.url).searchParams;if(params.get('view')==='week'){
+ if(!canReadPurchasingSales(auth.profile))throw new BarOrderError('Bar sales access required.',403);
+ return Response.json(await currentServiceWeek(),{headers});
+ }const saved=params.get('view')==='purchases'?await readBarPurchaseMonth(auth.propertyId,params.get('purchaseMonth')||undefined):await readBarReplenishment(auth.propertyId,params.get('deliveryDate')||undefined,params.get('purchaseMonth')||undefined);const view=await withPurchaseExpenseCoverage(saved,auth.profile);return Response.json({...view,permissions:auth.permissions},{headers});}catch(error){return failure(error);}}
 async function post(request:Request){try{
  const auth=await access(request);if(!auth.permissions.manage)throw new BarOrderError('BAR_STOCK_COUNT is required.',403);
  const text=await request.text();if(text.length>32000)throw new BarOrderError('Order request is too large.',413);

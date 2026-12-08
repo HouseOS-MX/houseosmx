@@ -31,7 +31,7 @@ export async function supplierOrderWorkbook(order:BarOrder,key:string){
  mergeRow(`Delivery · ${delivery(order.deliveryDate)}`);
  const status=mergeRow(`${order.status} · ${order.status==='DRAFT'?'Review before placing':'Original saved order · not an additional order'}`);
  status.getCell(1).font={name:'Calibri',size:11,bold:true};
- mergeRow(`Inventory · ${sourceTime(order.sourceAsOf)} · ${order.sourceFreshness==='STALE'?'LAST CONFIRMED':'Confirmed at source time'} · ${order.calculationBasis==='PARROT_STOCK_TO_PAR'?'Parrot stock to full PAR gap; prior recorded orders separate, delivery not inferred.':'Physical stock check required where count date is missing.'}`,32);
+ mergeRow(`Inventory · ${sourceTime(order.sourceAsOf)} · ${order.sourceFreshness==='STALE'?'LAST CONFIRMED':'Confirmed at source time'} · ${order.calculationBasis==='WEEKLY_SALES'?`Sales for ${order.sales.startDate} through ${order.sales.endDate}. ${order.sales.warning}`:order.calculationBasis==='PARROT_STOCK_TO_PAR'?'Parrot stock to full PAR gap; prior recorded orders separate, delivery not inferred.':'Physical stock check required where count date is missing.'}`,32);
  mergeRow(`MXN · Estimated costs, not actual spend.${!group.supplier.uuid?' Supplier identity not retained; verify before placing.':''}`,24);
  if(group.lines.some(line=>line.priceBasis==='HOUSE_OS_BOTTLE_QUOTE'))mergeRow('Madrileña · Confirmed House OS bottle quote; original Parrot price unchanged. Estimated cost only.',28);
  sheet.addRow([]).height=7;
@@ -46,7 +46,7 @@ export async function supplierOrderWorkbook(order:BarOrder,key:string){
   for(let col=1;col<=5;col++)row.getCell(col).border={bottom:{style:'hair',color:{argb:'FFC7C3B9'}}};
  }
  if(!lines.length)mergeRow(review.length?'No confirmed purchasable quantities; review the items below.':'No positive quantities in this saved supplier review.',28);
- const known=lines.filter(priced),subtotal=barMoney(known.reduce((sum,line)=>sum+line.purchaseAmount!,0)),incomplete=review.length>0;
+ const known=lines.filter(priced),subtotal=barMoney(known.reduce((sum,line)=>sum+line.purchaseAmount!,0)),incomplete=review.length>0||Boolean(order.sales?.unmappedProducts?.length);
  const total=sheet.addRow([incomplete?'KNOWN SUBTOTAL · INCOMPLETE ESTIMATE':'ESTIMATED SUPPLIER TOTAL',null,null,null,known.length||!required.length?subtotal:'Unavailable']);
  sheet.mergeCells(total.number,1,total.number,4);total.height=32;total.getCell(5).numFmt=currency;
  total.eachCell(cell=>{cell.font={name:'Calibri',size:11,bold:true};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF6E7DF'}};cell.border={top:{style:'medium',color:{argb:'FFFF5A2C'}}};});

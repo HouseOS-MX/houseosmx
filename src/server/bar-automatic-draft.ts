@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,type BarOrder,type BarOrderIndex,type BarAutomaticDraftEvent} from '@/domain/bar-replenishment';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,emptyBarOrderIndex,type BarOrder,type BarOrderIndex,type BarAutomaticDraftEvent} from '@/domain/bar-replenishment';
 import {getSharedDocument,commitScheduledBarDraft} from './house-store';
 import {APAPACHO_INVENTORY_PROPERTY,inventoryProperty,readBarInventoryStandard} from './bar-inventory-standard';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
-import {savedMondaySales} from './bar-saved-sales';
+import {savedServiceWeek} from './bar-weekly-sales';
+import {weeklyReplacement} from '@/domain/bar-weekly-replacement';
 import {liveSourceRefreshAllowed,LIVE_REFRESH_MS} from './live-source-policy';
 
 export const BAR_DRAFT_LOCAL_TIME='07:00';
@@ -24,8 +25,7 @@ export async function prepareAutomaticBarDraft(now=new Date()):Promise<Outcome>{
  const priorDoc=await getSharedDocument(scope),prior=priorDoc?.state as BarOrder|undefined;
  if(prior&&(prior.id!==window.deliveryDate||!Array.isArray(prior.lines)||!Array.isArray(prior.history)))return{status:'UNAVAILABLE',reason:'SAVED_ORDER_UNREADABLE'};
  if(prior&&prior.status!=='DRAFT')return{status:'PLACED_ORDER_PRESERVED',deliveryDate:window.deliveryDate};
- if(prior?.history.some(e=>e.operationId===operationId))return{status:'ALREADY_PREPARED',deliveryDate:window.deliveryDate};
- if(prior&&prior.history.length>=200)return{status:'UNAVAILABLE',reason:'RETAINED_HISTORY_LIMIT'};
+ if(prior)return{status:'ALREADY_PREPARED',deliveryDate:window.deliveryDate};
  const indexScope=`bar-order-index:${property}`;
  const [inventoryDoc,standard,indexDoc]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(property),getSharedDocument(indexScope)]);
  const inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined,index=(indexDoc?.state as BarOrderIndex|undefined)||emptyBarOrderIndex();
@@ -34,14 +34,15 @@ export async function prepareAutomaticBarDraft(now=new Date()):Promise<Outcome>{
  if(index.schemaVersion!==1||!Array.isArray(index.open)||!Array.isArray(index.receipts)||index.open.some(o=>!Array.isArray(o.lines)||o.lines.some(l=>typeof l.uuid!=='string'||typeof l.unit!=='string'||!Number.isFinite(l.quantity)||!Number.isFinite(l.received)||l.quantity<0||l.received<0||l.received>l.quantity)))return{status:'UNAVAILABLE',reason:'ORDER_INDEX_UNREADABLE'};
  const published=standard.state.published;
  if(!published||published.status!=='PUBLISHED'||!Array.isArray(published.thresholds)||!published.thresholds.length)return{status:'UNAVAILABLE',reason:'PUBLISHED_PAR_REQUIRED'};
- const lines=barOrderLines(inventory.items,published.thresholds,'LIVE',index,'PARROT_STOCK_TO_PAR');
- if(!lines.length||lines.length>200)return{status:'UNAVAILABLE',reason:'BOUNDED_ALCOHOL_POPULATION_REQUIRED'};
- // Closed prior Monday–Sunday, not a misleading new Monday morning zero.
- // Missing recipes/history remain qualified; they never become stock deductions.
- const sales=await savedMondaySales(shiftBarDate(window.date,-1),true),at=now.toISOString();
+ const sales=await savedServiceWeek(shiftBarDate(window.date,-1),now);
+ if(sales.missingDates?.length)return{status:'UNAVAILABLE',reason:'WEEKLY_SALES_INCOMPLETE'};
+ const {lines,unmatched}=weeklyReplacement(inventory.items,published.thresholds,sales);
+ sales.unmappedProducts=unmatched.map(product=>product.name);
+ if(!lines.length||lines.length>200)return{status:'UNAVAILABLE',reason:'NO_MATCHED_SALES'};
+ const at=now.toISOString();
  if(Date.now()-Date.parse(inventory.asOf)>LIVE_REFRESH_MS)return{status:'UNAVAILABLE',reason:'INVENTORY_EXPIRED_DURING_PREPARATION'};
- const event:BarAutomaticDraftEvent={operationId,intent:createHash('sha256').update(operationId).digest('hex'),type:'AUTO_GENERATE',at,actor:{kind:'SYSTEM',actorName:BAR_DRAFT_SYSTEM},...(prior?{previousReview:{sourceAsOf:prior.sourceAsOf,sourceFreshness:prior.sourceFreshness,standardRevision:prior.standardRevision,lines:prior.lines,sales:prior.sales}}:{})};
- const order:BarOrder={...(prior||{}),id:window.deliveryDate,deliveryDate:window.deliveryDate,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:'LIVE',standardRevision:standard.revision,lines,sales,createdAt:prior?.createdAt||at,history:[...(prior?.history||[]),event],calculationBasis:'PARROT_STOCK_TO_PAR',automaticReview:{operationId,scheduledFor:window.scheduledFor,preparedAt:at}};
+ const event:BarAutomaticDraftEvent={operationId,intent:createHash('sha256').update(operationId).digest('hex'),type:'AUTO_GENERATE',at,actor:{kind:'SYSTEM',actorName:BAR_DRAFT_SYSTEM}};
+ const order:BarOrder={id:window.deliveryDate,deliveryDate:window.deliveryDate,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:'LIVE',standardRevision:standard.revision,lines,sales,createdAt:at,history:[event],calculationBasis:'WEEKLY_SALES',automaticReview:{operationId,scheduledFor:window.scheduledFor,preparedAt:at}};
  const audit={id:automaticBarDraftAuditId(operationId),occurredAt:at,propertyId:property,eventType:'BAR_ORDER_AUTO_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:window.deliveryDate,actor:BAR_DRAFT_SYSTEM,payload:{operationId,sourceAsOf:inventory.asOf,scheduledFor:window.scheduledFor,calculationBasis:order.calculationBasis,status:'DRAFT'}};
  // A single existing multi-document CAS binds the stock, PAR and old order index.
  // No retry after an ambiguous write: next normal cycle first reads this marker.
