@@ -21,7 +21,6 @@ function workFor(ticket:MaintenanceTicket):MaintenanceWorkSteps{
 export function transitionMaintenanceStep(ticket:MaintenanceTicket,people:RosterPerson[],profile:AccessProfile,actor:Actor,command:MaintenanceStepCommand,at:string){
  const work=workFor(ticket),hash=fingerprint(command),receipt=work.history.find(r=>r.id===command.operationId);
  if(receipt){if(receipt.actorUserId!==actor.id||receipt.fingerprint!==hash)throw new MaintenanceStepError('This save identifier belongs to a different action.',409);return{ticket,recovered:true};}
- if(ticket.ownerClosure)throw new MaintenanceStepError('This ticket was closed by the Owner. Its step history is read-only.');
  if(!['OPEN','DIAGNOSING','ASSIGNED'].includes(ticket.status))throw new MaintenanceStepError('Repair steps are locked after submission. Use the existing authorized repair reopen workflow first.');
  if(command.expectedRevision!==work.revision)throw new MaintenanceStepError('Repair steps changed. Refresh and review the current owner and order before trying again.');
  const need=(permission:Permission)=>{if(!hasPermission(profile,permission))throw new MaintenanceStepError(`Permission required: ${permission}.`,403);};

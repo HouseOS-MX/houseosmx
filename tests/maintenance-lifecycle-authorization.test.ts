@@ -51,6 +51,12 @@ describe('canonical maintenance lifecycle authority',()=>{
   stored('ASSIGNED');allow(['MAINTENANCE_VERIFY']);fixture.actor.role='General Manager';
   try{expect((await closeRequest()).status).toBe(403);expect(fixture.save).not.toHaveBeenCalled();}finally{fixture.actor.role='Owner';}
  });
+ it('preserves the closure receipt when an independent verifier later verifies a submitted repair',async()=>{
+  const ownerClosure={at:'2026-12-07T18:00:00Z',userId:'owner',name:'Owner'};
+  stored('SUBMITTED',{verification:undefined,ownerClosure});allow(['MAINTENANCE_VERIFY']);
+  const response=await transition('VERIFIED',{verification:'Physically rechecked repair'});
+  expect(response.status).toBe(200);expect((await response.json()).state.maintenanceTickets[0].ownerClosure).toEqual(ownerClosure);
+ });
  it('denies a submitted owner closure receipt through a regular ticket edit',async()=>{
   stored('ASSIGNED');allow(['MAINTENANCE_UPDATE','MAINTENANCE_VERIFY']);
   expect((await transition('ASSIGNED',{ownerClosure:{at:'2026-12-07',userId:'owner',name:'Owner'}})).status).toBe(403);
