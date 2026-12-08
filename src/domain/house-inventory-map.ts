@@ -34,8 +34,19 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  // New snapshots carry the physical units counted by the PMS activity calculation.
  // A reservation can be checked in while another bed on it is still awaiting arrival.
  const segmentIds=p?.activity?.pendingArrivalUnitIds;
- const segmentCounts=exactUnitCounts(segmentIds,expected);
+ const todayCounts=exactUnitCounts(segmentIds,expected);
+ const lateIds=p?.activity?.lateArrivalUnitIds;
+ const segmentCounts=todayCounts&&lateIds!==null?new Map(todayCounts):null;
+ if(segmentCounts)for(const id of lateIds??[])segmentCounts.set(id,(segmentCounts.get(id)??0)+1);
  const currentCounts=exactUnitCounts(p?.activity?.inHouseUnitIds,p?.activity?.inHouseUnits);
+ function mapOccupancy(unit:CloudbedsTodaySnapshot['housekeeping'][number]){
+  const count=currentCounts?.get(unit.roomID)??0;
+  // The reservation-level overlay can include a bed the guest has already left.
+  if(currentCounts&&count===0&&unit.occupancyBasis==='CURRENT_IN_HOUSE')
+   return unit.sourceRoomOccupied===false?'VACANT':'INCOMPLETE';
+  if(!currentCounts&&unit.occupancyBasis==='CURRENT_IN_HOUSE'&&unit.sourceRoomOccupied===false)return 'INCOMPLETE';
+  return currentBedOccupancy(unit,count);
+ }
  const arrivalCoverage=Boolean(assignmentShape&&Number.isSafeInteger(expected)&&expected!>=0&&pendingPairs.size===expected&&p?.activity?.diagnostics?.arrivals?.unassignedUnits===0);
  const all=p?.housekeeping||[],byId=new Map<string,number>();for(const u of all)byId.set(u.roomID,(byId.get(u.roomID)||0)+1);
  const mapped=all.map(unit=>({unit,mapping:mapCloudbedsUnit(unit.roomID,unit.roomName)}));
@@ -45,7 +56,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
   // An ambiguous private-room mapping cannot manufacture multiple assignable units.
   const exact=room.kind==='PRIVATE'&&rows.length!==1?[]:rows;
   const units=exact.map(({unit:u,mapping}):InventoryMapUnit=>{
-   const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:currentBedOccupancy(u,currentCounts?.get(u.roomID)??0);
+   const occupancy=mappingUnknown||byId.get(u.roomID)!==1?'INCOMPLETE' as const:mapOccupancy(u);
    const cloudbedsBlock=u.roomBlocked===true,houseHold=input.holds.has(u.roomID)||input.roomHolds.has(room.id);
    const exactUnit=current&&!mappingUnknown&&byId.get(u.roomID)===1;
    const pendingArrivalCount=exactUnit&&segmentCounts?(segmentCounts.get(u.roomID)??0):null;
@@ -72,7 +83,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    if(!input.holdsKnown||typeof u.roomBlocked!=='boolean')return result('UNKNOWN','Hold or governed readiness evidence unconfirmed',inspectedToday);
    if(!item||item.workReleased!==true||item.roomOccupied===true||item.roomBlocked===true||items.length!==1)return result('UNKNOWN','Exact released turnover unavailable',inspectedToday);
    if(input.governanceIssues?.has(item.id))return result('UNKNOWN','Current turnover linkage unavailable',inspectedToday);
-   if(!Array.isArray(p!.inHouse)||p!.inHouse.some(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s))))return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);
+   if(currentCounts?currentCounts.has(u.roomID):!Array.isArray(p!.inHouse)||p!.inHouse.some(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s))))return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);
    if (!w || ['OPEN','IN_PROGRESS','REJECTED','SUBMITTED'].includes(w.status)) {
     const saved=w??{status:'OPEN',evidence:[]};
     const awaiting=(time:number)=>bedAwaitsInspection(item,saved,input.training,new Date(time),false);
@@ -113,7 +124,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  for(const unit of all) {
   const count=byId.get(unit.roomID);
   if(!count)continue;
-  const occupancy=count===1?currentBedOccupancy(unit,currentCounts?.get(unit.roomID)??0):'INCOMPLETE';
+  const occupancy=count===1?mapOccupancy(unit):'INCOMPLETE';
   byId.delete(unit.roomID);
   if(occupancy==='OCCUPIED')observedOccupancy.occupied++;
   else if(occupancy==='VACANT')observedOccupancy.vacant++;
