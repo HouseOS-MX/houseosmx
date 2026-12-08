@@ -90,13 +90,15 @@ describe("existing Cloudbeds request integration",()=>{
    return new Response(JSON.stringify(endpoint==="getReservations"?reservations:{success:true,data:[]}));
   });vi.stubGlobal("fetch",fetch);return fetch;
  }
- it("projects existing responses without extra requests or changing legacy action populations",async()=>{
+ it("reads only outstanding earlier confirmations for the map and preserves daily action populations",async()=>{
   const b=booking([room("past",{roomCheckIn:"2026-09-14",roomCheckOut:today,roomStatus:"checked_out"}),room("new")],{startDate:"2026-09-14",endDate:"2026-09-20"});
   const fetch=mockSource({success:true,data:[b]});const result=await getCloudbedsTodaySnapshot();
   expect(result.activity).toMatchObject({arrivalGuests:1,pendingArrivalGuests:1,departureGuests:1,pendingDepartureGuests:0,arrivalUnits:1,pendingArrivalUnits:1,departureUnits:1,pendingDepartureUnits:0});
   expect(result.counts.arrivals).toBe(1);expect(result.counts.arrivalUnits).toBe(2);expect(result.arrivals[0].occupiedUnits).toBe(2);
-  expect(fetch).toHaveBeenCalledTimes(6);
-  expect(fetch.mock.calls.filter(([url])=>url.pathname.endsWith("getReservations"))).toHaveLength(3);
+  const late=fetch.mock.calls.map(([url])=>url).filter(url=>url.searchParams.get("status")==="confirmed");
+  expect(late).toHaveLength(1);
+  expect(Object.fromEntries(late[0].searchParams)).toMatchObject({checkInTo:"2026-09-15",checkOutFrom:today,includeAllRooms:"true",datesQueryMode:"rooms"});
+  expect(fetch).toHaveBeenCalledTimes(7);
  });
  it.each([{success:false,data:[]},{success:true},{success:true,data:[null]}])("rejects incomplete provider responses rather than publishing false zero: %j",async payload=>{
   mockSource(payload);await expect(getCloudbedsTodaySnapshot()).rejects.toThrow("incomplete");

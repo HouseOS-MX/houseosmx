@@ -47,7 +47,7 @@ export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot)
  const confirmedDepartureUnits=new Set(subjects.filter(subject=>subject.state==="DEPARTED"&&checkedOut(subject.sourceStatus)).map(subject=>subject.stay.roomID).filter((id):id is string=>Boolean(id)));
  const housekeeping=snapshot.housekeeping.map(unit=>{
   const current=[...(currentByUnit.get(unit.roomID)?.values()??[])];
-  if(current.length===1)return{...unit,roomOccupied:true,occupancyState:"OCCUPIED" as const,occupancyBasis:"CURRENT_IN_HOUSE" as const,currentGuestName:current[0].guestName};
+  if(current.length===1)return{...unit,sourceRoomOccupied:unit.sourceRoomOccupied??(unit.occupancyBasis===undefined?unit.roomOccupied:undefined),roomOccupied:true,occupancyState:"OCCUPIED" as const,occupancyBasis:"CURRENT_IN_HOUSE" as const,currentGuestName:current[0].guestName};
   if(current.length>1)return{...unit,occupancyState:"INCOMPLETE" as const,occupancyBasis:"CONTRADICTORY" as const,currentGuestName:null};
   if(confirmedDepartureUnits.has(unit.roomID))return{...unit,roomOccupied:false,occupancyState:"VACANT" as const,occupancyBasis:"CONFIRMED_CHECKOUT" as const,currentGuestName:null};
   return{...unit,occupancyState:unit.roomOccupied?"OCCUPIED" as const:"VACANT" as const,occupancyBasis:"HOUSEKEEPING" as const,currentGuestName:null};

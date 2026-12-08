@@ -1,5 +1,6 @@
 import {awaitingBedInspections} from '@/domain/inspection-day-summary';
 import {cloudbedsActivity} from '@/domain/cloudbeds-activity';
+import {reconcileCloudbedsTodaySnapshot} from '@/server/cloudbeds-departures';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {trainingContextForQueue} from '@/domain/turnover-training';
 import {describe,it,expect} from 'vitest';
@@ -17,6 +18,41 @@ function fixture(){const today={ok:true,source:'SYNTHETIC_PREVIEW',property:{id:
  return{today,confirmedAt:today.asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),turnover:[item],work,requirementIds:new Map([[workId,'synthetic-requirement']]),unconfirmed:new Set<string>(),proofs:[proof],now};}
 const first=(f:ReturnType<typeof fixture>)=>buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units[0];
 describe('common inventory exact-unit evidence',()=>{
+ it('releases the old bed in a split reservation and retains the actual occupied bed across snapshot reconciliation',()=>{
+  const f=fixture(),other='destination-bed';
+  const segment=(roomID:string,roomStatus:string)=>({reservationRoomID:roomID,roomID,roomStatus,roomCheckIn:'2026-12-01',roomCheckOut:'2026-12-06',adults:1,children:0});
+  const booking={reservationID:'moved',status:'checked_in',rooms:[segment(unitId,'checked_out'),segment(other,'in_house')]};
+  const incoming={reservationID:'arrival',status:'confirmed',rooms:[{...segment(unitId,'not_checked_in'),roomCheckIn:date}]};
+  f.today.inHouse=[{...stay('moved','checked_in'),assignedRooms:[{roomID:unitId,roomName:'2 - bed 1'},{roomID:other,roomName:'2 - bed 2'}]}];
+  f.today.housekeeping[0].occupancyState=undefined;
+  f.today.housekeeping.push({...f.today.housekeeping[0],roomID:other,roomName:'2 - bed 2',roomOccupied:true});
+  f.today.activity=cloudbedsActivity(date,[incoming],[],[booking],[]);
+  f.today=reconcileCloudbedsTodaySnapshot(reconcileCloudbedsTodaySnapshot(f.today));
+  f.proofs=[];f.turnover=[];
+  const units=buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units;
+  expect(units.map(u=>u.state)).toEqual(['ASSIGNED','OCCUPIED']);
+  f.today.activity!.inHouseUnitIds=null;
+  expect(first(f).state).toBe('UNKNOWN');
+ });
+ it('keeps late confirmed segments assigned until check-in, checkout, expiry, cancellation or reassignment',()=>{
+  const f=fixture(),room={reservationRoomID:'r',roomID:unitId,roomCheckIn:'2026-12-01',roomCheckOut:'2026-12-06',roomStatus:'not_checked_in',adults:1,children:0};
+  const booking={reservationID:'late',status:'confirmed',rooms:[room]};
+  const project=()=>{f.today.activity=cloudbedsActivity(date,[],[],[],[booking]);return first(f)};
+  expect(project().state).toBe('INCOMING');
+  expect(f.today.activity?.pendingArrivalUnits).toBe(0);
+  f.proofs=[];expect(project().state).toBe('ASSIGNED');
+  for(const status of ['cancelled','no_show','checked_out']){booking.status=status;expect(project().state).toBe('UNKNOWN')}
+  booking.status='confirmed';room.roomCheckOut=date;expect(project().state).toBe('UNKNOWN');
+  room.roomCheckOut='2026-12-06';room.roomID='other';expect(project().state).toBe('UNKNOWN');
+  room.roomID=unitId;room.roomStatus='checked_out';expect(project().state).toBe('UNKNOWN');
+ });
+ it('does not offer an inspected vacancy when late assignment coverage is missing or competing',()=>{
+  const f=fixture();
+  Object.assign(f.today.activity!,{inHouseUnits:0,inHouseUnitIds:[],pendingArrivalUnits:0,pendingArrivalUnitIds:[],lateArrivalUnitIds:null});
+  expect(first(f).state).toBe('UNKNOWN');
+  f.today.activity!.lateArrivalUnitIds=[unitId,unitId];expect(first(f).state).toBe('UNKNOWN');
+  f.today.activity!.lateArrivalUnitIds=[];expect(first(f).state).toBe('VACANT');
+ });
  it('resolves overlapping reservation room lists only with one current segment on that bed',()=>{
   const f=fixture();
   Object.assign(f.today.housekeeping[0],{occupancyState:'INCOMPLETE',occupancyBasis:'CONTRADICTORY',roomOccupied:true});
