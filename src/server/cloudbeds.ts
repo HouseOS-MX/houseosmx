@@ -1,3 +1,4 @@
+import {completedUnitUses} from './map-unit-use';
 import {cloudbedsFetch,cloudbedsMalformedResponse} from "@/server/cloudbeds-request";
 import {cloudbedsActivity,type CloudbedsActivity} from "@/domain/cloudbeds-activity";
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
@@ -60,6 +61,9 @@ type CloudbedsDashboard={
 };
 
 export type CloudbedsTodaySnapshot={
+  mapUseHistory?:import('./map-unit-use').MapUseHistory;
+  completedMapUses?:Record<string,import('./map-unit-use').UnitUse>;
+  lastOccupiedAt?:Record<string,string>;
   ok:true;
   source:"cloudbeds"|"SYNTHETIC_PREVIEW";
   property:{id:string;name:string};
@@ -210,6 +214,11 @@ async function pagedRows(endpoint:string,params:Record<string,string|number|bool
   throw cloudbedsMalformedResponse("Cloudbeds reservation pagination did not complete.");
 }
 
+export async function readCompletedMapUses(from:string,to:string){
+  const rows=await pagedRows("getReservations",{propertyID:PROPERTY_ID,includeGuestsDetails:false,includeAllRooms:true,datesQueryMode:"rooms",checkOutFrom:from,checkOutTo:to});
+  return completedUnitUses(rows,from,to);
+}
+
 async function pagedRooms(params:Record<string,string|number|boolean|undefined>){
   const pageSize=100;const out:CloudbedsRoom[]=[];const seen=new Set<string>();
   for(let pageNumber=1;pageNumber<=10;pageNumber++){
@@ -269,6 +278,8 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
   const dirtyUnits=housekeeping.filter(x=>x.roomCondition==="dirty").length;
   const vacantDirtyUnits=housekeeping.filter(x=>!x.roomOccupied&&x.roomCondition==="dirty").length;
 
-  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),activity:cloudbedsActivity(date,arrivalsRows,departuresRows,inHouseRows,lateReservations),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
+  let completedMapUses:Record<string,import('./map-unit-use').UnitUse>|undefined;
+  try{completedMapUses=completedUnitUses([...departuresRows,...arrivalsRows,...inHouseRows],'0001-01-01',date);}catch{/* Unresolved segments cannot support a prior inspection. */}
+  return{ok:true,source:"cloudbeds",completedMapUses,property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),activity:cloudbedsActivity(date,arrivalsRows,departuresRows,inHouseRows,lateReservations),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
 }
 

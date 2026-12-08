@@ -1,3 +1,4 @@
+import {mergeUnitUses} from './map-unit-use';
 import {reconcileDepartureSubjects,type DepartureSubjectState} from "@/domain/front-desk-controls";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 
@@ -59,6 +60,20 @@ export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot)
 
 /** Preserve stronger same-service-day checkout evidence across a partial refresh. */
 export function mergeCloudbedsTodaySnapshots(previous:CloudbedsTodaySnapshot|null,next:CloudbedsTodaySnapshot):CloudbedsTodaySnapshot{
+ // Remember observed physical use across midnight, including a stay that
+ // moved away before checkout. A subsequent fresh inspection can supersede it.
+ const sameProperty=previous?.property.id===next.property.id;
+ const lastOccupiedAt={...(sameProperty?previous?.lastOccupiedAt:{})};
+ for(const unit of next.housekeeping??[]){
+  if(unit.roomOccupied)lastOccupiedAt[unit.roomID]=next.asOf;
+ }
+ for(const id of next.activity?.inHouseUnitIds??[])lastOccupiedAt[id]=next.asOf;
+ let completedMapUses=next.completedMapUses;
+ if(completedMapUses&&sameProperty&&previous?.date===next.date){
+  completedMapUses={...previous.completedMapUses};
+  mergeUnitUses(completedMapUses,next.completedMapUses!);
+ }
+ next={...next,completedMapUses,lastOccupiedAt};
  if(!previous||previous.date!==next.date||previous.property.id!==next.property.id)return reconcileCloudbedsTodaySnapshot(next);
  const departures=next.departures.map(stay=>({...stay,assignedRooms:[...stay.assignedRooms]}));
  for(const prior of previous.departures.filter(authoritativeCheckedOut)){

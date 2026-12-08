@@ -1,3 +1,4 @@
+import {carryPriorMapInspections} from './map-prior-inspections';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import { getCloudbedsOperationsContext } from './cloudbeds-operations';
 import { getSharedDocument, readSharedDocumentFields } from './house-store';
@@ -72,6 +73,10 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
         const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
         return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
     });
-    const inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:today.sync?.freshness==='LIVE',governanceIssues:unavailable,training:context,workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
+    let inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:today.sync?.freshness==='LIVE',governanceIssues:unavailable,training:context,workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
+    if(current&&Array.isArray(tools?.maintenanceTickets)){
+        try{inventory=await carryPriorMapInspections(inventory,today.data,queue.turnover,unconfirmed,tools.maintenanceTickets);}
+        catch{/* Preserve current occupancy and leave historical readiness unconfirmed. */}
+    }
     return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, inventory:{...inventory,workRevision:workDoc?.revision??0},workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
 }
