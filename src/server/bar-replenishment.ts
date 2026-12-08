@@ -3,8 +3,10 @@ import {isDeepStrictEqual} from 'node:util';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
 import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,barLiveDraft,barDraftSourceKey,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
-import {savedMondaySales} from './bar-saved-sales';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
+import {savedServiceWeek} from './bar-weekly-sales';
+import {weeklyReplacement} from '@/domain/bar-weekly-replacement';
+import {operatingDateFor} from '@/domain/operating-day';
 import {activeBarPurchases,emptyBarPurchaseLedger,recordedBarPurchases,barMoney,barSupplierKey,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
 import type {HumanActorAttribution} from '@/domain/human-attribution';
@@ -54,44 +56,34 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
  const event:BarOrderEvent={operationId:body.operationId,intent,type:action==='GENERATE'?'GENERATE':action==='ORDER'?'ORDER':'RECEIVE',at:now,actor};
  if(action==='GENERATE'){
   if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Generate the upcoming Tuesday list only.');
-  if(prior&&body.refresh!==true)return readBarReplenishment(propertyId,date); // One retained weekly list, never a duplicate.
-  if(prior&&(prior.status!=='DRAFT'||prior.history.filter(event=>event.type==='GENERATE').length>=8))throw new BarOrderError('Only an unplaced draft can be refreshed, within the bounded retained-review limit.',409);
-  const [inventoryDoc,standard,sales]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId),savedMondaySales(barCalendarDate())]);
+  if(prior&&body.refresh&&prior.status!=='DRAFT')throw new BarOrderError('Only an unplaced draft can be opened for review.',409);
+  if(prior)return readBarReplenishment(propertyId,date);
+  const sunday=shiftBarDate(date,-2);
+  if(sunday>=operatingDateFor())throw new BarOrderError('This sales week is still open. Generate the order after Sunday service closes.',409);
+  const [inventoryDoc,standard,sales]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId),savedServiceWeek(sunday)]);
+  if(sales.missingDates?.length)throw new BarOrderError('Weekly sales are incomplete. Try again after the missing receipts arrive.',409);
   const inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined;
   if(!inventory||inventory.source!=='parrot'||inventory.supplyCenter?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid||!Array.isArray(inventory.items)||!Number.isFinite(Date.parse(inventory.asOf)))throw new BarOrderError('Saved inventory is unavailable. No list was created.',409);
   if(inventory.items.length>1000)throw new BarOrderError('Inventory exceeds the bounded order review size.',409);
   if(new Set(inventory.items.map(item=>item.uuid)).size!==inventory.items.length)throw new BarOrderError('Duplicate canonical supply identities require reconciliation. No list was created.',409);
   const age=Date.now()-Date.parse(inventory.asOf);if(age<0)throw new BarOrderError('Saved stock time is invalid.',409);
   const freshness=inventory.freshness==='LIVE'&&age<=300000?'LIVE' as const:'STALE' as const;
-  const lines=barOrderLines(inventory.items,standard.state.published?.thresholds||[],freshness,index,'PARROT_STOCK_TO_PAR');
-  if(!lines.length||lines.length>200)throw new BarOrderError('No bounded alcohol-supply population is available.');
+  const {lines,unmatched}=weeklyReplacement(inventory.items,standard.state.published?.thresholds||[],sales);
+  sales.unmappedProducts=unmatched.map(product=>product.name);
+  if(!lines.length||lines.length>200)throw new BarOrderError('No matched alcohol sales are available for this order.',409);
   if(inventory.coverage.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
-  if(prior)event.previousReview={sourceAsOf:prior.sourceAsOf,sourceFreshness:prior.sourceFreshness,standardRevision:prior.standardRevision,lines:prior.lines,sales:prior.sales};
-  order={id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'PARROT_STOCK_TO_PAR',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:prior?.createdAt||now,history:[...(prior?.history||[]),event],...(prior?.automaticReview?{automaticReview:prior.automaticReview}:{})};
+  order={id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:now,history:[event]};
  }else{
   if(!prior)throw new BarOrderError('Saved weekly list was not found.',404);order=structuredClone(prior);
   if(order.history.length>=200)throw new BarOrderError('Order history is full; records have been preserved.',409);
   if(action==='ORDER'){
+   if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Only the upcoming Tuesday draft can be placed.',409);
    if(order.status!=='DRAFT')throw new BarOrderError('This list has already been ordered.',409);
    if(body.acknowledgeEstimate!==true)throw new BarOrderError('Review stock age, units, exclusions and the actual supplier order before confirming.');
-   if(order.calculationBasis!=='PARROT_STOCK_TO_PAR'&&body.reviewSource===undefined)throw new BarOrderError('Review the current stock-to-PAR draft before confirming this older saved estimate.',409);
-   if(body.reviewSource!==undefined){
-    if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Past drafts retain their dated review; generate the upcoming Tuesday order.',409);
-    const [inventoryDoc,standard]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId)]);
-    const inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined,age=inventory?Date.now()-Date.parse(inventory.asOf):NaN;
-    if(!inventory||inventory.source!=='parrot'||inventory.supplyCenter?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid||!Array.isArray(inventory.items)||inventory.items.length>1000||new Set(inventory.items.map(row=>row.uuid)).size!==inventory.items.length||!Number.isFinite(age)||age<0)throw new BarOrderError('Saved inventory is unavailable. No order was confirmed.',409);
-    const source={items:inventory.items,thresholds:standard.state.published?.thresholds||[],asOf:inventory.asOf,freshness:inventory.freshness==='LIVE'&&age<=300000?'LIVE' as const:'STALE' as const,truncated:inventory.coverage.truncated,standardRevision:standard.revision,index,indexRevision:indexDoc?.revision||0};
-    if(body.reviewSource!==barDraftSourceKey(source))throw new BarOrderError('Stock, PAR or outstanding orders changed during review. Review the updated draft and confirm again.',409);
-    const current=barLiveDraft(order,source);
-    if(!current.lines.length||current.lines.length>200)throw new BarOrderError('No bounded alcohol-supply population is available.');
-    event.previousReview={sourceAsOf:order.sourceAsOf,sourceFreshness:order.sourceFreshness,standardRevision:order.standardRevision,lines:order.lines,sales:order.sales};
-    order=current;
-   }
+   if(body.reviewSource!==undefined)throw new BarOrderError('The order view has changed. Reload to see the saved supplier quantities.',409);
    const lines=order.lines.filter(row=>row.purchaseQuantity!==null&&row.purchaseQuantity>0&&row.purchaseUnit);
    if(!lines.length)throw new BarOrderError('There are no confirmed purchasable lines.');
    if(index.open.length>=26)throw new BarOrderError('Outstanding orders require reconciliation before another order.',409);
-   // Another week's outstanding quantity can change while a draft is reviewed.
-   for(const line of lines){const pending=index.open.flatMap(row=>row.lines).filter(row=>row.uuid===line.uuid&&row.quantity>row.received);if(pending.some(row=>row.unit!==line.purchaseUnit)||pending.reduce((sum,row)=>sum+row.quantity-row.received,0)!==line.outstanding)throw new BarOrderError('Outstanding quantities changed after this draft was generated. Reconcile before ordering.',409);}
    index.open.push({id:date,deliveryDate:date,lines:lines.map(row=>({uuid:row.uuid,unit:row.purchaseUnit!,quantity:row.purchaseQuantity!,received:0}))});order.status='ORDERED';
   }else{
    if(!['ORDERED','PART_RECEIVED'].includes(order.status))throw new BarOrderError('Only an outstanding order can receive delivery.',409);
