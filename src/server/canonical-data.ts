@@ -42,8 +42,7 @@ type CanonicalOptions<T>={
   preserve?:(value:T)=>boolean;
   serviceDate?:(value:T)=>string|null;
   reconcile?:(previous:T|null,next:T)=>T;
-  loader:()=>Promise<T>;
-};
+} & ({loader:()=>Promise<T>;loadWithPrevious?:never}|{loader?:never;loadWithPrevious:(previous:T|null)=>Promise<T>});
 
 const scopeFor=(domain:string,propertyId:string)=>`canonical:${propertyId}:${domain}`;
 const inFlightRefreshes=new Map<string,Promise<CanonicalResult<unknown>>>();
@@ -83,7 +82,7 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
   const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0,stage:RefreshStage="LOADER",casOutcome:CasOutcome="NOT_ATTEMPTED",newerConfirmedSnapshot:NewerSnapshot="UNKNOWN",loaderSucceeded=false;
   const observeLatest=(value:StoredCanonical<T>|null)=>{if(value&&Number.isFinite(Date.parse(value.syncedAt))&&(!cached||Number.isFinite(Date.parse(cached.syncedAt))))newerConfirmedSnapshot=!cached||Date.parse(value.syncedAt)>Date.parse(cached.syncedAt)?"YES":"NO";};
   try{
-    const loaded=await withRetry(async()=>{attempts+=1;return options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
+    const loaded=await withRetry(async()=>{attempts+=1;return options.loadWithPrevious?options.loadWithPrevious(cached?.data??null):options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
     loaderSucceeded=true;stage="RECONCILE";
     let value=options.reconcile?options.reconcile(cached?.data??null,loaded):loaded;
     stage="SNAPSHOT_METADATA";
@@ -104,7 +103,7 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
         casOutcome="LATEST_REUSED";trace?.emit({stage,sourceFreshness:"LIVE",cacheAgeMs:age(latestValue),loaderAttempts:attempts,retryOutcome:attempts>1?"SUCCEEDED":"NOT_NEEDED",casOutcome,newerConfirmedSnapshot});
         return{data:latestValue.data,sync:{domain:options.domain,source:options.source,scope,revision:latest?.revision||0,syncedAt:latestValue.syncedAt,serviceDate:latestValue.serviceDate,freshness:"LIVE",ageMs:age(latestValue),attempts:latestValue.attempts}};
       }
-      if(options.preserve&&options.reconcile){stage="RECONCILE";value=options.reconcile(latestValue?.data??null,loaded);next.data=value;}
+      if((options.preserve||options.loadWithPrevious)&&options.reconcile){stage="RECONCILE";value=options.reconcile(latestValue?.data??null,loaded);next.data=value;}
       expected=latest?.revision||0;
       stage="CAS_RETRY";
       saved=await saveSharedDocument(scope,next,expected,"SYSTEM · canonical sync");

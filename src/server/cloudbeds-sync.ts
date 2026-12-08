@@ -3,7 +3,10 @@ import {dobPopulationFromToday} from "./cloudbeds-dob-population";
 import {dobGuestKey} from "./cloudbeds-dob";
 import {getCanonicalData,canonicalStatus,readCanonicalData} from "@/server/canonical-data";
 import {readPreviewGuestSource} from "@/server/preview-guest-fixtures";
-import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import {operatingDateFor} from '@/domain/operating-day';
+import {firstPhysicalInspectionAt} from './binding-store';
+import {mergeUnitUses,type UnitUse} from './map-unit-use';
+import {getCloudbedsTodaySnapshot,readCompletedMapUses,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {mergeCloudbedsTodaySnapshots} from "@/server/cloudbeds-departures";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
 import {getCloudbedsGuestIntelligence,type DeferredGuestHistory,type CloudbedsGuestIntelligence,type GuestCountriesRepresented,type GuestNationalityDiagnostics,type GuestNationalitySummary,type GuestTruthCounts} from "@/server/cloudbeds-guest-intelligence";
@@ -32,10 +35,33 @@ export function reconcileGuestCountriesRepresented(summary:GuestCountriesReprese
   return{...summary,...base,uniqueCountries:base.countries.length};
 }
 
+async function loadTodayWithMapHistory(previous:CloudbedsTodaySnapshot|null){
+  const today=await getCloudbedsTodaySnapshot();
+  const prior=previous?.property.id===today.property.id?previous.mapUseHistory:undefined;
+  const shiftDate=(value:string,days:number)=>new Date(Date.parse(value)+days*86400000).toISOString().slice(0,10);
+  const yesterday=shiftDate(today.date,-1);
+  if(prior?.through===yesterday)return {...today,mapUseHistory:prior};
+  try{
+    // At rollover read completed Cloudbeds room segments once for the house.
+    // Older snapshots bootstrap from the first physical inspection on record.
+    const first=prior?null:await firstPhysicalInspectionAt(today.property.id);
+    const earliest=prior?.from??(first?operatingDateFor(new Date(first)):today.date);
+    const units:Record<string,UnitUse>={...prior?.units};
+    const from=prior?shiftDate(prior.through,1):earliest;
+    // Bound a cold start to one date window per scheduled refresh.
+    const through=shiftDate(from,1)<yesterday?shiftDate(from,1):yesterday;
+    if(from<=through)mergeUnitUses(units,await readCompletedMapUses(from,through));
+    if(previous?.completedMapUses&&previous.date<=yesterday)mergeUnitUses(units,previous.completedMapUses);
+    return {...today,mapUseHistory:{from:earliest,through,units}};
+  }catch{
+    // Retain the coverage boundary for the next retry. Readers reject gaps.
+    return {...today,mapUseHistory:prior};
+  }
+}
 export async function getCanonicalCloudbedsToday(force=false){
   const fixture=await readPreviewGuestSource();
   if(fixture)return{data:mergeCloudbedsTodaySnapshots(null,fixture.today),sync:{...fixture.sync,domain:"pms-today"}};
-  return getCanonicalData<CloudbedsTodaySnapshot>({liveSource:'CLOUDBEDS',domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,reconcile:mergeCloudbedsTodaySnapshots,loader:getCloudbedsTodaySnapshot});
+  return getCanonicalData<CloudbedsTodaySnapshot>({liveSource:'CLOUDBEDS',domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,reconcile:mergeCloudbedsTodaySnapshots,loadWithPrevious:loadTodayWithMapHistory});
 }
 
 export async function getCanonicalCloudbedsFinance(force=false){
