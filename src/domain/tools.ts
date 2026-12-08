@@ -268,6 +268,7 @@ export interface MaintenanceTicket extends HumanAttributed{
   /** Functional ownership, e.g. Maintenance. Named accountability lives in assignedPerson*. */
   owner:string;
   status:MaintenanceStatus;
+  closedAt?:string;
   reportedAt:string;
   due:string;
   detail:string;
