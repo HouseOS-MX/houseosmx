@@ -1,0 +1,69 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+import {carryPriorMapInspections,priorInspectionCoversUse} from '@/server/map-prior-inspections';
+import {completedUnitUses,mergeUnitUses,useTag} from '@/server/map-unit-use';
+import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
+import {INVENTORY_MAP_PROPERTY,type InventoryMap,type InventoryMapUnit,type MapInspectionProof} from '@/domain/house-inventory-map-presentation';
+import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
+import type {RoomMoveEvent} from '@/domain/room-move';
+
+const db=vi.hoisted(()=>({latest:vi.fn(),requirements:vi.fn(),documents:vi.fn(),moves:vi.fn()}));
+vi.mock('@/server/binding-store',()=>({latestMapInspectionReceipts:db.latest,listRequirementsBySourceRefs:db.requirements}));
+vi.mock('@/server/house-store',()=>({getSharedDocumentsRaw:db.documents,getSharedDocument:db.moves}));
+vi.mock('@/server/turnover-three-s',()=>({TURNOVER_STANDARD_KEY:'std-cloudbeds-turnover'}));
+const verifiedAt='2026-12-04T20:00:00Z',asOf='2026-12-08T19:00:00Z';
+const unit=(id:string,bedNumber:number|null):InventoryMapUnit=>({unitId:id,bedNumber,state:'UNKNOWN',occupancy:'VACANT',cloudbedsBlock:false,cloudbedsBlockKnown:true,houseHold:false,inspectedToday:false,reason:'Exact released turnover unavailable'});
+const map:InventoryMap={current:true,propertyId:INVENTORY_MAP_PROPERTY,date:'2026-12-08',asOf,confirmedAt:asOf,unplacedUnits:0,rooms:[
+ {roomId:'26',mappingUnknown:false,units:[unit('private',null)]},{roomId:'02',mappingUnknown:false,units:[unit('bed1',1),unit('bed2',2)]}]};
+const proof=(id:string):MapInspectionProof=>({verifiedAt,propertyId:map.propertyId,unitId:id,workId:'turnover-2026-12-04-'+id,sourceRef:'turnover-2026-12-04-'+id,reservationId:'stay-'+id,requirementId:'rq-'+id,roomMoveId:null});
+const proofs=[proof('private'),proof('bed1')];
+const uses=Object.fromEntries(proofs.map(p=>[p.unitId,{date:'2026-12-04',stay:useTag(p.reservationId),segment:'segment'}]));
+const today={asOf,date:map.date,property:{id:map.propertyId},mapUseHistory:{from:'2026-12-03',through:'2026-12-07',units:uses},completedMapUses:{},lastOccupiedAt:{},activity:{inHouseUnitIds:[],inHouseUnits:0,pendingArrivalUnitIds:['bed1'],pendingArrivalUnits:1,lateArrivalUnitIds:[]}} as unknown as CloudbedsTodaySnapshot;
+const states=(value:InventoryMap)=>value.rooms.flatMap(room=>room.units.map(u=>u.state));
+const render=(pms=today)=>carryPriorMapInspections(map,pms,[],new Set(),[]);
+beforeEach(()=>{
+ db.latest.mockResolvedValue(proofs);
+ db.moves.mockResolvedValue({state:{version:1,moves:[]}});
+ db.requirements.mockResolvedValue(proofs.map(p=>({id:p.requirementId,sourceRef:p.sourceRef,status:'VERIFIED',policy:{standardId:'std-cloudbeds-turnover',standardVersion:1}})));
+ const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Reception fixture',verifiedAt);
+ db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-04',{state:Object.fromEntries(proofs.map(p=>[p.workId,{status:'VERIFIED',acceptance}]))}]]));
+});
+it('keeps the inspected private room ready and the inspected dorm bed ready for its arrival after four days',async()=>{
+ const result=await render();
+ expect(states(result)).toEqual(['VACANT','INCOMING','UNKNOWN']);
+ expect(result.rooms.flatMap(r=>r.units).every(u=>!u.inspectedToday)).toBe(true);
+});
+it('retains the pass if the turnover disappears on the same day and when verification occurs a day after checkout',()=>{
+ const sameDay={...today,date:'2026-12-04'};
+ expect(priorInspectionCoversUse(proofs[0],sameDay,uses,[])).toBe(true);
+ expect(priorInspectionCoversUse({...proofs[0],verifiedAt:'2026-12-05T20:00:00Z'},today,uses,[])).toBe(true);
+});
+it('a later guest, checkout, move or rejection defeats an old pass on the affected unit',async()=>{
+ expect(states(await render({...today,lastOccupiedAt:{private:'2026-12-06T20:09:00Z'}}))[0]).toBe('UNKNOWN');
+ expect(states(await render({...today,completedMapUses:{private:{...uses.private,date:'2026-12-06'}}}))[0]).toBe('UNKNOWN');
+ const move={fromPhase:'IN_HOUSE',toPhase:'IN_HOUSE',removedUnits:[{roomID:'private'}],addedUnits:[{roomID:'elsewhere'}],detectedAt:'2026-12-07T22:00:00Z'} as RoomMoveEvent;
+ expect(priorInspectionCoversUse(proofs[0],today,uses,[move])).toBe(false);
+ db.latest.mockResolvedValue([proofs[1]]); // The latest recorded decision for private was a rejection.
+ expect(states(await render())).toEqual(['UNKNOWN','INCOMING','UNKNOWN']);
+});
+it('preserves active turnover, blocks and missing or stale evidence',async()=>{
+ expect(states(await carryPriorMapInspections(map,today,[{roomID:'private'} as never],new Set(['bed1']),[]))).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
+ const blocked={sourceWorkId:'turnover-2026-12-05-private',defectImpact:'BLOCKING',status:'OPEN'} as never;
+ expect(states(await carryPriorMapInspections(map,today,[],new Set(),[blocked]))[0]).toBe('UNKNOWN');
+ expect(states(await render({...today,mapUseHistory:{...today.mapUseHistory!,through:'2026-12-06'}}))).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
+ db.moves.mockResolvedValue(null);
+ expect(states(await render())).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
+});
+it('requires the complete saved physical checklist from the matching unit',async()=>{
+ db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-04',{state:{[proofs[0].workId]:{status:'VERIFIED',acceptance:{verifiedAt}}}}]]));
+ expect(states(await render())).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
+});
+it('counts only checked-out physical segments and vetoes ambiguous same-day use',()=>{
+ const segment={roomID:'private',roomStatus:'checked_out',roomCheckIn:'2026-12-01',roomCheckOut:'2026-12-04',reservationRoomID:'r1'};
+ const rows=[{reservationID:'stay-private',rooms:[segment,{...segment,roomID:'future',roomStatus:'not_checked_in'}]}];
+ const history=completedUnitUses(rows,'2026-12-01','2026-12-07');
+ expect(Object.keys(history)).toEqual(['private']);
+ expect(history.private.stay).toBe(useTag('stay-private'));
+ mergeUnitUses(history,completedUnitUses([{...rows[0],reservationID:'other'}],'2026-12-01','2026-12-07'));
+ expect(history.private.stay).toBeNull();
+ expect(()=>completedUnitUses([{reservationID:'x'}],'2026-12-01','2026-12-07')).toThrow();
+});

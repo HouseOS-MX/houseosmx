@@ -24,6 +24,38 @@ export interface OperationalEvent{
   payload:Record<string,unknown>;
 }
 
+export async function firstPhysicalInspectionAt(propertyId:string):Promise<string|null>{
+ if(propertyId!=='8335835769864192')throw Error('Invalid map property.');
+ if(remoteConfig()){
+  const rows=await remoteRequest<{occurred_at:string}[]>(`houseos_operational_events?select=occurred_at&property_id=eq.${propertyId}&event_type=eq.TURNOVER_VERIFIED_READY&order=occurred_at.asc&limit=1`);
+  return rows[0]?.occurred_at??null;
+ }
+ const row=localDb().prepare("SELECT min(occurred_at) AS at FROM houseos_operational_events WHERE property_id=? AND event_type='TURNOVER_VERIFIED_READY'").get(propertyId) as {at:string|null};
+ return row.at;
+}
+
+/** Latest physical decision for each candidate; a rejection supersedes an older pass. */
+export async function latestMapInspectionReceipts(propertyId:string,unitIds:string[]){
+ if(propertyId!=='8335835769864192'||unitIds.length>160||unitIds.some(id=>!(/^[a-zA-Z0-9_-]+$/).test(id)))throw Error('Invalid map history selection.');
+ type Row=import('@/domain/house-inventory-map').MapInspectionProof&{kind:string};
+ const pending=new Set(unitIds),passed:Row[]=[];
+ while(pending.size){
+  const ids=[...pending];
+  let rows:Row[];
+  if(remoteConfig()){
+   const select='kind:event_type,propertyId:property_id,sourceRef:source_ref,workId:payload_json->>workId,unitId:payload_json->>roomID,reservationId:payload_json->>reservationID,requirementId:payload_json->>requirementId,verifiedAt:payload_json->>verifiedAt,roomMoveId:payload_json->>roomMoveId';
+   rows=await remoteRequest<Row[]>(`houseos_operational_events?select=${encodeURIComponent(select)}&property_id=eq.${propertyId}&event_type=in.(TURNOVER_VERIFIED_READY,TURNOVER_VERIFICATION_REJECTED)&payload_json->>roomID=in.(${ids.join(',')})&order=occurred_at.desc,event_type.asc,id.desc&limit=160`);
+  }else{
+   const slots=ids.map(()=>'?').join(',');
+   rows=localDb().prepare(`SELECT event_type AS kind,property_id AS propertyId,source_ref AS sourceRef,json_extract(payload_json,'$.workId') AS workId,json_extract(payload_json,'$.roomID') AS unitId,json_extract(payload_json,'$.reservationID') AS reservationId,json_extract(payload_json,'$.requirementId') AS requirementId,json_extract(payload_json,'$.verifiedAt') AS verifiedAt,json_extract(payload_json,'$.roomMoveId') AS roomMoveId FROM houseos_operational_events WHERE property_id=? AND event_type IN ('TURNOVER_VERIFIED_READY','TURNOVER_VERIFICATION_REJECTED') AND json_extract(payload_json,'$.roomID') IN (${slots}) ORDER BY occurred_at DESC,event_type ASC,id DESC LIMIT 160`).all(propertyId,...ids) as Row[];
+  }
+  for(const row of rows)if(pending.delete(row.unitId)&&row.kind==='TURNOVER_VERIFIED_READY')passed.push(row);
+  if(rows.length<160)break;
+  if(pending.size===ids.length)throw Error('Incomplete map history.');
+ }
+ return passed;
+}
+
 /** Fixed map-only audit projection. No actor, guest name, free text or whole payload. */
 export async function readMapInspectionProofs(propertyId:string,date:string,workIds:string[]):Promise<import('@/domain/house-inventory-map').MapInspectionProof[]>{
  if(propertyId!=='8335835769864192'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toISOString().slice(0,10)!==date)throw Error('Invalid map proof scope.');

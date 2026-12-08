@@ -12,7 +12,7 @@ export async function GET(request:Request){
   const auth=await authorizeDataAccess(["FRONT_DESK_VIEW","LIVING_HOUSE_VIEW","HOUSE_OVERVIEW_VIEW","GUEST_CASE_VIEW"]);if('response' in auth)return auth.response;
   try{
     const result=await getCanonicalCloudbedsToday();
-    const data=reconcileCloudbedsTodaySnapshot(result.data);
+    const {mapUseHistory,completedMapUses,lastOccupiedAt,...data}=reconcileCloudbedsTodaySnapshot(result.data);
     const wantsCondition=request&&new URL(request.url).searchParams.get('houseCondition')==='1';
     let houseCondition;
     if(wantsCondition&&hasPropertyAccess(auth.profile,'8335835769864192')&&hasPermission(auth.profile,'HOUSE_STATE_VIEW')&&hasPermission(auth.profile,'STAFF_OVERVIEW_VIEW')){
