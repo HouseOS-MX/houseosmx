@@ -1,5 +1,10 @@
 import type {MaintenanceTicket} from './tools';
 
+export function isActiveUrgentRepair(ticket:Pick<MaintenanceTicket,'status'|'severity'|'ownerClosure'>){
+  return !ticket.ownerClosure&&ticket.status!=='CLOSED'&&ticket.status!=='VERIFIED'&&
+    (ticket.severity==='URGENT'||ticket.severity==='CRITICAL');
+}
+
 const monthFormat=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit'});
 const monthName=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'long'});
 
