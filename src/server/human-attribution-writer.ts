@@ -106,6 +106,11 @@ export function attributeHumanWrite(scope:string,before:unknown,submitted:unknow
   const prior=candidate&&(!key||!identityKey(candidate)||key===identityKey(candidate))?candidate:canonical.get(key),next:Row={...row};
   for(const [key,child] of Object.entries(row))if(key!=='humanAttribution')next[key]=visit(prior?.[key],child,[...path,key]);
   if(!actionRecord(scope,path))return next;
+  if(scope==='tools'&&path[0]==='maintenanceTickets'&&path.length===2){
+   if(prior?.status==='VERIFIED'&&row.status==='CLOSED')next.closedAt=new Date().toISOString();
+   else if(row.status==='CLOSED'&&prior?.closedAt)next.closedAt=prior.closedAt;
+   else delete next.closedAt;
+  }
   // Existing rows untouched by this action keep their exact stored provenance.
   const bare=(input:Row|undefined)=>{if(!input)return undefined;const {humanAttribution:_,...rest}=input;return rest;};
   if(equal(bare(prior),bare(row)))return next;
