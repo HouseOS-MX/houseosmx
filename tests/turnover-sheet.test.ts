@@ -68,3 +68,19 @@ it('never saves a stale source as an empty sheet and retries when the source rec
 it.each(['10:59','13:30'])('does not capture at %s',async(time)=>{
     vi.setSystemTime(at(time));expect(await captureTurnoverSheet()).toBe('NOT_DUE');expect(f.queue).not.toHaveBeenCalled();
 });
+
+it('places a later checkout in numeric room and bed order for printing and verification',async()=>{
+    const upper=bed(11,{houseRoomNumber:10,dueAt:'09:00'}), earlier=bed(10,{dueAt:'10:00'}), added=bed(2,{dueAt:'15:00'});
+    f.queue.mockResolvedValue({...queue('11:00'),turnover:[upper,earlier]});
+    await captureTurnoverSheet();
+    const sheet=(await readTurnoverSheet(date))!;
+    expect(sheet.unitIds).toEqual(['bed10','bed11']);
+    const current={...queue('13:30'),turnover:[upper,earlier,added]};
+    vi.setSystemTime(at('13:30'));f.queue.mockResolvedValue(current);
+    expect(verificationBedList(current,work,new Set(),at('13:30')).map(row=>row.roomID)).toEqual(['bed2','bed10','bed11']);
+    expect((await readTurnoverReprint(sheet)).beds).toEqual([
+        {label:'02 · El Backpacker · Bed 2',added:true},
+        {label:'02 · El Backpacker · Bed 10',added:false},
+        {label:'10 · El Backpacker · Bed 11',added:false},
+    ]);
+});
