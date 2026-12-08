@@ -28,10 +28,10 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
     put(work,Object.fromEntries(units.map(unit=>['turnover-'+date+'-'+unit.roomID,{status:'SUBMITTED',evidence:[]}])));
   };
   try{
-    put(scope,{date,capturedAt:at,beds});
+    put(scope,{date,capturedAt:at,beds:[...beds].reverse()});
     put('house',{...JSON.parse(read('house')?.state_json??'{}'),operatingDate:date,guestCases:[],rooms:{},roomControls:{}});
     for (const [role,width] of [['Owner',1280],['Reception',390]]) {
-      publishBeds([3,4]);
+      publishBeds([4,3]);
       if(role==='Reception')await signInGuestPanelPreview(page,baseURL,role);
       await page.setViewportSize({width,height:844});await page.goto('/app');
       const link=page.getByRole('link',{name:'View and print turnover sheet'});
@@ -45,11 +45,13 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       const headings=await page.locator('section > .cardhead > h3').allTextContents();
       const index=headings.indexOf('Housekeeping turnover report');
       expect(headings.slice(index-1,index+2)).toEqual(['House map','Housekeeping turnover report','Beds awaiting verification']);
+      const inspectionBeds=page.getByRole('region',{name:'Beds awaiting physical inspection'}).locator('summary b');
+      await expect(inspectionBeds).toHaveText(['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4']);
       const popupPromise=page.waitForEvent('popup');await link.click();const sheet=await popupPromise;
       const current=['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4 Added since 11'];
       await expect(sheet.getByRole('listitem')).toHaveText(current);
       await sheet.reload();await expect(sheet.getByRole('listitem')).toHaveText(current);
-      publishBeds([4,5]);
+      publishBeds([5,4]);
       await sheet.addInitScript(()=>{window.print=()=>{document.body.dataset.printed='yes'}});
       await sheet.getByRole('button',{name:'Print current sheet'}).click();await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
       await expect(sheet.getByRole('listitem')).toHaveText([current[1],'06 · El Popcorn · Bed 5 Added since 11']);

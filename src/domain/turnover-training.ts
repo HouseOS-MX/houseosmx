@@ -96,5 +96,7 @@ export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWor
 export function verificationBedList(queue: CloudbedsWorkQueue | null | undefined, work: Record<string, CloudbedsWorkState>, blocked: ReadonlySet<string>, at: Date, includeMorningHandoff = false) {
     const context = trainingContextForQueue(queue);
     return (queue?.turnover ?? []).filter(item => bedAwaitsInspection(item, work[item.id] ?? {status:'OPEN',evidence:[]}, context, at,
-        Boolean(item.roomID && blocked.has(item.roomID)), includeMorningHandoff)).sort((a,b) => a.dueAt.localeCompare(b.dueAt));
+        Boolean(item.roomID && blocked.has(item.roomID)), includeMorningHandoff)).sort((a,b) =>
+            (a.houseRoomNumber ?? Infinity) - (b.houseRoomNumber ?? Infinity) ||
+            (a.bedNumber ?? 0) - (b.bedNumber ?? 0) || a.id.localeCompare(b.id));
 }

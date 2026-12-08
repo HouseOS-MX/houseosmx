@@ -22,7 +22,7 @@ export async function GET(request:Request) {
         if (sheet) {
             hasOriginal=true;
             const report=original
-                ? {sourceAsOf:sheet.capturedAt,beds:sheet.beds.map(label=>({label,added:false}))}
+                ? {sourceAsOf:sheet.capturedAt,beds:[...sheet.beds].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).map(label=>({label,added:false}))}
                 : await readTurnoverReprint(sheet);
             if(summary){
                 const added=report.beds.filter(bed=>bed.added).length;
