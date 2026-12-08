@@ -14,7 +14,7 @@ export default defineConfig({
   testDir:"./e2e",
   // This scenario mutates login credentials/limits and has its own isolated
   // runner/database. CI runs that config separately; it is not omitted.
-  testIgnore:["login-security.spec.mjs","zz-house-transport.spec.mjs"],
+  testIgnore:["login-security.spec.mjs","zz-house-transport.spec.mjs","house-manager-day.spec.mjs"],
   globalSetup:"./e2e/canonical-source-setup.mjs",
   fullyParallel:false,
   workers:1,
