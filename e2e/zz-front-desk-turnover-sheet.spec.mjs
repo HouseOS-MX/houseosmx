@@ -28,6 +28,9 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
     put(work,Object.fromEntries(units.map(unit=>['turnover-'+date+'-'+unit.roomID,{status:'SUBMITTED',evidence:[]}])));
   };
   try{
+    // These beds were submitted under the regular handoff. Keep the fixture
+    // independent of the temporary 11:00–13:30 training window in Mexico City.
+    put('turnover-training-apapacho-v1',{version:1,propertyId:'8335835769864192',enabled:false});
     put(scope,{date,capturedAt:at,beds:[...beds].reverse()});
     put('house',{...JSON.parse(read('house')?.state_json??'{}'),operatingDate:date,guestCases:[],rooms:{},roomControls:{}});
     for (const [role,width] of [['Owner',1280],['Reception',390]]) {
