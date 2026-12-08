@@ -40,6 +40,7 @@ export type CloudbedsHousekeepingUnit={
   roomTypeID:string|null;
   roomTypeName:string|null;
   roomOccupied:boolean;
+  sourceRoomOccupied?:boolean;
   roomCondition:string;
   roomBlocked:boolean;
   doNotDisturb:boolean;
@@ -236,13 +237,15 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
   const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeAllRooms:true,datesQueryMode:"rooms"};
   const housekeepingPromise=request("getHousekeepingStatus",{propertyID:PROPERTY_ID,pageSize:5000},V12_API_BASE).then(normalizeHousekeeping).catch(()=>null);
   const dashboardPromise=request("getDashboard",{propertyID:PROPERTY_ID,date},V12_API_BASE).then(normalizeDashboard).catch(()=>null);
-  const [arrivalsRows,departuresRows,inHouseRows,rooms,housekeepingResult,dashboard]=await Promise.all([
+  const yesterday=new Date(Date.parse(date)-86400000).toISOString().slice(0,10);
+  const [arrivalsRows,departuresRows,inHouseRows,rooms,housekeepingResult,dashboard,lateReservations]=await Promise.all([
     pagedRows("getReservations",{...common,checkInFrom:date,checkInTo:date}),
     pagedRows("getReservations",{...common,checkOutFrom:date,checkOutTo:date}),
     pagedRows("getReservations",{...common,status:"checked_in"}),
     pagedRooms({propertyIDs:PROPERTY_ID,includeRoomRelations:1}),
     housekeepingPromise,
     dashboardPromise,
+    pagedRows("getReservations",{...common,includeGuestsDetails:false,status:"confirmed",checkInTo:yesterday,checkOutFrom:date}).catch(()=>null),
   ]);
   const arrivals=arrivalsRows.map(normalizeStay).filter(operationalReservation);
   const departures=departuresRows.map(normalizeStay).filter(operationalReservation);
@@ -266,6 +269,6 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
   const dirtyUnits=housekeeping.filter(x=>x.roomCondition==="dirty").length;
   const vacantDirtyUnits=housekeeping.filter(x=>!x.roomOccupied&&x.roomCondition==="dirty").length;
 
-  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),activity:cloudbedsActivity(date,arrivalsRows,departuresRows,inHouseRows),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
+  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),activity:cloudbedsActivity(date,arrivalsRows,departuresRows,inHouseRows,lateReservations),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
 }
 

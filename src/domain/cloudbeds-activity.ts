@@ -3,6 +3,8 @@ export type CloudbedsActivityDiagnostics={state:"COMPLETE"|"INCOMPLETE";unresolv
 export type CloudbedsActivity={
  /** One physical ID per pending accommodation segment. Repeated IDs indicate competing assignments. */
  pendingArrivalUnitIds?:string[]|null;
+ /** Confirmed arrivals from earlier dates whose assigned room stay is still open. */
+ lateArrivalUnitIds?:string[]|null;
  /** Current in-house segments by physical unit. A repeated ID retains a possible double assignment. */
  inHouseUnitIds?:string[]|null;
  arrivalGuests:number|null;pendingArrivalGuests:number|null;departureGuests:number|null;pendingDepartureGuests:number|null;
@@ -11,7 +13,7 @@ export type CloudbedsActivity={
  diagnostics:{arrivals:CloudbedsActivityDiagnostics;departures:CloudbedsActivityDiagnostics;inHouse:CloudbedsActivityDiagnostics};
 };
 type Row=Record<string,unknown>;
-type Kind="arrival"|"departure"|"inHouse";
+type Kind="arrival"|"departure"|"inHouse"|"lateArrival";
 type Segment={key:string;reservationID:string;roomID:string|null;start:string;end:string;status:string;guests:number|null};
 type Population={segments:Segment[];units:number|null;guests:number|null;pendingUnits:number|null;pendingGuests:number|null;diagnostics:CloudbedsActivityDiagnostics};
 const row=(value:unknown):Row|null=>value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -28,6 +30,7 @@ function population(reservations:unknown[],today:string,kind:Kind):Population{
   const reservation=row(value);
   if(!reservation){unitComplete=false;guestComplete=false;unresolvedRecords++;continue;}
   if(cancelled(reservation.status)){excludedReservations++;continue;}
+  if(kind==="lateArrival"&&!["confirmed","checked_in"].includes(status(reservation.status)))continue;
   if(!Array.isArray(reservation.rooms)||reservation.rooms.length===0){unitComplete=false;guestComplete=false;unresolvedRecords++;continue;}
   for(const value of reservation.rooms){
    const room=row(value);
@@ -35,7 +38,8 @@ function population(reservations:unknown[],today:string,kind:Kind):Population{
    if(cancelled(room.roomStatus))continue;
    const start=date(room.roomCheckIn),end=date(room.roomCheckOut),roomStatus=status(room.roomStatus);
    if(!start||!end||end<start||!["in_house","checked_out","not_checked_in"].includes(roomStatus)){unitComplete=false;guestComplete=false;unresolvedRecords++;continue;}
-   const matches=kind==="arrival"?start===today:kind==="departure"?end===today:roomStatus==="in_house"&&start<=today&&end>=today;
+   const matches=kind==="lateArrival"?roomStatus==="not_checked_in"&&start<today&&end>today:
+    kind==="arrival"?start===today:kind==="departure"?end===today:roomStatus==="in_house"&&start<=today&&end>=today;
    const id=room.reservationRoomID??room.subReservationID, reservationID=String(reservation.reservationID??"").trim();
    if(id===undefined||id===null||id===""||!reservationID){unitComplete=false;guestComplete=false;unresolvedRecords++;continue;}
    const key=JSON.stringify([reservationID,id,start,end]);
@@ -62,7 +66,7 @@ function continuationFor(departure:Segment,current:Segment[],today:string){
  return matches.length===1?matches[0]:null;
 }
 
-export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unknown[],inHouse:unknown[]):CloudbedsActivity{
+export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unknown[],inHouse:unknown[],lateReservations?:unknown[]|null):CloudbedsActivity{
  const arrival=population(arrivals,today,"arrival"),departure=population(departures,today,"departure"),current=population(inHouse,today,"inHouse");
  const pendingDepartures=departure.segments.filter(segment=>segment.status==="in_house");
  const extended=pendingDepartures.filter(segment=>continuationFor(segment,current.segments,today));
@@ -71,7 +75,10 @@ export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unk
  const pendingArrivals=arrival.segments.filter(segment=>pending("arrival",segment.status));
  const assignedIds=pendingArrivals.flatMap(segment=>segment.roomID?.trim()&&segment.end>today?[segment.roomID]:[]);
  const inHouseIds=current.segments.flatMap(segment=>segment.roomID?.trim()?[segment.roomID]:[]);
+ const late=lateReservations?population([...lateReservations,...inHouse],today,"lateArrival"):null;
+ const lateIds=late?.segments.flatMap(segment=>segment.roomID?[segment.roomID]:[]);
  return{
+  ...(lateReservations!==undefined&&{lateArrivalUnitIds:lateIds&&lateIds.length===late?.units?lateIds:null}),
   inHouseUnitIds:inHouseIds.length===current.units?inHouseIds:null,
   pendingArrivalUnitIds:assignedIds.length===arrival.pendingUnits?assignedIds:null,
   arrivalGuests:arrival.guests,pendingArrivalGuests:arrival.pendingGuests,departureGuests:departure.guests,
