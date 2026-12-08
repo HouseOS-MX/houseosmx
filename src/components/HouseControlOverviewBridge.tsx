@@ -6,6 +6,7 @@ import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {HouseControlInstrument} from "@/components/HouseControlInstrument";
+import {isActiveUrgentRepair} from '@/domain/maintenance-archive';
 import {exceptionAffectsHouseState} from "@/domain/exception-lifecycle";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {commissioningUnconfirmedUnitIds} from "@/domain/commissioning-room-move";
@@ -76,7 +77,7 @@ export function HouseControlOverviewBridge(){
  if(pathname!=="/operations/overview"||!host)return null;
  const activeExceptions=state.exceptions.filter(item=>exceptionAffectsHouseState(item,operatingDate)&&["HIGH","CRITICAL"].includes(item.severity));
  const criticalExceptions=activeExceptions.filter(item=>item.severity==="CRITICAL");
- const activeMaintenance=tools.maintenanceTickets.filter(item=>!["VERIFIED","CLOSED"].includes(item.status)&&["CRITICAL","URGENT"].includes(item.severity));
+ const activeMaintenance=tools.maintenanceTickets.filter(isActiveUrgentRepair);
  const criticalMaintenance=activeMaintenance.filter(item=>item.severity==="CRITICAL");
  const eventRisks=Object.entries(state.eventPreflight).filter(([,value])=>value!=="READY");
  const eventBlockers=eventRisks.filter(([,value])=>value==="BLOCKER").length;
