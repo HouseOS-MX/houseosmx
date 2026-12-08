@@ -1,3 +1,4 @@
+import {serviceProductParts} from './bar-service-products';
 import {getIntegrationSecret} from "@/server/integration-secrets";
 import {normalizeParrotDrinkGame} from './parrot-drink-game';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
@@ -188,7 +189,8 @@ async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;s
     const liveSales=historical?undefined:normalizeParrotSnapshot({date,asOf:normalized.asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:normalized.coverage.rateLimitRemaining,truncated:orders.truncated||items.truncated});
     const liveDrinkGame=historical?undefined:normalizeParrotDrinkGame({date,asOf:normalized.asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:normalized.coverage.rateLimitRemaining,truncated:orders.truncated||items.truncated});
     const overnight = historical ? null : overnightSales(date,endTimestamp,{orders:orders.rows,items:items.rows},!normalized.coverage.truncated && normalized.coverage.itemsComplete);
-    const snapshot={...normalized,liveSales,liveDrinkGame,...(overnight?{overnightSales:overnight}:{}),...(!historical?{coordinatedVersion:1,propertyId:process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'}:{}),sourceState:normalized.sourceState==="INCOMPLETE"?"INCOMPLETE" as const:historical?"PROVISIONAL" as const:"LIVE" as const,warning:archiveWarning};
+    const serviceProducts=normalized.coverage.itemsComplete?serviceProductParts(date,{orders:orders.rows,items:items.rows}):null;
+    const snapshot={...normalized,serviceProducts,liveSales,liveDrinkGame,...(overnight?{overnightSales:overnight}:{}),...(!historical?{coordinatedVersion:1,propertyId:process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'}:{}),sourceState:normalized.sourceState==="INCOMPLETE"?"INCOMPLETE" as const:historical?"PROVISIONAL" as const:"LIVE" as const,warning:archiveWarning};
     const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
     const concurrent=readCached((await getSharedDocument(scope))?.state);
     if(concurrent&&(!historical||isClosedParrotSnapshot(date,concurrent.asOf,now)))return concurrent;
@@ -202,6 +204,6 @@ async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;s
 /** Internal projections share a durable population but never inflate public report views. */
 export async function getParrotSoldItemsReport(date:string,options:{refresh?:boolean;savedOnly?:boolean;allowRetainedDay?:boolean}={}):Promise<ParrotSoldItemsReport>{
  const value=await readParrotSoldItemsReport(date,options);
- const {overnightSales:_overnight,liveSales:_sales,liveDrinkGame:_drinks,coordinatedVersion:_version,propertyId:_property,...report}=value as ParrotSoldItemsReport&{overnightSales?:unknown;liveDrinkGame?:unknown;coordinatedVersion?:number;propertyId?:string};
+ const {serviceProducts:_products,overnightSales:_overnight,liveSales:_sales,liveDrinkGame:_drinks,coordinatedVersion:_version,propertyId:_property,...report}=value as ParrotSoldItemsReport&{serviceProducts?:unknown;overnightSales?:unknown;liveDrinkGame?:unknown;coordinatedVersion?:number;propertyId?:string};
  return report;
 }

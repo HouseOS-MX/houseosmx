@@ -1,12 +1,15 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
-import {alcoholPurchaseRatio,unavailableAlcoholPurchases,isMadrilenaReplenishment,type AlcoholReplenishmentSupply,type PurchasingFact} from '@/domain/bar-alcohol-purchasing';
+import {alcoholPurchaseRatio,unavailableAlcoholPurchases,type AlcoholReplenishmentSupply,type PurchasingFact} from '@/domain/bar-alcohol-purchasing';
+import type {BarSalesContext} from '@/domain/bar-replenishment';
+import table from './BarInventoryThresholdPanel.module.css';
 import {barParReviewEstimate} from '@/domain/bar-replenishment';
+import {isMadrilenaReplenishment} from '@/domain/bar-alcohol-purchasing';
+import {weeklyReplacement} from '@/domain/bar-weekly-replacement';
 import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
 import type {OverviewFinancialPulse,OverviewRevenuePeriod} from '@/domain/overview-financial-pulse';
 import {monthlyDiscountRateLabel} from '@/domain/bar-monthly-discounts';
 import styles from './BarAlcoholDynamicCost.module.css';
-import table from './BarInventoryThresholdPanel.module.css';
 const money=(value:number|null)=>value===null?'Unavailable':new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(value);
 const currentMonth=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
 export function salesFactFromOverview(month:OverviewRevenuePeriod|undefined,period:string):PurchasingFact{
@@ -16,7 +19,19 @@ export function salesFactFromOverview(month:OverviewRevenuePeriod|undefined,peri
  return {amount,period,status:complete?'COMPLETE':amount!==null?'PARTIAL':'UNAVAILABLE',source:month?'PARROT_SALES':'NONE',reason:month?`${month.source} · ${month.coverage.label} · ${month.state}${currentPeriod?'':' · current-month dates not established'}`:'Canonical Bar month source unavailable or restricted'};
 }
 export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf,purchases:recordedPurchases,purchaseAction,purchaseForm,compact=false,canReadSales=true,refreshKey}:{items:AlcoholReplenishmentSupply[];thresholds:BarInventoryThreshold[];freshness:'LIVE'|'STALE'|'UNAVAILABLE';truncated:boolean;asOf?:string;purchases?:PurchasingFact|null;purchaseAction?:ReactNode;purchaseForm?:ReactNode;compact?:boolean;canReadSales?:boolean;refreshKey?:string}){
- const period=currentMonth(),purchases=recordedPurchases?.period===period?recordedPurchases:unavailableAlcoholPurchases(period),replenishment=barParReviewEstimate(items,thresholds,freshness,truncated);
+ const replenishment=barParReviewEstimate(items,thresholds,freshness,truncated);
+ const period=currentMonth(),purchases=recordedPurchases?.period===period?recordedPurchases:unavailableAlcoholPurchases(period);
+ const [week,setWeek]=useState<BarSalesContext|null>(null);
+ useEffect(()=>{
+  if(!canReadSales)return;
+  const controller=new AbortController();
+  const load=()=>fetch('/api/bar/replenishment?view=week',{cache:'no-store',signal:controller.signal})
+   .then(async response=>{if(!response.ok)throw Error();return response.json() as Promise<BarSalesContext>})
+   .then(value=>{if(!controller.signal.aborted)setWeek(Array.isArray(value.products)&&Array.isArray(value.sourceDays)?value:null)}).catch(()=>{if(!controller.signal.aborted)setWeek(null)});
+  void load();const timer=globalThis.setInterval(load,300000);
+  return()=>{controller.abort();globalThis.clearInterval(timer)};
+ },[canReadSales]);
+ const replacement=canReadSales&&week?weeklyReplacement(items,thresholds,week):null;
  const [read,setRead]=useState<{period:string;month?:OverviewRevenuePeriod;confirmedAt?:string;error?:string}>({period});
  useEffect(()=>{if(!canReadSales)return;let active=true,loading=false;const controller=new AbortController();const load=async()=>{if(loading)return;loading=true;try{const response=await fetch('/api/operations/overview-financial-pulse?section=bar',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});if(!response.ok)throw new Error('Canonical Bar month source unavailable or restricted');const payload=await response.json() as OverviewFinancialPulse;if(active)setRead({period,month:payload.bar?.periods.find(p=>p.key==='MONTH'),confirmedAt:payload.bar?.confirmedAt})}catch(error){if(active)setRead(previous=>({...previous,error:error instanceof Error?error.message:'Bar sales unavailable'}))}finally{loading=false}};void load();const timer=compact?undefined:window.setInterval(()=>void load(),60_000);return()=>{active=false;controller.abort();if(timer!==undefined)window.clearInterval(timer)}},[period,canReadSales,compact,refreshKey]);
  const month=canReadSales&&read.period===period?read.month:undefined;
@@ -41,7 +56,7 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
   </>:<small>{purchases.expenseCoverage.state==='RESTRICTED'?'Expense-source coverage restricted; this is only the separate purchase ledger.':'Expense-source coverage unavailable; this is only the separate purchase ledger.'}</small>}</div>}{purchaseAction}</div>
   <div><span>Bar sales this month{lastConfirmed?' · last confirmed':sales.status==='PARTIAL'?' · partial subtotal':''}</span><b>{money(sales.amount)}</b><small>Finished-order net revenue · CDMX calendar dates</small></div>
   <div><span>Recorded purchases / Bar sales</span><b>{ratio===null?'Unavailable':`${ratio}%`}</b><small>Recorded purchases only; denominator requires complete month-to-date sales</small></div>
-  <div><span>Next PAR replenishment{replenishment.status!=='COMPLETE'?' · known estimate':''}</span><b>{money(replenishment.total??replenishment.knownSubtotal)}</b><small>{replenishment.status==='COMPLETE'?'Estimated whole-unit cost · before recorded-order checks':compact?'Partial / last-confirmed estimate; see Inventory for exclusions':'Partial / last-confirmed estimate; exclusions below'}</small>{compact&&<a href="/operations/inventory">Open Inventory</a>}</div>
+  <div><span>Next replenishment · this week's sales</span><b>{money(truncated?null:replacement?.subtotal??null)}</b><small>{week&&canReadSales?`From ${week.startDate} · through ${week.endDate}`:'Awaiting sales'} · whole buying units at replacement cost</small>{replacement&&Boolean(replacement.unmatched.length||week?.missingDates?.length||replacement.lines.some(row=>row.purchaseAmount===null))&&<small>Partial · matched and priced sales only</small>}{compact&&<a href="/operations/inventory">Open Inventory</a>}</div>
   <div><span>Total monthly discounts{lastConfirmed?' · last confirmed':discounts?.state==='PARTIAL'?' · known subtotal':''}</span><b className={discountAlert?styles.discountAlert:undefined}>{money(discounts?.amount??null)}</b><small>Same month · finished-order discounts · MXN{discounts&&` · ${discounts.availableDays}/${discounts.requiredDays} dates`}</small></div>
   <div><span>Discounts / net Bar sales</span><b className={discountAlert?styles.discountAlert:undefined}>{monthlyDiscountRateLabel(discountComparable?discounts:null)}</b><small>{discountAlert?'Above 10% of sales after discounts':discountComparable?'Sales after discounts · above 10% is flagged':'No assessment · complete matching current-month data required'}</small></div>
  </div>
@@ -49,12 +64,13 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
  {purchaseForm}
  {freshness==='STALE'&&<p className="policy"><strong>LAST CONFIRMED purchasing estimate</strong> · {asOf&&Number.isFinite(Date.parse(asOf))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'}).format(new Date(asOf)):'source time unconfirmed'} CDMX.</p>}
  {truncated&&<p role="status">Inventory population incomplete. Known rows do not establish a full order total.</p>}
+ {!compact&&replacement&&<details><summary>Weekly replacement details</summary>{replacement.lines.map(row=><p key={row.uuid}>{row.name} · {row.soldUnits} sold · {row.purchaseQuantity??'Unknown'} {row.purchaseUnit} · {money(row.purchaseAmount)}</p>)}{replacement.unmatched.length>0&&<p>Products without a supply conversion: {replacement.unmatched.map(p=>p.name).join(', ')}</p>}{week?.missingDates?.length?<p>Missing sales dates: {week.missingDates.join(', ')}</p>:null}</details>}
  {!compact&&<>
- {replenishment.rows.some(row=>row.warnings.length>0||row.reason)&&<p className="policy" role="status">Replenishment warnings: {[...new Set(replenishment.rows.flatMap(row=>[...row.warnings,...(row.reason?[row.reason]:[])]))].join(' · ')}. Open replenishment details for affected supplies.</p>}
- <details><summary>Show replenishment details</summary><div className={table.tableWrap}><table><thead><tr><th>Alcohol supply</th><th className={styles.numeric}>Current stock</th><th className={styles.numeric}>PAR</th><th className={styles.numeric}>Gap to PAR</th><th className={styles.numeric}>Suggested purchase</th><th className={styles.numeric}>Purchasing unit cost</th><th className={styles.numeric}>Estimated purchase</th></tr></thead><tbody>{replenishment.rows.map(row=><tr key={row.uuid}>
+ <details><summary>Stock and PAR details</summary><div className={table.tableWrap}><table><thead><tr><th>Alcohol supply</th><th className={styles.numeric}>Current stock</th><th className={styles.numeric}>PAR</th><th className={styles.numeric}>Gap to PAR</th><th className={styles.numeric}>Suggested purchase</th><th className={styles.numeric}>Purchasing unit cost</th><th className={styles.numeric}>Estimated purchase</th></tr></thead><tbody>{replenishment.rows.map(row=><tr key={row.uuid}>
  <td><b>{row.name}</b>{row.warnings.length>0&&<span className={`${table.state} ${table.watch}`}>{row.warnings.join(' · ')}</span>}{row.reason&&<small>{row.reason}</small>}</td>
  <td className={styles.numeric}><b>{row.reason==='Usable current stock unconfirmed'?'Unknown':`${row.current} ${row.confirmedUnit?row.unit:isMadrilenaReplenishment(row)?row.unit||'source units':'presentations'}`}</b><small>{row.confirmedUnit?'Owner-confirmed count / purchasing unit':`Parrot presentation/unit: ${row.unit||'Unit unconfirmed'}`}</small></td><td className={styles.numeric}><b>{row.par===null?'Unavailable':`${row.par}${row.confirmedUnit?' '+row.unit:''}`}</b></td><td className={styles.numeric}><b>{row.quantity===null?'Unavailable':`${new Intl.NumberFormat('es-MX',{maximumFractionDigits:6}).format(row.quantity)} ${row.confirmedUnit?row.unit:isMadrilenaReplenishment(row)?row.unit||'source units':'presentations'}`}</b></td><td className={styles.numeric}><b>{row.suggestedQuantity==null?'Unconfirmed':`${row.suggestedQuantity} ${row.unit}`}</b></td><td className={styles.numeric}><b>{money(row.unitCost)}</b>{row.costUnitConfirmed===false&&<small>Price unit unconfirmed</small>}{row.priceBasis==='HOUSE_OS_BOTTLE_QUOTE'&&<small>Confirmed House OS bottle quote · Parrot price unchanged</small>}</td><td className={styles.numeric}><b>{money(row.estimatedAmount)}</b></td>
  </tr>)}</tbody></table></div></details></>}
- <details><summary>Details · source coverage, physical counts and accounting limits</summary><p>{purchases.reason}</p><p>{sales.reason}</p><p>Monday review → usable stock → gap to PAR → purchase required. MIN/PAR are desired stock levels, not physical counts. Confirmed Parrot balances do not require an additional House OS count date. Missing stock, purchasing units or costs stay unavailable.</p><p>Current stock already reflects sales. The PAR comparison does not subtract sales twice. Negative stock remains excluded from the purchase estimate until reviewed; its raw balance and warning remain visible.</p><p>Parrot presentation prices are estimates. Only confirmed recorded invoice costs enter the House OS purchase subtotal. This is not accounting COGS or certified full purchasing coverage.</p></details>
+
+ <details><summary>Details · source coverage, physical counts and accounting limits</summary><p>{purchases.reason}</p><p>{sales.reason}</p><p>Parrot presentation prices are estimates. Only confirmed recorded invoice costs enter the House OS purchase subtotal. This is not accounting COGS or certified full purchasing coverage.</p></details>
  </section>;
 }

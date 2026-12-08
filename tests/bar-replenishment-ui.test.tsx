@@ -34,7 +34,7 @@ const text=()=>JSON.stringify(renderer!.toJSON()),button=(label:string)=>rendere
 async function mount(){await act(async()=>{renderer=create(<BarReplenishmentPanel/>);});}
 it('shows a blank-delivery rejection beside the delivery action with a route to quantity fields, without recording a receipt',async()=>{
  await mount();await act(async()=>{await button('Generate order').props.onClick();});
- await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
+ await act(async()=>{await button('Mark this order as placed').props.onClick();});
  expect(renderer!.root.findAllByProps({'aria-label':'Delivery save feedback'})).toHaveLength(0);
  const jump=renderer!.root.findByProps({href:'#delivery-quantities'});expect(jump.children.join('')).toContain('Actual received now');expect(renderer!.root.findByProps({id:'delivery-quantities'})).toBeTruthy();
  await act(async()=>{await button('Save actual delivery').props.onClick();});
@@ -42,45 +42,42 @@ it('shows a blank-delivery rejection beside the delivery action with a route to 
  expect(renderer!.root.findAllByProps({'aria-label':'Order save feedback'})).toHaveLength(0);expect(f.view.order.history.filter((event:any)=>event.type==='RECEIVE')).toHaveLength(0);
  const rendered=text();expect(rendered.indexOf('Save actual delivery')).toBeLessThan(rendered.indexOf('Delivery save feedback'));
 });
-it('automatically aligns a stale draft with saved stock/PAR, clears prior acknowledgement and exports the visible estimate without an automatic write',async()=>{
+it('exports the generated quantities after stock changes and a second user reopens',async()=>{
  await mount();await act(async()=>{await button('Generate order').props.onClick();});
  f.view.index=emptyBarOrderIndex();f.view.indexRevision=1;
  const item={uuid:'synthetic-supply',name:'Synthetic beer',category:'Beer',currentCountPresentation:10,presentationName:'bottle',presentationUnit:'UNIT',price:435,priceWithTaxes:435,lastCountDate:null};
  const threshold={supplyUuid:item.uuid,supplyId:null,name:item.name,unitLabel:'bottle',minimum:20,ideal:30,updatedAt:'2026-11-16'};
  const props={liveDraft:true,sourceAsOf:new Date().toISOString(),sourceFreshness:'LIVE' as const,standardRevision:134,items:[item],thresholds:[threshold]};
  await act(async()=>{renderer!.update(<BarReplenishmentPanel {...props}/>);});
- expect(text()).toContain('Current Parrot stock to full PAR gap');expect(text()).toContain('8,700.00');
+ expect(text()).toContain('185.60');
  await act(async()=>{await button('Show copyable order').props.onClick();});
- expect(renderer!.root.findByProps({'aria-label':'Supplier order text'}).props.value).toContain('\t20\tbottle\t435\t8700');
- await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});
- await act(async()=>{renderer!.update(<BarReplenishmentPanel {...props} standardRevision={135} thresholds={[{...threshold,ideal:35}]}/>);});
- expect(text()).toContain('10,875.00');expect(renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.checked).toBe(false);
- expect(renderer!.root.findAllByProps({'aria-label':'Supplier order text'})).toHaveLength(0);
- expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
+ expect(renderer!.root.findByProps({'aria-label':'Supplier order text'}).props.value).toContain('\t8\tbottle\t23.2\t185.6');
+ await act(async()=>{renderer!.update(<BarReplenishmentPanel {...props} standardRevision={135}/>);});
+ expect(text()).toContain('185.60');
  await act(async()=>renderer!.unmount());renderer=undefined;f.userId='second-authorized';
- await act(async()=>{renderer=create(<BarReplenishmentPanel {...props} standardRevision={135} thresholds={[{...threshold,ideal:35}]}/>);});
- expect(text()).toContain('10,875.00');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
+ await act(async()=>{renderer=create(<BarReplenishmentPanel {...props}/>);});
+ expect(text()).toContain('185.60');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
 });
-it('blocks draft export and confirmation when the shared current source is unavailable; placed quantities remain accessible',async()=>{
+it('preserves draft exports and ordering when current stock is unavailable',async()=>{
  await mount();await act(async()=>{await button('Generate order').props.onClick();});
  await act(async()=>{renderer!.update(<BarReplenishmentPanel liveDraft/>);});
- expect(text()).toContain('Current draft estimate unavailable');expect(button('Download Excel').props.disabled).toBe(true);expect(button('Confirm already ordered').props.disabled).toBe(true);
+ expect(text()).toContain('Saved quantities');expect(button('Download Excel').props.disabled).toBe(false);expect(button('Mark this order as placed').props.disabled).toBe(false);
  f.view.order.status='ORDERED';await act(async()=>{await button('Reload saved list').props.onClick();});
- expect(text()).toContain('Original placed-order snapshot');expect(text()).toContain('185.60');expect(button('Download Excel').props.disabled).toBe(false);
+ expect(text()).toContain('Original ordered quantity');expect(text()).toContain('185.60');expect(button('Download Excel').props.disabled).toBe(false);
 });
 it('one initial bounded read, visible canonical save feedback, refresh and reopened saved list',async()=>{
- await mount();expect(f.calls).toEqual(['GET']);await act(async()=>{await button('Generate order').props.onClick();});expect(text()).toContain('Saved and confirmed in House OS.');expect(text()).toContain('LAST CONFIRMED estimate');expect(text()).toContain('Synthetic beer');expect(text()).toContain('185.60');expect(text()).toContain('PHYSICAL COUNT REQUIRED');
+ await mount();expect(f.calls).toEqual(['GET']);await act(async()=>{await button('Generate order').props.onClick();});expect(text()).toContain('Saved and confirmed in House OS.');expect(text()).toContain('Synthetic beer');expect(text()).toContain('185.60');expect(text()).toContain('PHYSICAL COUNT REQUIRED');
  await act(async()=>{await button('Reload saved list').props.onClick();});expect(text()).toContain('Synthetic beer');await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(text()).toContain('Synthetic beer');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
 });
 it('lost save response is independently confirmed and does not resubmit or duplicate',async()=>{await mount();f.lost=true;await act(async()=>{await button('Generate order').props.onClick();});expect(text()).toContain('independently confirmed');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);expect(text()).not.toContain('Retry same saved intent');});
 it('a committed partial receipt with a lost POST response clears confirmed inputs and cannot replay its quantities',async()=>{
- await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{await button('Mark this order as placed').props.onClick();});
  await act(async()=>{renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.onChange({target:{value:'3'}});renderer!.root.findByProps({'aria-label':'Delivery note'}).props.onChange({target:{value:'Synthetic real partial receipt'}});});f.lost=true;
  await act(async()=>{await button('Save actual delivery').props.onClick();});expect(text()).toContain('independently confirmed');expect(text()).toContain('PART RECEIVED');expect(renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.value).toBe('');expect(renderer!.root.findByProps({'aria-label':'Delivery note'}).props.value).toBe('');expect(renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.checked).toBe(false);expect(text()).not.toContain('Retry same saved intent');
  await act(async()=>{await button('Save actual delivery').props.onClick();});const receipts=f.view.order.history.filter((event:any)=>event.type==='RECEIVE');expect(receipts).toHaveLength(1);expect(receipts[0].quantities).toEqual({'synthetic-supply':3});expect(text()).toContain('Enter the actual received quantities.');
 });
 it('ambiguous failure retains the same retry intent and receipt input',async()=>{
- await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{await button('Mark this order as placed').props.onClick();});
  await act(async()=>{renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.onChange({target:{value:'3'}});renderer!.root.findByProps({'aria-label':'Delivery note'}).props.onChange({target:{value:'Synthetic delivery note'}});});f.fail=true;
  await act(async()=>{await button('Save actual delivery').props.onClick();});expect(renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.value).toBe('3');expect(text()).toContain('Synthetic delivery note');expect(text()).toContain('Retry same saved intent');expect(text()).not.toContain('Saved and confirmed');f.fail=false;
  expect(renderer!.root.findByProps({'aria-label':'Delivery save feedback'}).findAllByType('button').map(b=>b.children.join(''))).toContain('Retry same saved intent');
@@ -93,7 +90,7 @@ it('another authorized account sees saved state; denied account cannot retain an
 });
 it('stale purchasing fields remain populated with a truthful original timestamp and qualified total',()=>{
  const item={uuid:'s',name:'Synthetic bottle',category:'Beer',currentCountPresentation:4,presentationName:'bottle',presentationUnit:'UNIT',price:20,priceWithTaxes:23.2,lastCountDate:null},threshold={supplyUuid:'s',supplyId:null,name:item.name,unitLabel:'bottle',minimum:2,ideal:10,updatedAt:'2026-11-01'};
- const html=renderToStaticMarkup(<BarAlcoholDynamicCost items={[item]} thresholds={[threshold]} freshness="STALE" truncated={false} asOf="2026-11-10T18:00:00Z"/>);expect(html).toContain('LAST CONFIRMED purchasing estimate');expect(html).toContain('6 presentations');expect(html).toContain('$139.20');expect(html).toContain('PHYSICAL COUNT REQUIRED');expect(html).toContain('Nov 10');
+ const html=renderToStaticMarkup(<BarAlcoholDynamicCost items={[item]} thresholds={[threshold]} freshness="STALE" truncated={false} asOf="2026-11-10T18:00:00Z"/>);expect(html).toContain('LAST CONFIRMED purchasing estimate');expect(html).toContain('Awaiting sales');expect(html.split('Stock and PAR details')[0]).not.toContain('$139.20');expect(html).toContain('Nov 10');
 });
 it('standalone actual-purchase input survives an unconfirmed save and clears after canonical lost-response recovery',async()=>{
  const item={uuid:'synthetic-purchase',name:'Synthetic purchase bottle',category:'Beer',currentCountPresentation:4,presentationName:'bottle',presentationUnit:'UNIT',price:10,priceWithTaxes:11.6,lastCountDate:null};
@@ -134,8 +131,8 @@ it('backdated invoice confirmation resets to the current date and matching month
 it('restores quantities, notes and the original submission after refresh with a lost response',async()=>{
  startTestDraftSession();await mount();
  await act(async()=>button('Generate order').props.onClick());
- await act(async()=>renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}}));
- await act(async()=>button('Confirm already ordered').props.onClick());
+
+ await act(async()=>button('Mark this order as placed').props.onClick());
  const quantity=()=>renderer!.root.findByProps({'aria-label':'Synthetic beer received now'});
  const note=()=>renderer!.root.findByProps({'aria-label':'Delivery note'});
  await act(async()=>{quantity().props.onChange({target:{value:'2'}});note().props.onChange({target:{value:'Two sealed cases'}});});

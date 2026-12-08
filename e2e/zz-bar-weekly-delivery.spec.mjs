@@ -1,0 +1,26 @@
+import {test,expect} from '@playwright/test';
+import {DatabaseSync} from 'node:sqlite';
+import {signInGuestPanelPreview} from './helpers/front-desk-guest-panels.mjs';
+test('records the saved order and receives it once across staff sessions',async({page,baseURL,browser})=>{
+ await signInGuestPanelPreview(page,baseURL);
+ const db=new DatabaseSync(process.env.HOUSEOS_DB_PATH),stamp=new Date().toISOString();
+ const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',dateStyle:'short'}).format(new Date());
+ const d=new Date(calendar+'T12:00Z');d.setUTCDate(d.getUTCDate()+(9-d.getUTCDay())%7);const date=d.toISOString().slice(0,10);
+ const property='8335835769864192',scope='bar-order:'+property+':'+date;
+ const row={uuid:'e2e-corona',name:'Synthetic weekly beer',current:0,par:30,quantity:1,unit:'boxes',unitCost:250,estimatedAmount:250,purchaseQuantity:1,purchaseAmount:250,purchaseUnit:'boxes',outstanding:0,warnings:[],reason:null,purchaseWarning:null};
+ const saved={id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:stamp,sourceFreshness:'LIVE',standardRevision:1,lines:[row],sales:{startDate:calendar,endDate:calendar,units:24,confirmedDays:8,requiredDays:8,warning:'Synthetic weekly beer only'},createdAt:stamp,history:[]};
+ db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,1,?,?,?)').run(scope,JSON.stringify(saved),stamp,'Synthetic fixture');
+ await page.goto('/operations/inventory');
+ await page.getByRole('button',{name:'Mark this order as placed'}).click();
+ const panel=page.getByRole('region',{name:'Weekly replenishment order'});
+ await expect(panel).toContainText('Saved and confirmed');
+ await page.reload();await panel.getByRole('button',{name:'Mark full order delivered'}).click();
+ await expect(panel).toContainText('RECEIVED');
+ await page.reload();await expect(panel).toContainText('RECEIVED');await expect(panel.getByRole('button',{name:'Mark full order delivered'})).toHaveCount(0);
+ const state=JSON.parse(db.prepare('select state_json from shared_documents where scope=?').get(scope).state_json);expect(state.history.map(e=>e.type)).toEqual(['ORDER','RECEIVE']);expect(state.lines).toEqual([row]);expect(state.history[1].quantities).toEqual({'e2e-corona':1});
+ const users=await(await page.request.get('/api/auth/users')).json(),userCode=users.nextUserCode;
+ const created=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic Second Manager',userCode,pin:'7755',role:'Owner',permissions:'ROLE_DEFAULT',properties:[property]}});expect(created.ok()).toBe(true);
+ const second=await browser.newContext({baseURL,viewport:{width:390,height:844}});
+ const login=await second.request.post('/api/auth/login',{data:{userCode,pin:'7755'}});expect(login.ok()).toBe(true);
+ const other=await second.newPage();await other.goto('/operations/inventory');await expect(other.getByRole('region',{name:'Weekly replenishment order'})).toContainText('RECEIVED');await second.close();db.close();
+});
