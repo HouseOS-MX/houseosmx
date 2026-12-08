@@ -229,6 +229,7 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
  const person=explicitPersonForAuthUser((Array.isArray(old.people)?old.people:[]) as RosterPerson[],actor.id,actor.userCode);
  for(const row of rows){
   const p=prior.find(p=>p.id===row.id);if(equal(p,row))continue;
+  if(!equal(p?.ownerClosure,row.ownerClosure)||p?.ownerClosure)return 'Owner-closed tickets are read-only. Use the Owner closure action to archive a ticket.';
   if(!equal(p?.workSteps,row.workSteps))return 'Repair steps and their history are server-owned. Use the repair step action.';
   if(!["OPEN","DIAGNOSING","ASSIGNED","SUBMITTED","VERIFIED","CLOSED"].includes(String(row.status)))return"Invalid maintenance status.";
   if(!p){const no=need("MAINTENANCE_CREATE");if(no)return no;if(row.status!=="OPEN"||row.verification)return"New maintenance must start OPEN without verification.";continue;}

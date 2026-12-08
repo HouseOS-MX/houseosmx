@@ -24,6 +24,11 @@ vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>fi
 vi.mock('@/server/audit-ledger',()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:(before:Record<string,unknown>,after:Record<string,unknown>)=>Object.keys(after).filter(key=>JSON.stringify(before[key])!==JSON.stringify(after[key]))}));
 import {GET,PUT} from '@/app/api/shared/[scope]/route';
 
+import {POST as ownerClose} from '@/app/api/maintenance/[id]/owner-close/route';
+const closeRequest=()=>ownerClose(new Request('https://synthetic.invalid/api/maintenance/maintenance/owner-close',{
+ method:'POST',body:JSON.stringify({status:'ASSIGNED',stepsRevision:0}),
+}),{params:Promise.resolve({id:'maintenance'})});
+
 const ticket={id:'maintenance',status:'SUBMITTED' as MaintenanceStatus,assignedPersonId:'worker',assignedPersonName:'Worker',requiredOutcome:'Functional repair',assignmentDue:'Today',evidence:['Recorded functional test'],verification:'Independent functional verification',sourceWorkId:'work'};
 const allow=(permissions:Permission[])=>fixture.profile={id:'fixture',label:'Fixture',mode:'USER',properties:['8335835769864192'],permissions:['TOOLS',...permissions]};
 const stored=(status:MaintenanceStatus,patch:Record<string,unknown>={})=>fixture.document.state.maintenanceTickets=[{...ticket,status,...patch}];
@@ -34,6 +39,23 @@ const transition=(status:MaintenanceStatus,patch:Record<string,unknown>={})=>{
 beforeEach(()=>{fixture.save.mockClear();allow([]);fixture.document.revision=1;fixture.document.state={people:[{id:'worker',name:'Worker',userCode:'01',active:true},{id:'verifier',name:'Independent Verifier',userCode:'02',authUserId:fixture.actor.id,active:true}],maintenanceTickets:[{...ticket}]};});
 
 describe('canonical maintenance lifecycle authority',()=>{
+ it('archives an assigned ticket exactly once without advancing repair or inspection',async()=>{
+  stored('ASSIGNED',{verification:undefined,defectImpact:'BLOCKING'});allow(['MAINTENANCE_VERIFY']);
+  const before=structuredClone(fixture.document.state.maintenanceTickets);
+  expect((await closeRequest()).status).toBe(200);
+  const [{ownerClosure,...after}]=fixture.document.state.maintenanceTickets as Array<Record<string,unknown>>;
+  expect([after]).toEqual(before);expect(ownerClosure).toMatchObject({userId:fixture.actor.id,name:fixture.actor.displayName});
+  expect((await closeRequest()).status).toBe(200);expect(fixture.save).toHaveBeenCalledOnce();
+ });
+ it('requires an Owner even when a manager has verification access',async()=>{
+  stored('ASSIGNED');allow(['MAINTENANCE_VERIFY']);fixture.actor.role='General Manager';
+  try{expect((await closeRequest()).status).toBe(403);expect(fixture.save).not.toHaveBeenCalled();}finally{fixture.actor.role='Owner';}
+ });
+ it('denies a submitted owner closure receipt through a regular ticket edit',async()=>{
+  stored('ASSIGNED');allow(['MAINTENANCE_UPDATE','MAINTENANCE_VERIFY']);
+  expect((await transition('ASSIGNED',{ownerClosure:{at:'2026-12-07',userId:'owner',name:'Owner'}})).status).toBe(403);
+  expect(fixture.save).not.toHaveBeenCalled();
+ });
  it('allows OPEN to DIAGNOSING under update authority',async()=>{stored('OPEN',{verification:undefined});allow(['MAINTENANCE_UPDATE']);expect((await transition('DIAGNOSING')).status).toBe(200);});
  it('requires assignment authority when assigning named work',async()=>{stored('DIAGNOSING',{verification:undefined,assignedPersonId:undefined,assignedPersonName:undefined});allow(['MAINTENANCE_UPDATE']);expect((await transition('ASSIGNED',{assignedPersonId:'worker',assignedPersonName:'Worker'})).status).toBe(403);expect(fixture.save).not.toHaveBeenCalled();allow(['MAINTENANCE_ASSIGN','MAINTENANCE_UPDATE']);expect((await transition('ASSIGNED',{assignedPersonId:'worker',assignedPersonName:'Worker'})).status).toBe(200);});
  it('requires completion authority for ASSIGNED to SUBMITTED',async()=>{stored('ASSIGNED',{verification:undefined});allow(['MAINTENANCE_UPDATE']);expect((await transition('SUBMITTED')).status).toBe(403);expect(fixture.save).not.toHaveBeenCalled();allow(['MAINTENANCE_COMPLETE']);expect((await transition('SUBMITTED')).status).toBe(200);});

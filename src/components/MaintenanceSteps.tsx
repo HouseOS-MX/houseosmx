@@ -13,7 +13,7 @@ type Draft={type:'ADD'|'EDIT';stepId?:string;action:string;personId:string;note:
 
 export function MaintenanceSteps({ticket,people,profile,personId,available,onSave,onRefresh}:Props){
  const work=ticket.workSteps,progress=maintenanceStepProgress(work),revision=work?.revision??0;
- const active=['OPEN','DIAGNOSING','ASSIGNED'].includes(ticket.status);
+ const active=!ticket.ownerClosure&&['OPEN','DIAGNOSING','ASSIGNED'].includes(ticket.status);
  const can=(permission:Parameters<typeof hasPermission>[1])=>Boolean(profile&&hasPermission(profile,permission));
  const recovery=useStaffDraft('maintenance-steps:'+ticket.id);
  const [draft,setDraft]=staffDraftField<Draft|null>(recovery,'editor',null);
@@ -59,8 +59,8 @@ export function MaintenanceSteps({ticket,people,profile,personId,available,onSav
   {recovery.error&&<p role="alert">{recovery.error}</p>}
   <div className={styles.heading}><h4>Repair steps</h4><span>{progress.complete}/{progress.total} completed</span></div>
   <p className={styles.context}>Ordered work and handover · not spending approval, repair verification or bathroom acceptance.</p>
-  {progress.next?<p className={styles.next}><b>Next:</b> {progress.next.personName} · {progress.next.action}{progress.next.status==='BLOCKED'?' · BLOCKED':''}</p>:progress.total>0?<p className={styles.next}>All steps recorded complete. Use the existing evidence, submission and independent verification workflow.</p>:<p>No repair steps recorded.</p>}
-  {!active&&<p>Steps are read-only after submission. An authorized repair reopen is required before changes.</p>}
+  {ticket.ownerClosure?<p>Saved repair history at closure.</p>:progress.next?<p className={styles.next}><b>Next:</b> {progress.next.personName} · {progress.next.action}{progress.next.status==='BLOCKED'?' · BLOCKED':''}</p>:progress.total>0?<p className={styles.next}>All steps recorded complete. Use the existing evidence, submission and independent verification workflow.</p>:<p>No repair steps recorded.</p>}
+  {!active&&!ticket.ownerClosure&&<p>Steps are read-only after submission. An authorized repair reopen is required before changes.</p>}
   {!active&&draft&&<p style={{overflowWrap:'anywhere'}}><b>Your unsaved step draft:</b> {draft.action} · {people.find(person=>person.id===draft.personId)?.name??'Selected Person not available in this view'}{draft.note&&<> · {draft.note}</>} · not submitted. Saved work is now read-only.</p>}
   <ol className={styles.list}>{work?.steps.map((step,index)=>{
    const current=progress.next?.id===step.id,own=step.personId===personId,complete=step.status==='COMPLETED',laterProgress=work.steps.slice(index+1).some(s=>s.status!=='PENDING');

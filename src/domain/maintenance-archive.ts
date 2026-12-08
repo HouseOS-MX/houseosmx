@@ -6,8 +6,8 @@ const monthName=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',
 export function closedMaintenanceMonths(tickets:MaintenanceTicket[]) {
   const months=new Map<string,{key:string;label:string;year:string;tickets:MaintenanceTicket[]}>();
   for(const ticket of tickets){
-    if(ticket.status!=='CLOSED')continue;
-    const time=Date.parse(ticket.closedAt??'');
+    if(ticket.status!=='CLOSED'&&!ticket.ownerClosure)continue;
+    const time=Date.parse(ticket.ownerClosure?.at??ticket.closedAt??'');
     let key='',label='Month unknown',year='';
     if(Number.isFinite(time)){
       const [month,localYear]=monthFormat.format(time).split('/');
