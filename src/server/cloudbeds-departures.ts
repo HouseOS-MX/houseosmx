@@ -1,4 +1,5 @@
-import {mergeUnitUses} from './map-unit-use';
+import {exactUnitCounts} from '@/domain/room-physical-state';
+import {mergeUnitUses,useTag} from './map-unit-use';
 import {reconcileDepartureSubjects,type DepartureSubjectState} from "@/domain/front-desk-controls";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 
@@ -11,8 +12,43 @@ const checkedIn=(value:string)=>["checked_in","in_house","inhouse"].includes(nor
 const checkedOut=(value:string)=>["checked_out","checkedout"].includes(normalizedStatus(value));
 const authoritativeCheckedOut=(stay:CloudbedsStay)=>checkedOut(stay.sourceStatus??stay.status);
 
-export function cloudbedsDepartureSubjects(snapshot:Pick<CloudbedsTodaySnapshot,"date"|"departures"|"inHouse">):CloudbedsDepartureSubject[]{
- return reconcileDepartureSubjects(snapshot.departures,snapshot.inHouse,snapshot.date).map(subject=>{
+type DepartureSnapshot=Pick<CloudbedsTodaySnapshot,'date'|'departures'|'inHouse'> &
+ Partial<Pick<CloudbedsTodaySnapshot,'housekeeping'|'counts'|'activity'|'completedMapUses'|'arrivals'>>;
+
+// Reservation-wide assignments include past and future beds on split stays.
+// Only a unique checked-out segment, matched to its original booking, can
+// override that overlap. Both independent occupancy sources must agree.
+function releasedSegments(snapshot:DepartureSnapshot){
+ const released=new Map<string,CloudbedsStay>();
+ const occupied=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
+ const inventory=snapshot.housekeeping;
+ if(!occupied||!snapshot.completedMapUses||!snapshot.counts?.housekeepingAvailable||!inventory)return released;
+ const bookings=new Map<string,CloudbedsStay>();
+ for(const stay of [...snapshot.inHouse,...(snapshot.arrivals??[]),...snapshot.departures]){
+  if(!stay.reservationID||stay.reservationID==='unknown'||['cancelled','canceled','no_show'].includes(normalizedStatus(stay.sourceStatus??stay.status)))continue;
+  bookings.set(useTag(stay.reservationID),stay);
+ }
+ for(const [id,use] of Object.entries(snapshot.completedMapUses)){
+  if(use.date!==snapshot.date||!use.stay||!use.segment||occupied.has(id))continue;
+  const stay=bookings.get(use.stay);
+  const rows=inventory.filter(unit=>unit.roomID===id);
+  if(!stay||rows.length!==1)continue;
+  const unit=rows[0];
+  if((unit.sourceRoomOccupied??unit.roomOccupied)!==false)continue;
+  const room={roomID:id,roomName:unit.roomName};
+  released.set(id,{...stay,...room,assignedRooms:[room],occupiedUnits:1,
+   status:'checked_out',sourceStatus:'checked_out',checkOut:snapshot.date});
+ }
+ return released;
+}
+
+export function cloudbedsDepartureSubjects(snapshot:DepartureSnapshot):CloudbedsDepartureSubject[]{
+ return departureSubjects(snapshot,releasedSegments(snapshot));
+}
+
+function departureSubjects(snapshot:DepartureSnapshot,released:Map<string,CloudbedsStay>):CloudbedsDepartureSubject[]{
+ const subjects=reconcileDepartureSubjects(snapshot.departures,snapshot.inHouse,snapshot.date)
+ .filter(subject=>!subject.unitID||!released.has(subject.unitID)).map(subject=>{
   const assignedRooms=subject.unitID?[{roomID:subject.unitID,roomName:subject.unitName||subject.unitID}]:[];
   const current=subject.current;
   const stay:CloudbedsStay={
@@ -27,6 +63,8 @@ export function cloudbedsDepartureSubjects(snapshot:Pick<CloudbedsTodaySnapshot,
   };
   return{key:subject.key,state:subject.state,stay,current,sourceStatus:subject.departure.sourceStatus??subject.departure.status};
  });
+ for(const [id,stay] of released)subjects.push({key:stay.reservationID+':'+id,state:'DEPARTED',stay,current:null,sourceStatus:'checked_out'});
+ return subjects;
 }
 
 /**
@@ -35,7 +73,8 @@ export function cloudbedsDepartureSubjects(snapshot:Pick<CloudbedsTodaySnapshot,
  * explicit Front Desk obligations.
  */
 export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot):CloudbedsTodaySnapshot{
- const subjects=cloudbedsDepartureSubjects(snapshot);
+ const released=releasedSegments(snapshot);
+ const subjects=departureSubjects(snapshot,released);
  const activeDepartureSubjects=subjects.filter(subject=>subject.state!=="EXTENDED");
  const departures=activeDepartureSubjects.map(subject=>subject.stay);
  const pendingDepartureUnits=activeDepartureSubjects.filter(subject=>subject.state==="OVERDUE").length;
@@ -47,6 +86,7 @@ export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot)
  }
  const confirmedDepartureUnits=new Set(subjects.filter(subject=>subject.state==="DEPARTED"&&checkedOut(subject.sourceStatus)).map(subject=>subject.stay.roomID).filter((id):id is string=>Boolean(id)));
  const housekeeping=snapshot.housekeeping.map(unit=>{
+  if(released.has(unit.roomID))return{...unit,sourceRoomOccupied:false,roomOccupied:false,occupancyState:'VACANT' as const,occupancyBasis:'CONFIRMED_CHECKOUT' as const,currentGuestName:null};
   const current=[...(currentByUnit.get(unit.roomID)?.values()??[])];
   if(current.length===1)return{...unit,sourceRoomOccupied:unit.sourceRoomOccupied??(unit.occupancyBasis===undefined?unit.roomOccupied:undefined),roomOccupied:true,occupancyState:"OCCUPIED" as const,occupancyBasis:"CURRENT_IN_HOUSE" as const,currentGuestName:current[0].guestName};
   if(current.length>1)return{...unit,occupancyState:"INCOMPLETE" as const,occupancyBasis:"CONTRADICTORY" as const,currentGuestName:null};

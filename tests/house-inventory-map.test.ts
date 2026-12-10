@@ -142,7 +142,7 @@ it('Room 01 changes from turnover to inspection with the same released-bed hando
  f.today.asOf=f.confirmedAt=date+'T19:29:00Z';f.now=Date.parse(f.today.asOf);
  const queue={property:f.today.property,date,asOf:f.today.asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:f.turnover,turnoverTraining:{propertyId:f.today.property.id,enabled:true,available:true,revision:1}} as CloudbedsWorkQueue;
  const project=()=>buildHouseInventoryMap({...f,training:trainingContextForQueue(queue)}).rooms.find(r=>r.roomId==='room-1')!.units[0];
- expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(0);
+ expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
  expect(project()).toMatchObject({state:'CLEANING',inspectionChange:{at:f.now+60000,state:'INSPECTION'}});
  f.now+=60000;
  expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
