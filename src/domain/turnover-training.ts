@@ -86,9 +86,11 @@ export function nextTurnoverTrainingBoundary(at = new Date()) {
 /** Reception and the inventory map describe the same physical inspection queue. */
 export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean, includeMorningHandoff = false) {
     if (item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
-    // The sheet lists the same cohort before the time gate opens for inspection.
+    // Both lists include released beds immediately. Sign-off and the map's
+    // inspection state still follow the authorized handoff time.
+    if (includeMorningHandoff && (blocked || item.roomBlocked === true)) return false;
     if (state.status === 'SUBMITTED') return includeMorningHandoff || trainingTurnoverLabel(item, state, context, at, blocked) !== 'TURNOVER';
-    if (includeMorningHandoff && turnoverTrainingPhase(context, at) === 'TURNOVER')
+    if (includeMorningHandoff && turnoverTrainingPhase(context, at) !== 'INSPECTION')
         return ['OPEN', 'IN_PROGRESS', 'REJECTED'].includes(state.status) && trainingCheckoutBed(item, context, at, blocked);
     return trainingInspectionAllowed(item, state, context, at, blocked);
 }
