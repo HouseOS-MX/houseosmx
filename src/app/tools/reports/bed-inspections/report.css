@@ -3,7 +3,7 @@
 .bed-history input{min-width:0;max-width:100%}
 .bed-history form small{flex-basis:100%}
 .bed-history-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px;align-items:start}
-.bed-history-days .card{min-width:0;font-variant-numeric:tabular-nums}
+.bed-history-days>.card{grid-column:auto;min-width:0;font-variant-numeric:tabular-nums}
 .bed-history-days .cardhead{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .bed-history-days table{width:100%;min-width:0;border-collapse:collapse;table-layout:fixed;font-size:14px}
 .bed-history-days th,.bed-history-days td{text-align:left;padding:10px 3px;vertical-align:top;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid var(--line,#d7d3c9)}
