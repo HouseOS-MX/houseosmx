@@ -67,3 +67,36 @@ it('counts only checked-out physical segments and vetoes ambiguous same-day use'
  expect(history.private.stay).toBeNull();
  expect(()=>completedUnitUses([{reservationID:'x'}],'2026-12-01','2026-12-07')).toThrow();
 });
+
+it('recognizes a later physical inspection after an unused confirmed booking, only while the exact bed stays clear',async()=>{
+ const {buildHouseInventoryMap}=await import('@/domain/house-inventory-map');
+ const verified='2026-12-08T18:32:00Z',id='45588218425473-34',workId='turnover-'+map.date+'-'+id;
+ const receipt={...proof(id),verifiedAt:verified,workId,sourceRef:workId};
+ const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',verified);
+ const work={[workId]:{status:'VERIFIED' as const,evidence:[],acceptance}};
+ const room={roomID:id,roomName:'12 - bed 5'};
+ const departure={...room,reservationID:receipt.reservationId,assignedRooms:[room],checkIn:'2026-12-07',checkOut:map.date,status:'checked_out',sourceStatus:'confirmed'};
+ const last={date:'2026-12-07',stay:useTag('previous-use'),segment:useTag('previous-segment')};
+ const pms={...today,completedMapUses:{},counts:{housekeepingAvailable:true},arrivals:[],inHouse:[],departures:[departure],
+     housekeeping:[{...room,roomOccupied:false,occupancyState:'VACANT',roomBlocked:false,roomCondition:'dirty'}],
+     lastOccupiedAt:{[id]:'2026-12-07T14:00:00Z'},mapUseHistory:{...today.mapUseHistory!,units:{[id]:last}},
+     activity:{...today.activity!,pendingArrivalUnitIds:[id]}} as unknown as CloudbedsTodaySnapshot;
+ const turnover=[{...room,id:workId,reservationID:receipt.reservationId,kind:'TURNOVER',readinessReason:'DEPARTURE',
+     roomOccupied:false,roomBlocked:false,workReleased:true}] as import('@/domain/cloudbeds-work').CloudbedsWorkItem[];
+ const input={today:pms,confirmedAt:asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),
+     turnover,work,requirementIds:new Map([[workId,receipt.requirementId]]),unconfirmed:new Set<string>(),proofs:[receipt],now:Date.parse(asOf)};
+ db.latest.mockResolvedValue([receipt]);
+ db.documents.mockResolvedValue(new Map([['housekeeping-'+map.date,{state:work}]]));
+ db.requirements.mockResolvedValue([{id:receipt.requirementId,sourceRef:workId,status:'VERIFIED',policy:{standardId:'std-cloudbeds-turnover',standardVersion:1}}]);
+ const project=async()=> (await carryPriorMapInspections(buildHouseInventoryMap(input),pms,turnover,input.unconfirmed,[]))
+    .rooms.flatMap(r=>r.units).find(u=>u.unitId===id)!;
+ expect(await project()).toMatchObject({state:'INCOMING',inspectedToday:true});
+ expect(departure.sourceStatus).toBe('confirmed');
+ input.holds.add(id);expect((await project()).state).toBe('BLOCKED');input.holds.clear();
+ departure.sourceStatus='in_house';expect((await project()).state).toBe('ASSIGNED');departure.sourceStatus='confirmed';
+ input.proofs=[];expect((await project()).state).toBe('ASSIGNED');input.proofs=[receipt];
+ db.latest.mockResolvedValueOnce([{...receipt,reservationId:'different'}]);expect((await project()).state).toBe('ASSIGNED');
+ pms.completedMapUses![id]={...last,date:map.date};expect((await project()).state).toBe('ASSIGNED');pms.completedMapUses={};
+ pms.lastOccupiedAt![id]='2026-12-08T18:50:00Z';expect((await project()).state).toBe('ASSIGNED');
+ pms.lastOccupiedAt={};expect((await project()).state).toBe('ASSIGNED');
+});
