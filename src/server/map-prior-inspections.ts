@@ -1,4 +1,4 @@
-import type {InventoryMap,MapInspectionProof} from '@/domain/house-inventory-map-presentation';
+import type {InventoryMap,InventoryMapUnit,MapInspectionProof} from '@/domain/house-inventory-map-presentation';
 import {exactUnitCounts} from '@/domain/room-physical-state';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem} from '@/domain/cloudbeds-work';
 import {operatingDateFor} from '@/domain/operating-day';
@@ -31,7 +31,28 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
  if(last&&(last.date>day||last.date===day&&last.stay!==useTag(proof.reservationId)))return false;
  if(proof.roomMoveId)return proof.sourceRef===proof.workId+':move:'+proof.roomMoveId && relevant.some(move=>
    move.id===proof.roomMoveId&&move.reservationID===proof.reservationId&&move.removedUnits.some(unit=>unit.roomID===id));
- return proof.sourceRef===proof.workId&&last?.date===day&&last.stay===useTag(proof.reservationId);
+ if(proof.sourceRef!==proof.workId||!last)return false;
+ if(last.date===day)return last.stay===useTag(proof.reservationId);
+ // A later physical inspection can cover an earlier stay when a reservation
+ // expires without using the bed. Require both exact history and occupancy.
+ const occupiedAt=Date.parse(today.lastOccupiedAt?.[id]??'');
+ return Boolean(last.stay&&last.segment&&last.date>=history.from&&last.date<day&&
+   Number.isFinite(occupiedAt)&&occupiedAt<at&&operatingDateFor(new Date(occupiedAt))<=last.date);
+}
+
+// Only reconsider the gap left after the current map matched the physical
+// checklist, requirement and audit record. Preserve the provider's status.
+function confirmedVacancyWork(unit:InventoryMapUnit,today:CloudbedsTodaySnapshot,turnovers:CloudbedsWorkItem[]){
+ if(!unit.inspectedToday||unit.reason!=='Inspection cannot be tied to the latest unit use'||
+    today.completedMapUses?.[unit.unitId]?.date===today.date)return;
+ const rows=turnovers.filter(t=>t.roomID===unit.unitId);
+ const item=rows[0];
+ if(rows.length!==1||item.readinessReason!=='DEPARTURE'||item.roomMoveId||
+    item.roomOccupied!==false||item.roomBlocked!==false||item.workReleased!==true)return;
+ const departures=today.departures.filter(d=>d.assignedRooms.some(u=>u.roomID===unit.unitId));
+ const d=departures[0];
+ if(departures.length===1&&d.reservationID===item.reservationID&&d.checkOut===today.date&&
+    d.status==='checked_out'&&d.sourceStatus?.toLowerCase()==='confirmed')return item;
 }
 
 export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsTodaySnapshot,turnovers:CloudbedsWorkItem[],unconfirmed:Set<string>,tickets:MaintenanceTicket[]){
@@ -43,9 +64,17 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  if(!occupied||!incoming)return map;
  for(const id of activity.lateArrivalUnitIds)incoming.set(id,(incoming.get(id)??0)+1);
  const workUnits=new Set(turnovers.map(item=>item.roomID));
- const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>unit.occupancy==='VACANT'&&!unit.cloudbedsBlock&&!unit.houseHold&&
-   unit.reason==='Exact released turnover unavailable'&&!workUnits.has(unit.unitId)&&!unconfirmed.has(unit.unitId)&&
-   !occupied.has(unit.unitId)&&(incoming.get(unit.unitId)??0)<=1);
+ const currentWork=new Map<string,CloudbedsWorkItem>();
+ const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>{
+   const id=unit.unitId;
+   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||unit.houseHold||unconfirmed.has(id)||
+      occupied.has(id)||(incoming.get(id)??0)>1)return false;
+   if(!workUnits.has(id))return unit.reason==='Exact released turnover unavailable';
+   const item=confirmedVacancyWork(unit,today,turnovers);
+   if(!item)return false;
+   currentWork.set(id,item);
+   return true;
+ });
  if(!candidates.length)return map;
  const uses={...history.units};
  mergeUnitUses(uses,today.completedMapUses);
@@ -60,7 +89,11 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
    const unit=workId?.match(/^turnover-\d{4}-\d{2}-\d{2}-(.+)$/)?.[1];
    if(unit&&workId&&activeBlockingTurnoverDefects(tickets,workId).length)blockedUnits.add(unit);
  }
- const receipts=latest.filter(proof=>candidateIds.has(proof.unitId)&&!blockedUnits.has(proof.unitId)&&priorInspectionCoversUse(proof,today,uses,moves));
+ const receipts=latest.filter(proof=>{
+   const item=currentWork.get(proof.unitId);
+   if(item&&(proof.workId!==item.id||proof.reservationId!==item.reservationID||proof.roomMoveId))return false;
+   return candidateIds.has(proof.unitId)&&!blockedUnits.has(proof.unitId)&&priorInspectionCoversUse(proof,today,uses,moves);
+ });
  if(!receipts.length)return map;
  const scopes=[...new Set(receipts.map(proof=>cloudbedsWorkScope(workDate(proof)!)))];
  const [requirements,docs]=await Promise.all([
