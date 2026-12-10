@@ -1,3 +1,4 @@
+import {canReadBedInspections} from '@/domain/bed-inspection-report';
 import {routePermission,hasPermission,hasPropertyAccess,type Permission,type AccessProfile} from "@/config/access/permissions";
 import {canReadMoneyData} from '@/domain/money-data-access';
 import {canReadBarPerformance} from '@/domain/bar-performance-access';
@@ -44,6 +45,7 @@ export function permissionForProductionPath(pathname:string):Permission|null{
 /** Shared effective-profile predicate for links and manually entered module routes. */
 export function canAccessProductionPath(profile:AccessProfile|null,pathname:string,propertyId='8335835769864192'){
  if(!profile||!hasPropertyAccess(profile,propertyId))return false;
+ if(pathname==='/tools/reports/bed-inspections'||pathname.startsWith('/tools/reports/bed-inspections/'))return canReadBedInspections(profile);
  if(pathname==='/tools/reports/bar-performance'||pathname.startsWith('/tools/reports/bar-performance/'))return canReadBarPerformance(profile);
  const module=pathname.split('/').slice(0,3).join('/');
  const narrow:Record<string,readonly Permission[]>={
