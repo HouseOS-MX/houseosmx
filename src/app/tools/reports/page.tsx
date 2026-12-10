@@ -3,6 +3,7 @@ import {GuestCasesReport} from '@/components/GuestCasesReport';
 import Link from 'next/link';
 import {useAccessSession} from '@/components/AccessGate';
 import {canReadBarPerformance} from '@/domain/bar-performance-access';
+import {canReadBedInspections} from '@/domain/bed-inspection-report';
 import {ActorSnapshot} from '@/components/ActorSnapshot';
 
 import {COUNTRY_CONTEXT_CONFIRMED,type CountryContextGaps} from "@/domain/country-context-gaps";
@@ -105,7 +106,10 @@ export default function ReportsTool(){
  const reportSelector=<select aria-label="Report type" value={reportType} onChange={e=>selectReport(e.target.value as ReportType)}>{reportTypes.map(type=><option value={type} key={type}>{reportLabels[type]}</option>)}</select>;
  if(reportType==='GUEST_CARE')return <div className="page tools-page"><PageHeader eyebrow="Tools / 07" title="Reports" right="Apapacho"/><ToolsNav/><div className="tool-grid"><GuestCasesReport selector={reportSelector} today={today}/></div></div>;
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 07 · REAL RECORDED DATA ONLY" title="Reports" right={<>reporting period → source truth → comparison → export<br/>Financial + Bar support historical ranges; Nationality adds saved daily snapshots</>}/><ToolsNav/>
-  {canReadBarPerformance(profile)&&<p><Link className="btn" prefetch={false} href="/tools/reports/bar-performance">Bar Performance · service nights and evidence</Link></p>}
+  <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBlock:14}}>
+   {canReadBedInspections(profile)&&<Link className="btn" prefetch={false} href="/tools/reports/bed-inspections">Bed Inspections</Link>}
+   {canReadBarPerformance(profile)&&<Link className="btn" prefetch={false} href="/tools/reports/bar-performance">Bar Performance · service nights and evidence</Link>}
+  </div>
   <div className="tool-grid">
    <section className="card tool-full no-print"><div className="tool-toolbar" style={{alignItems:"flex-start"}}><div className="tool-toolbar-left" style={{flexWrap:"wrap"}}>{reportSelector}{isNationality?<NationalityDateControls view={nationalityView} startDate={nationalityStart} endDate={nationalityEnd} today={today} onChange={nationalityDatesChanged}/>:usesPeriod?<><label className="policy">From <input type="date" value={startDate} max={endDate} onChange={e=>setRange(e.target.value,endDate)} aria-label="Report period start"/></label><label className="policy">To <input type="date" value={endDate} min={startDate} max={today} onChange={e=>setRange(startDate,e.target.value)} aria-label="Report period end"/></label><span className="mini-tag">{selectedDays} day{selectedDays===1?"":"s"}</span></>:<span className="policy">Operating date: {isNationality?period:state.operatingDate}</span>}</div><div className="tool-toolbar-right"><button className="btn" disabled={exportBlocked} onClick={copySummary}>Copy summary</button><button className="btn primary" disabled={exportBlocked} onClick={printPdf}>Print / Save PDF</button></div></div>{usesPeriod?<div className="actions" style={{marginTop:10,flexWrap:"wrap"}}><button className="btn" onClick={()=>preset("TODAY")}>Today</button><button className="btn" onClick={()=>preset("YESTERDAY")}>Yesterday</button><button className="btn" onClick={()=>preset("LAST7")}>Last 7 days</button><button className="btn" onClick={()=>preset("THIS_WEEK")}>This week</button><button className="btn" onClick={()=>preset("LAST_WEEK")}>Last week</button><button className="btn" onClick={()=>preset("MTD")}>Month to date</button><button className="btn" onClick={()=>preset("LAST_MONTH")}>Last month</button></div>:null}</section>
 

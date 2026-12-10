@@ -24,6 +24,30 @@ export interface OperationalEvent{
   payload:Record<string,unknown>;
 }
 
+// Read only the fields needed for the saved inspections report. A truncated
+// history must never be published as a complete daily count.
+export async function readBedInspectionEvents(from:string,until:string){
+ const property='8335835769864192';
+ const fields=['workId','roomID','houseRoomId','verifiedAt','verifier','acceptanceCriteria','acceptanceStandard','status'];
+ const limit=500,rows:Record<string,unknown>[]=[];
+ if(remoteConfig()){
+  const select=fields.map(key=>key+':payload_json->'+key).join(',');
+  for(let page=0;page<10;page++){
+   const q=new URLSearchParams({select,property_id:'eq.'+property,event_type:'eq.TURNOVER_VERIFIED_READY',order:'occurred_at.asc,id.asc',limit:String(limit),offset:String(rows.length)});
+   q.append('occurred_at','gte.'+from);
+   q.append('occurred_at','lt.'+until);
+   const batch=await remoteRequest<Record<string,unknown>[]>('houseos_operational_events?'+q);
+   if(!Array.isArray(batch))throw Error('Inspection history unavailable');
+   rows.push(...batch);
+   if(batch.length<limit)return rows;
+  }
+  throw Error('Inspection history exceeds report limit');
+ }
+ const saved=localDb().prepare("SELECT payload_json FROM houseos_operational_events WHERE property_id=? AND event_type='TURNOVER_VERIFIED_READY' AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at,id LIMIT 5000").all(property,from,until);
+ if(saved.length===5000)throw Error('Inspection history exceeds report limit');
+ return saved.map(row=>JSON.parse(String(row.payload_json)) as Record<string,unknown>);
+}
+
 export async function firstPhysicalInspectionAt(propertyId:string):Promise<string|null>{
  if(propertyId!=='8335835769864192')throw Error('Invalid map property.');
  if(remoteConfig()){

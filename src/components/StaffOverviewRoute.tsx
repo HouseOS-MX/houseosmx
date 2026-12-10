@@ -16,7 +16,7 @@ export function StaffOverviewRoute({children,standard}:{children:ReactNode;stand
  const pathname=usePathname();
  // Saved-only management reporting must not mount the mutable House/Tools
  // providers, operating-day routines or source-refresh bridges.
- if(pathname==='/tools/reports/bar-performance'||pathname==='/operations/house-manager')return <StaffOverviewShell includeOwner><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>;
+ if(pathname==='/tools/reports/bar-performance'||pathname==='/tools/reports/bed-inspections'||pathname==='/operations/house-manager')return <StaffOverviewShell includeOwner><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>;
  return isStaffOverviewPath(pathname)?<StaffOverviewShell><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>:standard;
 }
 function StaffOverviewShell({children,includeOwner=false}:{children:ReactNode;includeOwner?:boolean}){
