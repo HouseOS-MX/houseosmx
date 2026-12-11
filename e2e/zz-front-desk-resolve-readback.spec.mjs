@@ -281,3 +281,60 @@ test('Reception closes a complaint at Front Desk with its actual operator and ou
 
   } finally {await owner.close();}
 });
+
+test('Front Desk guides a waiting complaint from refund note through confirmed closure', async ({page,baseURL}) => {
+  await establishSession(page,baseURL,'Reception');
+  await page.goto('/app');
+  const id='SYN-RESTORE-'+randomUUID();
+  const file=process.env.HOUSEOS_DB_PATH;
+  expect(basename(dirname(file)).startsWith('houseos-e2e-')).toBe(true);
+  const db=new DatabaseSync(file);
+  try {
+    await expect.poll(()=>Boolean(db.prepare("SELECT revision FROM shared_documents WHERE scope='house'").get())).toBe(true);
+    const before=db.prepare("SELECT revision,state_json FROM shared_documents WHERE scope='house'").get();
+    const house=JSON.parse(before.state_json);
+    house.guestCases??=[];
+    house.guestCases.unshift({id,guest:'Synthetic refund guest',category:'Complaint',detail:'Synthetic refund complaint',
+      status:'WAITING_OPS',guestOwner:'Reception',opsOwner:'Reception',severity:'medium',time:new Date().toISOString(),
+      guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',followUpStatus:'NOT_REQUIRED'});
+    expect(db.prepare("UPDATE shared_documents SET revision=revision+1,state_json=? WHERE scope='house' AND revision=?").run(JSON.stringify(house),before.revision).changes).toBe(1);
+  } finally { db.close(); }
+  await page.reload();
+  const row=page.locator('[data-guest-action-id="'+id+'"]');
+  const writes=[];
+  page.on('request',req=>{
+    if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/guest-care'&&req.postDataJSON()?.id===id) writes.push(req.postDataJSON());
+  });
+  await row.getByRole('button',{name:'Record restoration'}).click();
+  const note=row.getByLabel('What confirms the issue was fixed?');
+  const deadline=row.getByLabel(/Next follow-up/);
+  const save=row.getByRole('button',{name:'Save restoration'});
+  await note.fill('Refund was given');
+  await save.click();
+  await expect(row.getByRole('alert')).toHaveText('Choose a follow-up date and time to save the restoration.');
+  await expect(deadline).toBeFocused();
+  await expect(note).toHaveValue('Refund was given');
+  expect(writes).toHaveLength(0);
+  await deadline.fill('2026-12-12T14:30');
+  await save.click();
+  await row.getByRole('button',{name:'Record guest outcome'}).click();
+  const read=async()=> (await (await page.request.get('/api/guest-care?caseId='+id)).json()).caseRecord;
+  expect(await read()).toMatchObject({status:'FOLLOW_UP_PENDING',followUpDue:'2026-12-12T20:30:00.000Z',operationalOutcomeNote:'Refund was given'});
+  await row.getByLabel('Actual outcome').selectOption('RECOVERED');
+  await row.getByLabel('Outcome note').fill('Synthetic guest confirmed the refund resolved the complaint.');
+  await row.getByRole('button',{name:'Save action'}).click();
+  await expect(row).toHaveCount(0);
+  expect(await read()).toMatchObject({status:'RESOLVED',guestOutcome:'RECOVERED'});
+  expect(writes.map(r=>r.action)).toEqual(['MARK_OPERATIONAL_RESTORED','COMPLETE_FOLLOW_UP']);
+  await expect(page.getByText('Resolution confirmed',{exact:false}).first()).toBeVisible();
+  const detail='/operations/guest-care?case='+id;
+  const linked=page.locator('[data-linked-case="true"]');
+  await page.goto(detail);
+  await expect(linked).toContainText('RESOLVED');
+  await page.reload();
+  await expect(linked).toContainText('RESOLVED');
+  await establishSession(page,baseURL,'Owner');
+  await page.goto(detail);
+  await expect(linked).toHaveAttribute('id','guest-case-'+id);
+  await expect(linked).toContainText('RESOLVED');
+});
