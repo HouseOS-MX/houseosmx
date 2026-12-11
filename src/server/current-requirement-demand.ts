@@ -74,7 +74,7 @@ export async function resolveDashboardCandidates(read:DashboardCandidates,contex
  return [...read.rows,...extra.filter((r):r is Requirement=>!!r)].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 }
 
-export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]|DashboardCandidates>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null;documents?:CurrentDemandDocuments}={}){
+export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]|DashboardCandidates>;sourceRefs?:string[];currentTurnoverRows?:Promise<Requirement[]>;runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null;documents?:CurrentDemandDocuments}={}){
  const [read,house,tools,controls,sources]=await Promise.all([
   measureActionPhase('overview_requirements_active',async()=>input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true})),
   input.runtime?Promise.resolve({state:input.runtime}):input.documents?.house??readCurrentHouseFields(currentDemandHouseFields),
@@ -96,7 +96,10 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  // Selected actions use the same classifier on one complete exact-source read.
  // Normal current consumers still load the whole active + current-source population.
  const sourceRefs=input.sourceRefs?[]:Object.keys(context.source?.currentTurnovers||{}),currentSourceRows:Requirement[]=[];
- for(let i=0;i<sourceRefs.length;i+=80)currentSourceRows.push(...await measureActionPhase('overview_requirements_current_refs',()=>listAllRequirements({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:sourceRefs.slice(i,i+80)})));
+ // The map's request already reads every turnover reference for this queue.
+ // Select the identical current subset and retain terminal rows for governance.
+ if(input.currentTurnoverRows&&sourceRefs.length){const refs=new Set(sourceRefs);currentSourceRows.push(...(await input.currentTurnoverRows).filter(r=>r.propertyId===PROPERTY_ID&&r.source==='CLOUDBEDS'&&refs.has(r.sourceRef??'')));}
+ else for(let i=0;i<sourceRefs.length;i+=80)currentSourceRows.push(...await measureActionPhase('overview_requirements_current_refs',()=>listAllRequirements({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:sourceRefs.slice(i,i+80)})));
  const population=[...new Map([...requirements,...currentSourceRows].map(row=>[row.id,row])).values()].filter(row=>!retiredDeskRecord(row));
  // Bounded linked-object reads allow a terminal consequence to be distinguished
  // from a missing one without scanning history in a normal current-work read.
