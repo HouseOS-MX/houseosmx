@@ -1,4 +1,3 @@
-import {withSaveSources} from './save-source';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {StoredUser} from '@/server/house-store';
 import type {HumanActorAttribution} from '@/domain/human-attribution';
@@ -8,7 +7,7 @@ const requests=new AsyncLocalStorage<HumanRequest>();
 /** Explicitly opt in human mutation routes. No global actor, cookie copying or
  * authority change: the existing session/permission checks still run inside. */
 export function withHumanAttribution<Args extends unknown[],Result>(handler:(...args:Args)=>Promise<Result>){
- return(...args:Args)=>requests.run({},()=>withSaveSources(()=>handler(...args)));
+ return(...args:Args)=>requests.run({},()=>handler(...args));
 }
 /** Called only on a successful canonical session lookup, never from request JSON. */
 export function captureAuthenticatedActor(user:StoredUser|null){

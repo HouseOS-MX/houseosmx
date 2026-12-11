@@ -1,1 +1,1 @@
-export async function prepareSyntheticCapacity(_snapshot:unknown,_controls:unknown){throw Error("Staff rehearsal only");}
+export {prepareSyntheticCapacity} from "@/server/capacity-control";

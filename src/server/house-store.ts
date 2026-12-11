@@ -1,6 +1,3 @@
-import {scheduleWriteKeys} from '@/domain/schedule-write';
-import {staffPatch,exactPatchReceipt,staffPatchInstalled} from './staff-save-patch';
-import {rememberSaveSource,takeSaveSource} from './save-source';
 import {operationalHouseState} from "@/domain/house-transport";
 import {operatingDateFor} from "@/domain/operating-day";
 import {measureActionPhase,measureAuthProviderPhase,recordAuthProviderAttempt} from "@/server/action-timing";
@@ -153,7 +150,7 @@ export async function commitRoomMoveDocuments(writes:RoomMoveWrite[],actorName:s
  const actor=await currentHumanAttribution();if(!actor||actor.actorName!==actorName)throw Error('Authenticated physical-work attribution is unavailable.');
  const prepared=await Promise.all(writes.map(async w=>{
   if(w.assertOnly)return w;
-  const before=takeSaveSource(w.scope,w.expectedRevision)??await getSharedDocumentRaw(w.scope);if((before?.revision||0)!==w.expectedRevision)return null;
+  const before=await getSharedDocumentRaw(w.scope);if((before?.revision||0)!==w.expectedRevision)return null;
   return{...w,state:attributeHumanWrite(w.scope,before?.state,w.state,actor)};
  }));
  if(prepared.some(w=>!w))return{ok:false as const};
@@ -293,22 +290,8 @@ export async function createSession(userId:string,verifiedUser?:StoredUser){
 export async function destroySession(token:string|undefined){if(!remoteConfig()){sqlite.destroySession(token);return;}if(!token)return;await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(sha256(token))}`,{method:"DELETE"});}
 async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const select="expires_at,user:houseos_users!houseos_sessions_user_id_fkey(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at)";const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=${encodeURIComponent(select)}&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}return session.user?.active&&session.user.user_code&&sessionTokenMatchesCredential(token,session.user.id,session.user.pin_hash)?publicUser(session.user):null;}
 const inFlightDocumentReads=new Map<string,Promise<SharedDocument|null>>();
-async function readPhysicalDocument(scope:string):Promise<SharedDocument|null>{
- if(!remoteConfig())return sqlite.getSharedDocument(scope);
- if(scope==='house')return remoteRequest<SharedDocument|null>('rpc/houseos_get_operational_house');
- const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);
- const row=rows[0];
- return row?{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
-}
-export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{
- const request=inFlightDocumentReads.get(scope)??readPhysicalDocument(scope);
- inFlightDocumentReads.set(scope,request);
- try{
-  const doc=await request;
-  if(doc?.scope===scope&&staffPatchInstalled()&&remoteConfig())rememberSaveSource(doc);
-  return projectSharedDocument(scope,doc);
- }finally{if(inFlightDocumentReads.get(scope)===request)inFlightDocumentReads.delete(scope);}
-}
+async function getSharedDocumentRawUntimed(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));if(scope==="house")return projectSharedDocument(scope,await remoteRequest<SharedDocument|null>("rpc/houseos_get_operational_house"));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
+export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{const existing=inFlightDocumentReads.get(scope);if(existing)return existing;const request=getSharedDocumentRawUntimed(scope);inFlightDocumentReads.set(scope,request);try{return await request}finally{if(inFlightDocumentReads.get(scope)===request)inFlightDocumentReads.delete(scope)}}
 export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocumentMetadata|null>{
  if(scope==="house"){
   const current=await readCurrentHouseDayMetadata();
@@ -363,11 +346,7 @@ export async function readCurrentHouseDayMetadata(){
  return{revision:current.revision,updatedAt:current.updatedAt,updatedBy:current.updatedBy,
   operatingDate:(current.state as {operatingDate?:unknown})?.operatingDate};
 }
-export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}if(unique.includes("house")){const [house,rest]=await Promise.all([getSharedDocumentRaw("house"),getSharedDocumentsRaw(unique.filter(scope=>scope!=="house"))]);if(house)rest.set("house",house);return rest;}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>{
- const doc={scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by};
- if(staffPatchInstalled()&&unique.includes(row.scope)&&row.scope.startsWith('housekeeping-'))rememberSaveSource(doc);
- return [row.scope,projectSharedDocument(row.scope,doc)!];
-}))}
+export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}if(unique.includes("house")){const [house,rest]=await Promise.all([getSharedDocumentRaw("house"),getSharedDocumentsRaw(unique.filter(scope=>scope!=="house"))]);if(house)rest.set("house",house);return rest;}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
 /** Read-only display rows. Save, conflict and rollover readers always fetch full history. */
 export async function readDashboardHouse(){
  const doc=remoteConfig()?await remoteRequest<SharedDocument|null>('rpc/houseos_front_desk_document_v1').catch(()=>getSharedDocument('house')):await getSharedDocumentRaw('house');
@@ -459,57 +438,6 @@ export async function readHouseForVerbalWarning(caseId:string){
   return result;
  }};
 }
-// No arbitrary partial document can enter a full writer. These are server
-// snapshots with revision-bound patches. A failed write is never replayed.
-async function commitStaffPatch(source:SharedDocument,patch:NonNullable<ReturnType<typeof staffPatch>>,actor:string){
- const response=await remoteRequest<{ok:boolean;conflict?:boolean}>('rpc/houseos_staff_patch_v1',{method:'POST',body:patch.body});
- if(response?.ok===false&&response.conflict===true){
-  return {ok:false as const,current:await getSharedDocumentRaw(source.scope)};
- }
- const document=exactPatchReceipt(response,source,patch.next,actor);
- return {ok:true as const,document:projectSharedDocument(source.scope,document)!};
-}
-
-// Only a strict audit prepend can use this display projection. The database
-// attaches the additions to the full locked history including before/after.
-export async function beginDashboardAppend(){
- const document=await readDashboardHouse();
- if(!document||!remoteConfig()||!staffPatchInstalled())return null;
- const source=structuredClone(document);
- return {document,save:async(next:unknown,actor:string)=>{
-  const identity=await currentHumanAttribution();
-  if(!identity)throw Error('An authenticated audit actor is required.');
-  const stamped=attributeHumanWrite('house',source.state,next,identity,true);
-  const patch=staffPatch(source,stamped,actor);
-  if(!patch||!patch.prefix.length||Object.keys(patch.changes).some(k=>k!=='humanAttribution'))throw Error('Expected only new audit entries.');
-  return commitStaffPatch(source,patch,actor);
- }};
-}
-export async function beginStaffSchedule(){
- const [source]=await Promise.all([remoteRequest<SharedDocument|null>('rpc/houseos_staff_schedule_v1'),currentHumanAttribution()]);
- if(!source||source.scope!=='tools'||!source.state||typeof source.state!=='object'||!Number.isSafeInteger(source.revision))
-  throw Error('Schedule source unavailable.');
- const document=projectSharedDocument('tools',structuredClone(source))!;
- return {document,save:async(next:unknown,actor:string,preserve:PreserveCanonicalRecords)=>{
-  const identity=await currentHumanAttribution();
-  if(!identity)throw Error('An authenticated schedule operator is required.');
-  const stamped=attributeHumanWrite('tools',source.state,next,identity,true);
-  const state=preserve(source.state,next,stamped);
-  const patch=staffPatch(source,state,actor);
-  if(!patch)return null; // No request dispatched. Rebuild from full Tools before retrying.
-  if(Object.keys(patch.changes).some(k=>!scheduleWriteKeys.some(key=>key===k)))
-   throw Error('Schedule changes could not be isolated. Refresh and review.');
-  return commitStaffPatch(source,patch,actor);
- }};
-}
-export async function appendStaffLedger(entry:{id:string}){
- const body=JSON.stringify({p_entry:entry});
- if(!remoteConfig()||Buffer.byteLength(body)>750000)return false;
- const receipt=await remoteRequest<{missing?:boolean;ok?:boolean;id?:string}>('rpc/houseos_staff_ledger_v1',{method:'POST',body});
- if(receipt?.missing===true)return false;
- if(receipt?.ok!==true||receipt.id!==entry.id)throw Error('Audit save is unconfirmed.');
- return true;
-}
 type PreserveCanonicalRecords=(before:unknown,submitted:unknown,attributed:unknown)=>unknown;
 /** Request-local complete source for one trusted guest-domain mutation. Never
  * accepts a client preimage; final attribution, physical protection and CAS stay
@@ -537,19 +465,16 @@ export function saveSharedDocument(scope:string,state:unknown,expectedRevision:n
 async function writeSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:PreserveCanonicalRecords,indexToolsRows=false,physicalTools=false,warningSource?:SharedDocument){
  let housekeepingBefore:unknown;
  let houseBefore:unknown;
- let patchSource:SharedDocument|undefined;
  if(humanWriteScope(scope)){
   if(physicalTools&&scope!=='tools')throw Error('Physical Tools preservation is scope-limited.');
-  const prior=takeSaveSource(scope,expectedRevision);
-  if(prior&&!warningSource&&staffPatchInstalled())patchSource=prior;
-  const current=warningSource??(prior?(physicalTools?prior:projectSharedDocument(scope,prior)):physicalTools?await calendarOwnerDocument():await getSharedDocumentRaw(scope));
+  const current=warningSource??(physicalTools?await calendarOwnerDocument():await getSharedDocumentRaw(scope));
   if(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))housekeepingBefore=current?.state;
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
   if(scope==='house')houseBefore=current?.state;
   if(scope==='house')(await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current?.state,state);
   const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
   const submitted=state;
-  const indexed=scope==='tools'||scope==='house';
+  const indexed=scope==='tools'&&indexToolsRows;
   state=actor?attributeHumanWrite(scope,current?.state,state,actor,indexed):preserveHumanAttribution(current?.state,state,indexed);
   // A reviewed domain writer can retain untouched canonical records exactly,
   // after server-owned attribution and before the same revision-checked CAS.
@@ -571,10 +496,6 @@ async function writeSharedDocument(scope:string,state:unknown,expectedRevision:n
   if(saved.ok)await notify();
   if(scope!=="house")return saved;
   return saved.ok?{...saved,document:projectSharedDocument(scope,saved.document)!}:{...saved,current:projectSharedDocument(scope,saved.current)};
- }
- if(patchSource){
-  const patch=staffPatch(patchSource,state,updatedBy);
-  if(patch)return commitStaffPatch(patchSource,patch,updatedBy);
  }
  const retainedAudit=scope==='house'?retainedHouseAuditTransport(houseBefore,state,expectedRevision,updatedBy):null;
  const response=await remoteRequest<unknown>(retainedAudit?'rpc/houseos_save_house_retaining_audit':"rpc/houseos_save_shared_document",{method:"POST",body:retainedAudit?.body??JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})},scope==="house"?{scopeClass:"HOUSE",expectedRevision}:scope==="frontdesk-assignment-history"?{scopeClass:"FRONT_DESK_ASSIGNMENTS",expectedRevision}:undefined);
