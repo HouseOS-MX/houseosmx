@@ -38,7 +38,7 @@ export async function requestOverviewSource<T>(key:string,loader:(signal:AbortSi
 }
 
 type Options<T>={
- key:string;url:string;retainedUrl?:string;refreshMs:number;enabled?:boolean;accessScope?:string;
+ key:string;url:string;retainedUrl?:string;refreshMs:number;enabled?:boolean;accessScope?:string;deferred?:boolean;
  validate?:(value:unknown)=>T;classify?:(value:T,at:string)=>OverviewSourceAttempt<T>;
  decodeResponse?:(response:Response,publish:(value:T)=>void)=>Promise<T>;mergeProgress?:(previous:T|null,incoming:T)=>T;
 };
@@ -46,7 +46,7 @@ const defaultValidate=<T,>(value:unknown)=>{if(!value||typeof value!=="object"||
 const unavailable=<T,>(message:string)=>applyOverviewSourceAttempt(emptyOverviewSource<T>(),{outcome:'FAILED',at:new Date().toISOString(),error:message});
 
 export type OverviewSourceControl<T>=OverviewSourceResult<T>&{loading:boolean;refresh:()=>void};
-export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true,accessScope,validate=defaultValidate<T>,classify,decodeResponse,mergeProgress}:Options<T>):OverviewSourceControl<T>{
+export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true,deferred=false,accessScope,validate=defaultValidate<T>,classify,decodeResponse,mergeProgress}:Options<T>):OverviewSourceControl<T>{
  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
  const allowed=enabled&&security.phase!=='PAUSED'&&security.phase!=='SIGNED_OUT'&&(!accessScope||security.phase==='UNBOUND'||accessScope===security.identity);
  const scope=JSON.stringify([security.generation,accessScope??security.identity,key,url,retainedUrl,allowed]);
@@ -57,7 +57,7 @@ export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true
  const refresh=useCallback(()=>{void retry.current?.()},[]);
  useEffect(()=>{let active=true,localInFlight=false,freshSettled=false,freshError="",denied=false;const consumerAbort=new AbortController();
   setStored({scope,result:allowed?emptyOverviewSource<T>():unavailable<T>('Source access is not authorized for the current session.')});
-  if(!allowed)return;
+  if(!allowed||deferred)return;
   const current=()=>active&&!denied&&currentScope.current===scope&&isClientSecurityCurrent(security);
   const accept=(attempt:OverviewSourceAttempt<T>)=>{if(current())setStored(previous=>current()?{scope,result:applyOverviewSourceAttempt(previous.scope===scope?previous.result:emptyOverviewSource<T>(),attempt)}:previous)};
   const reject=(reason:unknown,at:string)=>{
@@ -94,8 +94,8 @@ export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true
   retry.current=load;
   void load();const timer=window.setInterval(()=>void load(),refreshMs);
   return()=>{active=false;consumerAbort.abort();if(retry.current===load)retry.current=null;window.clearInterval(timer)};
- },[scope,key,url,retainedUrl,refreshMs,enabled,accessScope,validate,classify,decodeResponse,mergeProgress]);
+ },[scope,key,url,retainedUrl,refreshMs,enabled,deferred,accessScope,validate,classify,decodeResponse,mergeProgress]);
  // Mask stale values in the security-change render, before effects run.
  if(!allowed)return {...unavailable<T>('Source access is not authorized for the current session.'),loading:false,refresh};
- return {...(stored.scope===scope?stored.result:emptyOverviewSource<T>()),loading:reading===scope,refresh};
+ return {...(stored.scope===scope?stored.result:emptyOverviewSource<T>()),loading:deferred||reading===scope,refresh};
 }

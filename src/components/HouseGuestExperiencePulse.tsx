@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {useFrontDeskStartup} from '@/lib/front-desk-startup';
 import {createContext,useContext,useId,useState,type ReactNode} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import type {GuestReputationPulse,GuestSignalsPulse,GuestSignalSummary} from "@/domain/guest-experience-pulse";
@@ -58,8 +59,9 @@ export function HouseGuestExperienceProvider({children}:{children:ReactNode}){
 }
 
 function GuestExperienceSources({scope,children}:{scope:string;children:ReactNode}){
-  const reputation=useOverviewSource<GuestReputationPulse>({key:`overview-guest-reputation:${scope}`,url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
-  const signals=useOverviewSource<GuestSignalsPulse>({key:`overview-guest-signals:${scope}`,url:"/api/operations/guest-experience-pulse?section=signals",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
+  const {waiting}=useFrontDeskStartup();
+  const reputation=useOverviewSource<GuestReputationPulse>({deferred:waiting,key:`overview-guest-reputation:${scope}`,url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
+  const signals=useOverviewSource<GuestSignalsPulse>({deferred:waiting,key:`overview-guest-signals:${scope}`,url:"/api/operations/guest-experience-pulse?section=signals",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
   return <GuestExperienceContext.Provider value={{reputation,signals}}>{children}</GuestExperienceContext.Provider>;
 }
 
