@@ -34,7 +34,7 @@ export function useBirthdayCalendarDate(){
  },[]);
  return date;
 }
-export function useFrontDeskBirthdays(date:string,enabled=true,waiting=false){
+export function useFrontDeskBirthdays(date:string,enabled=true){
  const {user,profile,verification}=useAccessSession();
  const allowed=enabled&&verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW');
  const birthdayAllowed=allowed&&hasPermission(profile!,'GUEST_MOMENTS_VIEW');
@@ -48,7 +48,7 @@ export function useFrontDeskBirthdays(date:string,enabled=true,waiting=false){
   const reader=createGuestIntelligenceSessionReader(scope),valid=()=>active&&!denied&&current.current===scope;
   setStored({scope,snapshot:null,attempt:'PENDING',error:allowed?'':'Birthday information is restricted.'});
   setCountryStored({scope,snapshot:null,failed:false});
-  if(!allowed||waiting)return()=>reader.dispose();
+  if(!allowed)return()=>reader.dispose();
   const reject=(error:unknown,countryFailure=true)=>{
    if(!valid())return;
    const message=error instanceof Error?error.message:'Birthday source unavailable.';
@@ -93,7 +93,7 @@ export function useFrontDeskBirthdays(date:string,enabled=true,waiting=false){
   const refreshBoth=()=>{void retained();void load()};refreshBoth();
   const refresh=window.setInterval(refreshBoth,60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
   return()=>{active=false;reader.dispose();window.removeEventListener?.(COUNTRY_CONTEXT_CONFIRMED,confirmed);window.clearInterval(refresh);window.clearInterval(clock)};
- },[scope,date,allowed,birthdayAllowed,waiting]);
+ },[scope,date,allowed,birthdayAllowed]);
  const bookedTimes=JSON.stringify(stored.snapshot?.bookedBirthdays?.map(g=>g.confirmedAt)??[]);
  useEffect(()=>{if(stored.scope!==scope)return;const now=Date.now(),timers=(JSON.parse(bookedTimes) as string[]).map(at=>Date.parse(at)+BIRTHDAY_FRESH_MS+1).filter(at=>Number.isFinite(at)&&at>now).map(at=>setTimeout(()=>setNow(Date.now()),at-now));return()=>timers.forEach(clearTimeout)},[bookedTimes,scope,stored.scope]);
  const confirmedAt=stored.snapshot?.dobSync?.lastConfirmedAt;

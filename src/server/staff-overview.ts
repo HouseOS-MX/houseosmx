@@ -137,8 +137,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // not House/PMS completion. Reuse the existing pending-read coalescing, without
  // caching completed results. Hold rejections until classification can consume
  // them; an unavailable population must never become an empty/healthy count.
- const requirementsRead=access.priorities?Promise.allSettled([houseSurface||options.conditionOnly
-  ?listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,activeOnly:true,...(options.conditionOnly?{operationalOnly:true}:{})})
+ const requirementsRead=access.priorities?Promise.allSettled([houseSurface
+  ?listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,activeOnly:true})
   :Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())]):null;
  // Lifecycle controls are independent saved input, like the active rows above.
  // Start once here; classification and its fresh consistency proof still wait

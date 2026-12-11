@@ -4,15 +4,13 @@ import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from '@/lib/use-overview-source';
 import {useAccessSession} from './AccessGate';
 import {HouseCoverage} from './HouseCoverage';
-import {useFrontDeskStartup} from '@/lib/front-desk-startup';
 import {PublishedHouseTeam,type HouseTeamSnapshot} from './PublishedHouseTeam';
 
 export function FrontDeskHouseTeam({date}:{date:string}){
  const {user,profile,verification}=useAccessSession();
  const access=staffOverviewAccess(profile,'house');
  const authorized=verification==='AUTHENTICATED'&&access.coverage;
- const {waiting}=useFrontDeskStartup();
- const source=useOverviewSource<HouseTeamSnapshot>({deferred:waiting,
+ const source=useOverviewSource<HouseTeamSnapshot>({
   key:'front-desk-house-team:'+date,url:'/api/operations/staff-overview?sections=house-team',
   enabled:authorized&&access.schedule,accessScope:clientSecurityIdentity(user,profile),refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,
  });

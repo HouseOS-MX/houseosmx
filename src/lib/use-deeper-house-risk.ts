@@ -1,6 +1,5 @@
 "use client";
 import {useAccessSession} from '@/components/AccessGate';
-import {useFrontDeskStartup} from './front-desk-startup';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from './client-security-context';
 import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from './use-overview-source';
@@ -18,8 +17,7 @@ export function useDeeperHouseRisk(enabled:boolean):DeeperHouseRisk{
   const {user,profile,verification}=useAccessSession();
   const allowed=enabled&&verification==='AUTHENTICATED'&&!!user&&!!profile
     &&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'OPERATIONS_VIEW');
-  const {waiting}=useFrontDeskStartup();
-  const source=useOverviewSource({deferred:waiting,
+  const source=useOverviewSource({
     key:'deeper-house-risk',url:'/api/deeper-house?view=risk-count',refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,
     enabled:allowed,accessScope:user?clientSecurityIdentity(user,profile):undefined,validate:readCount,
   });

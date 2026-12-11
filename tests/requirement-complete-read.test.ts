@@ -18,18 +18,6 @@ function remoteRows(count:number,options:{failPage?:number;delay?:boolean}={}){
 }
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()});
-it('keeps the Front Desk active source allowlist on every page and separate from unrestricted reads',async()=>{
- vi.stubEnv('SUPABASE_URL','https://synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_synthetic');
- const {fetch}=remoteRows(501,{delay:true});
- const base={propertyId:'P',activeOnly:true};
- const [desk,all]=await Promise.all([listAllRequirements({...base,operationalOnly:true}),listAllRequirements(base)]);
- expect(desk).toHaveLength(501);expect(all).toHaveLength(501);
- const requests=fetch.mock.calls.map(([url])=>new URL(String(url)).searchParams);
- expect(requests).toHaveLength(4);
- expect(requests.filter(q=>q.get('source')==='in.(CLOUDBEDS,HOUSEKEEPING,MAINTENANCE,EVENT,GUEST)')).toHaveLength(2);
- expect(requests.filter(q=>!q.has('source'))).toHaveLength(2);
- expect(requests.every(q=>q.get('property_id')==='eq.P'&&q.get('status')==='not.in.(VERIFIED,CANCELLED,SUPERSEDED)')).toBe(true);
-});
 
 describe("complete canonical Requirement reads",()=>{ it("bounds exact current-source lookups and includes retained terminal rows",async()=>{
   vi.stubEnv("SUPABASE_URL","https://synthetic.invalid");vi.stubEnv("SUPABASE_SECRET_KEY","sb_secret_synthetic");

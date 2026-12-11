@@ -223,8 +223,7 @@ export class RequirementPopulationIncompleteError extends Error{
  constructor(public readonly loadedCount:number,public readonly failedPage:number,message="Canonical Requirement population is incomplete."){super(message);this.name="RequirementPopulationIncompleteError";}
 }
 
-type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];operationalOnly?:boolean;sourceRefs?:string[];linkedGuestCaseId?:string;linkedGuestCaseIds?:string[];fresh?:boolean};
-const operationalSources=['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const;
+type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];sourceRefs?:string[];linkedGuestCaseId?:string;linkedGuestCaseIds?:string[];fresh?:boolean};
 const completeRequirementReads=new Map<string,Promise<Requirement[]>>();
 const COMPLETE_REQUIREMENT_PAGE_SIZE=500;
 const COMPLETE_REQUIREMENT_MAX_PAGES=200;
@@ -237,7 +236,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
  if(refs?.length===0||caseIds?.length===0)return[];
  if(caseIds&&(caseIds.length>30||input.linkedGuestCaseId!==undefined))throw new RequirementPopulationIncompleteError(0,1,'Scoped guest-case lookup is ambiguous or exceeds its batch bound.');
  if(refs&&refs.length>80)throw new RequirementPopulationIncompleteError(0,1,'Scoped Requirement read exceeds its source-reference bound.');
- const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly),source:input.source||'',operationalOnly:Boolean(input.operationalOnly),sourceRefs:refs,linkedGuestCaseId:input.linkedGuestCaseId,caseIds}),pending=completeRequirementReads.get(key);
+ const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly),source:input.source||'',sourceRefs:refs,linkedGuestCaseId:input.linkedGuestCaseId,caseIds}),pending=completeRequirementReads.get(key);
  if(pending&&!input.fresh)return pending;
  const read=(async()=>{
   if(remoteConfig()){
@@ -248,8 +247,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
    for(let pageNumber=1;pageNumber<=COMPLETE_REQUIREMENT_MAX_PAGES;pageNumber++){
     const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"",input.source?`source=eq.${encodeURIComponent(input.source)}`:'',refs?`source_ref=in.${encodeURIComponent('('+refs.map(ref=>JSON.stringify(ref)).join(',')+')')}`:'',linked,cursor?`id=gt.${encodeURIComponent(cursor)}`:"","order=id.asc",`limit=${COMPLETE_REQUIREMENT_PAGE_SIZE}`].filter(Boolean).join("&");
     let page:Requirement[];
-    const scope=input.operationalOnly?'&source=in.('+operationalSources.join(',')+')':'';
-    try{page=(await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}${scope}`)).map(requirementFromRow);}
+    try{page=(await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);}
     catch(error){throw new RequirementPopulationIncompleteError(rows.length,pageNumber,error instanceof Error?`Canonical Requirement population is incomplete: ${error.message}`:"Canonical Requirement population is incomplete.");}
     for(const requirement of page){if(seen.has(requirement.id)||cursor&&requirement.id<=cursor)throw new RequirementPopulationIncompleteError(rows.length,pageNumber,"Canonical Requirement pagination returned a duplicate or unstable cursor.");seen.add(requirement.id);rows.push(requirement);}
     if(page.length<COMPLETE_REQUIREMENT_PAGE_SIZE)return rows;
@@ -257,9 +255,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
    }
    throw new RequirementPopulationIncompleteError(rows.length,COMPLETE_REQUIREMENT_MAX_PAGES+1,"Canonical Requirement population exceeded the pagination safety maximum.");
   }
-  const where:string[]=[];const args:string[]=[];
-  if(input.operationalOnly){where.push('source IN ('+operationalSources.map(()=>'?').join(',')+')');args.push(...operationalSources)}
-  if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");if(input.source){where.push('source=?');args.push(input.source)}if(refs){where.push(`source_ref IN (${refs.map(()=>'?').join(',')})`);args.push(...refs)}if(input.linkedGuestCaseId!==undefined){where.push('(source_ref=? OR guest_case_id=?)');args.push(input.linkedGuestCaseId,input.linkedGuestCaseId)}if(caseIds){const slots=caseIds.map(()=>'?').join(',');where.push(`(source_ref IN (${slots}) OR guest_case_id IN (${slots}))`);args.push(...caseIds,...caseIds)}return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
+  const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");if(input.source){where.push('source=?');args.push(input.source)}if(refs){where.push(`source_ref IN (${refs.map(()=>'?').join(',')})`);args.push(...refs)}if(input.linkedGuestCaseId!==undefined){where.push('(source_ref=? OR guest_case_id=?)');args.push(input.linkedGuestCaseId,input.linkedGuestCaseId)}if(caseIds){const slots=caseIds.map(()=>'?').join(',');where.push(`(source_ref IN (${slots}) OR guest_case_id IN (${slots}))`);args.push(...caseIds,...caseIds)}return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
  })();
  if(input.fresh)return read;
  completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}

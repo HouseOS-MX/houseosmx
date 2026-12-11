@@ -1,6 +1,5 @@
 "use client";
 import {useStaffNotePrompt} from './StaffNotePrompt';
-import {useFrontDeskMilestone} from '@/lib/front-desk-startup';
 import {useStaffDraft,staffSubmissionId} from '@/lib/use-staff-draft';
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
@@ -86,7 +85,6 @@ export default function FrontDeskCommand311(){
  const activeConditionScope=useRef(conditionScope);activeConditionScope.current=conditionScope;
  const inspectionSource=useFrontDeskInspectionSource(state.operatingDate,conditionScope);
  const queue=inspectionSource.queue,queueError=inspectionSource.error;
- useFrontDeskMilestone('inspection',Boolean(queue||queueError||inspectionSource.restricted));
  const refreshInspection=inspectionSource.refresh;
  const inspectionCurrent=Boolean(!queueError&&currentInspectionQueue(queue,state.operatingDate,trainingNow));
  // Retained rows preserve input and layout, never permission to inspect expired evidence.
