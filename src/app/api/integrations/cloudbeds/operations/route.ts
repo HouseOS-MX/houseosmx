@@ -16,8 +16,9 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  let component="OPERATIONS_QUEUE";
  try{
   const mapView=new URL(request.url).searchParams.get('view')==='inventory-map';
+  const modeRead=readOperatingMode().catch(()=>null);
   const context=mapView?await getCloudbedsOperationsContext():null;
-  const [queue,mode]=await Promise.all([context?.queue??getCloudbedsOperationsQueue(),readOperatingMode().catch(()=>null)]);
+  const queue=context?.queue??await getCloudbedsOperationsQueue();
   const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
   if(queue.property?.id&&queue.property.id!==propertyId)throw new Error('Saved operational property mismatch.');
   const mapAllowed=hasPropertyAccess(auth.profile,propertyId)&&(['HOUSE_MAP_VIEW','LIVING_HOUSE_VIEW','FRONT_DESK_VIEW'] as const).some(p=>hasPermission(auth.profile,p));
@@ -31,7 +32,7 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
    turnoverGovernance=requirements?incompleteTurnoverGovernance(queue,requirements):undefined;
   }catch(error){turnoverGovernance=degradedTurnoverGovernance(queue,error);}
   if(turnoverGovernance)console.error(JSON.stringify({event:'turnover_readiness_degraded',component,reason:turnoverGovernance.reason}));
-  const physicalBlocks=await physicalBlocksRead;
+  const [physicalBlocks,mode]=await Promise.all([physicalBlocksRead,modeRead]);
   const guestAccess=hasPermission(auth.profile,'GUEST_VIEW');
   const project=(item:typeof queue.turnover[number])=>{
    if(guestAccess)return item;
