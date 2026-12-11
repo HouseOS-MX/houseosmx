@@ -38,6 +38,9 @@ export async function prepareDraftChecks(owner, run, baseline, header='x-inspect
  for(const [name,path,editor,fields] of scenarios){
   const visit=async(marker,fill)=>{
    await open(path,marker);
+   // Earlier versions display seed templates before the saved library arrives.
+   // Always exercise the same saved checklist across both releases.
+   if(name==='Checklist item')await page.getByRole('button',{name:new RegExp('Synthetic shift '+run)}).click();
    const form=await editor();
    for(const field of fields){
     const target=field.startsWith('placeholder:')?form.getByPlaceholder(field.slice(12),{exact:true}):field.startsWith('label:')?form.getByLabel(field.slice(6),{exact:false}):named(form,field);
