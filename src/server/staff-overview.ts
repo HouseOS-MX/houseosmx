@@ -49,7 +49,7 @@ import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {completedBedInspections,awaitingBedInspections} from '@/domain/inspection-day-summary';
 import {turnoverProgressStats} from '@/domain/turnover-progress';
 import {governedRequirement,incompleteTurnoverGovernance,degradedTurnoverGovernance} from '@/server/turnover-three-s';
-import {listRequirementsBySourceRefs,listAllRequirements,readDashboardCandidates} from '@/server/binding-store';
+import {listRequirementsBySourceRefs,listAllRequirements} from '@/server/binding-store';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {accommodationOverviewMetrics} from '@/components/AccommodationPerformance';
 import {assessOverviewAccommodationKpis} from '@/domain/overview-kpi-performance';
@@ -133,10 +133,12 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // or starting rollover/reconciliation from an Overview read.
  const houseRead=settled(()=>measureActionPhase('overview_house',()=>readStaffOverviewDocument('house')));
  const toolsRead=settled(()=>measureActionPhase('overview_tools',()=>readStaffOverviewDocument('tools',options.conditionOnly)));
- // Start the narrow database snapshot now. The classifier still needs the confirmed
- // House date, PMS window, physical holds and controls before excluding history.
+ // The complete active population depends on authorized property/source scope,
+ // not House/PMS completion. Reuse the existing pending-read coalescing, without
+ // caching completed results. Hold rejections until classification can consume
+ // them; an unavailable population must never become an empty/healthy count.
  const requirementsRead=access.priorities?Promise.allSettled([houseSurface||options.conditionOnly
-  ?readDashboardCandidates(mexicoOperatingDate(),Boolean(options.conditionOnly))
+  ?listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,activeOnly:true,...(options.conditionOnly?{operationalOnly:true}:{})})
   :Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())]):null;
  // Lifecycle controls are independent saved input, like the active rows above.
  // Start once here; classification and its fresh consistency proof still wait
@@ -209,13 +211,6 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const savedWork=normalizeCloudbedsWorkRecord(workDocument?.state);
  const work=workAfterCleaningClearance(queue?.turnover||[],savedWork,cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?roomMoveBlockContext(queue,work):undefined);
  if(trainingPolicy?.enabled&&trainingPolicy.available)for(const item of queue?.turnover||[])if(item.roomID&&(activeBlockingTurnoverDefects(tools?.maintenanceTickets||[],item.id).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house?.rooms?.[item.houseRoomId!]===hold||house?.roomControls?.[item.houseRoomId!]?.status===hold)))blocked.add(item.roomID);
- const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
- // Use the same saved work, linked Requirements and projection as the Front Desk queue.
- const sharedMapRead=access.map&&queue&&mapPms&&houseDocument&&toolsDocument&&workRead
-  ?settled(()=>readTurnoverRoomMap({today:mapPms,queue:{...queue,sourceFreshness:mapPms.sync.freshness}},{
-   house:Promise.resolve(houseDocument),tools:Promise.resolve(toolsDocument),work:Promise.resolve(workDocument),
-   requirements:listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}),
-  })):null;
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
   return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
@@ -236,6 +231,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   trustedWork[item.id]=state;
  }
  // Physical occupancy is calendar-scoped; work remains on the exact House date above.
+ const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
  const unconfirmed=commissioningUnconfirmedUnitIds(house?.guestCases||[],queue?.turnover||[],trustedWork,operatingDate);
  for(const item of queue?.turnover||[])if(item.roomID&&unconfirmedWorkIds.has(item.id))unconfirmed.add(item.roomID);
  const commissioningHistoryBeds=[...unconfirmed].filter(id=>!blocked.has(id)).length;
@@ -244,7 +240,12 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Legacy Overview counts/action inputs above retain their original qualification.
  const inventoryHolds=openBedBlockUnitIds(house?.guestCases||[],queue?roomMoveBlockContext({...queue,sourceFreshness:planningCurrent?'LIVE':'STALE'},work):undefined);
  for(const item of queue?.turnover||[])if(item.roomID&&activeBlockingTurnoverDefects(tools?.maintenanceTickets||[],item.id).length)inventoryHolds.add(item.roomID);
- const sharedMap=await sharedMapRead;
+ // Use the same saved work, linked Requirements and projection as the Front Desk queue.
+ const sharedMap=access.map&&queue&&mapPms&&houseDocument&&toolsDocument&&workRead
+  ?await settled(()=>readTurnoverRoomMap({today:mapPms,queue:{...queue,sourceFreshness:mapPms.sync.freshness}},{
+   house:Promise.resolve(houseDocument),tools:Promise.resolve(toolsDocument),work:Promise.resolve(workDocument),
+   requirements:listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}),
+  })):null;
  // When dated work is unavailable only physical occupancy and active holds can be inferred.
  const inventory=sharedMap?.inventory??(access.map?await projectHouseInventoryMap({today:mapPms?.data??null,confirmedAt:mapPms?.sync.syncedAt??null,current:Boolean(mapPms&&mapPms.sync.freshness==='LIVE'),workCurrent:false,holds:inventoryHolds,holdsKnown:false,roomHolds:new Set([...Object.entries(house?.roomControls||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status)).map(([id])=>id),...Object.entries(house?.rooms||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v)).map(([id])=>id)]),turnover:[],work:{},requirementIds:new Map(),unconfirmed:new Set(),now:Date.now()}):undefined);
  const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{inspectionDay:mapPms&&workRead&&mapPms.data.date===operatingDate?{date:operatingDate,work:savedWork}:undefined,readinessAvailable:Boolean(planningCurrent&&today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:unconfirmedWorkIds}):null;

@@ -20,11 +20,7 @@ type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:Sha
 export class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false,readonly houseMetadata?:HouseStaleMetadata){super(message);}}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
 async function rejectedWrite(response:Response,expectedRevision?:number){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`,false,expectedRevision===undefined?undefined:houseStaleMetadata(body,expectedRevision)??undefined);}
-async function sharedRead<T>(scope:string){
- // This is a read-only display projection. Rejections, actions and canonical
- // save before-images continue to use the complete version on the server.
- const view=scope==='house'&&typeof window!=='undefined'&&['/app','/operations/overview'].includes(window.location?.pathname)?'?view=dashboard':'';
- return requestOverviewSource<Envelope<T>>(`shared:${scope}${view}`,async()=>{const response=await fetch(`/api/shared/${scope}${view}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
+async function sharedRead<T>(scope:string){return requestOverviewSource<Envelope<T>>(`shared:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
 async function sharedMetadata(scope:string){return requestOverviewSource<Metadata>(`shared-metadata:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}?metadata=1`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state metadata unavailable (${response.status})`,response.status);return response.json() as Promise<Metadata>})}
 
 const ACTIVE_POLL_MS=10_000;

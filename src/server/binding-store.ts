@@ -224,41 +224,6 @@ export class RequirementPopulationIncompleteError extends Error{
 }
 
 type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];operationalOnly?:boolean;sourceRefs?:string[];linkedGuestCaseId?:string;linkedGuestCaseIds?:string[];fresh?:boolean};
-export type DashboardCandidates={rows:Requirement[];routine:[string,string,string|null,string][];day:string;operational:boolean};
-const DASHBOARD_PROPERTY='8335835769864192';
-/** A single database snapshot instead of paging through previous service days.
- * Never use this projection as an actionable list or write before-image. */
-const pendingDashboards=new Map<string,Promise<DashboardCandidates|Requirement[]>>();
-export async function readDashboardCandidates(day:string,operational:boolean){
- const key=JSON.stringify([DASHBOARD_PROPERTY,day,operational]);
- const pending=pendingDashboards.get(key);
- if(pending)return pending;
- const read=loadDashboardCandidates(day,operational);
- pendingDashboards.set(key,read);
- try{return await read}finally{pendingDashboards.delete(key)}
-}
-async function loadDashboardCandidates(day:string,operational:boolean):Promise<DashboardCandidates|Requirement[]>{
- const complete=()=>listAllRequirements({propertyId:DASHBOARD_PROPERTY,activeOnly:true,operationalOnly:operational});
- if(!remoteConfig())return complete();
- const result=await remoteRequest<{version:number;day:string;operational:boolean;total:number;rows:RequirementRow[];routine:DashboardCandidates['routine']}>(
-  'rpc/houseos_dashboard_requirements_v1?'+new URLSearchParams({p_day:day,p_operational:String(operational)})
- ).catch(()=>null);
- // Old preview databases can still use the original complete paginated read.
- if(!result||result.version!==1||result.day!==day||result.operational!==operational||!Array.isArray(result.rows)
-  ||!Array.isArray(result.routine)||result.rows.length+result.routine.length!==result.total)return complete();
- const seen=new Set<string>();
- for(const row of result.rows){
-  if(!row?.id||row.property_id!==DASHBOARD_PROPERTY||seen.has(row.id))return complete();
-  seen.add(row.id);
- }
- for(const item of result.routine){
-  if(!Array.isArray(item)||item.length!==4||typeof item[0]!=='string'||!item[0]||seen.has(item[0])||typeof item[1]!=='string'
-   ||item[2]!==null&&typeof item[2]!=='string'||typeof item[3]!=='string'||!Number.isFinite(Date.parse(item[3])))return complete();
-  seen.add(item[0]);
- }
- return {rows:result.rows.map(requirementFromRow),routine:result.routine,day,operational};
-}
-
 const operationalSources=['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const;
 const completeRequirementReads=new Map<string,Promise<Requirement[]>>();
 const COMPLETE_REQUIREMENT_PAGE_SIZE=500;

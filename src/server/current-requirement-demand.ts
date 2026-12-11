@@ -1,7 +1,7 @@
 import {retiredDeskRecord,routineArrivalOrDeparture} from "@/domain/automatic-desk-alerts";
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields,type CurrentDemandDocuments} from './operational-read-projections';
-import {priorRoutineWindow,baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
+import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
@@ -17,7 +17,7 @@ import {readCanonicalData,type CanonicalResult} from '@/server/canonical-data';
 import {getCanonicalCloudbedsToday} from '@/server/cloudbeds-sync';
 import {getCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
 import {getSharedDocument,type SharedDocument} from '@/server/house-store';
-import {listAllRequirements,getRequirementById,type DashboardCandidates} from '@/server/binding-store';
+import {listAllRequirements,getRequirementById} from '@/server/binding-store';
 import {listRequirementLifecycleControls} from '@/server/requirement-lifecycle-store';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {currentOperationalCloudbedsSourceRefs} from '@/server/cloudbeds-requirement-lifecycle';
@@ -58,24 +58,8 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
 /** Normal reads load active work plus only the exact current turnover references
  * needed to check retained terminal status against C2's physical work state.
  * Source failure is explicit uncertainty, never authoritative zero. No writes. */
-export async function resolveDashboardCandidates(read:DashboardCandidates,context:RequirementCurrentContext){
- const full=()=>listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true,operationalOnly:read.operational,fresh:true});
- if(read.day!==context.operatingDate)return full();
- const linked=new Set(read.rows.flatMap(r=>r.relatedRequirementIds??[]));
- const protectedRows=read.routine.filter(([id,sourceRef,roomId])=>linked.has(id)||
-  !priorRoutineWindow({id,sourceRef,propertyId:PROPERTY_ID,roomId:roomId??undefined},context));
- // Missing or inconsistent evidence restores the original complete read.
- if(protectedRows.length>8)return full();
- const extra=await Promise.all(protectedRows.map(([id])=>getRequirementById(id)));
- for(const [i,row] of extra.entries()){
-  const [id,ref,,stamp]=protectedRows[i];
-  if(!row||row.propertyId!==PROPERTY_ID||row.id!==id||row.sourceRef!==ref||row.updatedAt!==stamp)return full();
- }
- return [...read.rows,...extra.filter((r):r is Requirement=>!!r)].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
-}
-
-export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]|DashboardCandidates>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null;documents?:CurrentDemandDocuments}={}){
- const [read,house,tools,controls,sources]=await Promise.all([
+export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null;documents?:CurrentDemandDocuments}={}){
+ const [requirements,house,tools,controls,sources]=await Promise.all([
   measureActionPhase('overview_requirements_active',async()=>input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true})),
   input.runtime?Promise.resolve({state:input.runtime}):input.documents?.house??readCurrentHouseFields(currentDemandHouseFields),
   input.tools?Promise.resolve({state:input.tools}):input.documents?.tools??readToolsFields(currentDemandToolsFields),
@@ -85,14 +69,13 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  const queue=sources[0].status==='fulfilled'?sources[0].value:null,today=sources[1].status==='fulfilled'?sources[1].value:null;
  const workResult=queue?await Promise.allSettled([input.workDocument===undefined?getSharedDocument(cloudbedsWorkScope(queue.date)):Promise.resolve(input.workDocument)]):[];
  const context=requirementCurrentContextFromSources({runtime:(house?.state||{}) as Partial<RuntimeState>,tools:(tools?.state||{}) as Partial<ToolsState>,queue,today,controls,workState:workResult[0]?.status==='fulfilled'?workResult[0].value?.state||{}:undefined});
- if(context.source&&workResult[0]?.status==='rejected')context.source.complete=false;
- const requirements=Array.isArray(read)?read:await resolveDashboardCandidates(read,context);
  // The live reader intentionally rejects expired evidence. Reuse its one saved
  // snapshot only as an ended-window witness; never restore current PMS truth,
  // execution authority, a fresh clock, or an empty/healthy source population.
  if(!today&&context.operatingDate&&requirements.some(row=>row.source==='CLOUDBEDS'&&row.policy.standardId==='std-stayover-clean'&&row.status==='OPEN'&&/^stayover:[^:]+:[^:]+:\d{4}-\d{2}-\d{2}$/.test(row.sourceRef)&&row.sourceRef.slice(-10)<context.operatingDate!)){
   try{context.retainedServiceWindow=retainedServiceWindow(await readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY_ID));}catch{context.retainedServiceWindow=null;}
  }
+ if(context.source&&workResult[0]?.status==='rejected')context.source.complete=false;
  // Selected actions use the same classifier on one complete exact-source read.
  // Normal current consumers still load the whole active + current-source population.
  const sourceRefs=input.sourceRefs?[]:Object.keys(context.source?.currentTurnovers||{}),currentSourceRows:Requirement[]=[];

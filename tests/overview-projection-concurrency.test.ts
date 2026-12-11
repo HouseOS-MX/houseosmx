@@ -9,8 +9,7 @@ vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:vi.fn(async()
 vi.mock('@/server/canonical-data',()=>({readCanonicalDataMany:vi.fn(async()=>new Map())}));
 vi.mock('@/server/room-move-store',()=>({getCloudbedsRoomMoveLedger:vi.fn(async()=>({assignments:{},moves:[]}))}));
 vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:vi.fn(async()=>({}))}));
-const readActive=vi.hoisted(()=>vi.fn(async()=>[]));
-vi.mock('@/server/binding-store',()=>({readDashboardCandidates:()=>readActive(),listAllRequirements:readActive,listRequirementsBySourceRefs:vi.fn(async()=>[])}));
+vi.mock('@/server/binding-store',()=>({listAllRequirements:vi.fn(async()=>[]),listRequirementsBySourceRefs:vi.fn(async()=>[])}));
 vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulation:vi.fn(async()=>({current:[],retainedRequirements:[],sourceEstablished:true}))}));
 vi.mock('@/server/daily-house-brief-snapshot',()=>({mexicoOperatingDate:()=>staffDate,readDailyBriefSnapshot:vi.fn(async()=>null)}));
 vi.mock('@/server/cloudbeds-dob-snapshot',()=>({DOB_REFRESH_MS:600_000,readCloudbedsDobSnapshot:vi.fn(async()=>null)}));

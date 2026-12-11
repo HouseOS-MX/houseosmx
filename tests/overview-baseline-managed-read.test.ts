@@ -13,8 +13,7 @@ vi.mock('@/server/house-store',async original=>{
   readSharedDocumentFields:vi.fn(async(key:string,fields:readonly string[])=>{await delay(key==='house'?1200:1000,null);return {scope:key,revision:3,updatedAt:staffInstant,updatedBy:'Synthetic',state:Object.fromEntries(fields.map(field=>[field,(f.fixture![key as 'house'|'tools'] as Record<string,unknown>)[field]??null]))}}),
  };
 });
-const readActive=vi.hoisted(()=>vi.fn(async()=>delay(150,[row('retired-synthetic',{updatedAt:staffInstant})])));
-vi.mock('@/server/binding-store',async original=>({...await original<typeof import('@/server/binding-store')>(),readDashboardCandidates:()=>readActive(),listAllRequirements:readActive,listRequirementsBySourceRefs:vi.fn(async()=>[]),getRequirementById:vi.fn(async()=>null)}));
+vi.mock('@/server/binding-store',async original=>({...await original<typeof import('@/server/binding-store')>(),listAllRequirements:vi.fn(async()=>delay(150,[row('retired-synthetic',{updatedAt:staffInstant})])),listRequirementsBySourceRefs:vi.fn(async()=>[]),getRequirementById:vi.fn(async()=>null)}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:vi.fn(async()=>delay(800,{data:f.fixture!.today,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}})),reconcileGuestCountriesRepresented:vi.fn()}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalDataMany:vi.fn(async()=>delay(500,new Map()))}));
 vi.mock('@/server/room-move-store',()=>({getCloudbedsRoomMoveLedger:vi.fn(async()=>delay(400,{assignments:{},moves:[]}))}));

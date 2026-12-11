@@ -347,20 +347,6 @@ export async function readCurrentHouseDayMetadata(){
   operatingDate:(current.state as {operatingDate?:unknown})?.operatingDate};
 }
 export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}if(unique.includes("house")){const [house,rest]=await Promise.all([getSharedDocumentRaw("house"),getSharedDocumentsRaw(unique.filter(scope=>scope!=="house"))]);if(house)rest.set("house",house);return rest;}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
-/** Read-only display rows. Save, conflict and rollover readers always fetch full history. */
-export async function readDashboardHouse(){
- const doc=remoteConfig()?await remoteRequest<SharedDocument|null>('rpc/houseos_front_desk_document_v1').catch(()=>getSharedDocument('house')):await getSharedDocumentRaw('house');
- if(!doc||!doc.state||(doc.state as {operatingDate?:string}).operatingDate!==operatingDateFor())return getSharedDocument('house');
- if(doc.scope!=='house'||!Number.isSafeInteger(doc.revision)||doc.revision<1)throw Error('Invalid dashboard document.');
- const state=doc.state as Record<string,unknown>;
- // A whole-array write on ambiguous IDs would lose omitted audit details.
- if(!Array.isArray(state.auditTrail)||state.auditTrail.some(row=>typeof row?.id!=='string'||!row.id.trim())
-  ||new Set(state.auditTrail.map(row=>row.id)).size!==state.auditTrail.length)return getSharedDocument('house');
- // Keep stable IDs, attribution and narrative for quick-action retry and timeline.
- const auditTrail=state.auditTrail.map(({before:_,after:__,...row})=>row);
- return projectSharedDocument('house',{...doc,state:{...state,auditTrail}});
-}
-
 /** House reads must not expose a previous operating day while rollover is pending. */
 export async function getSharedDocument(scope:string):Promise<SharedDocument|null>{
  const document=await getSharedDocumentRaw(scope);

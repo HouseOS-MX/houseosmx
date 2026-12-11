@@ -17,19 +17,12 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  try{
   const mapView=new URL(request.url).searchParams.get('view')==='inventory-map';
   const modeRead=readOperatingMode().catch(()=>null);
-  // These are independent reads. Start alongside the PMS, then pair only with
-  // this request's dated work and current authorized property. No cached holds.
-  const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
-  const mapAllowed=hasPropertyAccess(auth.profile,propertyId)&&(['HOUSE_MAP_VIEW','LIVING_HOUSE_VIEW','FRONT_DESK_VIEW'] as const).some(p=>hasPermission(auth.profile,p));
-  const early=mapView&&mapAllowed?{
-   house:readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls'],{overviewProjection:true}),
-   tools:readSharedDocumentFields('tools',['maintenanceTickets'])
-  }:null;
-  if(early)void Promise.allSettled([early.house,early.tools]);
   const context=mapView?await getCloudbedsOperationsContext():null;
   const queue=context?.queue??await getCloudbedsOperationsQueue();
+  const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
   if(queue.property?.id&&queue.property.id!==propertyId)throw new Error('Saved operational property mismatch.');
-  const sources=early&&context?{...early,work:getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),requirements:listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})}:undefined;
+  const mapAllowed=hasPropertyAccess(auth.profile,propertyId)&&(['HOUSE_MAP_VIEW','LIVING_HOUSE_VIEW','FRONT_DESK_VIEW'] as const).some(p=>hasPermission(auth.profile,p));
+  const sources=mapView&&context&&mapAllowed?{house:readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),tools:readSharedDocumentFields('tools',['maintenanceTickets']),work:getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),requirements:listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})}:undefined;
   const inventoryRead=mapView&&context&&mapAllowed?readTurnoverRoomMap(context,sources).then(r=>r.inventory).catch(()=>null):Promise.resolve(undefined);
   const physicalBlocksRead=currentPhysicalBlocks(queue,sources);
   component="TURNOVER_THREE_S";
