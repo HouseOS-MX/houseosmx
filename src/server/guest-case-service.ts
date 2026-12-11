@@ -8,8 +8,8 @@ import {applyGuestConductAction,guestConductDefinition,guestConductNotification,
 import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import {appendOperationalEvent,appendOperationalEventOnce} from "@/server/binding-store";
-import {getSharedDocument,readHouseForVerbalWarning,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {reconcileRequirements,reconcileVerbalWarningRequirements,guestCandidates} from "@/server/requirement-engine";
+import {getSharedDocument,readHouseForGuestCaseAction,readHouseForVerbalWarning,saveSharedDocument,type StoredUser} from "@/server/house-store";
+import {reconcileRequirements,reconcileClosedGuestCaseRequirements,reconcileVerbalWarningRequirements,guestCandidates} from "@/server/requirement-engine";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -80,16 +80,17 @@ function validateCreate(input:CreateGuestCaseInput){
  if(!["low","medium","high","critical"].includes(input.severity))throw new Error("Guest case severity is invalid.");
 }
 
-async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:RuntimeState;caseRecord:GuestCase},warningCaseId?:string){
+async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:RuntimeState;caseRecord:GuestCase},focus?:{kind:'warning'|'closure';id:string}){
  for(let attempt=0;attempt<5;attempt++){
-  const warning=warningCaseId?await readHouseForVerbalWarning(warningCaseId):undefined;
-  const doc=warning?warning.document:await getSharedDocument("house"),current=stateFrom(doc?.state);
+  const focused=focus?.kind==='warning'?await readHouseForVerbalWarning(focus.id)
+   :focus?.kind==='closure'?await readHouseForGuestCaseAction(focus.id):undefined;
+  const doc=focused?focused.document:await getSharedDocument("house"),current=stateFrom(doc?.state);
   if(!current)throw new Error("House operating state is unavailable.");
   const result=updater(current);if(result.state===current)return result.caseRecord;
   // Keep the legacy normalizer when it supplies a missing collection/default.
   const canonical=doc?.state as Partial<RuntimeState>|undefined;
-  const saved=warning&&canonical&&Object.keys(current).every(key=>current[key as keyof RuntimeState]===canonical[key as keyof RuntimeState])
-   ?await warning.save(result.caseRecord,actor):await saveSharedDocument("house",result.state,doc?.revision||0,actor);
+  const saved=focused&&canonical&&Object.keys(current).every(key=>current[key as keyof RuntimeState]===canonical[key as keyof RuntimeState])
+   ?await focused.save(result.caseRecord,actor):await saveSharedDocument("house",result.state,doc?.revision||0,actor);
   if(saved.ok)return result.caseRecord;
  }
  throw new Error("Guest care state changed on another device. Try again.");
@@ -169,7 +170,7 @@ export async function actOnGuestConductCase(id:string,action:CaseTransition,user
   }
   if(next===existing){changed=false;return{caseRecord:existing,state:current};}changed=true;
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
- },action.type==='RECORD_VERBAL_WARNING'?id:undefined);
+ },action.type==='RECORD_VERBAL_WARNING'?{kind:'warning',id}:undefined);
  if(action.type==='RECORD_VERBAL_WARNING'){
   return finishCreation(saved,async()=>{
    await reconcileVerbalWarningRequirements(saved.id);
@@ -209,10 +210,10 @@ export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:S
   const next=mutation?applyCaseTransition(existing,action,mutation,{id:user.id,displayName:user.displayName},at):applyGuestRecoveryAction(existing,action,user.displayName,at);
   if(next===existing)return{caseRecord:existing,state:current};
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
- });
+ },action.type==='CLOSE_GUEST_CASE'?{kind:'closure',id}:undefined);
  const payload:Record<string,unknown>={action:action.type};
  if(action.type==="CLOSE_GUEST_CASE"&&mutation){
-  await reconcileRequirements();
+  await reconcileClosedGuestCaseRequirements(saved.id);
   await appendOperationalEventOnce({id:creationEventId(saved.id,mutation.operationId),propertyId:PROPERTY_ID,eventType:"GUEST_CASE_CLOSED",source:"GUEST_RECOVERY",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{action:action.type,outcome:action.outcome,note:action.note,caseClosed:true,actorId:user.id}});
   return saved;
  }
