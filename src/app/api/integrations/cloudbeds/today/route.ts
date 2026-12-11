@@ -5,6 +5,8 @@ import {loadStaffOverview} from '@/server/staff-overview';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 
+// Keep these saved-data reads near the production database.
+export const preferredRegion = 'fra1';
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
@@ -29,7 +31,7 @@ export async function GET(request:Request){
     if(wantsCondition){const fresh=await authorizeDataAccess(["FRONT_DESK_VIEW","LIVING_HOUSE_VIEW","HOUSE_OVERVIEW_VIEW","GUEST_CASE_VIEW"]);if('response' in fresh)return fresh.response;
       const identity=(a:typeof auth)=>JSON.stringify([a.user.id,a.user.role,a.profile.permissions==='ALL'?'ALL':[...a.profile.permissions].sort(),a.profile.properties==='ALL'?'ALL':[...a.profile.properties].sort()]);if(identity(auth)!==identity(fresh))return Response.json({ok:false,error:'Authorization changed. Refresh your authenticated profile.'},{status:403,headers:{'cache-control':'no-store'}});
     }
-    return Response.json({...data,sync:result.sync,...(wantsCondition?{houseCondition:houseCondition??null}:{})},{status:200,headers:{"cache-control":"no-store"}});
+    return Response.json({...data,sync:result.sync,...(wantsCondition?{houseCondition:houseCondition??null}:{})},{status:200,headers:{"cache-control":"no-store",...(process.env.VERCEL_REGION?{'server-timing':'compute;desc="'+process.env.VERCEL_REGION+'"'}:{})}});
   }catch(error){
     return unavailableDataResponse(cloudbedsFailureResponse(error,"Cloudbeds snapshot failed.")!);
   }

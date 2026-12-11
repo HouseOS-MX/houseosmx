@@ -2,6 +2,7 @@ import type {StaffOverview} from '@/domain/staff-overview';
 import {SourceAuthorizationError} from './client-security-context';
 
 export type OperationalOverviewSection=Pick<StaffOverview,'ok'|'propertyId'|'operatingDate'|'operatingDateConfirmed'|'calendarDate'|'asOf'>&(
+ {key:'condition';section:StaffOverview['condition']}|
  {key:'countries';section:StaffOverview['countries']}|
  {key:'priorities';section:StaffOverview['priorities']}
 );
@@ -23,7 +24,7 @@ export async function readOperationalOverview(response:Response,publish:(value:S
   if(row.type==='sections'){
    if('key' in row.value){
     const value=row.value as OperationalOverviewSection,section=value.section;
-    if(!progress||!['countries','priorities'].includes(value.key)||delivered.has(value.key)||!progress.pendingSections?.includes(value.key)||
+    if(!progress||!['countries','priorities','condition'].includes(value.key)||delivered.has(value.key)||!progress.pendingSections?.includes(value.key)||
      value.operatingDate!==progress.operatingDate||value.calendarDate!==progress.calendarDate||
      value.operatingDateConfirmed!==progress.operatingDateConfirmed||value.asOf!==progress.asOf||
      !section||!['CURRENT','LAST_CONFIRMED','INCOMPLETE','UNAVAILABLE','RESTRICTED'].includes(section.state)||
