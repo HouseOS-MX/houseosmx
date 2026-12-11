@@ -305,9 +305,8 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   };
 }
 
-export async function getCloudbedsOperationsContext(force=false,onSavedDay?:(date:string,propertyId:string)=>void){
+export async function getCloudbedsOperationsContext(force=false){
   const snapshot=await getCanonicalCloudbedsToday(force);
-  onSavedDay?.(snapshot.data.date,snapshot.data.property.id);
   const [trainingPolicy,lateCheckout,roomMoveState]=await Promise.all([
     snapshot.data.date>=TURNOVER_TRAINING_START_DATE?readTurnoverTrainingPolicy():undefined,
     getSharedDocument(lateCheckoutScope(snapshot.data.date)),
