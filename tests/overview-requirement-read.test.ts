@@ -25,13 +25,17 @@ const profile=(permissions:AccessProfile['permissions']='ALL',properties:AccessP
 const user={id:'synthetic-user',role:'Owner',displayName:'Synthetic operator',active:true,createdAt:staffInstant,userCode:'91'} as StoredUser;
 const deferred=()=>{let release!:()=>void;const promise=new Promise<void>(resolve=>{release=resolve});return{promise,release}};
 const row=(n:number)=>({id:`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,requirement_key:'K-'+n,property_id:staffProperty,source:'MAINTENANCE',source_ref:'maintenance-'+n,subject_type:'MAINTENANCE',subject_id:'ticket-'+n,observation:PRIVATE_MARKER,required_outcome:'Preserve canonical obligation',priority:'NORMAL',status:'OPEN',owner_function:'Maintenance',assigned_person_id:null,deadline:null,room_id:null,guest_case_id:null,event_id:null,maintenance_id:'ticket-'+n,related_requirement_ids:[],policy_json:{source:'SOURCE_TRUTH',evidencePolicy:[],verificationPolicy:'SOURCE',independentVerification:false,deadlinePolicy:'NONE',escalationPolicy:[]},evidence_ids:[],verification_json:null,created_at:staffInstant,updated_at:staffInstant,satisfied_at:null});
+let compactRead:unknown=null;
 const broadReads=()=>f.requests.filter(url=>url.searchParams.has('status'));
 const load=(p=profile(),surface:'house'|'staff'='house',onCore?:NonNullable<Parameters<typeof loadStaffOverview>[2]>['onCore'])=>loadStaffOverview(p,user,{surface,externalExperience:true,onCore});
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(staffInstant));vi.stubEnv('SUPABASE_URL','https://synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_synthetic');
- f.fixture=staffSourceFixture();f.houseGate=null;f.readGate=null;f.houseMissing=false;f.failPage=0;f.controls={};f.rows=Array.from({length:3676},(_,i)=>row(i));f.requests=[];
+ compactRead=null;f.fixture=staffSourceFixture();f.houseGate=null;f.readGate=null;f.houseMissing=false;f.failPage=0;f.controls={};f.rows=Array.from({length:3676},(_,i)=>row(i));f.requests=[];
  vi.stubGlobal('fetch',vi.fn(async(input:string|URL)=>{
-  const url=new URL(String(input));expect(url.origin).toBe('https://synthetic.invalid');expect(url.pathname).toBe('/rest/v1/houseos_requirements');f.requests.push(url);
+  const url=new URL(String(input));expect(url.origin).toBe('https://synthetic.invalid');
+  // Exercise the full pagination fallback on an older managed database.
+  if(url.pathname==='/rest/v1/rpc/houseos_dashboard_requirements_v1')return Response.json(compactRead);
+  expect(url.pathname).toBe('/rest/v1/houseos_requirements');f.requests.push(url);
   const active=url.searchParams.has('status');if(active)await f.readGate;
   const property=url.searchParams.get('property_id')?.replace(/^eq\./,''),source=url.searchParams.get('source')?.replace(/^eq\./,''),id=url.searchParams.get('id')||'',refs=url.searchParams.get('source_ref');
   let rows=f.rows.filter(row=>(!property||row.property_id===property)&&(!source||row.source===source)&&(!active||!['VERIFIED','CANCELLED','SUPERSEDED'].includes(row.status)));
@@ -45,11 +49,27 @@ beforeEach(()=>{
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals();vi.useRealTimers()});
 
 describe('complete Overview Requirements read without a false source dependency',()=>{
+ it('returns identical live task counts and condition without paging old routine details, keeping a staff hold',async()=>{
+  const stayover=(n:number)=>({...row(n),source:'CLOUDBEDS',source_ref:'stayover:r:'+n+':2026-10-26',room_id:'room'+n,maintenance_id:null,
+   policy_json:{...row(n).policy_json,source:'PUBLISHED_STANDARD',standardId:'std-stayover-clean'}});
+  const routine=Array.from({length:100},(_,i)=>stayover(i+1));
+  f.rows=[row(0),...routine];
+  f.controls[routine[3].id]={...emptyRequirementLifecycle(routine[3].id),statusOverride:'BLOCKED'};
+  const original=await load();
+  expect(original.priorities.data?.active).toBe(2);
+  f.requests=[];
+  compactRead={version:1,day:staffDate,operational:false,total:101,rows:[f.rows[0]],routine:routine.map(r=>[r.id,r.source_ref,r.room_id,r.updated_at])};
+  const result=await load();
+  expect(result.priorities).toEqual(original.priorities);
+  expect(result.condition).toEqual(original.condition);
+  expect(broadReads()).toEqual([]);
+  expect(f.requests.some(url=>url.searchParams.get('id')==='eq.'+routine[3].id)).toBe(true);
+ });
  it('starts the unchanged read while House is pending, then keeps planning progressive and every count complete',async()=>{
   const house=deferred(),requirements=deferred(),frames:unknown[]=[];f.houseGate=house.promise;f.readGate=requirements.promise;const before=JSON.stringify(f.rows);
   const reading=load(profile(),'house',v=>{frames.push(v);return Promise.resolve()});
   try{
-   expect(broadReads()).toHaveLength(1);expect(frames).toHaveLength(0);
+   await vi.waitFor(()=>expect(broadReads()).toHaveLength(1));expect(frames).toHaveLength(0);
    house.release();await vi.waitFor(()=>expect(frames.length).toBeGreaterThan(0));expect((frames[0] as any).pendingSections).toContain('condition');expect((frames[0] as any).coverage.asOf).toBe(staffInstant);
   }finally{house.release();requirements.release();await reading;}
   const result=await reading;expect(result.priorities.data?.active).toBe(3676);expect(result.priorities.data?.sourceTruth).toBe(3676);expect(broadReads()).toHaveLength(8);expect(result.condition.asOf).toBe(staffInstant);expect(result.operatingDate).toBe(staffDate);expect(JSON.stringify(f.rows)).toBe(before);expect(JSON.stringify(result)).not.toContain(PRIVATE_MARKER);
