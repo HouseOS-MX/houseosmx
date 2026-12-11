@@ -94,6 +94,16 @@ function humanProtection(row:Requirement,context:RequirementCurrentContext){
  * work again just because the confirming snapshot later becomes stale. This
  * is history only, never completion, current occupancy or execution authority. */
 function priorRoutineStayoverHistory(row:Requirement,context:RequirementCurrentContext){
+ if(row.source!=='CLOUDBEDS'||row.policy.source!=='PUBLISHED_STANDARD'||row.policy.standardId!=='std-stayover-clean'
+  ||row.status!=='OPEN'||row.assignedPersonId||row.evidenceIds.length||row.verification||row.satisfiedAt
+  ||row.eventId||row.maintenanceId||row.guestCaseId||row.relatedRequirementIds?.length||humanProtection(row,context))return false;
+ return priorRoutineWindow(row,context);
+}
+
+/** Shared with the dashboard's compact, untouched stayover candidates.
+ * The database proves the static conditions above. Only this context can
+ * establish the service date and rule out a current physical consequence. */
+export function priorRoutineWindow(row:Pick<Requirement,'id'|'propertyId'|'sourceRef'|'roomId'>,context:RequirementCurrentContext){
  const source=context.retainedServiceWindow??context.source,match=/^stayover:[^:]+:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef),date=context.operatingDate;
  const validDay=(value:string)=>datePattern.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
  const confirmedAt=Date.parse(source?.refreshedAt||''),observedAt=Date.parse(context.at||new Date().toISOString());
@@ -102,10 +112,7 @@ function priorRoutineStayoverHistory(row:Requirement,context:RequirementCurrentC
   ||('purpose' in source?source.purpose!=='ENDED_ROUTINE_WINDOW_ONLY':!['LIVE','STALE','UNAVAILABLE'].includes(source.freshness))
   ||!Number.isFinite(confirmedAt)||!Number.isFinite(observedAt)||confirmedAt>observedAt
   ||source.serviceDate>housekeepingCalendarDate(new Date(confirmedAt)))return false;
- if(row.source!=='CLOUDBEDS'||row.policy.source!=='PUBLISHED_STANDARD'||row.policy.standardId!=='std-stayover-clean'
-  ||row.status!=='OPEN'||row.assignedPersonId||row.evidenceIds.length||row.verification||row.satisfiedAt
-  ||row.eventId||row.maintenanceId||row.guestCaseId||row.relatedRequirementIds?.length||context.controls?.[row.id]
-  ||humanProtection(row,context))return false;
+ if(context.controls?.[row.id])return false;
  if(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))return false;
  if((context.tasks||[]).some(task=>task.requirementId===row.id||task.sourceRef===row.id||task.sourceRef===row.sourceRef))return false;
  if(context.guestCases.some(record=>record.status!=='RESOLVED'&&record.containment&&Boolean(row.roomId)&&record.roomId===row.roomId))return false;
