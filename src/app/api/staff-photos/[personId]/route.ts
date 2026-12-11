@@ -32,7 +32,7 @@ async function post(request:Request,{params}:Context){try{
  const access=await staffAccess();const id=(await params).personId,form=await boundedForm(request),submissionId=form.get('submission'),file=form.get('photo'),revision=Number(form.get('expectedRevision')),surface=form.get('surface')??'PEOPLE',context=form.get('context')??undefined;
  if(form.getAll('submission').length>1||submissionId!==null&&(typeof submissionId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(submissionId))||[...form.keys()].some(key=>!['photo','expectedRevision','surface','context','submission'].includes(key))||!(file instanceof File)||form.getAll('photo').length!==1||form.getAll('expectedRevision').length!==1||form.getAll('surface').length>1||form.getAll('context').length>1||typeof surface!=='string'||!['PEOPLE','SCHEDULE','COVERAGE'].includes(surface)||context!==undefined&&typeof context!=='string'||!Number.isSafeInteger(revision)||revision<0)throw new StaffIdentityError('A photo, canonical revision and authorized identity surface are required.');
  // Resolve Person and revision before image processing or any storage operation.
- const doc=await staffTools(true),person=staffPerson(doc.state,id);
+ const doc=await staffTools(),person=staffPerson(doc.state,id);
  requireStaffPhotoUpload(access,doc.state,person,surface as StaffIdentitySurface,context);
  const existing=submissionId&&person.photoAudit?.find(entry=>entry.actorUserId===access.user.id&&entry.submission?.id===submissionId);
  if(doc.revision!==revision&&!existing)throw new StaffIdentityError('People changed. Refresh before saving.',409);

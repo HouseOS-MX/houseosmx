@@ -137,4 +137,3 @@ export async function verifyCapacityResolution(controlIdValue:string,actor:{id:s
 
 export const capacityControlLedgerScope=()=>LEDGER_SCOPE;
 export const capacityScopeUnitsByReservation=scopeUnitsByReservation;
-export {saveReconciled as prepareSyntheticCapacity};

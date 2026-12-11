@@ -77,11 +77,6 @@ it('appends ledger entries atomically, rejects duplicate IDs and denies client r
 it('only reuses the same request and revision, independently of edits to the returned source',async()=>{
  const copy=structuredClone(doc);
  await withSaveSources(async()=>{
-  const closing={...copy,scope:'frontdesk-closing-2026-12-11'};
-  rememberSaveSource(closing);
-  expect(takeSaveSource(closing.scope,8)).toBeUndefined();
-  expect(takeSaveSource(closing.scope,7)).toEqual(closing);
-  expect(takeSaveSource(closing.scope,7)).toBeUndefined();
   rememberSaveSource(copy);copy.state.auditTrail.length=0;
   expect(takeSaveSource('house',8)).toBeUndefined();
   expect(withSaveSources(()=>takeSaveSource('house',7))).toBeUndefined();

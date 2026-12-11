@@ -8,9 +8,8 @@ import {applyGuestConductAction,guestConductDefinition,guestConductNotification,
 import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import {appendOperationalEvent,appendOperationalEventOnce} from "@/server/binding-store";
-import {staffPatchInstalled} from './staff-save-patch';
-import {beginDeskCollection,getSharedDocument,readHouseForGuestCaseAction,readHouseForVerbalWarning,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {reconcileCreatedGuestCaseRequirements,reconcileRequirements,reconcileClosedGuestCaseRequirements,reconcileVerbalWarningRequirements,guestCandidates} from "@/server/requirement-engine";
+import {getSharedDocument,readHouseForGuestCaseAction,readHouseForVerbalWarning,saveSharedDocument,type StoredUser} from "@/server/house-store";
+import {reconcileRequirements,reconcileClosedGuestCaseRequirements,reconcileVerbalWarningRequirements,guestCandidates} from "@/server/requirement-engine";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -81,21 +80,13 @@ function validateCreate(input:CreateGuestCaseInput){
  if(!["low","medium","high","critical"].includes(input.severity))throw new Error("Guest case severity is invalid.");
 }
 
-async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:RuntimeState;caseRecord:GuestCase},focus?:{kind:'warning'|'closure'|'creation';id:string}){
+async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:RuntimeState;caseRecord:GuestCase},focus?:{kind:'warning'|'closure';id:string}){
  for(let attempt=0;attempt<5;attempt++){
   const focused=focus?.kind==='warning'?await readHouseForVerbalWarning(focus.id)
    :focus?.kind==='closure'?await readHouseForGuestCaseAction(focus.id):undefined;
-  const creation=attempt===0&&focus?.kind==='creation'&&staffPatchInstalled()?await beginDeskCollection('guestCases'):null;
-  const doc=focused?focused.document:creation?.document??await getSharedDocument("house"),current=stateFrom(doc?.state);
+  const doc=focused?focused.document:await getSharedDocument("house"),current=stateFrom(doc?.state);
   if(!current)throw new Error("House operating state is unavailable.");
   const result=updater(current);if(result.state===current)return result.caseRecord;
-  if(creation){
-   // Containment and room controls are multi-field changes. Rebuild them
-   // against a full canonical read instead of sending a partial update.
-   if(result.state.rooms!==current.rooms||result.state.roomControls!==current.roomControls)continue;
-   if((await creation.save(result.state.guestCases,actor))?.ok)return result.caseRecord;
-   continue;
-  }
   // Keep the legacy normalizer when it supplies a missing collection/default.
   const canonical=doc?.state as Partial<RuntimeState>|undefined;
   const saved=focused&&canonical&&Object.keys(current).every(key=>current[key as keyof RuntimeState]===canonical[key as keyof RuntimeState])
@@ -122,11 +113,10 @@ export async function createGuestCase(input:CreateGuestCaseInput,user:StoredUser
  const stamp=new Date().toISOString(),isBedBug=text(input.category)==="Bed Bugs";
  const row:GuestCase={id:`GI-${randomUUID()}`,time:stamp,guest:text(input.guest),reservationID:text(input.reservationID),category:text(input.category),severity:isBedBug?"critical":input.severity,detail:text(input.detail),immediateAction:text(input.immediateAction)||undefined,guestOwner:text(input.guestOwner),opsOwner:isBedBug?"Management":text(input.opsOwner),status:"OPEN",containment:Boolean(input.containment||isBedBug),roomId:text(input.roomId)||undefined,location:text(input.location)||undefined,blockedUnitIds:input.blockedUnitIds,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",operationalOutcome:"UNCONFIRMED",followUpHistory:[]};
  if(input.requestId)row.id=`GI-${createHash('sha256').update(JSON.stringify([PROPERTY_ID,user.id,input.requestId])).digest('hex').slice(0,32)}`;
- const saved=await mutateHouse(user.displayName,current=>{const prior=current.guestCases.find(r=>r.id===row.id);if(prior){for(const key of ['guest','reservationID','category','severity','detail','immediateAction','guestOwner','opsOwner','containment','roomId','location','blockedUnitIds'] as const)if(JSON.stringify(prior[key])!==JSON.stringify(row[key]))throw new Error('This submission is already saved with different facts. Open the existing case.');return{caseRecord:prior,state:current};}const containment=guestContainmentRoomUpdate(row,user.displayName);return{caseRecord:row,state:{...current,rooms:containment?{...current.rooms,[containment.roomId]:containment.status}:current.rooms,roomControls:containment?{...current.roomControls,[containment.roomId]:containment.control}:current.roomControls,guestCases:[row,...current.guestCases]}};},row.containment||row.blockedUnitIds?.length?undefined:{kind:'creation',id:row.id});
+ const saved=await mutateHouse(user.displayName,current=>{const prior=current.guestCases.find(r=>r.id===row.id);if(prior){for(const key of ['guest','reservationID','category','severity','detail','immediateAction','guestOwner','opsOwner','containment','roomId','location','blockedUnitIds'] as const)if(JSON.stringify(prior[key])!==JSON.stringify(row[key]))throw new Error('This submission is already saved with different facts. Open the existing case.');return{caseRecord:prior,state:current};}const containment=guestContainmentRoomUpdate(row,user.displayName);return{caseRecord:row,state:{...current,rooms:containment?{...current.rooms,[containment.roomId]:containment.status}:current.rooms,roomControls:containment?{...current.roomControls,[containment.roomId]:containment.control}:current.roomControls,guestCases:[row,...current.guestCases]}};});
  return finishCreation(saved,async()=>{
-  if(staffPatchInstalled()&&!saved.containment&&!saved.blockedUnitIds?.length)await reconcileCreatedGuestCaseRequirements(saved.id);
-  else await reconcileRequirements();
-  await appendOperationalEventOnce({id:creationEventId(saved.id,'GUEST_CASE_CREATED'),propertyId:PROPERTY_ID,eventType:'GUEST_CASE_CREATED',source:'GUEST_RECOVERY',sourceRef:saved.id,entityType:'GUEST_CASE',entityId:saved.id,actor:user.displayName,correlationId:saved.id,payload:{reservationID:saved.reservationID,guest:saved.guest,createdAt:saved.time,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',category:saved.category,severity:saved.severity,guestOwner:saved.guestOwner,opsOwner:saved.opsOwner,containment:Boolean(saved.containment)}},saved===row?'new-operation':'creation');
+  await reconcileRequirements();
+  await appendOperationalEventOnce({id:creationEventId(saved.id,'GUEST_CASE_CREATED'),propertyId:PROPERTY_ID,eventType:'GUEST_CASE_CREATED',source:'GUEST_RECOVERY',sourceRef:saved.id,entityType:'GUEST_CASE',entityId:saved.id,actor:user.displayName,correlationId:saved.id,payload:{reservationID:saved.reservationID,guest:saved.guest,createdAt:saved.time,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',category:saved.category,severity:saved.severity,guestOwner:saved.guestOwner,opsOwner:saved.opsOwner,containment:Boolean(saved.containment)}});
  });
 }
 
