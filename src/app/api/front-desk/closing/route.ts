@@ -1,4 +1,3 @@
-import {after} from 'next/server';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 import {cookies} from "next/headers";
@@ -25,9 +24,7 @@ async function postHandler(request:Request){
   const result=await submitFrontDeskClosing({terminalTotal,countedCash,file,actor:user.displayName,actorId:user.id,requestId:String(form.get("requestId")||"")||undefined,expectedDate:String(form.get("expectedDate")||"")||undefined});
   // The financial record, photo, audit and closing task already have receipts here.
   // An unrelated source read cannot invalidate the completed submission.
-  const refresh=async()=>{try{const result=await runFrontDeskAutomation();if(!result.ok)console.warn('Closing follow-up refresh pending');}catch{console.warn('Closing follow-up refresh pending');}};
-  let automation:{pending:true}|Awaited<ReturnType<typeof runFrontDeskAutomation>>|{ok:false};
-  try{after(refresh);automation={pending:true}}catch{automation=await runFrontDeskAutomation().catch(()=>({ok:false as const}))}
+  const automation=await runFrontDeskAutomation().catch(()=>({ok:false,reason:"Front Desk follow-up refresh is pending."}));
   return Response.json({ok:true,...result,automation},{status:201,headers:{"cache-control":"no-store"}});
  }catch(error){const unavailable=cloudbedsFailureResponse(error);if(unavailable)return unavailable;const message=error instanceof Error?error.message:"Closing submission failed.";const status=/source truth is not LIVE|photo|valid non-negative|required|already used|operating day changed|Invalid closing request/i.test(message)?409:500;return Response.json({ok:false,error:message},{status,headers:{"cache-control":"no-store"}})}
 }
