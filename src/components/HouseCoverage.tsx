@@ -12,7 +12,7 @@ import {compactCoverageSegments} from '@/domain/coverage-compact-segments';
 import {Card} from './Primitives';
 import {StaffIdentity} from './StaffIdentity';
 import {StandingResponsibilities} from './StandingResponsibilities';
-import {CoverageShiftGroups} from './CoverageShiftGroups';
+import {CoverageShiftGroups,isBarback} from './CoverageShiftGroups';
 import {ApapachoOnCallIndicator} from './ApapachoOnCallIndicator';
 import styles from './HouseCoverageLayout.module.css';
 
@@ -67,7 +67,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  // Reuse the redundant lead tile only in full House coverage. The schedule,
  // department visibility and activity ownership stay independent.
  const barbacks=full&&surface==='house'&&genericActivityCovered
-  ?departmental.filter(row=>row.function==='Bar'&&/^bar\s*back(?:\s*·\s*.+)?$/i.test(row.position.trim()))
+  ?departmental.filter(isBarback)
   :[];
  const positions=full?data.cleaningPositions||[]:[],cleaning=departmental.filter(r=>r.function==='Cleaning');
  const additional=cleaning.filter(r=>!positions.some(p=>p.id===r.templateSlotId));
