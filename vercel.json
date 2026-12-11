@@ -1,6 +1,11 @@
 
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/integrations/cloudbeds/operations/route.ts": { "regions": ["fra1"] },
+    "src/app/api/integrations/cloudbeds/today/route.ts": { "regions": ["fra1"] },
+    "src/app/api/operations/staff-overview/route.ts": { "regions": ["fra1"] }
+  },
   "git": {
     "deploymentEnabled": {
       "fix/birthday-prearrival-dec05": false,
