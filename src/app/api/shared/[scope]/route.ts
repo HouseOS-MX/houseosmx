@@ -12,6 +12,7 @@ import {canonicalPersonForUser} from '@/server/person-model';
 import {prepareAssignedTaskWrite} from '@/server/assigned-task-access';
 import {canReadScopedTools,projectToolsState,prepareScopedToolsWrite,scopedToolsReadFields} from '@/server/scoped-tools-access';
 import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
+import {readDashboardHouse} from '@/server/house-store';
 import {houseReadFields} from '@/server/shared-state-policy';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
@@ -76,7 +77,8 @@ export async function GET(request:Request,{params}:{params:Promise<{scope:string
    return Response.json({...(metadata??{scope,revision:0,updatedAt:null,updatedBy:null}),...readScope},{headers:{'cache-control':'no-store'}});
   }
   const fields=scope==='tools'?scopedToolsReadFields(access.profile):scope==='house'?houseReadFields(access.profile):null;
-  const document=fields
+  const dashboard=scope==='house'&&new URL(request.url).searchParams.get('view')==='dashboard';
+  const document=dashboard?await readDashboardHouse():fields
    ?scope==='house'?await readCurrentHouseFields(fields):await readToolsFields(fields)
    :scope==='house'?(await readSharedHouseResponse()).document:await getSharedDocument(scope);
   return sharedDocumentResponse(scope,{...projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...readScope});
