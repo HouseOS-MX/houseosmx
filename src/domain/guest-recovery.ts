@@ -13,7 +13,8 @@ const text=(value:string|undefined)=>value?.trim()||"";
 export type DeskClosureOutcome="HANDLED_AT_DESK"|"GUEST_CONFIRMED_RECOVERY";
 const deskCaseCategories=new Set(["Request","Special Request","Complaint","Guest request","Guest complaint","Lost & Found","Noise","Cleanliness","Bathroom","Room / bed","Payment","Wi-Fi","Activity / event","Staff interaction","Service recovery","Other"]);
 export function deskCaseCanClose(row:GuestCase){
- return deskCaseCategories.has(row.category)&&["OPEN","RECOVERY_IN_PROGRESS"].includes(row.status)
+ const atDesk=["OPEN","RECOVERY_IN_PROGRESS"].includes(row.status)||(row.status==="WAITING_OPS"&&!row.operationalHandoff);
+ return deskCaseCategories.has(row.category)&&atDesk
   &&!row.noShow&&!row.conduct&&!row.cleaningObstruction&&!row.containment&&!row.blockedUnitIds?.length
   &&!row.commissioningDisposition&&!row.followUpDue&&row.followUpStatus!=="DUE"&&row.guestOutcome!=="NOT_RECOVERED";
 }
