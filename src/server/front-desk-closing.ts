@@ -5,9 +5,7 @@ import {closingControlStatus,closingVariance,normalizeClosingReconciliationRecor
 import {appendOperationalEventOnce} from "@/server/binding-store";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
 import {storeEvidence} from "@/server/evidence-store";
-import {currentHumanAttribution} from './human-attribution-context';
-import {staffPatchInstalled} from './staff-save-patch';
-import {beginDeskCollection,getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const closingScope=(date:string)=>`frontdesk-closing-${date}`;
@@ -39,17 +37,14 @@ function closingRuntimeTask(record:ClosingReconciliationRecord):TaskInstance{
 
 async function projectClosingRuntimeTask(record:ClosingReconciliationRecord){
  for(let attempt=0;attempt<4;attempt++){
-  const session=attempt===0&&staffPatchInstalled()?await beginDeskCollection('tasks'):null;
-  const doc=session?.document??await getSharedDocument("house");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("House state unavailable for closing control projection.");
+  const doc=await getSharedDocument("house");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("House state unavailable for closing control projection.");
   const latest=await getSharedDocument(closingScope(record.date));
   const currentRecord=normalizeClosingReconciliationRecord(latest?.state);
   if(!currentRecord)throw new Error("Saved closing unavailable for task update.");
   const state=doc.state as RuntimeState,task=closingRuntimeTask(currentRecord),index=state.tasks.findIndex(row=>row.id===task.id);const tasks=[...state.tasks];
   if(index>=0){const existing=tasks[index];tasks[index]={...existing,...task,id:existing.id,scheduledDate:existing.scheduledDate||task.scheduledDate,evidence:[...new Set([...(existing.evidence||[]),...(task.evidence||[])])]};}else tasks.push(task);
   if(index>=0 && JSON.stringify(tasks[index])===JSON.stringify(state.tasks[index]))return task;
-  const actor="SYSTEM · Front Desk closing control";
-  const saved=session?await session.save(tasks,actor):await saveSharedDocument("house",{...state,tasks},doc.revision,actor);
-  if(saved?.ok)return task;
+  const saved=await saveSharedDocument("house",{...state,tasks},doc.revision,"SYSTEM · Front Desk closing control");if(saved.ok)return task;
  }
  throw new Error("House state changed concurrently while projecting closing control.");
 }
@@ -75,7 +70,7 @@ export async function submitFrontDeskClosing(input:{terminalTotal:unknown;counte
  const scope=closingScope(source.date);
  let record:ClosingReconciliationRecord|null=null,proposal:ClosingReconciliationRecord|null=null,currentSubmission=false;
  for(let attempt=0;attempt<4;attempt++){
-  const [current]=await Promise.all([getSharedDocument(scope),staffPatchInstalled()?currentHumanAttribution():undefined]);
+  const current=await getSharedDocument(scope);
   const state=current?.state as {submissionId?:string;receipts?:Record<string,ClosingReceipt>}|null;
   const receipts=state?.receipts||{};
   const prior=receipts[operation];
