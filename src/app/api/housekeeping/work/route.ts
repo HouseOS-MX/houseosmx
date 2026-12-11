@@ -1,4 +1,4 @@
-import {withHumanAttribution} from '@/server/human-attribution-context';
+import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
 import {measureActionPhase,withHousekeepingActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
@@ -100,6 +100,8 @@ async function postUntimed(request:Request){
   measureActionPhase("house_controls",()=>readCurrentHouseFields(["operatingDate","guestCases","tasks","rooms","roomControls"],{overviewProjection:true})),
   measureActionPhase("person_tools",()=>readToolsFields(["people","maintenanceTickets","standards","checklists","scheduleAssignments"])),
   measureActionPhase("person_tools_work_lifecycle",()=>getSharedDocumentsRaw([cloudbedsWorkScope(date),REQUIREMENT_LIFECYCLE_SCOPE])),
+  // Same request-scoped actor used by the durable write and verification event.
+  measureActionPhase("inspection_identity",currentHumanAttribution),
  ]);
  const {queue,today}=operations,workDocument=documents.get(cloudbedsWorkScope(date))||null;
  let lifecycleDocument=documents.get(REQUIREMENT_LIFECYCLE_SCOPE)||null;
