@@ -1,5 +1,4 @@
 'use client';
-import {useDeferInitialDashboardRead} from '@/lib/front-desk-startup';
 import {useEffect,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {businessPlanReview,canReadBusinessPlan,isBusinessPlanSnapshot,type BusinessPlanSnapshot,type PlanOutcomeReview,type PlannerProgressReview} from '@/domain/business-plan';
@@ -84,12 +83,11 @@ export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessP
 }
 
 export function BusinessPlanCard({operatingDate}:{operatingDate:string|null}){
- const waiting=useDeferInitialDashboardRead();
  const {user,profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&canReadBusinessPlan(user,profile),scope=clientSecurityIdentity(user,profile);
  const [attempt,setAttempt]=useState(0),[result,setResult]=useState<{scope:string;snapshot:BusinessPlanSnapshot}|null>(null),[failed,setFailed]=useState(false);
  useEffect(()=>{
-  setResult(null);setFailed(false);if(!allowed||waiting)return;
+  setResult(null);setFailed(false);if(!allowed)return;
   let active=true;const controller=new AbortController();
   void fetch('/api/operations/business-plan',{cache:'no-store',signal:controller.signal}).then(async response=>{
    if(!response.ok)throw new Error('Saved import unavailable');
@@ -97,7 +95,7 @@ export function BusinessPlanCard({operatingDate}:{operatingDate:string|null}){
    if(active)setResult({scope,snapshot:value.snapshot});
   }).catch(()=>{if(active)setFailed(true)});
   return()=>{active=false;controller.abort()};
- },[allowed,scope,attempt,waiting]);
+ },[allowed,scope,attempt]);
  if(!allowed)return null;
  if(result?.scope===scope)return <BusinessPlanSummary snapshot={result.snapshot} operatingDate={operatingDate}/>;
  return <section className={`card ${styles.card}`} aria-label="Business plan and progress"><h2>Business plan &amp; progress</h2><p role="status">{failed?'Saved plan import unavailable. No progress is confirmed.':'Loading saved plan import…'}</p>{failed&&<button type="button" className="btn" onClick={()=>setAttempt(value=>value+1)}>Retry saved import</button>}</section>;

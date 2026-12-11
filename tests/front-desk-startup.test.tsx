@@ -41,15 +41,3 @@ it('starts immediately on other routes and cancels the pending timer when leavin
  expect(fetch).toHaveBeenCalledTimes(1);
  await act(async()=>vi.advanceTimersByTimeAsync(3100));expect(fetch).toHaveBeenCalledTimes(1);
 });
-
-it.each(['condition','inspection'] as const)('starts other cards when the route-specific %s is ready',async priority=>{
- const view=(ready:boolean)=><FrontDeskStartup active priority={priority}>
-  <Cards inspection={priority==='inspection'?ready:true} condition={priority==='condition'?ready:true}/>
- </FrontDeskStartup>;
- await act(async()=>{root=create(view(false))});
- expect(fetch).not.toHaveBeenCalled();
- await act(async()=>root.update(view(true)));
- expect(fetch).toHaveBeenCalledTimes(1);
- await act(async()=>root.update(view(false)));
- expect(fetch).toHaveBeenCalledTimes(1);
-});

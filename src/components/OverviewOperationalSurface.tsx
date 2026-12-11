@@ -31,7 +31,6 @@ import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
 import {OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
 import {staffOverviewAccess,staffContextSourceState,type StaffOverview,type StaffSection,type OperatingPicture,type StaffSourceState} from '@/domain/staff-overview';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
-import {useFrontDeskMilestone} from '@/lib/front-desk-startup';
 import {useOverviewSource,OVERVIEW_OPERATIONAL_REFRESH_MS} from '@/lib/use-overview-source';
 import {readOperationalOverview,mergeOperationalProgress} from '@/lib/overview-operational-response';
 import {OVERVIEW_DOB_CONFIRMED,confirmedOverviewDob,withConfirmedOverviewDob,type OverviewDobConfirmation} from '@/domain/overview-dob-confirmation';
@@ -54,8 +53,7 @@ export function useOperationalOverview(surface:'house'|'staff'){
  const allowed=verification==='AUTHENTICATED'&&(surface==='staff'?access.page:Boolean(profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW')));
  const [calendarDate,setCalendarDate]=useState(()=>birthdayCalendarDate(new Date().toISOString())),[,expire]=useState(0);
  useEffect(()=>{let timer:ReturnType<typeof setTimeout>;const tick=()=>{clearTimeout(timer);const now=new Date(),date=birthdayCalendarDate(now.toISOString());setCalendarDate(date);timer=setTimeout(tick,Math.max(1,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime()))};tick();window.addEventListener?.('focus',tick);return()=>{clearTimeout(timer);window.removeEventListener?.('focus',tick)}},[]);
- const rawSource=useOverviewSource<StaffOverview>({primary:true,key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house&sections=condition':'?sections=1'}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope,decodeResponse:readOperationalOverview,mergeProgress:mergeOperationalProgress});
- useFrontDeskMilestone('condition',surface==='house'&&(!allowed||rawSource.latestAttempt==='FAILED'||Boolean(rawSource.value&&!rawSource.value.pendingSections?.includes('condition'))));
+ const rawSource=useOverviewSource<StaffOverview>({key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house&sections=condition':'?sections=1'}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope,decodeResponse:readOperationalOverview,mergeProgress:mergeOperationalProgress});
  const lifetime=JSON.stringify([scope,surface,calendarDate,allowed]),previous=useRef<{lifetime:string;value:StaffOverview}|null>(null);
  const [dobConfirmation,setDobConfirmation]=useState<{lifetime:string;value:OverviewDobConfirmation}|null>(null);
  useEffect(()=>{if(surface!=='house'||!allowed||!access.birthdays)return;const confirmed=(event:Event)=>{const value=(event as CustomEvent<OverviewDobConfirmation>).detail;if(confirmedOverviewDob(value,scope,calendarDate,Date.now()))setDobConfirmation({lifetime,value});};window.addEventListener(OVERVIEW_DOB_CONFIRMED,confirmed);return()=>window.removeEventListener(OVERVIEW_DOB_CONFIRMED,confirmed);},[surface,allowed,access.birthdays,scope,calendarDate,lifetime]);

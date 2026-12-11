@@ -1,5 +1,4 @@
 'use client';
-import {useDeferInitialDashboardRead} from '@/lib/front-desk-startup';
 import {useEffect,useState,type ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
 import {useFrontDeskMilestone} from '@/lib/front-desk-startup';
@@ -32,13 +31,12 @@ function validSnapshot(value:unknown):value is HouseConditionSnapshot{
 export function FrontDeskSavedHouseContext({scope,children}:{scope:string;children?:ReactNode}){
  const {profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_STATE_VIEW')&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
- const waiting=useDeferInitialDashboardRead();
  const [stored,setStored]=useState<{scope:string;snapshot:HouseConditionSnapshot|null;failed:boolean;attempted:boolean;loading:boolean}>({scope,snapshot:null,failed:false,attempted:false,loading:true});
  const [,expire]=useState(0);
  useFrontDeskMilestone('condition',!allowed||(stored.scope===scope&&stored.attempted));
  useEffect(()=>{
   let active=true,inFlight=false;const controller=new AbortController();setStored({scope,snapshot:null,failed:!allowed,attempted:!allowed,loading:allowed});
-  if(!allowed||waiting)return;
+  if(!allowed)return;
   const load=async()=>{if(inFlight)return;inFlight=true;try{
    const response=await readFrontDeskSource<{ok:boolean;date:string;property?:{id:string};houseCondition?:unknown}>('/api/integrations/cloudbeds/today?houseCondition=1',controller.signal);
    if(!response.ok||!response.body.ok||response.body.property?.id!=='8335835769864192'||!canonicalHousekeepingActionDateAllowed(response.body.date))throw Error('Saved House context unavailable.');
@@ -47,7 +45,7 @@ export function FrontDeskSavedHouseContext({scope,children}:{scope:string;childr
    if(active)setStored(previous=>({scope,snapshot:retainHouseCondition(previous.scope===scope?previous.snapshot:null,incoming??null,Date.now()),failed:!incoming,attempted:true,loading:false}));
   }catch{if(active)setStored(previous=>({...previous,scope,failed:true,attempted:true,loading:false}));}finally{inFlight=false}};
   void load();const timer=setInterval(()=>void load(),60000);return()=>{active=false;controller.abort();clearInterval(timer)};
- },[scope,allowed,waiting]);
+ },[scope,allowed]);
  const current=stored.scope===scope?stored:null,snapshot=retainHouseCondition(null,current?.snapshot??null,Date.now());
  const stamp=current?.snapshot?.condition.asOf;
  useEffect(()=>{const remaining=Date.parse(stamp||'')+CONTROL_CONFIRMATION_MAX_MS+1-Date.now();if(!Number.isFinite(remaining)||remaining<=0)return;const timer=setTimeout(()=>expire(n=>n+1),remaining);return()=>clearTimeout(timer)},[stamp,scope]);

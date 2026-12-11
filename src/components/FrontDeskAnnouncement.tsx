@@ -1,5 +1,4 @@
 "use client";
-import {useDeferInitialDashboardRead} from '@/lib/front-desk-startup';
 import {useEffect,useRef,useState} from 'react';
 import styles from './FrontDeskAnnouncement.module.css';
 
@@ -27,10 +26,9 @@ function Ticker({text}:{text:string}){
 }
 
 export function FrontDeskAnnouncement(){
-  const waiting=useDeferInitialDashboardRead();
   const [text,setText]=useState('');
   useEffect(()=>{
-    if(waiting||typeof document==='undefined'||typeof document.addEventListener!=='function')return;
+    if(typeof document==='undefined'||typeof document.addEventListener!=='function')return;
     let active=true,controller:AbortController|undefined;
     async function read(){
       if(document.hidden)return;
@@ -49,6 +47,6 @@ export function FrontDeskAnnouncement(){
     const timer=window.setInterval(read,60_000);
     document.addEventListener('visibilitychange',read);
     return ()=>{active=false;controller?.abort();window.clearInterval(timer);document.removeEventListener('visibilitychange',read);};
-  },[waiting]);
+  },[]);
   return text?<Ticker key={text} text={text}/>:null;
 }

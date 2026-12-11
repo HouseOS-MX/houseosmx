@@ -1,5 +1,4 @@
 "use client";
-import {useDeferInitialDashboardRead,useFrontDeskStartup} from '@/lib/front-desk-startup';
 import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "react";
 import {isProviderFailureStatus,ProviderPollGate} from "@/lib/provider-polling";
 import {requestOverviewSource} from "@/lib/use-overview-source";
@@ -51,8 +50,6 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const canonicalRef=useRef(seed);
   const optionsRef=useRef(options);optionsRef.current=options;
   const revisionRef=useRef(0);
-  const {priority}=useFrontDeskStartup();
-  const deferHydration=useDeferInitialDashboardRead(scope==='tools'||(scope==='house'&&priority==='condition'));
   const hydratedRef=useRef(false);
   const missingReadNeedsProof=useRef(false);
   const missingReadRevisionFloor=useRef(0);
@@ -117,7 +114,6 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   useEffect(()=>{
     let cancelled=false;
-    if(deferHydration)return;
     const readOnlyMissingAtStart=optionsRef.current.readOnlyMissingHousekeeping===true;
     hydratedRef.current=false;
     missingReadNeedsProof.current=optionsRef.current.readOnlyMissingHousekeeping===true;
@@ -186,7 +182,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     })();
     return()=>{cancelled=true};
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[scope,storageKey,deferHydration]);
+  },[scope,storageKey]);
 
   const commit=useCallback(async(updater:(current:T)=>T,options:SharedCommitOptions={})=>{
     // Reverification of this exact subject may advance the read generation.
