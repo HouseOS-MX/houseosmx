@@ -71,7 +71,7 @@ it('reopening reads new canonical evidence and still rejects changed control tim
 it('starts the independent lifecycle read before House and dated work finish without bypassing post-source proof or final authority',async()=>{
  const start=Date.now(),read=await complete(route()),lifecycleMs=f.lifecycleStarts.map(at=>at-start),proofMs=f.proofStarts.map(at=>at-start);
  console.warn(JSON.stringify({evidence:'ISOLATED_DELAYED_ROUTE_NOT_PRODUCTION',firstUsefulFrameMs:read.first,fullMs:read.full,lifecycleStartsMs:lifecycleMs,proofStartsMs:proofMs,canonicalProofs:f.proofs,authorityChecks:f.auth,providerCalls:0,contentSha256:createHash('sha256').update(JSON.stringify(read.frames.map(({type,value})=>({type,value})))).digest('hex')}));
- expect(lifecycleMs).toEqual([150]);expect(proofMs).toEqual([1900]);expect(read.first).toBe(1500);expect(read.full).toBe(3650);expect(read.auth).toBe(4);expect(read.proofs).toBe(1);expect(read.frames.at(-1)?.type).toBe('complete');
+ expect(lifecycleMs).toEqual([150]);expect(proofMs).toEqual([1750]);expect(read.first).toBe(1500);expect(read.full).toBe(3500);expect(read.auth).toBe(4);expect(read.proofs).toBe(1);expect(read.frames.at(-1)?.type).toBe('complete');
 });
 it('an early lifecycle failure stays unavailable without suppressing independent saved sections or launching a proof on missing controls',async()=>{
  f.controlsFail=true;const read=await complete(route()),final=read.frames.at(-1)!;
