@@ -285,10 +285,7 @@ export async function reconcileVerbalWarningRequirements(caseId:string):Promise<
 export async function reconcileRoutedGuestCaseRequirements(caseId:string):Promise<void>{
  return reconcileOneGuestCase(caseId,'routing');
 }
-export async function reconcileClosedGuestCaseRequirements(caseId:string):Promise<void>{
- return reconcileOneGuestCase(caseId,'closure');
-}
-async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'closure'):Promise<void>{
+async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'):Promise<void>{
  const [house,toolsDoc,known]=await Promise.all([
   readCurrentHouseFields(['guestCases']),
   readToolsFields(['standards','checklists','scheduleAssignments','people']),
@@ -296,12 +293,9 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'clo
  ]);
  const runtime=house?.state as Partial<RuntimeState>|undefined;
  const matches=runtime?.guestCases?.filter(row=>row.id===caseId);
- if(!matches||matches.length!==1)throw new Error('Cannot confirm one saved case for guest case reconciliation.');
+ if(!matches||matches.length!==1)throw new Error('Cannot confirm one saved case for warning reconciliation.');
  const selected=matches[0],conduct=currentConduct(selected);
  const eligible=kind==='warning'?selected.status==='OPEN'&&conduct?.policyLevel===1&&conduct.outcome==='VERBAL_WARNING_RECORDED'
-  :kind==='closure'?selected.status==='RESOLVED'&&Boolean(selected.caseClosure)&&!selected.operationalHandoff
-   &&!selected.conduct&&!selected.commissioningDisposition&&!selected.cleaningObstruction&&!retiredDeskCase(selected)
-   &&/^\d{4}-\d{2}-\d{2}T/.test(selected.time||'')
   :selected.status==='WAITING_OPS'&&!selected.conduct&&Boolean(selected.operationalHandoff)&&!selected.commissioningDisposition;
  if(!runtime?.operatingDate||!toolsDoc||!eligible
   ||selected.containment||selected.blockedUnitIds?.length||selected.noShow||selected.followUpStatus==='DUE'||conduct?.blacklistReview==='MANAGEMENT_REVIEW_REQUIRED'){
@@ -340,7 +334,7 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'clo
   tasks=await materializeRequirementWork(current,tools);
  }else{
   const taskState=(await readCurrentHouseFields(['tasks']))?.state as Partial<RuntimeState>|undefined;
-  if(!Array.isArray(taskState?.tasks))throw new Error('Cannot confirm saved work for guest case reconciliation.');
+  if(!Array.isArray(taskState?.tasks))throw new Error('Cannot confirm saved work for warning reconciliation.');
   tasks=taskState.tasks;
  }
  for(const requirement of current)await applyWorkProgress(requirement,tasks);
