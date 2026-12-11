@@ -75,6 +75,10 @@ export async function GET(request:Request){
     };
     const enqueue=async(value:OperationalOverviewSection)=>{
      if(loaded||closed||request.signal.aborted||queued.has(value.key)||(earlyCondition?value.key!=='condition':value.key==='condition'))return;
+     if(earlyCondition){
+      await emit(value);
+      return;
+     }
      queued.add(value.key);
      const encoded=encoder.encode(JSON.stringify({type:'sections',value})+'\n');
      // Large supporting aggregates wait for the authoritative completed result;

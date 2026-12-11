@@ -1,14 +1,14 @@
 'use client';
 import {createContext,useContext,type ReactNode} from 'react';
 import {usePathname} from 'next/navigation';
-import {FrontDeskStartup,useFrontDeskStartup} from '@/lib/front-desk-startup';
+import {useFrontDeskStartup} from '@/lib/front-desk-startup';
 import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 
 // The existing reader is owned by this authenticated React tree, never a module cache.
 const Source=createContext<ReturnType<typeof useFrontDeskBirthdays>|null>(null);
 export function FrontDeskBirthdaySource({children}:{children:ReactNode}){
  const pathname=usePathname();
- return <FrontDeskStartup active={pathname==='/app'}><BirthdayReader pathname={pathname}>{children}</BirthdayReader></FrontDeskStartup>;
+ return <BirthdayReader pathname={pathname}>{children}</BirthdayReader>;
 }
 function BirthdayReader({pathname,children}:{pathname:string;children:ReactNode}){
  const date=useBirthdayCalendarDate(),{waiting}=useFrontDeskStartup();
