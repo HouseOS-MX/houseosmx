@@ -32,15 +32,24 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
  const changed=openedVersion!==(row.lifecycleVersion??0);
  const isFollowUp=type==='COMPLETE_FOLLOW_UP',late=isFollowUp&&routineLateCheckout(row);
  const needsChoice=routing||type==='CLOSE_GUEST_CASE'||type==='CLASSIFY'||(isFollowUp&&!late);
- const needsDeadline=type==='MARK_OPERATIONAL_RESTORED'||(isFollowUp&&choice==='NOT_RECOVERED');
+ const restoration=type==='MARK_OPERATIONAL_RESTORED';
+ const [attempted,setAttempted]=useState(false);
+ const needsDeadline=restoration||(isFollowUp&&choice==='NOT_RECOVERED');
+ const invalidDeadline=needsDeadline&&!Number.isFinite(Date.parse(deadline+'-06:00'));
  const needsNote=type!=='START_CARE';
  const pending=resolution.paused||resolution.locked(row.id);
  const disabled=pending||changed||!deskCaseActions(row,resolution.profile).includes(type);
  const phase=resolution.feedback.find(entry=>entry.id===row.id&&entry.action===type)?.phase;
- const saveLabel=phase==='saving'?(warning?'Saving warning…':routing?'Sending handoff…':'Saving action…'):phase==='checking'?(warning?'Checking warning…':'Checking saved action…'):phase==='unconfirmed'?'Awaiting confirmation':routing?'Send operational handoff':type==='CLOSE_GUEST_CASE'||type==='RESOLVE_CONDUCT'?'Save closure':'Save action';
- const submit=async(e:FormEvent)=>{
+ const saveLabel=phase==='saving'?(warning?'Saving warning…':routing?'Sending handoff…':'Saving action…'):phase==='checking'?(warning?'Checking warning…':'Checking saved action…'):phase==='unconfirmed'?'Awaiting confirmation':routing?'Send operational handoff':type==='CLOSE_GUEST_CASE'||type==='RESOLVE_CONDUCT'?'Save closure':restoration?'Save restoration':'Save action';
+ const submit=async(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault();
-  if(disabled||(needsNote&&noteMissing)||(needsChoice&&!choice)||(needsDeadline&&!deadline))return;
+  if(disabled)return;
+  if(restoration&&(noteMissing||invalidDeadline)){
+   setAttempted(true);
+   e.currentTarget.querySelector<HTMLElement>(noteMissing?'textarea':'input[type="datetime-local"]')?.focus();
+   return;
+  }
+  if((needsNote&&noteMissing)||(needsChoice&&!choice)||invalidDeadline)return;
   const detail=note.trim();
   const due=needsDeadline?new Date(deadline+'-06:00').toISOString():undefined;
   let request:DeskAction;
@@ -55,7 +64,7 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
   }
   if(await resolution.apply(row,request,draft.operationId())){draft.clear();cancel();}
  };
- return <form className={styles.caseForm} onSubmit={submit}>
+ return <form className={styles.caseForm} onSubmit={submit} noValidate={restoration}>
   <strong>{routing&&row.status==='WAITING_OPS'?'Assign operational recipient':deskActionLabels[type]}</strong>
   {draft.error&&<p role="status">{draft.error}</p>}
   {changed&&<p role="alert">This case changed. Cancel and review the current case before saving.</p>}
@@ -65,10 +74,13 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
   </select></label>}
   {routing&&<p className="policy">Describe only the operational work this person needs. Reception keeps guest follow-up. Sending is not acceptance, restoration or case closure.</p>}
   {recipientError&&<p role="alert">{recipientError}</p>}
-  {needsNote&&<label>{routing?'Operational work required':type==='CLASSIFY'?'Classification reason':type==='MARK_OPERATIONAL_RESTORED'?'What confirms the issue was fixed?':type==='RECORD_VERBAL_WARNING'||type==='RECORD_FINAL_WARNING'?'Warning given and guest response':type==='CLOSE_GUEST_CASE'||type==='RESOLVE_CONDUCT'?'Closure note':'Outcome note'}<textarea required minLength={minimum} maxLength={routing?2000:undefined} rows={2} value={note} onChange={e=>change('note',e.target.value)} disabled={disabled} aria-describedby={warning&&noteMissing?helpId:undefined}/></label>}
+  {needsNote&&<label>{routing?'Operational work required':type==='CLASSIFY'?'Classification reason':type==='MARK_OPERATIONAL_RESTORED'?'What confirms the issue was fixed?':type==='RECORD_VERBAL_WARNING'||type==='RECORD_FINAL_WARNING'?'Warning given and guest response':type==='CLOSE_GUEST_CASE'||type==='RESOLVE_CONDUCT'?'Closure note':'Outcome note'}<textarea required minLength={minimum} maxLength={routing?2000:undefined} rows={2} value={note} onChange={e=>change('note',e.target.value)} disabled={disabled} aria-invalid={restoration&&attempted&&noteMissing||undefined} aria-describedby={noteMissing&&(warning||restoration&&attempted)?helpId:undefined}/></label>}
   {warning&&noteMissing&&<small id={helpId}>Record what was said and the guest’s response.</small>}
-  {needsDeadline&&<label>Next follow-up (Mexico City time)<input type="datetime-local" value={deadline} onChange={e=>change('deadline',e.target.value)} required disabled={disabled}/></label>}
-  <div className="buttonrow"><button type="submit" className="btn primary" disabled={disabled||(needsChoice&&!choice)||(needsNote&&noteMissing)||(needsDeadline&&!deadline)}>{saveLabel}</button><button type="button" className="btn" onClick={()=>{draft.clear();cancel();}} disabled={pending}>Cancel</button></div>
+  {restoration&&attempted&&noteMissing&&<small role="alert" id={helpId}>Describe the fix in at least {minimum} characters.</small>}
+  {needsDeadline&&<label>Next follow-up (Mexico City time){restoration?' · Required':''}<input type="datetime-local" value={deadline} onChange={e=>change('deadline',e.target.value)} required disabled={disabled} aria-invalid={restoration&&attempted&&invalidDeadline||undefined} aria-describedby={restoration&&attempted&&invalidDeadline?helpId+'-deadline':undefined}/></label>}
+  {restoration&&attempted&&invalidDeadline&&<small id={helpId+'-deadline'} role="alert">Choose a follow-up date and time to save the restoration.</small>}
+  {restoration&&<small>After saving, use Record guest outcome to close the case when the guest confirms the fix.</small>}
+  <div className="buttonrow"><button type="submit" className="btn primary" disabled={disabled||(!restoration&&((needsChoice&&!choice)||(needsNote&&noteMissing)||invalidDeadline))}>{saveLabel}</button><button type="button" className="btn" onClick={()=>{draft.clear();cancel();}} disabled={pending}>Cancel</button></div>
  </form>;
 }
 export default function FrontDeskGuestCaseActions({row,resolution}:Props){
