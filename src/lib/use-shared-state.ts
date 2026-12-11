@@ -31,7 +31,7 @@ async function sharedMetadata(scope:string){return requestOverviewSource<Metadat
 const ACTIVE_POLL_MS=10_000;
 const boundedScope=(scope:string)=>scope==='tools'||scope==='house';
 const scopeLabel=(scope:string)=>scope==='house'?'House':'Tools';
-const writeHeaders=(scope:string)=>({'content-type':'application/json',...(scope==='house'?{[HOUSE_STALE_SAVE_HEADER]:HOUSE_STALE_SAVE_CAPABILITY,...(typeof window!=='undefined'&&['/app','/operations/overview'].includes(window.location?.pathname)?{'x-house-audit-view':'dashboard'}:{})}:{})});
+const writeHeaders=(scope:string)=>({'content-type':'application/json',...(scope==='house'?{[HOUSE_STALE_SAVE_HEADER]:HOUSE_STALE_SAVE_CAPABILITY}:{})});
 const writeBody=(scope:string,before:unknown,next:unknown,revision:number)=>scope==='tools'?toolsWriteBody(before,next,revision):scope==='house'?houseWriteBody(before,next,revision):JSON.stringify({state:next,expectedRevision:revision});
 
 export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
