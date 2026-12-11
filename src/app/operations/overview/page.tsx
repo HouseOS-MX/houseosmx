@@ -1,4 +1,5 @@
 "use client";
+import {useDeferInitialDashboardRead} from '@/lib/front-desk-startup';
 import {useCallback,useEffect,useState,type ReactNode} from 'react';
 import {chooseBirthdayProjection,nextBirthdayRefreshDelay,loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
 import {COUNTRY_CONTEXT_CONFIRMED,type CountryContextGaps} from '@/domain/country-context-gaps';
@@ -46,11 +47,12 @@ type GuestIntelligence={birthdayPlanning?:import('@/components/TomorrowLookAhead
 export default function OverviewPage(){
  const {profile,user,verification}=useAccessSession(),financialAccess=overviewFinancialAccess(profile),accessScope=clientSecurityIdentity(user,profile);
  const {source,weather,calendarDate}=useOperationalOverview('house'),data=source.value??undefined;
+ const waiting=useDeferInitialDashboardRead();
  const guestAllowed=verification==='AUTHENTICATED'&&staffOverviewAccess(profile).countries;
  const [guestIntel,setGuestIntel]=useState<GuestIntelligence|null>(null),[guestIntelFailed,setGuestIntelFailed]=useState(false),[guestScope,setGuestScope]=useState(accessScope);
  useEffect(()=>{if(!guestAllowed||typeof window.addEventListener!=="function")return;const confirmed=(event:Event)=>{const {report,context}= (event as CustomEvent<Pick<CountryContextGaps,"report"|"context">>).detail;if(report.metadata.property.id!=="8335835769864192"||report.metadata.operatingDate!==calendarDate)return;setGuestIntel(previous=>previous?{...previous,guestCountriesRepresented:context,nationalityConfirmedAt:report.metadata.sourceConfirmedAt}:previous)};window.addEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed);return()=>window.removeEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed)},[guestAllowed,accessScope,calendarDate]);
  useEffect(()=>{
-  setGuestScope(accessScope);setGuestIntel(null);setGuestIntelFailed(false);if(!guestAllowed)return;
+  setGuestScope(accessScope);setGuestIntel(null);setGuestIntelFailed(false);if(!guestAllowed||waiting)return;
   let active=true,inFlight=false,denied=false,timer:ReturnType<typeof setTimeout>;
   const accept=(body:GuestIntelligence)=>{if(!active||denied||!body.ok||body.date!==calendarDate)return;setGuestIntel(previous=>{
    const next=chooseBirthdayProjection(previous,body);
@@ -65,7 +67,7 @@ export default function OverviewPage(){
   };
   retained();void load();const retainedTimer=window.setInterval(retained,60_000);
   return()=>{active=false;clearTimeout(timer);window.clearInterval(retainedTimer)};
- },[guestAllowed,accessScope,calendarDate]);
+ },[guestAllowed,accessScope,calendarDate,waiting]);
  const visibleGuests=guestAllowed&&guestScope===accessScope&&guestIntel?.date===calendarDate?guestIntel:null;
  const countryTime=visibleGuests?.nationalityConfirmedAt?Date.parse(visibleGuests.nationalityConfirmedAt):NaN,countryAge=Date.now()-countryTime,serverCountryTime=data?.countries.asOf?Date.parse(data.countries.asOf):NaN;
  const countrySection:StaffSection<WorldGuestMapSummary>|undefined=data?.countries.data&&(!visibleGuests?.guestCountriesRepresented||Number.isFinite(serverCountryTime)&&(!Number.isFinite(countryTime)||serverCountryTime>=countryTime))?data.countries:visibleGuests?.guestCountriesRepresented?{data:visibleGuests.guestCountriesRepresented,state:guestIntelFailed||visibleGuests.retained||!Number.isFinite(countryAge)||countryAge<0||countryAge>120_000?'LAST_CONFIRMED':'CURRENT',asOf:visibleGuests.nationalityConfirmedAt||null,source:'Canonical represented-country aggregates'}:undefined;

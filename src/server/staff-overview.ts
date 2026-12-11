@@ -142,15 +142,18 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Start once here; classification and its fresh consistency proof still wait
  // for exact House/PMS/work context. Hold failures without inventing empty controls.
  const controlsRead=access.priorities?Promise.allSettled([measureActionPhase('overview_requirements_lifecycle',()=>listRequirementLifecycleControls())]):null;
- const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|CloudbedsGuestIntelligence|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
+ let releaseSupportingReads=()=>{};
+ const scoreReady=options.earlyCondition?new Promise<void>(resolve=>{releaseSupportingReads=resolve}):null;
+ const supportingRead=<T,>(load:()=>Promise<T>)=>scoreReady?scoreReady.then(load):load();
+ const canonicalRead=supportingRead(()=>domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|CloudbedsGuestIntelligence|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map()));
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
  const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
- const previousRead=access.picture?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>measureActionPhase('overview_previous',()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10))))}):Promise.resolve(null);
+ const previousRead=supportingRead(()=>access.picture?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>measureActionPhase('overview_previous',()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10))))}):Promise.resolve(null));
  // House's visible Guest Experience already has its own authorized reader; do not read the full Three S model twice.
  const experience=access.experience&&!options.externalExperience;
  const reputationRead=experience?settled(()=>measureActionPhase('overview_reputation',()=>readHostelworldReputation())):Promise.resolve(null);
  const signalsRead=experience&&houseSurface?settled(()=>measureActionPhase('overview_signals',()=>getThreeSOverview({manualDetails:false}))):Promise.resolve(null);
- const dobRead=access.birthdays?settled(()=>measureActionPhase('overview_dob',()=>readCloudbedsDobSnapshot(birthdayDate))):Promise.resolve(null);
+ const dobRead=supportingRead(()=>access.birthdays?settled(()=>measureActionPhase('overview_dob',()=>readCloudbedsDobSnapshot(birthdayDate))):Promise.resolve(null));
  const staffSignalsRead=experience&&!houseSurface?settled(()=>measureActionPhase('overview_staff_signals',()=>readStaffGuestSignals(signalAuthority(user.role,profile).read))):Promise.resolve(null);
  let coreError:unknown;
  const coreReads=options.onCore?Promise.all([
@@ -222,11 +225,11 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Use the same saved work, linked Requirements and projection as the Front Desk queue.
  const mapSourcesAvailable=access.map&&queue&&mapPms&&houseDocument&&toolsDocument&&workRead;
  const exactMapRows=mapSourcesAvailable&&queue?listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}):undefined;
- const sharedMapRead=exactMapRows&&mapPms&&queue
+ const sharedMapRead=supportingRead(async()=>exactMapRows&&mapPms&&queue
   ?settled(()=>readTurnoverRoomMap({today:mapPms,queue:{...queue,sourceFreshness:mapPms.sync.freshness}},{
    house:Promise.resolve(houseDocument),tools:Promise.resolve(toolsDocument),work:Promise.resolve(workDocument),
    requirements:exactMapRows,
-  })):null;
+  })):null);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
   return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,currentTurnoverRows:exactMapRows,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
@@ -267,7 +270,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const measurement=measureHouseControl(controls),failed=measurement.checks.filter(c=>c.level==='FAILED').length,watch=measurement.checks.filter(c=>c.level==='WATCH').length;
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
  const conditionSection={...section(access.condition,overall,availabilityTime,conditionSource,availabilityCurrent),...(!availablePms&&access.condition?{state:'UNAVAILABLE' as const}:{})};
- if(options.earlyCondition&&options.surface==='house'&&access.condition&&overall)publishSection({...sectionTarget,key:'condition',section:conditionSection});
+ if(options.earlyCondition&&options.surface==='house'&&access.condition&&overall){
+  await options.onSection?.({...sectionTarget,key:'condition',section:conditionSection});
+ }
+ releaseSupportingReads();
  const sharedMap=await sharedMapRead;
  // When dated work is unavailable only physical occupancy and active holds can be inferred.
  const inventory=sharedMap?.inventory??(access.map?await projectHouseInventoryMap({today:mapPms?.data??null,confirmedAt:mapPms?.sync.syncedAt??null,current:Boolean(mapPms&&mapPms.sync.freshness==='LIVE'),workCurrent:false,holds:inventoryHolds,holdsKnown:false,roomHolds:new Set([...Object.entries(house?.roomControls||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status)).map(([id])=>id),...Object.entries(house?.rooms||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v)).map(([id])=>id)]),turnover:[],work:{},requirementIds:new Map(),unconfirmed:new Set(),now:Date.now()}):undefined);

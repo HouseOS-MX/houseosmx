@@ -1,4 +1,5 @@
 "use client";
+import {useDeferInitialDashboardRead} from '@/lib/front-desk-startup';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {toolsWriteBody} from '@/domain/tools-write';
 import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
@@ -8,6 +9,7 @@ import type {SharedCommitOptions,SharedSyncState} from '@/lib/use-shared-state';
 
 /** No full-document cache, seed initialization, optimistic success or offline replay. */
 export function useScopedTools(identity:string,empty:ToolsState){
+ const waiting=useDeferInitialDashboardRead();
  const [state,setState]=useState(empty),[sync,setSync]=useState<SharedSyncState>({status:'LOADING',revision:0});
  const saved=useRef(empty),revision=useRef(0),busy=useRef(false),active=useRef(true);
  const readerScope=useRef<string|undefined>(undefined),readerBlocked=useRef(false);
@@ -26,6 +28,7 @@ export function useScopedTools(identity:string,empty:ToolsState){
   return next;
  },[empty]);
  useEffect(()=>{
+  if(waiting)return;
   active.current=true;let cancelled=false;const controller=new AbortController();
   const gate=new ProviderPollGate();
   const refresh=async()=>{
@@ -82,7 +85,7 @@ export function useScopedTools(identity:string,empty:ToolsState){
   saved.current=empty;revision.current=0;readerScope.current=undefined;readerBlocked.current=false;setState(empty);setSync({status:'LOADING',revision:0});void refresh();
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},10000);
   return()=>{cancelled=true;active.current=false;controller.abort();clearInterval(timer);};
- },[identity,empty,accept]);
+ },[identity,empty,accept,waiting]);
  const commit=useCallback(async(updater:(state:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>{
   if(options?.recurrence)throw new Error('Recurring Activity management is outside this scoped Tools session.');
   if(readerBlocked.current)throw new Error('Access changed. Reload under the current authenticated profile.');

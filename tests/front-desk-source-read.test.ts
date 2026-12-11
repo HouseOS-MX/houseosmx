@@ -34,3 +34,22 @@ it('preserves non-success status and body for the existing caller guards',async(
 it.each(['2026-12-02T05:59:59Z','2026-12-02T12:59:59Z'])('does not coalesce an old pending source across midnight or 07:00 at %s',async start=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(start));const resolvers:Array<(r:Response)=>void>=[];const fetcher=vi.fn(()=>new Promise<Response>(r=>resolvers.push(r)));vi.stubGlobal('fetch',fetcher);const old=readFrontDeskSource(url);vi.setSystemTime(new Date(Date.now()+2000));const fresh=readFrontDeskSource(url);expect(fetcher).toHaveBeenCalledTimes(2);resolvers[1](Response.json({ok:true,date:'new'}));resolvers[0](Response.json({ok:true,date:'old'}));expect((await fresh).body).toMatchObject({date:'new'});expect((await old).body).toMatchObject({date:'old'});
 });
+
+it('delivers the governed queue before the map and shares a single read with both consumers',async()=>{
+ let sender!:ReadableStreamDefaultController<Uint8Array>;
+ const stream=new ReadableStream<Uint8Array>({start(controller){sender=controller}});
+ const fetcher=vi.fn(async()=>new Response(stream,{headers:{'content-type':'application/x-ndjson'}}));
+ vi.stubGlobal('fetch',fetcher);
+ let seen!:()=>void;
+ const received=new Promise<void>(resolve=>{seen=resolve});
+ const progress=vi.fn(seen);
+ const first=readFrontDeskSource(FRONT_DESK_QUEUE_SOURCE,undefined,false,progress);
+ const second=readFrontDeskSource(FRONT_DESK_QUEUE_SOURCE);
+ const send=(data:unknown)=>sender.enqueue(new TextEncoder().encode(JSON.stringify(data)+'\n'));
+ send({type:'queue',queue:{ok:true,physicalBlocks:{status:'CURRENT',unitIds:[]}}});
+ await received;
+ expect(progress.mock.calls[0]).toMatchObject([{body:{ok:true,inventoryMapPending:true,physicalBlocks:{status:'CURRENT'}}}]);
+ send({type:'map',inventoryMap:{rooms:[]}});sender.close();
+ const final=await first;expect(final.body).toMatchObject({inventoryMap:{rooms:[]}});
+ expect(await second).toEqual(final);expect(fetcher).toHaveBeenCalledTimes(1);
+});

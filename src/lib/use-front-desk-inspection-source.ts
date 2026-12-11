@@ -34,33 +34,38 @@ export function useFrontDeskInspectionSource(date: string, authorityScope: strin
     const apply = (next: Snapshot) => { accepted.current = next; setSnapshot(next); };
     const promise = (async () => {
       try {
-        const response = await readFrontDeskSource<CloudbedsWorkQueue>(FRONT_DESK_QUEUE_SOURCE,controller.signal,force);
-        const body = response.body;
-        if (!current()) return;
-        if (response.status === 401 || response.status === 403) {
-          apply({scope, queue: null, restricted: true, error: 'Inspection access is unavailable. Check your current access.'});
-          rejectCurrentAuthorization(security);
-          return;
-        }
-        if (!response.ok || !body?.ok || !Array.isArray(body.turnover) || !Array.isArray(body.arrivalReadiness) ||
-          !Number.isSafeInteger(body.counts?.turnoverItems) || body.counts.turnoverItems < 0 ||
-          body.turnover.some((item: {id?: unknown}) => !item || typeof item.id !== 'string' || !item.id) ||
-          new Set(body.turnover.map((item: {id: string}) => item.id)).size !== body.turnover.length ||
-          !currentInspectionQueue(body, date, Date.now())) {
-          throw new Error('Current inspection source is unavailable or expired. No empty queue or release is inferred.');
-        }
-        const previous = accepted.current.scope === scope ? accepted.current.queue : null;
-        if (previous && Date.parse(body.asOf) < Date.parse(previous.asOf)) {
-          throw new Error('An older readiness response was ignored. Current inspection availability is unconfirmed.');
-        }
-        if (previous?.turnoverTraining && (!body.turnoverTraining ||
-          !Number.isSafeInteger(body.turnoverTraining.revision) || body.turnoverTraining.revision < previous.turnoverTraining.revision)) {
-          throw new Error('The saved training control could not be reconfirmed. Inspection actions are paused.');
-        }
-        if(previous?.physicalBlocks&&!body.physicalBlocks){
-          throw new Error('Current physical hold controls are unavailable. Inspection actions are paused.');
-        }
-        apply({scope, queue: body, error: '', restricted: false});
+        const accept=(response:{ok:boolean;status:number;body:CloudbedsWorkQueue})=>{
+          const body = response.body;
+          if (!current()) return;
+          if (response.status === 401 || response.status === 403) {
+            apply({scope, queue: null, restricted: true, error: 'Inspection access is unavailable. Check your current access.'});
+            rejectCurrentAuthorization(security);
+            return;
+          }
+          if (!response.ok || !body?.ok || !Array.isArray(body.turnover) || !Array.isArray(body.arrivalReadiness) ||
+            !Number.isSafeInteger(body.counts?.turnoverItems) || body.counts.turnoverItems < 0 ||
+            body.turnover.some((item: {id?: unknown}) => !item || typeof item.id !== 'string' || !item.id) ||
+            new Set(body.turnover.map((item: {id: string}) => item.id)).size !== body.turnover.length ||
+            !currentInspectionQueue(body, date, Date.now())) {
+            throw new Error('Current inspection source is unavailable or expired. No empty queue or release is inferred.');
+          }
+          const previous = accepted.current.scope === scope ? accepted.current.queue : null;
+          if (previous && Date.parse(body.asOf) < Date.parse(previous.asOf)) {
+            throw new Error('An older readiness response was ignored. Current inspection availability is unconfirmed.');
+          }
+          if (previous?.turnoverTraining && (!body.turnoverTraining ||
+            !Number.isSafeInteger(body.turnoverTraining.revision) || body.turnoverTraining.revision < previous.turnoverTraining.revision)) {
+            throw new Error('The saved training control could not be reconfirmed. Inspection actions are paused.');
+          }
+          if(previous?.physicalBlocks&&!body.physicalBlocks){
+            throw new Error('Current physical hold controls are unavailable. Inspection actions are paused.');
+          }
+          apply({scope, queue: body, error: '', restricted: false});
+        };
+        const response=await readFrontDeskSource<CloudbedsWorkQueue>(FRONT_DESK_QUEUE_SOURCE,controller.signal,force,early=>{
+          if(!accepted.current.queue)accept(early);
+        });
+        accept(response);
       } catch (error) {
         if (!current()) return;
         const queue = accepted.current.scope === scope ? accepted.current.queue : null;
