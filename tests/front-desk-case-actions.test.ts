@@ -31,22 +31,10 @@ it('records guest confirmation independently only when the outcome is explicitly
  expect(saved.operationalOutcome).toBeUndefined();
  expect(()=>close(complaint,{...request,note:'  '})).toThrow(/note/);
 });
-it.each<Partial<GuestCase>>([{category:'Safety'},{category:'Guest Conduct & Safety'},{category:'Wrong bed'},{category:'Cleaning obstruction'},{category:'Late checkout'},{category:'Room move turnover'},{category:'No-show'},{category:'Bed Bugs'},{category:'Unrecognized legacy category'},{containment:true},{blockedUnitIds:['bed']},{followUpStatus:'DUE'},{followUpDue:serviceTime},{guestOutcome:'NOT_RECOVERED'},{status:'WAITING_OPS',followUpStatus:'DUE'},{status:'FOLLOW_UP_PENDING'},{status:'RESOLVED'}])('preserves independent workflows and promised follow-up (%o)',change=>{
+it.each<Partial<GuestCase>>([{category:'Safety'},{category:'Guest Conduct & Safety'},{category:'Wrong bed'},{category:'Cleaning obstruction'},{category:'Late checkout'},{category:'Room move turnover'},{category:'No-show'},{category:'Bed Bugs'},{category:'Unrecognized legacy category'},{containment:true},{blockedUnitIds:['bed']},{followUpStatus:'DUE'},{followUpDue:serviceTime},{guestOutcome:'NOT_RECOVERED'},{status:'WAITING_OPS'},{status:'FOLLOW_UP_PENDING'},{status:'RESOLVED'}])('preserves independent workflows and promised follow-up (%o)',change=>{
  const row={...complaint,...change};
  expect(deskCaseActions(row,reception)).not.toContain('CLOSE_GUEST_CASE');
  expect(()=>close(row)).toThrow();
-});
-it('lets Reception close a handled waiting complaint without scheduling or claiming a guest response',()=>{
- const waiting:GuestCase={...complaint,status:'WAITING_OPS'};
- expect(deskCaseActions(waiting,reception)).toContain('CLOSE_GUEST_CASE');
- expect(deskCaseActions(waiting,reception)).toContain('MARK_OPERATIONAL_RESTORED');
- const routed:GuestCase={...waiting,operationalHandoff:{operationId:'route-1',expectedVersion:0,requirementId:'task-1',recipientPersonId:'person-42',recipientName:'Synthetic recipient',senderUserId:actor.id,senderName:actor.displayName,requestedAt:serviceTime,instruction:'Check the outstanding repair.'}};
- expect(deskCaseActions(routed,reception)).not.toContain('CLOSE_GUEST_CASE');
- expect(()=>close(routed)).toThrow(/outstanding/);
- const saved=close(waiting);
- expect(saved).toMatchObject({status:'RESOLVED',guestOutcome:'UNKNOWN',followUpStatus:'NOT_REQUIRED'});
- expect(saved.followUpDue).toBeUndefined();
- expect(deskCaseActions(waiting,{...reception,permissions:['GUEST_CASE_VIEW']})).not.toContain('CLOSE_GUEST_CASE');
 });
 it('uses actual property and capabilities independently of the role or person label',()=>{
  expect(deskCaseActions(complaint,reception)).toEqual(['CLOSE_GUEST_CASE','START_CARE']);

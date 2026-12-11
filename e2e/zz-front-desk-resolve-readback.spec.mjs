@@ -282,7 +282,7 @@ test('Reception closes a complaint at Front Desk with its actual operator and ou
   } finally {await owner.close();}
 });
 
-async function openWaitingComplaint(page,baseURL){
+test('Front Desk guides a waiting complaint from refund note through confirmed closure', async ({page,baseURL}) => {
   await establishSession(page,baseURL,'Reception');
   await page.goto('/app');
   const id='SYN-RESTORE-'+randomUUID();
@@ -301,11 +301,6 @@ async function openWaitingComplaint(page,baseURL){
   } finally { db.close(); }
   await page.reload();
   const row=page.locator('[data-guest-action-id="'+id+'"]');
-  return {id,row};
-}
-
-test('Front Desk guides a waiting complaint from refund note through confirmed closure', async ({page,baseURL}) => {
-  const {id,row}=await openWaitingComplaint(page,baseURL);
   const writes=[];
   page.on('request',req=>{
     if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/guest-care'&&req.postDataJSON()?.id===id) writes.push(req.postDataJSON());
@@ -342,27 +337,4 @@ test('Front Desk guides a waiting complaint from refund note through confirmed c
   await page.goto(detail);
   await expect(linked).toHaveAttribute('id','guest-case-'+id);
   await expect(linked).toContainText('RESOLVED');
-});
-
-test('Front Desk closes a handled waiting complaint without a follow-up date', async ({page,baseURL}) => {
-  const {id,row}=await openWaitingComplaint(page,baseURL);
-  await row.getByRole('button',{name:'Close without follow-up'}).click();
-  await expect(row.getByLabel(/Next follow-up/)).toHaveCount(0);
-  await row.getByLabel('Actual outcome').selectOption('HANDLED_AT_DESK');
-  await row.getByLabel('Closure note').fill('Partial refund issued at Reception.');
-  await row.getByRole('button',{name:'Save closure'}).click();
-  await expect(page.getByText('Resolution confirmed',{exact:false}).first()).toBeVisible();
-  await expect(row).toHaveCount(0);
-  const detail='/operations/guest-care?case='+id;
-  await page.goto(detail);
-  const linked=page.locator('[data-linked-case="true"]');
-  await expect(linked).toContainText('Handled at Front Desk');
-  await page.reload();
-  await expect(linked).toContainText('RESOLVED');
-  await establishSession(page,baseURL,'Owner');
-  await page.goto(detail);
-  await expect(linked).toContainText('Partial refund issued at Reception.');
-  const saved=(await (await page.request.get('/api/guest-care?caseId='+id)).json()).caseRecord;
-  expect(saved).toMatchObject({status:'RESOLVED',guestOutcome:'UNKNOWN',followUpStatus:'NOT_REQUIRED'});
-  expect(saved.followUpDue).toBeUndefined();
 });
