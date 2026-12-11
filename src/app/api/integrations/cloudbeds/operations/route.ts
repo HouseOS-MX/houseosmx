@@ -17,6 +17,7 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  try{
   const mapView=new URL(request.url).searchParams.get('view')==='inventory-map';
   const modeRead=readOperatingMode().catch(()=>null);
+  const activationRead=Promise.allSettled([turnoverThreeSActivated()]);
   // These are independent reads. Start alongside the PMS, then pair only with
   // this request's dated work and current authorized property. No cached holds.
   const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
@@ -35,7 +36,8 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
   component="TURNOVER_THREE_S";
   let turnoverGovernance;
   try{
-   const requirements=await turnoverThreeSActivated()?await(sources?.requirements??listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})):null;
+   const [activation]=await activationRead;if(activation.status==='rejected')throw activation.reason;
+   const requirements=activation.value?await(sources?.requirements??listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})):null;
    turnoverGovernance=requirements?incompleteTurnoverGovernance(queue,requirements):undefined;
   }catch(error){turnoverGovernance=degradedTurnoverGovernance(queue,error);}
   if(turnoverGovernance)console.error(JSON.stringify({event:'turnover_readiness_degraded',component,reason:turnoverGovernance.reason}));
