@@ -1,3 +1,5 @@
+import {staffPatchInstalled} from './staff-save-patch';
+import {appendStaffLedger} from './house-store';
 import {randomUUID} from "node:crypto";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {currentHumanAttribution,isSystemAuthor} from './human-attribution-context';
@@ -38,8 +40,9 @@ export function changedTopLevelKeys(before:unknown,after:unknown){
 export async function appendAuditLedger(input:Omit<SystemAuditEntry,"id"|"occurredAt">){
   const identity=input.source==='SYSTEM'||isSystemAuthor(input.actor)?undefined:await currentHumanAttribution();
   const entry:SystemAuditEntry={id:randomUUID(),occurredAt:new Date().toISOString(),...input,...identity};
+  if(staffPatchInstalled()&&await appendStaffLedger(entry))return entry;
   for(let attempt=0;attempt<4;attempt++){
-    const doc=await getSharedDocument("audit-ledger");const state=normalize(doc?.state);const next={entries:[entry,...state.entries].slice(0,2000)};const saved=await saveSharedDocument("audit-ledger",next,doc?.revision||0,"SYSTEM · audit ledger");if(saved.ok)return entry;
+    const doc=await getSharedDocument("audit-ledger");const state=normalize(doc?.state);const entries=[entry,...state.entries];const next={entries:staffPatchInstalled()?entries:entries.slice(0,2000)};const saved=await saveSharedDocument("audit-ledger",next,doc?.revision||0,"SYSTEM · audit ledger");if(saved.ok)return entry;
   }
   throw new Error("Audit ledger changed concurrently and could not be appended.");
 }

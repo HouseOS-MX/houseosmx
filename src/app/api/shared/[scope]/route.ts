@@ -12,9 +12,10 @@ import {canonicalPersonForUser} from '@/server/person-model';
 import {prepareAssignedTaskWrite} from '@/server/assigned-task-access';
 import {canReadScopedTools,projectToolsState,prepareScopedToolsWrite,scopedToolsReadFields} from '@/server/scoped-tools-access';
 import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
-import {readDashboardHouse} from '@/server/house-store';
+import {auditAppendOnly,staffPatchInstalled} from '@/server/staff-save-patch';
+import {beginDashboardAppend,readDashboardHouse} from '@/server/house-store';
 import {houseReadFields} from '@/server/shared-state-policy';
-import {withHumanAttribution} from '@/server/human-attribution-context';
+import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
 import {sharedToolsDenial} from "@/server/shared-tools-authorization";
@@ -44,7 +45,10 @@ async function authorize(scope:string,mode:"READ"|"WRITE",metadataOnly=false){
   const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};
   const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};
   if(isProgrammingScope(scope)&&mode==="WRITE"&&!hasPermission(profile,"FRONT_DESK_VIEW"))return{user:null,profile:null,response:permissionDenied("FRONT_DESK_VIEW")};
-  const permission=scopePermission(scope,mode),verificationRead=mode==='READ'&&housekeepingScope.test(scope)&&await canReadHousekeepingWork(profile,scope.slice('housekeeping-'.length));if(scope==='tools'?!canReadScopedTools(profile):permission&&!hasPermission(profile,permission)&&!verificationRead)return{user:null,profile:null,response:permissionDenied(permission||'TOOLS')};const personId=!metadataOnly&&scope==="house"&&hasPermission(profile,"SHIFT_EXECUTION")?(await canonicalPersonForUser(user.id))?.id:null;return{user,profile,personId,response:null};
+  const permission=scopePermission(scope,mode),verificationRead=mode==='READ'&&housekeepingScope.test(scope)&&await canReadHousekeepingWork(profile,scope.slice('housekeeping-'.length));if(scope==='tools'?!canReadScopedTools(profile):permission&&!hasPermission(profile,permission)&&!verificationRead)return{user:null,profile:null,response:permissionDenied(permission||'TOOLS')};
+  const needPerson=!metadataOnly&&scope==="house"&&hasPermission(profile,"SHIFT_EXECUTION");
+  const bound=needPerson&&mode==="WRITE"&&staffPatchInstalled()?await currentHumanAttribution():undefined;
+  const personId=needPerson?(bound?bound.actorPersonId:(await canonicalPersonForUser(user.id))?.id):null;return{user,profile,personId,response:null};
 }
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>scope==="house"?projectHouseState(state,profile,actor):scope==='tools'&&actor?projectToolsState(state,profile,actor):state;
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>document?{...document,state:project(scope,document.state,profile,actor)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};
@@ -116,7 +120,9 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
       return sharedDocumentResponse(scope,{error:'Shared state changed on another device.',current:projectedDocument(scope,readback.document,access.profile,{id:access.user.id,personId:access.personId,userCode:access.user.userCode})},409);
     }
   }
-  const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision){if(scope==='house')houseConflictDiagnostic(request,body,'READ_RACE','CANONICAL');return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);}
+  const append=houseDelta&&staffPatchInstalled()&&request.headers.get('x-house-audit-view')==='dashboard'&&auditAppendOnly(body.houseDelta)
+    ?await beginDashboardAppend():null;
+  const current=append?.document??await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision){if(scope==='house')houseConflictDiagnostic(request,body,'READ_RACE','CANONICAL');return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);}
   if(delta){
     try{body.state=applyToolsDelta(project('tools',current?.state,access.profile,{id:access.user.id,userCode:access.user.userCode}),body.toolsDelta);}
     catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid Tools changes.'},{status:400})}
@@ -134,7 +140,7 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   }
   if(scope==="house"){const scoped=prepareAssignedTaskWrite(current?.state,body.state,access.profile,access.personId);if(scoped.denial)return Response.json({ok:false,error:scoped.denial},{status:403});body.state=scoped.state;}
   if(scope==='tools'){if(!current&&!hasPermission(access.profile,'TOOLS'))return Response.json({error:'Canonical Tools source is unavailable; scoped sessions cannot initialize it.'},{status:503});const scoped=prepareScopedToolsWrite(current?.state,body.state,access.profile,access.user);if(scoped.denial)return Response.json({error:scoped.denial},{status:403});body.state=scoped.state;}
-  body.state=preserveHumanAttribution(current?.state,body.state);
+  body.state=preserveHumanAttribution(current?.state,body.state,scope==='house'||scope==='tools');
   if(isProgrammingScope(scope)){const tools=await getSharedDocument("tools");const error=programmingWriteError(scope,current?.state,body.state,record(tools?.state)?.calendarEvents);if(error)return Response.json({error},{status:400});}
   if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="tools"){const denied=sharedToolsDenial(current?.state,body.state,access.profile,access.user,PROPERTY_ID);if(denied)return Response.json({error:denied},{status:403});}
@@ -154,7 +160,7 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
       const performers=Array.isArray(previous?.performedByUserIds)?previous.performedByUserIds:[];
       return {...row,performedByUserIds:[...new Set([...performers,access.user!.id])],...(row.status==="SUBMITTED"?{submittedByUserId:access.user!.id}:{})};
     });changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
-  if(!changed.length)return sharedDocumentResponse(scope,{...projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...(recurrenceResult?{recurrenceResult}:{})});const identity=await identityAuditFields(access.user);const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok){if(scope==='house')houseConflictDiagnostic(request,body,'CAS_RACE','CANONICAL');return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);}
+  if(!changed.length)return sharedDocumentResponse(scope,{...projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...(recurrenceResult?{recurrenceResult}:{})});const identity=(staffPatchInstalled()?await currentHumanAttribution():undefined)??await identityAuditFields(access.user);const result=append?await append.save(nextState,access.user.displayName):await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok){if(scope==='house')houseConflictDiagnostic(request,body,'CAS_RACE','CANONICAL');return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);}
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,...identity,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   if(scope==="tools"&&(changed.includes("calendarEvents")||changed.includes("eventPlans")||changed.includes("standards")))after(async()=>{try{await syncEventReadinessThreeSIfActivated()}catch(error){console.error("Event Readiness Three-S background sync failed",error)}});
   return sharedDocumentResponse(scope,{...projectedDocument(scope,result.document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),ignoredFields:ignored,auditWarning,...(recurrenceResult?{recurrenceResult}:{})});
