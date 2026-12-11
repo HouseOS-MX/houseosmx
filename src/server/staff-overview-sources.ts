@@ -8,11 +8,8 @@ const fields={
 } as const;
 
 /** No payment/cash collections, event results, revenue strategies or audit payloads are read. */
-export async function readStaffOverviewDocument(scope:keyof typeof fields,conditionOnly=false){
- // The score needs the stayover standards and maintenance holds, never a full roster.
- const document=conditionOnly&&scope==='tools'
-  ?await readSharedDocumentFields('tools',['maintenanceTickets','standards'])
-  :await readSharedDocumentFields(scope,fields[scope],{overviewProjection:true});
+export async function readStaffOverviewDocument(scope:keyof typeof fields){
+ const document=await readSharedDocumentFields(scope,fields[scope],{overviewProjection:true});
  // Never invoke a write barrier with a partial document, or call yesterday current.
  if(scope==='house'&&document&&(document.state as {operatingDate?:string})?.operatingDate!==operatingDateFor())throw Error('Current House operating date is not confirmed.');
  return document;

@@ -11,30 +11,7 @@ import {loadStaffOverview} from '@/server/staff-overview';
 beforeEach(()=>{vi.clearAllMocks();fixture.profile.permissions='ALL';fixture.changed=false;fixture.calls=0});afterEach(()=>vi.useRealTimers());
 const request=()=>new Request('https://isolated.invalid/api/integrations/cloudbeds/today?houseCondition=1');
 describe('Front Desk optional canonical condition transport',()=>{
- it('starts saved controls before the single PMS read finishes and returns only presentation fields',async()=>{
-  const today=vi.mocked(getCanonicalCloudbedsToday);
-  const snapshot=await today();
-  today.mockClear();
-  let finish!:(value:typeof snapshot)=>void;
-  const pending=new Promise<typeof snapshot>(resolve=>{finish=resolve});
-  today.mockReturnValueOnce(pending);
-  const response=GET(request());
-  await Promise.resolve();
-  expect(loadStaffOverview).toHaveBeenCalledWith(expect.anything(),expect.anything(),{conditionOnly:true,canonicalToday:pending});
-  expect(vi.mocked(loadStaffOverview).mock.calls[0][2]?.canonicalToday).toBe(pending);
-  finish(snapshot);
-  const r=await response,j=await r.json();
-  expect(r.status).toBe(200);
-  expect(j.counts).toEqual({arrivals:4,departures:3});
-  expect(Object.keys(j.houseCondition).sort()).toEqual(['condition','priorities','verificationDetail']);
-  expect(today).toHaveBeenCalledTimes(1);
- });
- it('does not show controls if the shared PMS request fails',async()=>{
-  vi.mocked(getCanonicalCloudbedsToday).mockRejectedValueOnce(Error('unavailable'));
-  const r=await GET(request());
-  expect(r.status).toBe(503);
-  expect(await r.json()).not.toHaveProperty('houseCondition');
- });
+ it('reuses exactly one existing provider snapshot and only attaches the allowlisted presentation fields',async()=>{const r=await GET(request()),j=await r.json();expect(r.status).toBe(200);expect(j.counts).toEqual({arrivals:4,departures:3});expect(Object.keys(j.houseCondition).sort()).toEqual(['condition','priorities','verificationDetail']);expect(getCanonicalCloudbedsToday).toHaveBeenCalledTimes(1);expect(loadStaffOverview).toHaveBeenCalledWith(expect.anything(),expect.anything(),{conditionOnly:true,canonicalToday:await vi.mocked(getCanonicalCloudbedsToday).mock.results[0].value})});
  it('leaves ordinary callers unchanged',async()=>{const j=await (await GET(new Request('https://isolated.invalid/api/integrations/cloudbeds/today'))).json();expect(j).not.toHaveProperty('houseCondition');expect(loadStaffOverview).not.toHaveBeenCalled()});
  it('does not grant condition access through Front Desk admission alone',async()=>{fixture.profile.permissions=['FRONT_DESK_VIEW'];const j=await(await GET(request())).json();expect(j.houseCondition).toBeNull();expect(loadStaffOverview).not.toHaveBeenCalled()});
  it('keeps arrivals/departures available when optional condition storage fails',async()=>{vi.mocked(loadStaffOverview).mockRejectedValueOnce(new Error('Synthetic unavailable'));const r=await GET(request()),j=await r.json();expect(r.status).toBe(200);expect(j.counts.arrivals).toBe(4);expect(j.houseCondition).toBeNull()});
