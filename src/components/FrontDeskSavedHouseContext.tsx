@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
+import {useFrontDeskMilestone} from '@/lib/front-desk-startup';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
 import {retainHouseCondition,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
@@ -32,6 +33,7 @@ export function FrontDeskSavedHouseContext({scope,children}:{scope:string;childr
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_STATE_VIEW')&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
  const [stored,setStored]=useState<{scope:string;snapshot:HouseConditionSnapshot|null;failed:boolean;attempted:boolean;loading:boolean}>({scope,snapshot:null,failed:false,attempted:false,loading:true});
  const [,expire]=useState(0);
+ useFrontDeskMilestone('condition',!allowed||(stored.scope===scope&&stored.attempted));
  useEffect(()=>{
   let active=true,inFlight=false;const controller=new AbortController();setStored({scope,snapshot:null,failed:!allowed,attempted:!allowed,loading:allowed});
   if(!allowed)return;
