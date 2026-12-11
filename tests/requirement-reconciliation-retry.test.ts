@@ -13,7 +13,7 @@ vi.mock("@/server/binding-store",()=>({getRequirementById:async(id:string)=>[...
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:async()=>({sync:{freshness:"LIVE"},data:{date:"2026-09-07",inHouse:[],departures:[],housekeeping:[]}})}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async()=>null,listRequirementLifecycleControls:async()=>[]}));
-import {reconcileClosedGuestCaseRequirements,guestCandidates,reconcileRequirements,reconcileVerbalWarningRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
+import {reconcileCreatedGuestCaseRequirements,reconcileClosedGuestCaseRequirements,guestCandidates,reconcileRequirements,reconcileVerbalWarningRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
 import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
@@ -21,6 +21,24 @@ import * as bindingStore from '@/server/binding-store';
 import {apapachoFrontDeskLiveStandards} from '@/config/properties/apapacho-front-desk-live-standards';
 import {activeRequirement} from '@/domain/requirement';
 beforeEach(()=>{f.cloudError=null;f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
+it('creates and replays one complaint with the same work as full review, without polling unrelated sources',async()=>{
+ const id='SYNTHETIC-CREATION';
+ f.house.operatingDate=operatingDateFor();f.house.exceptions=[];
+ f.house.guestCases=[{id,time:'2026-09-07T12:00:00Z',guest:'Synthetic',category:'Complaint',detail:'Report',status:'OPEN',severity:'medium',guestOutcome:'UNKNOWN',followUpStatus:'NOT_REQUIRED'}];
+ await reconcileRequirements();
+ const work=()=>[...f.rows.values()].map(({key,sourceRef,status,ownerFunction,requiredOutcome})=>({key,sourceRef,status,ownerFunction,requiredOutcome}));
+ const expected=work();expect(expected).toHaveLength(1);
+ f.rows.clear();f.events=[];
+ const full=vi.spyOn(bindingStore,'listAllRequirements'),queue=vi.spyOn(pms,'getCloudbedsOperationsQueue');
+ try{
+  await reconcileCreatedGuestCaseRequirements(id);
+  expect(work()).toEqual(expected);
+  const eventCount=f.events.length;
+  await reconcileCreatedGuestCaseRequirements(id);
+  expect(work()).toEqual(expected);expect(f.events).toHaveLength(eventCount);
+  expect(full).not.toHaveBeenCalled();expect(queue).not.toHaveBeenCalled();
+ }finally{full.mockRestore();queue.mockRestore();}
+});
 describe('one saved desk closure',()=>{
  const id='SYNTHETIC-CLOSURE';
  const guest={id,time:'2026-09-07T12:00:00Z',guest:'Synthetic',category:'Complaint',detail:'Report',status:'WAITING_OPS',severity:'medium',guestOutcome:'UNKNOWN',followUpStatus:'NOT_REQUIRED',lifecycleVersion:2};
