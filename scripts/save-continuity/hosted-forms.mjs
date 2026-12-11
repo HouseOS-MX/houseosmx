@@ -211,19 +211,17 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
         await expect(panel.getByText(photo,{exact:true})).toBeVisible();
       };
       await retained();
-      let committed,clickedAt;
+      let committed;
       await page.route('**/api/front-desk/closing',async route=>{
         if(route.request().method()!=='POST'||committed)return route.continue();
         const actual=await route.fetch();
         assert.equal(actual.headers()['x-inspection-preview'],candidate);
         const first=await actual.json();
         if(!actual.ok()||!first.ok){console.error('PREVIEW CLOSING RESPONSE:',actual.status(),String(first.error||'Unavailable').slice(0,200));await route.fulfill({response:actual});return;}
-        console.log('SYNTHETIC SAVE MS POST /api/front-desk/closing',actual.status(),Date.now()-clickedAt);
         committed=first.record;
         await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost closing confirmation'})});
       });
       const firstResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing',{timeout:45000});
-      clickedAt=Date.now();
       await submit.click();
       const interrupted=await firstResponse;
       assert.equal(interrupted.status(),503,'The confirmed closing must reach the intentional lost-reply step');
@@ -427,22 +425,7 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
       await page.reload();await expect(rating).toHaveValue('9.1');await expect(reviews).toHaveValue('123');
     };
   });
-  // Capacity is now read-only. Retain the old form test for writable
-  // baselines, and verify a read-only release cannot re-enable it.
-  const capacityRead=await owner.request.get('/api/operations/capacity');
-  assert(capacityRead.ok());assert.equal(capacityRead.headers()['x-inspection-preview'],baseline);
-  const capacityPayload=await capacityRead.json();
-  const readOnly=body=>body.ok===true&&body.actionAccess?.canResolve===false&&body.actionAccess?.canVerify===false;
-  if(readOnly(capacityPayload)){
-    assert.deepEqual(capacityPayload.controls,[]);
-    const check=await owner.newPage();
-    try{
-      const response=check.waitForResponse(r=>new URL(r.url()).pathname==='/api/operations/capacity'&&r.request().method()==='GET');
-      await check.goto('/operations/capacity');assert((await response).ok());
-      await expect(check.getByRole('heading',{name:'Capacity control'})).toBeVisible();
-      await expect(check.getByRole('button',{name:/Record resolution|Update resolution/})).toHaveCount(0);
-    }finally{await check.close();}
-  }else await draft('Capacity resolution',owner,'/operations/capacity',async page=>{
+  await draft('Capacity resolution',owner,'/operations/capacity',async page=>{
     const row=page;
     await row.getByRole('button',{name:'Record resolution'}).first().click();
     const note=row.getByLabel('Evidence / note').first();
@@ -669,23 +652,11 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
     };
   });
   return async candidate=>{
-    if(readOnly(capacityPayload)){
-      const read=await owner.request.get('/api/operations/capacity');assert(read.ok());
-      assert.equal(read.headers()['x-inspection-preview'],candidate);
-      const body=await read.json();assert(readOnly(body));assert.deepEqual(body.controls,[]);
-      console.log('READ ONLY VERIFIED: Capacity control');
-    }
     async function checkedSave(page,method,path,button) {
       const matching = r=>r.request().method()===method && new URL(r.url()).pathname===path;
       const submit=async()=>{
         await expect(button).toBeEnabled({timeout:20000});
-        try{
-          const start=Date.now();
-          const [reply]=await Promise.all([page.waitForResponse(matching,{timeout:18000}),button.click()]);
-          await reply.finished();
-          console.log('SYNTHETIC SAVE MS',method,path,reply.status(),Date.now()-start);
-          return reply;
-        }
+        try{const [reply]=await Promise.all([page.waitForResponse(matching,{timeout:18000}),button.click()]);return reply;}
         catch(error){
           const feedback=await page.getByRole('alert').allTextContents();
           const invalid=await page.locator('form :invalid').evaluateAll(nodes=>nodes.map(el=>el.name||el.type).filter(Boolean));

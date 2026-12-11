@@ -7,7 +7,7 @@ const sources=new AsyncLocalStorage<Map<string,SharedDocument>>();
 export function withSaveSources<T>(run:()=>T){return sources.run(new Map(),run);}
 export function rememberSaveSource(document:SharedDocument|null){
  const store=sources.getStore();
- if(!store||!document||(!['tools','house'].includes(document.scope)&&!/^(?:housekeeping|frontdesk-closing)-\d{4}-\d{2}-\d{2}$/.test(document.scope)))return;
+ if(!store||!document||(!['tools','house'].includes(document.scope)&&!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(document.scope)))return;
  store.set(document.scope,structuredClone(document));
 }
 export function takeSaveSource(scope:string,expected:number){

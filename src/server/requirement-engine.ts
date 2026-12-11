@@ -288,24 +288,17 @@ export async function reconcileRoutedGuestCaseRequirements(caseId:string):Promis
 export async function reconcileClosedGuestCaseRequirements(caseId:string):Promise<void>{
  return reconcileOneGuestCase(caseId,'closure');
 }
-export function reconcileCreatedGuestCaseRequirements(caseId:string){
- return reconcileOneGuestCase(caseId,'creation');
-}
-async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'closure'|'creation'):Promise<void>{
- const [house,toolsDoc,known,creationControls]=await Promise.all([
+async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'closure'):Promise<void>{
+ const [house,toolsDoc,known]=await Promise.all([
   readCurrentHouseFields(['guestCases']),
   readToolsFields(['standards','checklists','scheduleAssignments','people']),
   listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'GUEST',sourceRefs:[caseId],fresh:true}),
-  kind==='creation'?listRequirementLifecycleControls():undefined,
  ]);
  const runtime=house?.state as Partial<RuntimeState>|undefined;
  const matches=runtime?.guestCases?.filter(row=>row.id===caseId);
  if(!matches||matches.length!==1)throw new Error('Cannot confirm one saved case for guest case reconciliation.');
  const selected=matches[0],conduct=currentConduct(selected);
- const eligible=kind==='creation'?selected.status==='OPEN'&&!selected.lifecycleVersion&&!selected.conduct&&!selected.operationalHandoff
-   &&!selected.commissioningDisposition&&!selected.cleaningObstruction&&!retiredDeskCase(selected)&&!selected.caseClosure
-   &&/^\d{4}-\d{2}-\d{2}T/.test(selected.time||'')
-  :kind==='warning'?selected.status==='OPEN'&&conduct?.policyLevel===1&&conduct.outcome==='VERBAL_WARNING_RECORDED'
+ const eligible=kind==='warning'?selected.status==='OPEN'&&conduct?.policyLevel===1&&conduct.outcome==='VERBAL_WARNING_RECORDED'
   :kind==='closure'?selected.status==='RESOLVED'&&Boolean(selected.caseClosure)&&!selected.operationalHandoff
    &&!selected.conduct&&!selected.commissioningDisposition&&!selected.cleaningObstruction&&!retiredDeskCase(selected)
    &&/^\d{4}-\d{2}-\d{2}T/.test(selected.time||'')
@@ -328,7 +321,7 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'clo
   &&row.policy.standardId!=='std-stayover-clean'&&row.policy.standardId!=='std-cloudbeds-turnover';
  if(!candidates.length||![...known,...candidates].every(caseOnly)){await reconcileRequirements();return;}
  const byKey=new Map(known.map(row=>[row.key,row]));
- const controls=creationControls??await listRequirementLifecycleControls();
+ const controls=await listRequirementLifecycleControls();
  for(const raw of candidates){
   const assigned=assignFromPublishedRoster(raw,tools,runtime.operatingDate);
   if(retiredDeskRecord(assigned)||retiredDeskAlert(assigned)&&!byKey.has(assigned.key))continue;
@@ -337,13 +330,7 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'clo
  const requirements=await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'GUEST',sourceRefs:[caseId],fresh:true,activeOnly:true});
  if(!requirements.every(row=>caseOnly(row)&&(row.policy.guestCaseVersion??0)<=(selected.lifecycleVersion??0))){await reconcileRequirements();return;}
  if(!requirements.length)return;
- // After requirement writes, independent reads can overlap. A materializer
- // still reads the latest state for all actual checklist or deadline edits.
- const readTasks=kind==='creation'&&requirements.every(row=>!row.policy.checklistId&&!row.policy.deadlineIssue);
- const [{current},taskSource]=await Promise.all([
-  getCurrentRequirementPopulation({requirements,runtime:{operatingDate:runtime.operatingDate,guestCases:[selected]},tools,controls,queue:null,today:null}),
-  readTasks?readCurrentHouseFields(['tasks']):undefined,
- ]);
+ const {current}=await getCurrentRequirementPopulation({requirements,runtime:{operatingDate:runtime.operatingDate,guestCases:[selected]},tools,controls,queue:null,today:null});
  if(!current.length)return;
  // A checklist can create tasks and an unresolved deadline can clear task due
  // dates. Both need the full revision-checked materializer. Otherwise only the
@@ -352,7 +339,7 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'clo
  if(current.some(row=>row.policy.checklistId||row.policy.deadlineIssue)){
   tasks=await materializeRequirementWork(current,tools);
  }else{
-  const taskState=(readTasks?taskSource:await readCurrentHouseFields(['tasks']))?.state as Partial<RuntimeState>|undefined;
+  const taskState=(await readCurrentHouseFields(['tasks']))?.state as Partial<RuntimeState>|undefined;
   if(!Array.isArray(taskState?.tasks))throw new Error('Cannot confirm saved work for guest case reconciliation.');
   tasks=taskState.tasks;
  }

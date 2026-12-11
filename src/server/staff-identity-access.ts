@@ -37,9 +37,8 @@ export function requireStaffPhotoUpload(access:Awaited<ReturnType<typeof staffAc
  if(!canReadStaffPhoto(state,access.profile,access.user,person,surface,context))throw new StaffIdentityError('Staff photo is outside this authorized identity surface.',403);
 }
 export async function recheckStaffPhotoUpload(access:Awaited<ReturnType<typeof staffAccess>>,personId:string,surface:StaffIdentitySurface,context?:string){
- const [current,doc]=await Promise.all([staffAccess(),staffTools(true)]);
- if(current.user.id!==access.user.id)throw new StaffIdentityError('Session identity changed. Refresh before saving.',409);
- const person=staffPerson(doc.state,personId);requireStaffPhotoUpload(current,doc.state,person,surface,context);return current;
+ const current=await staffAccess();if(current.user.id!==access.user.id)throw new StaffIdentityError('Session identity changed. Refresh before saving.',409);
+ const doc=await staffTools(true),person=staffPerson(doc.state,personId);requireStaffPhotoUpload(current,doc.state,person,surface,context);return current;
 }
 export async function staffTools(operationalOnly=false){const doc=operationalOnly?await readSharedDocumentFields('tools',['people','standingResponsibilityLinks','scheduleAssignments','scheduleTemplateWeeks','scheduleResponsibilityDefinitions','schedulePublications','staffPhotoJobs']):await getSharedDocumentRaw('tools');if(!doc||!doc.state||typeof doc.state!=='object')throw new StaffIdentityError('Canonical People source is unavailable.',503);return {...doc,state:doc.state as ToolsState};}
 export function staffPerson(state:ToolsState,id:string){const person=canonicalStaffPerson(state.people||[],id);if(!person)throw new StaffIdentityError('Active canonical Person not found.',404);return person;}
