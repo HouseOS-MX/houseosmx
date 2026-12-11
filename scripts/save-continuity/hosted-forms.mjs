@@ -211,17 +211,19 @@ export async function prepareStaffSaves({owner,desk,roles,run,baseline}) {
         await expect(panel.getByText(photo,{exact:true})).toBeVisible();
       };
       await retained();
-      let committed;
+      let committed,clickedAt;
       await page.route('**/api/front-desk/closing',async route=>{
         if(route.request().method()!=='POST'||committed)return route.continue();
         const actual=await route.fetch();
         assert.equal(actual.headers()['x-inspection-preview'],candidate);
         const first=await actual.json();
         if(!actual.ok()||!first.ok){console.error('PREVIEW CLOSING RESPONSE:',actual.status(),String(first.error||'Unavailable').slice(0,200));await route.fulfill({response:actual});return;}
+        console.log('SYNTHETIC SAVE MS POST /api/front-desk/closing',actual.status(),Date.now()-clickedAt);
         committed=first.record;
         await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost closing confirmation'})});
       });
       const firstResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/front-desk/closing',{timeout:45000});
+      clickedAt=Date.now();
       await submit.click();
       const interrupted=await firstResponse;
       assert.equal(interrupted.status(),503,'The confirmed closing must reach the intentional lost-reply step');
