@@ -32,6 +32,18 @@ it('groups consecutive overnight shifts without losing either date or duplicatin
  expect(html).toContain('data-coverage-shift="support"');
  expect(html).toContain('Ended');expect(html).toContain('Next scheduled');
 });
+it('shows an overnight barback once in Bar with both dated shifts when the activity has a named lead',()=>{
+ const prior={...barback,id:'previous',date:'2026-12-01',endDate:date,position:'Barback · Dec 1'};
+ const rows=[assignment(),barback,prior,{...barback,id:'another',personId:'another-person',person:'Other bartender',position:'Bar closing'}];
+ const html=coverage(rows,source('Jorge'));
+ const bar=html.split('data-coverage-department="Bar"')[1].split('data-coverage-department=')[0];
+ expect(bar.match(/>Uriel J</g)).toHaveLength(1);
+ expect(bar).toContain('data-coverage-shift="previous"');
+ expect(bar).toContain('data-coverage-shift="support"');
+ expect(bar.indexOf('data-coverage-shift="previous"')).toBeLessThan(bar.indexOf('data-coverage-shift="support"'));
+ expect(bar).toContain('Ended');expect(bar).toContain('Next scheduled');
+ expect(bar).toContain('Other bartender');expect(view(rows,source('Jorge'))).toContain('Jorge');
+});
 it('keeps named leads, unmatched assignments and stale coverage separate from Bar',()=>{
  for(const [rows,s,current] of [
   [[assignment(),barback],source('Ellie'),true],
