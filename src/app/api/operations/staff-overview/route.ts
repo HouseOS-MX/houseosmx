@@ -3,6 +3,8 @@ import {loadFrontDeskHouseTeam,loadStaffOverview} from '@/server/staff-overview'
 import {STAFF_OVERVIEW_PROPERTY,staffOverviewAccess} from '@/domain/staff-overview';
 import {measureActionPhase,withOverviewReadTiming} from '@/server/action-timing';
 import type {OperationalOverviewSection} from '@/lib/overview-operational-response';
+// Keep these saved-data reads near the production database.
+export const preferredRegion = 'fra1';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 const headers={'cache-control':'no-store'};
 const identity=(access:Exclude<Awaited<ReturnType<typeof authorizeDataAccess>>,{response:Response}>)=>JSON.stringify([access.user.id,access.user.role,access.profile.permissions==='ALL'?'ALL':[...access.profile.permissions].sort(),access.profile.properties==='ALL'?'ALL':[...access.profile.properties].sort()]);
@@ -33,6 +35,7 @@ export async function GET(request:Request){
    async start(controller){
     const send=(value:{type:'sections'|'complete'|'error';[key:string]:unknown},encoded?:Uint8Array)=>{if(!closed&&!request.signal.aborted){controller.enqueue(encoded??encoder.encode(JSON.stringify(value)+'\n'));timing.frame(value.type)}};
     const verify=async(final=false)=>{const fresh=await measureActionPhase(final?'overview_auth_final':'overview_auth_frame',()=>authorizeDataAccess([permission]));if('response' in fresh)throw Object.assign(new Error('Current authorization could not be verified.'),{status:fresh.response.status});if(identity(access)!==identity(fresh))throw Object.assign(new Error('Authorization changed. Refresh your authenticated profile.'),{status:403})};
+    const earlyCondition=surface==='house'&&params.get('sections')==='condition';
     const compact=surface==='staff'&&new URL(request.url).searchParams.get('sections')==='1';
     const pending=new Map<string,{value:OperationalOverviewSection;encoded:Uint8Array}>(),queued=new Set<string>();
     let loaded=false,timer:ReturnType<typeof setTimeout>|undefined,writes=Promise.resolve();
@@ -71,7 +74,7 @@ export async function GET(request:Request){
      return next;
     };
     const enqueue=async(value:OperationalOverviewSection)=>{
-     if(loaded||closed||request.signal.aborted||queued.has(value.key))return;
+     if(loaded||closed||request.signal.aborted||queued.has(value.key)||(earlyCondition?value.key!=='condition':value.key==='condition'))return;
      queued.add(value.key);
      const encoded=encoder.encode(JSON.stringify({type:'sections',value})+'\n');
      // Large supporting aggregates wait for the authoritative completed result;
@@ -92,8 +95,8 @@ export async function GET(request:Request){
       onCore:async value=>{
        if(closed||request.signal.aborted)return;
        try{await verify();send({type:'sections',value});releaseBase()}
-       catch(error){if(compact)fail(error);throw error}
-      },...(compact?{onSection:enqueue}:{})
+       catch(error){if(compact||earlyCondition)fail(error);throw error}
+      },...(compact||earlyCondition?{onSection:enqueue,earlyCondition}:{})
      }));
      stopProgress();
      await writes;
@@ -104,7 +107,7 @@ export async function GET(request:Request){
     finally{stopProgress();try{if(!closed){closed=true;controller.close()}}finally{timing.finish(request.signal.aborted?499:resultStatus,200)}}
    },cancel(){closed=true;stopProgress();timing.finish(499,200)},
   });
-  return new Response(stream,{headers:{...headers,'content-type':'application/x-ndjson; charset=utf-8'}});
+  return new Response(stream,{headers:{...headers,'content-type':'application/x-ndjson; charset=utf-8',...(process.env.VERCEL_REGION?{'server-timing':'compute;desc="'+process.env.VERCEL_REGION+'"'}:{})}});
  }
  try{const data=await measureActionPhase('overview_load',()=>loadStaffOverview(access.profile,access.user,{surface})),fresh=await measureActionPhase('overview_auth_final',()=>authorizeDataAccess([permission]));
   if('response' in fresh){timing.finish(fresh.response.status);return fresh.response;}
