@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {inspectionRepository} from './repository.mjs';
 
 export const branch='preview/front-desk-inspection-continuity';
 export const origin='https://houseosmx-git-preview-front-desk-ins-9f21c5-marioaguilar08-9094.vercel.app';
@@ -9,7 +10,7 @@ const utf8={encoding:'utf8'};
 function git(args,options={}) {return execFileSync('git',args,{...utf8,...options}).trim()}
 export function stage(config) {
   if(!['A','B'].includes(config.phase)||!(/^[0-9a-f]{40}$/).test(config.source)) throw Error('Invalid candidate identity');
-  if(!/^https:\/\/github.com\/houseosmx\/houseosmx(?:\.git)?$/i.test(git(['remote','get-url','origin']))) throw Error('Unexpected repository');
+  inspectionRepository(process.env, git(['remote','get-url','origin']));
   const folder=mkdtempSync(join(tmpdir(),'houseos-preview-'));
   const env={...process.env,GIT_INDEX_FILE:join(folder,'index')};
   try {
