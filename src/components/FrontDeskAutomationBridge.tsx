@@ -1,5 +1,6 @@
 "use client";
 
+import {useDeferInitialDashboardRead} from '@/lib/front-desk-startup';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {useEffect,useState} from "react";
@@ -12,12 +13,13 @@ import {RequirementReadinessNotice} from './RequirementReadinessNotice';
  */
 export function FrontDeskAutomationBridge(){
   const {profile}=useAccessSession();
+  const waiting=useDeferInitialDashboardRead();
   const allowed=Boolean(profile&&hasPermission(profile,'FRONT_DESK_VIEW')&&hasPropertyAccess(profile,'8335835769864192'));
   const [error,setError]=useState("");
   const [notice,setNotice]=useState<RequirementReadiness|null>(null);
   const [confirmation,setConfirmation]=useState<{at:string;state:string}|null>(null);
   useEffect(()=>{
-    if(!allowed)return;
+    if(!allowed||waiting)return;
     let active=true;
     let running=false,nextRun=0;
     const run=async()=>{
@@ -36,6 +38,6 @@ export function FrontDeskAutomationBridge(){
     const onVisible=()=>{if(document.visibilityState==="visible")void run()};
     document.addEventListener("visibilitychange",onVisible);
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible)};
-  },[allowed]);
+  },[allowed,waiting]);
   return allowed?<>{error&&<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk controls unavailable: {error}</div>}{(confirmation||notice)&&<RequirementReadinessNotice message={notice?.message} issues={notice?.issues} legacyVerificationDebt={notice?.legacyVerificationDebt} incomplete={Boolean(notice)} confirmation={confirmation?{...confirmation,state:error?'LAST_CONFIRMED':confirmation.state}:undefined}/>}</>:null;
 }
