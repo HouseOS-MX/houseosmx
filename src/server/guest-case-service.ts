@@ -126,7 +126,7 @@ export async function createGuestCase(input:CreateGuestCaseInput,user:StoredUser
  return finishCreation(saved,async()=>{
   if(staffPatchInstalled()&&!saved.containment&&!saved.blockedUnitIds?.length)await reconcileCreatedGuestCaseRequirements(saved.id);
   else await reconcileRequirements();
-  await appendOperationalEventOnce({id:creationEventId(saved.id,'GUEST_CASE_CREATED'),propertyId:PROPERTY_ID,eventType:'GUEST_CASE_CREATED',source:'GUEST_RECOVERY',sourceRef:saved.id,entityType:'GUEST_CASE',entityId:saved.id,actor:user.displayName,correlationId:saved.id,payload:{reservationID:saved.reservationID,guest:saved.guest,createdAt:saved.time,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',category:saved.category,severity:saved.severity,guestOwner:saved.guestOwner,opsOwner:saved.opsOwner,containment:Boolean(saved.containment)}});
+  await appendOperationalEventOnce({id:creationEventId(saved.id,'GUEST_CASE_CREATED'),propertyId:PROPERTY_ID,eventType:'GUEST_CASE_CREATED',source:'GUEST_RECOVERY',sourceRef:saved.id,entityType:'GUEST_CASE',entityId:saved.id,actor:user.displayName,correlationId:saved.id,payload:{reservationID:saved.reservationID,guest:saved.guest,createdAt:saved.time,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',category:saved.category,severity:saved.severity,guestOwner:saved.guestOwner,opsOwner:saved.opsOwner,containment:Boolean(saved.containment)}},saved===row?'new-operation':'creation');
  });
 }
 
