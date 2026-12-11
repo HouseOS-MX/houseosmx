@@ -37,7 +37,9 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
   const queue=context?.queue??await getCloudbedsOperationsQueue();
   if(queue.property?.id&&queue.property.id!==propertyId)throw new Error('Saved operational property mismatch.');
   const sources=early&&context?{...early,work:datedWork??getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),requirements:listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})}:undefined;
-  const inventoryRead=mapView&&context&&mapAllowed?readTurnoverRoomMap(context,sources).then(r=>r.inventory).catch(()=>null):Promise.resolve(undefined);
+  const inspectionFirst=mapView&&request.headers.get('accept')==='application/x-ndjson';
+  const loadInventory=()=>mapView&&context&&mapAllowed?readTurnoverRoomMap(context,sources).then(r=>r.inventory).catch(()=>null):Promise.resolve(undefined);
+  const inventoryRead=inspectionFirst?undefined:loadInventory();
   const physicalBlocksRead=currentPhysicalBlocks(queue,sources);
   component="TURNOVER_THREE_S";
   let turnoverGovernance;
@@ -53,8 +55,33 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
    const redact=(text:string)=>[item.guestName,item.nextGuest].reduce<string>((value,name)=>name?.trim()?value.replaceAll(name,'Guest'):value,text);
    return{...item,guestName:'Guest',nextGuest:undefined,lateCheckoutNote:undefined,outcome:redact(item.outcome),evidence:redact(item.evidence)};
   };
-  const authorized={...queue,...(mapView?{inventoryMap:await inventoryRead}:{}),physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),roomMoveDestinations:guestAccess?queue.roomMoveDestinations:undefined,...(turnoverGovernance?{turnoverGovernance}:{})};
-  return Response.json(new URL(request.url).searchParams.get('view')==='housekeeping'?housekeepingQueueView(authorized):authorized,{status:200,headers:{"cache-control":"no-store",...(process.env.VERCEL_REGION?{'server-timing':'compute;desc="'+process.env.VERCEL_REGION+'"'}:{})}});
+  const authorized={...queue,physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),roomMoveDestinations:guestAccess?queue.roomMoveDestinations:undefined,...(turnoverGovernance?{turnoverGovernance}:{})};
+  const headers={"cache-control":"no-store",...(process.env.VERCEL_REGION?{'server-timing':'compute;desc="'+process.env.VERCEL_REGION+'"'}:{})};
+  if(inspectionFirst){
+   let cancelled=false;
+   const encoder=new TextEncoder();
+   const stream=new ReadableStream<Uint8Array>({
+    async start(controller){
+     const send=(frame:unknown)=>{if(!cancelled)controller.enqueue(encoder.encode(JSON.stringify(frame)+'\n'))};
+     try{
+      send({type:'queue',queue:authorized});
+      const inventory=await loadInventory();
+      if(cancelled)return;
+      const fresh=await authorizeDataAccess(cloudbedsWorkReadPermissions);
+      if('response' in fresh){send({type:'error',status:fresh.response.status});return}
+      if(auth.user.id!==fresh.user.id||auth.user.role!==fresh.user.role||JSON.stringify(auth.profile)!==JSON.stringify(fresh.profile)){
+       send({type:'error',status:403});return;
+      }
+      send({type:'map',inventoryMap:inventory??null});
+     }catch{send({type:'error',status:503})}
+     finally{if(!cancelled)controller.close()}
+    },
+    cancel(){cancelled=true}
+   });
+   return new Response(stream,{headers:{...headers,'content-type':'application/x-ndjson; charset=utf-8'}});
+  }
+  const result=mapView?{...authorized,inventoryMap:await inventoryRead}:authorized;
+  return Response.json(new URL(request.url).searchParams.get('view')==='housekeeping'?housekeepingQueueView(result):result,{status:200,headers});
  }catch(error){
   // Keep guest data and arbitrary upstream messages out of diagnostic logs.
   console.error(JSON.stringify({event:"housekeeping_source_failed",component,errorClass:error instanceof Error?error.constructor.name:"Unknown",reason:error instanceof Error&&error.message==="Canonical governed turnover Requirement linkage is incomplete; Three-S activation was not applied."?"INCOMPLETE_GOVERNED_LINKAGE":"REQUEST_FAILED"}));

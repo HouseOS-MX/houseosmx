@@ -27,3 +27,14 @@ it('keeps independently current occupancy and block facts when saved work cannot
  const body=await(await GET(new Request('http://localhost/api/integrations/cloudbeds/operations?view=inventory-map'))).json();
  expect(body.inventoryMap.rooms.find((room:any)=>room.roomId==='room-2').units.map((unit:any)=>unit.state)).toEqual(['UNKNOWN','OCCUPIED','BLOCKED','UNKNOWN']);
 });
+
+it('streams the same authorized queue, holds and map as the existing JSON route',async()=>{
+ const url='http://localhost/api/integrations/cloudbeds/operations?view=inventory-map';
+ const full=await (await GET(new Request(url))).json();
+ const streamed=await GET(new Request(url,{headers:{accept:'application/x-ndjson'}}));
+ const [early,late]= (await streamed.text()).trim().split('\n').map(line=>JSON.parse(line));
+ expect(early.type).toBe('queue');
+ expect(early.queue.inventoryMap).toBeUndefined();
+ expect(late.type).toBe('map');
+ expect({...early.queue,inventoryMap:late.inventoryMap}).toEqual(full);
+});

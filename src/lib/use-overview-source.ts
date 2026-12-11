@@ -1,6 +1,7 @@
 "use client";
 
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from "react";
+import {useDeferInitialDashboardRead} from './front-desk-startup';
 import {applyOverviewSourceAttempt,emptyOverviewSource,type OverviewSourceAttempt,type OverviewSourceResult} from "@/domain/overview-source-result";
 import {ClientSecurityChangedError,SourceAuthorizationError,getClientSecuritySnapshot,getServerSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,rejectCurrentAuthorization,subscribeClientSecurity} from "./client-security-context";
 
@@ -38,7 +39,7 @@ export async function requestOverviewSource<T>(key:string,loader:(signal:AbortSi
 }
 
 type Options<T>={
- key:string;url:string;retainedUrl?:string;refreshMs:number;enabled?:boolean;accessScope?:string;deferred?:boolean;
+ key:string;url:string;retainedUrl?:string;refreshMs:number;enabled?:boolean;accessScope?:string;deferred?:boolean;primary?:boolean;
  validate?:(value:unknown)=>T;classify?:(value:T,at:string)=>OverviewSourceAttempt<T>;
  decodeResponse?:(response:Response,publish:(value:T)=>void)=>Promise<T>;mergeProgress?:(previous:T|null,incoming:T)=>T;
 };
@@ -46,7 +47,9 @@ const defaultValidate=<T,>(value:unknown)=>{if(!value||typeof value!=="object"||
 const unavailable=<T,>(message:string)=>applyOverviewSourceAttempt(emptyOverviewSource<T>(),{outcome:'FAILED',at:new Date().toISOString(),error:message});
 
 export type OverviewSourceControl<T>=OverviewSourceResult<T>&{loading:boolean;refresh:()=>void};
-export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true,deferred=false,accessScope,validate=defaultValidate<T>,classify,decodeResponse,mergeProgress}:Options<T>):OverviewSourceControl<T>{
+export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true,deferred:explicitlyDeferred=false,primary=false,accessScope,validate=defaultValidate<T>,classify,decodeResponse,mergeProgress}:Options<T>):OverviewSourceControl<T>{
+ const waiting=useDeferInitialDashboardRead();
+ const deferred=explicitlyDeferred||(!primary&&waiting);
  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
  const allowed=enabled&&security.phase!=='PAUSED'&&security.phase!=='SIGNED_OUT'&&(!accessScope||security.phase==='UNBOUND'||accessScope===security.identity);
  const scope=JSON.stringify([security.generation,accessScope??security.identity,key,url,retainedUrl,allowed]);
