@@ -2,7 +2,8 @@ import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,it,expect,vi} from "vitest";
 import type {Requirement} from "@/domain/requirement";
 import {operatingDateFor} from '@/domain/operating-day';
-import type {TaskInstance} from '@/domain/types';
+import {applyGuestRecoveryAction} from '@/domain/guest-recovery';
+import type {GuestCase,TaskInstance} from '@/domain/types';
 import * as pms from '@/server/cloudbeds-operations';
 import * as houseStore from '@/server/house-store';
 import * as lifecycle from '@/server/requirement-lifecycle-store';
@@ -12,7 +13,7 @@ vi.mock("@/server/binding-store",()=>({getRequirementById:async(id:string)=>[...
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:async()=>({sync:{freshness:"LIVE"},data:{date:"2026-09-07",inHouse:[],departures:[],housekeeping:[]}})}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async()=>null,listRequirementLifecycleControls:async()=>[]}));
-import {guestCandidates,reconcileRequirements,reconcileVerbalWarningRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
+import {reconcileClosedGuestCaseRequirements,guestCandidates,reconcileRequirements,reconcileVerbalWarningRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
 import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
@@ -20,6 +21,41 @@ import * as bindingStore from '@/server/binding-store';
 import {apapachoFrontDeskLiveStandards} from '@/config/properties/apapacho-front-desk-live-standards';
 import {activeRequirement} from '@/domain/requirement';
 beforeEach(()=>{f.cloudError=null;f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
+describe('one saved desk closure',()=>{
+ const id='SYNTHETIC-CLOSURE';
+ const guest={id,time:'2026-09-07T12:00:00Z',guest:'Synthetic',category:'Complaint',detail:'Report',status:'WAITING_OPS',severity:'medium',guestOutcome:'UNKNOWN',followUpStatus:'NOT_REQUIRED',lifecycleVersion:2};
+ beforeEach(async()=>{
+  f.house.operatingDate=operatingDateFor();f.house.exceptions=[];
+  f.house.guestCases=[guest,{...guest,id:'OTHER'}];
+  await reconcileRequirements();
+ });
+ it.each(['HANDLED_AT_DESK','GUEST_CONFIRMED_RECOVERY'] as const)('matches a full review for %s without polling unrelated work',async outcome=>{
+  const target=[...f.rows.values()].find(row=>row.sourceRef===id)!;
+  const sibling=[...f.rows.values()].find(row=>row.sourceRef==='OTHER')!;
+  const closed=applyGuestRecoveryAction(guest as GuestCase,{type:'CLOSE_GUEST_CASE',outcome,note:'Replacement provided'},'Operator','2026-09-10T18:00:00Z','operator');
+  f.house.guestCases=[{...closed,lifecycleVersion:3},{...guest,id:'OTHER'}];
+  const rows=structuredClone(f.rows),house=structuredClone(f.house);
+  const snapshot=()=>{const {updatedAt:_,...row}=f.rows.get(target.key)!;return {row,events:f.events,tasks:f.house.tasks};};
+  f.events=[];await reconcileRequirements();
+  const expected=structuredClone(snapshot());
+  f.rows=rows;f.house=house;f.events=[];
+  const full=vi.spyOn(bindingStore,'listAllRequirements'),queue=vi.spyOn(pms,'getCloudbedsOperationsQueue');
+  try{
+   await reconcileClosedGuestCaseRequirements(id);
+   expect(snapshot()).toEqual(expected);
+   expect(f.rows.get(target.key)?.policy.guestCaseVersion).toBe(3);
+   expect(f.rows.get(sibling.key)).toEqual(sibling);
+   expect(full).not.toHaveBeenCalled();expect(queue).not.toHaveBeenCalled();
+  }finally{full.mockRestore();queue.mockRestore();}
+ });
+ it('requires a full review for independently linked work',async()=>{
+  const target=[...f.rows.values()].find(row=>row.sourceRef===id)!;
+  f.rows.set(target.key,{...target,relatedRequirementIds:['linked']});
+  f.house.guestCases=[{...guest,status:'RESOLVED',caseClosure:{outcome:'HANDLED_AT_DESK'}}];
+  f.cloudError=new Error('Full review unavailable');
+  await expect(reconcileClosedGuestCaseRequirements(id)).rejects.toThrow('Full review unavailable');
+ });
+});
 describe('one saved verbal warning',()=>{
  const caseId='SYNTHETIC-WARNING',siblingId='SYNTHETIC-OTHER';
  const guest=(id:string,warned=false)=>({id,time:'2026-09-07T12:00:00Z',guest:'Same name',category:'Guest Conduct & Safety',detail:'Synthetic conduct case',status:'OPEN',severity:'low',guestOutcome:'UNKNOWN',lifecycleVersion:warned?1:0,conduct:{policyLevel:1,requiredActions:['Record the warning'],outcome:warned?'VERBAL_WARNING_RECORDED':'OPEN'}});
