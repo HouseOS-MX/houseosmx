@@ -157,6 +157,15 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   Promise.all([houseRead,toolsRead]).then(([houseDocument,toolsDocument])=>options.onCore!(initialOverviewSections({houseDocument,toolsDocument,access,profile,user,houseSurface,asOf}))),
   Promise.all([houseRead,retainedRead]).then(([houseDocument,retained])=>options.onCore!(initialOverviewSections({houseDocument,retained,access,profile,user,houseSurface,asOf}))),
  ]).catch(error=>{coreError=error}):Promise.resolve();
+ // These are saved reads. Start PMS-dependent sources once that snapshot arrives while the House fields
+ // load, and start dated inspection work once House confirms its operating day.
+ // Results below are still consumed only under the original PMS/day gates.
+ const eligiblePms=retainedRead.then(p=>p&&p.data.property?.id===STAFF_OVERVIEW_PROPERTY&&currentDate(p.data.date)&&Array.isArray(p.data.housekeeping)&&p.sync.ageMs<=15*60_000?p:null);
+ const ledgerRead=eligiblePms.then(p=>p?settled(()=>measureActionPhase('overview_room_moves',()=>getCloudbedsRoomMoveLedger())):null);
+ const datedInspection=(date:string)=>settled(async()=>({document:await measureActionPhase('overview_work',()=>getSharedDocument(cloudbedsWorkScope(date)))}));
+ const earlyInspection=access.turnover?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;return day&&currentDate(day)?datedInspection(day):null}):null;
+ const earlyLate=eligiblePms.then(p=>p
+  ?settled(async()=>({document:await measureActionPhase('overview_late_checkout',()=>getSharedDocument(lateCheckoutScope(p.data.date)))})):null);
  const [houseDocument,retained]=await measureActionPhase('overview_initial_join',()=>Promise.all([houseRead,retainedRead]));
  const house=houseDocument?.state as Partial<RuntimeState>|undefined;
  const operatingDate=house?.operatingDate&&currentDate(house.operatingDate)?house.operatingDate:mexicoOperatingDate(),operatingDateConfirmed=Boolean(house?.operatingDate&&currentDate(house.operatingDate));
@@ -193,11 +202,11 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // A daily saved inspection fact does not depend on continued PMS turnover membership.
  // Reuse the same dated work read; only an authorized, confirmed House day may
  // read it independently when the current PMS queue is unavailable.
- const inspectionWorkRead=today||access.turnover&&operatingDateConfirmed?settled(async()=>({document:await measureActionPhase('overview_work',()=>getSharedDocument(cloudbedsWorkScope(operatingDate)))})):Promise.resolve(null);
+ const inspectionWorkRead=today||access.turnover&&operatingDateConfirmed?earlyInspection??datedInspection(operatingDate):Promise.resolve(null);
  const dependentRead=measureActionPhase('overview_dated_work',()=>Promise.all([
   today?inspectionWorkRead:null,
-  today?settled(async()=>({document:await measureActionPhase('overview_late_checkout',()=>getSharedDocument(lateCheckoutScope(operatingDate)))})):null,
-  today?settled(()=>measureActionPhase('overview_room_moves',()=>getCloudbedsRoomMoveLedger())):null,
+  today?earlyLate:null,
+  today?ledgerRead:null,
 
  ]));
  const policyRead=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?readTurnoverTrainingPolicy():undefined;
@@ -211,14 +220,16 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  if(trainingPolicy?.enabled&&trainingPolicy.available)for(const item of queue?.turnover||[])if(item.roomID&&(activeBlockingTurnoverDefects(tools?.maintenanceTickets||[],item.id).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house?.rooms?.[item.houseRoomId!]===hold||house?.roomControls?.[item.houseRoomId!]?.status===hold)))blocked.add(item.roomID);
  const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
  // Use the same saved work, linked Requirements and projection as the Front Desk queue.
- const sharedMapRead=access.map&&queue&&mapPms&&houseDocument&&toolsDocument&&workRead
+ const mapSourcesAvailable=access.map&&queue&&mapPms&&houseDocument&&toolsDocument&&workRead;
+ const exactMapRows=mapSourcesAvailable&&queue?listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}):undefined;
+ const sharedMapRead=exactMapRows&&mapPms&&queue
   ?settled(()=>readTurnoverRoomMap({today:mapPms,queue:{...queue,sourceFreshness:mapPms.sync.freshness}},{
    house:Promise.resolve(houseDocument),tools:Promise.resolve(toolsDocument),work:Promise.resolve(workDocument),
-   requirements:listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}),
+   requirements:exactMapRows,
   })):null;
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
-  return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
+  return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,currentTurnoverRows:exactMapRows,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
  })):null;
  const linkedRequirements=population?.retainedRequirements??(queue&&(access.turnover||access.map)?await settled(()=>measureActionPhase('overview_linked_fallback',()=>listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}))):null);
  if(queue){const governance=linkedRequirements?incompleteTurnoverGovernance(queue,linkedRequirements):degradedTurnoverGovernance(queue,new Error('Requirement source unavailable'));if(governance.issues.length)queue.turnoverGovernance=governance;}
