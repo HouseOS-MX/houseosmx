@@ -1,5 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/integrations/cloudbeds/operations/route.ts": {
+      "regions": [
+        "fra1"
+      ]
+    },
+    "src/app/api/integrations/cloudbeds/today/route.ts": {
+      "regions": [
+        "fra1"
+      ]
+    },
+    "src/app/api/operations/staff-overview/route.ts": {
+      "regions": [
+        "fra1"
+      ]
+    }
+  },
   "git": {
     "deploymentEnabled": {
       "preview/front-desk-inspection-continuity": true
@@ -13,7 +30,7 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "840e5b0188158a1d-A-ec62385cba77a032dab91138821b2976c757be62"
+          "value": "840e5b0188158a1d-B-eefbc844dafdff37c53165998500d026e21ec9b6"
         }
       ]
     },
@@ -22,7 +39,7 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "840e5b0188158a1d-A-ec62385cba77a032dab91138821b2976c757be62"
+          "value": "840e5b0188158a1d-B-eefbc844dafdff37c53165998500d026e21ec9b6"
         }
       ]
     },
@@ -31,7 +48,7 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "840e5b0188158a1d-A-ec62385cba77a032dab91138821b2976c757be62"
+          "value": "840e5b0188158a1d-B-eefbc844dafdff37c53165998500d026e21ec9b6"
         }
       ]
     },
@@ -40,7 +57,7 @@
       "headers": [
         {
           "key": "X-Inspection-Preview",
-          "value": "840e5b0188158a1d-A-ec62385cba77a032dab91138821b2976c757be62"
+          "value": "840e5b0188158a1d-B-eefbc844dafdff37c53165998500d026e21ec9b6"
         }
       ]
     }
