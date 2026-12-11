@@ -485,6 +485,27 @@ export async function beginDashboardAppend(){
   return commitStaffPatch(source,patch,actor);
  }};
 }
+// A closing control and an ordinary complaint touch exactly one collection.
+// Do not give a display projection to the full writer, even on a fallback.
+export async function beginDeskCollection(field:'tasks'|'guestCases'){
+ const [document,identity]=await Promise.all([readDashboardHouse(),field==='guestCases'?currentHumanAttribution():undefined]);
+ if(!document||!remoteConfig()||!staffPatchInstalled())return null;
+ const state=document.state as RuntimeState;
+ if(!Array.isArray(state[field]))return null;
+ const source=structuredClone(document);
+ return {document,save:async(value:unknown,actor:string)=>{
+  if(!Array.isArray(value))throw Error('Missing desk records.');
+  const current=source.state as RuntimeState;
+  const submitted={...current,[field]:value};
+  if(field==='guestCases'&&!identity)throw Error('An authenticated guest case operator is required.');
+  const next=identity?attributeHumanWrite('house',current,submitted,identity,true)
+   :preserveHumanAttribution(current,submitted,true);
+  (await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current,next);
+  const patch=staffPatch(source,next,actor);
+  if(!patch||patch.prefix.length||Object.keys(patch.changes).some(k=>k!==field&&k!=='humanAttribution'))return null;
+  return commitStaffPatch(source,patch,actor);
+ }};
+}
 export async function beginStaffSchedule(){
  const [source]=await Promise.all([remoteRequest<SharedDocument|null>('rpc/houseos_staff_schedule_v1'),currentHumanAttribution()]);
  if(!source||source.scope!=='tools'||!source.state||typeof source.state!=='object'||!Number.isSafeInteger(source.revision))
@@ -574,7 +595,13 @@ async function writeSharedDocument(scope:string,state:unknown,expectedRevision:n
  }
  if(patchSource){
   const patch=staffPatch(patchSource,state,updatedBy);
-  if(patch)return commitStaffPatch(patchSource,patch,updatedBy);
+  if(patch){
+   const saved=await commitStaffPatch(patchSource,patch,updatedBy);
+   // A staff photo records upload intent and then commits the reference.
+   // Only a complete, exact Tools receipt can be a same-request CAS source.
+   if(saved.ok&&scope==='tools')rememberSaveSource({...saved.document,state:patch.next});
+   return saved;
+  }
  }
  const retainedAudit=scope==='house'?retainedHouseAuditTransport(houseBefore,state,expectedRevision,updatedBy):null;
  const response=await remoteRequest<unknown>(retainedAudit?'rpc/houseos_save_house_retaining_audit':"rpc/houseos_save_shared_document",{method:"POST",body:retainedAudit?.body??JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})},scope==="house"?{scopeClass:"HOUSE",expectedRevision}:scope==="frontdesk-assignment-history"?{scopeClass:"FRONT_DESK_ASSIGNMENTS",expectedRevision}:undefined);

@@ -288,7 +288,10 @@ export async function reconcileRoutedGuestCaseRequirements(caseId:string):Promis
 export async function reconcileClosedGuestCaseRequirements(caseId:string):Promise<void>{
  return reconcileOneGuestCase(caseId,'closure');
 }
-async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'closure'):Promise<void>{
+export function reconcileCreatedGuestCaseRequirements(caseId:string){
+ return reconcileOneGuestCase(caseId,'creation');
+}
+async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'closure'|'creation'):Promise<void>{
  const [house,toolsDoc,known]=await Promise.all([
   readCurrentHouseFields(['guestCases']),
   readToolsFields(['standards','checklists','scheduleAssignments','people']),
@@ -298,7 +301,10 @@ async function reconcileOneGuestCase(caseId:string,kind:'warning'|'routing'|'clo
  const matches=runtime?.guestCases?.filter(row=>row.id===caseId);
  if(!matches||matches.length!==1)throw new Error('Cannot confirm one saved case for guest case reconciliation.');
  const selected=matches[0],conduct=currentConduct(selected);
- const eligible=kind==='warning'?selected.status==='OPEN'&&conduct?.policyLevel===1&&conduct.outcome==='VERBAL_WARNING_RECORDED'
+ const eligible=kind==='creation'?selected.status==='OPEN'&&!selected.lifecycleVersion&&!selected.conduct&&!selected.operationalHandoff
+   &&!selected.commissioningDisposition&&!selected.cleaningObstruction&&!retiredDeskCase(selected)&&!selected.caseClosure
+   &&/^\d{4}-\d{2}-\d{2}T/.test(selected.time||'')
+  :kind==='warning'?selected.status==='OPEN'&&conduct?.policyLevel===1&&conduct.outcome==='VERBAL_WARNING_RECORDED'
   :kind==='closure'?selected.status==='RESOLVED'&&Boolean(selected.caseClosure)&&!selected.operationalHandoff
    &&!selected.conduct&&!selected.commissioningDisposition&&!selected.cleaningObstruction&&!retiredDeskCase(selected)
    &&/^\d{4}-\d{2}-\d{2}T/.test(selected.time||'')
