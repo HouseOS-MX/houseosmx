@@ -11,13 +11,18 @@ export const dynamic="force-dynamic";
 export async function GET(request:Request){
   const auth=await authorizeDataAccess(["FRONT_DESK_VIEW","LIVING_HOUSE_VIEW","HOUSE_OVERVIEW_VIEW","GUEST_CASE_VIEW"]);if('response' in auth)return auth.response;
   try{
-    const result=await getCanonicalCloudbedsToday();
-    const {mapUseHistory,completedMapUses,lastOccupiedAt,...data}=reconcileCloudbedsTodaySnapshot(result.data);
     const wantsCondition=request&&new URL(request.url).searchParams.get('houseCondition')==='1';
+    // Start the independent saved controls alongside the single PMS read.
+    // Keep the ordinary Today response independent and recheck access at delivery.
+    const today=getCanonicalCloudbedsToday();
+    const overview=wantsCondition&&hasPropertyAccess(auth.profile,'8335835769864192')&&hasPermission(auth.profile,'HOUSE_STATE_VIEW')&&hasPermission(auth.profile,'STAFF_OVERVIEW_VIEW')
+      ?loadStaffOverview(auth.profile,auth.user,{conditionOnly:true,canonicalToday:today}).catch(()=>null):null;
+    const result=await today;
+    const {mapUseHistory,completedMapUses,lastOccupiedAt,...data}=reconcileCloudbedsTodaySnapshot(result.data);
     let houseCondition;
-    if(wantsCondition&&hasPropertyAccess(auth.profile,'8335835769864192')&&hasPermission(auth.profile,'HOUSE_STATE_VIEW')&&hasPermission(auth.profile,'STAFF_OVERVIEW_VIEW')){
+    if(overview){
       let timer:ReturnType<typeof setTimeout>|undefined;
-      try{const view=await Promise.race([loadStaffOverview(auth.profile,auth.user,{conditionOnly:true,canonicalToday:result}),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),8000)})]);
+      try{const view=await Promise.race([overview,new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),8000)})]);
         if(view)houseCondition={condition:view.condition,priorities:view.priorities,verificationDetail:view.context.data?.verificationEvidence?.detail};
       }catch{/* Only the optional condition projection is unavailable; PMS evidence stays independent. */}finally{if(timer)clearTimeout(timer)}
     }

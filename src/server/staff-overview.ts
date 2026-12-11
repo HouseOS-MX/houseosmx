@@ -114,7 +114,8 @@ export async function loadFrontDeskHouseTeam(profile:AccessProfile,user:StoredUs
 /** Allowlist over existing canonical operational sources. No raw shared state,
  * guest rows, management Signal records or financial sources leave here.
  * PMS uses its normal governed refresh; no forced sync or parallel poller. */
-export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;onSection?:(value:OperationalOverviewSection)=>Promise<void>;externalExperience?:boolean;externalCategoryOccupancy?:boolean}={}):Promise<StaffOverview>{
+type OverviewToday=CanonicalResult<CloudbedsTodaySnapshot>;
+export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:OverviewToday|Promise<OverviewToday>|null;onCore?:(value:StaffOverview)=>Promise<void>;onSection?:(value:OperationalOverviewSection)=>Promise<void>;externalExperience?:boolean;externalCategoryOccupancy?:boolean}={}):Promise<StaffOverview>{
  const granted=staffOverviewAccess(profile,options.surface??'staff'),access=options.conditionOnly?{...granted,picture:false,experience:false,countries:false,birthdays:false,map:false,programming:false,schedule:false}:granted,houseAccess=options.surface==='house'&&hasPropertyAccess(profile,STAFF_OVERVIEW_PROPERTY)&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');if(!(options.surface==='house'?houseAccess:access.page))throw Error('Overview access required.');
  const houseSurface=options.surface==='house';
  const asOf=new Date().toISOString(),birthdayDate=birthdayCalendarDate(asOf),birthdayTomorrow=new Date(Date.parse(birthdayDate+'T12:00:00Z')+86400000).toISOString().slice(0,10);
@@ -131,7 +132,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // checks the exact operating day without loading historical/financial payloads
  // or starting rollover/reconciliation from an Overview read.
  const houseRead=settled(()=>measureActionPhase('overview_house',()=>readStaffOverviewDocument('house')));
- const toolsRead=settled(()=>measureActionPhase('overview_tools',()=>readStaffOverviewDocument('tools')));
+ const toolsRead=settled(()=>measureActionPhase('overview_tools',()=>readStaffOverviewDocument('tools',options.conditionOnly)));
  // The complete active population depends on authorized property/source scope,
  // not House/PMS completion. Reuse the existing pending-read coalescing, without
  // caching completed results. Hold rejections until classification can consume
@@ -201,10 +202,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   today?settled(()=>measureActionPhase('overview_room_moves',()=>getCloudbedsRoomMoveLedger())):null,
 
  ]));
- const [[workRead,lateCheckout,ledger],toolsDocument]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead]));
+ const policyRead=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?readTurnoverTrainingPolicy():undefined;
+ const [[workRead,lateCheckout,ledger],toolsDocument,trainingPolicy]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead,policyRead]));
  const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate,birthdayDate);
  const workDocument=workRead?.document??null;
- const trainingPolicy=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?await readTurnoverTrainingPolicy():undefined;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{trainingPolicy,lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const savedWork=normalizeCloudbedsWorkRecord(workDocument?.state);

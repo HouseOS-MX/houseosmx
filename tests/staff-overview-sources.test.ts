@@ -10,6 +10,13 @@ const overviewDocument=(scope:'house'|'tools',revision=3)=>({scope,revision,upda
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-04T19:00:00Z'));vi.stubEnv('SUPABASE_URL','https://synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','synthetic-test-key');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','')});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs();vi.unstubAllGlobals()});
 describe('Staff source-level financial exclusion',()=>{
+ it('reads only holds and standards for Front Desk condition without transferring the schedule',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json([{scope:'tools',revision:3,field0:[],field1:[]}])));
+  const doc=await readStaffOverviewDocument('tools',true);
+  const url=new URL(String(vi.mocked(fetch).mock.calls[0][0]));
+  expect(url.searchParams.get('select')).toBe('scope,revision,updated_at,updated_by,field0:state_json->maintenanceTickets,field1:state_json->standards');
+  expect(doc?.state).toEqual({maintenanceTickets:[],standards:[]});
+ });
  it.each(['house','tools'] as const)('%s selects only operational JSON fields at the storage boundary',async scope=>{
   vi.stubGlobal('fetch',vi.fn(async()=>{const doc=overviewDocument(scope);return Response.json({...doc,state:{...doc.state,payments:[{amount:PRIVATE}],cashRequests:PRIVATE,eventResults:PRIVATE,revenueStrategy:PRIVATE}})}));
   const result=await readStaffOverviewDocument(scope),url=new URL(String(vi.mocked(fetch).mock.calls[0][0]));expect(url.pathname).toBe('/rest/v1/rpc/houseos_get_overview_document');expect([...url.searchParams.entries()]).toEqual([['p_scope',scope]]);expect(result).toEqual(overviewDocument(scope));expect(JSON.stringify(result)).not.toContain(PRIVATE);expect(fetch).toHaveBeenCalledOnce();expect(vi.mocked(fetch).mock.calls[0][1]?.method).toBeUndefined();expect(vi.mocked(fetch).mock.calls[0][1]?.cache).toBe('no-store');
