@@ -55,7 +55,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  // A generic role is not a second person; named/Person-bound leads stay distinct.
  const linkedActivity=(row:CoverageShift)=>row.function==='Activities'&&row.date===operatingDate&&Boolean(row.person.trim()&&scheduleInterval({...row,date:row.date})&&activityOwner?.activity&&row.activityId===activityOwner.activity.id);
  const genericActivityCovered=confirmed&&activityOwner?.state==='CURRENT'&&activityOwner.asOf!==null
-  &&!activityOwner.activity?.activityBrief?.personId&&/^event\s+lead$/i.test((activityLead||activityOwner.activity?.owner||'').trim())&&data.shifts.some(linkedActivity);
+  &&!activityOwner.activity?.activityBrief?.personId&&/^event\s+leads?$/i.test((activityLead||activityOwner.activity?.owner||'').trim())&&data.shifts.some(linkedActivity);
  const activityOwnership=genericActivityCovered?null:activityOwner?.activity?<div className={activityLead?styles.shift:styles.activityOwner} data-coverage-activity-owner={activityOwner.activity.id}>{activityLead?<><StaffIdentity personId={activityOwner.activity.activityBrief?.personId} name={activityLead} surface="PEOPLE"/><small>Activity lead · {activityOwner.activity.title}</small></>:<><b>{activityOwner.activity.owner.trim()||'Not recorded'}</b><small>Activity owner · {activityOwner.activity.title}</small><small>Calendar · {activitySource!.date}{activityOwner.state!=='CURRENT'?` · ${activityOwner.state.replaceAll('_',' ')}${activityOwner.asOf?` · ${activityOwner.asOf}`:''}`:''}</small></>}</div>:activityOwner?.state==='LOADING'?<small className={styles.activityOwner}>Reading saved Activity owner…</small>:activityOwner?.state==='UNAVAILABLE'?<small className={styles.activityOwner}>Activity owner unavailable for this roster date.</small>:null;
  const photoSurface=hasPermission(profile,'HOUSE_COVERAGE_VIEW')||staffView?'COVERAGE' as const:'SCHEDULE' as const;
  const management=data.shifts.filter(r=>r.function==='Management'||/(manager on duty|duty manager|house lead|house manager)/i.test(r.position));
@@ -64,6 +64,11 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  // is not authority to replace the House responsible person.
  const datedHouse=full&&canStanding?management.filter(row=>row.function==='Management'&&row.date===operatingDate&&/^(house responsible|responsible for house)$/i.test(row.position.trim())):[];
  const departmental=data.shifts.filter(r=>!management.some(m=>m.id===r.id));
+ // Reuse the redundant lead tile only in full House coverage. The schedule,
+ // department visibility and activity ownership stay independent.
+ const barbacks=full&&surface==='house'&&genericActivityCovered
+  ?departmental.filter(row=>row.function==='Bar'&&/^bar\s*back(?:\s*·\s*.+)?$/i.test(row.position.trim()))
+  :[];
  const positions=full?data.cleaningPositions||[]:[],cleaning=departmental.filter(r=>r.function==='Cleaning');
  const additional=cleaning.filter(r=>!positions.some(p=>p.id===r.templateSlotId));
  const cleaningSlots=positions.map(position=>({position,shifts:cleaning.filter(row=>row.templateSlotId===position.id)}));
@@ -102,7 +107,14 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
    {scopeNote}{operatingDate!==clock.date?<p className="policy">Roster date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>:!confirmed&&<p className="policy">Last confirmed roster · current shift status unavailable.</p>}
    <div className={styles.coverageGrid}>
     <div className={`${styles.cell} ${styles.lead}`}><div className={styles.leadContent}><div className={styles.singleStanding}>{houseIdentity}</div>{sharedManagement.length>0&&<div className={styles.standingShifts}>{roster(sharedManagement,false)}</div>}{otherManagement.length>0&&<div className={styles.duty}><span>Published management coverage</span>{roster(otherManagement)}</div>}</div></div>
-    <div className={`${styles.departmentRows}${maintenanceLayout?' '+styles.maintenanceLayout:''}`}>{departments.map(fn=>{const shifts=departmental.filter(r=>r.function===fn);
+    <div className={`${styles.departmentRows}${maintenanceLayout?' '+styles.maintenanceLayout:''}`}>{departments.map(fn=>{const shifts=departmental.filter(r=>r.function===fn&&!barbacks.includes(r));
+     if(fn==='Bar'&&barbacks.length&&!shifts.length)return null;
+     if(fn==='Activities'&&barbacks.length){
+      return <div key={fn} className={`${styles.cell} ${styles.departmentRow} ${styles.withBarback}`} data-coverage-department={fn}>
+       <div className={styles.nightColumn} data-coverage-role="Barback"><span>Barback</span><div className={styles.departmentPeople}>{groupedRoster(barbacks,'',barbacks.length>1)}</div></div>
+       <div className={styles.nightColumn}><span>Activities</span><div className={styles.departmentPeople}>{groupedRoster(shifts)}</div></div>
+      </div>;
+     }
      if(fn==='Night'&&canStanding&&shifts.length){
       return <div key={fn} className={`${styles.cell} ${styles.departmentRow} ${styles.pairedNight}`} data-coverage-department={fn}>
        <div className={styles.nightColumn}><span>Published Night coverage</span><div className={styles.departmentPeople}>{groupedRoster(shifts,'No published assignment',true)}</div></div>

@@ -147,6 +147,14 @@
  align-items: start;
 }
 .nightColumn { min-width: 0; padding-inline: 10px; }
+.departmentRows > .withBarback[data-coverage-department="Activities"] {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 8px;
+ padding-inline: 0;
+}
+.withBarback > .nightColumn { flex: 1 1 128px; }
+.withBarback .departmentPeople { grid-template-columns: minmax(0, 1fr); }
 .nightColumn > .departmentPeople { grid-template-columns: minmax(0, 1fr); }
 .nightColumn > .departmentPeople > :is(.shift, .shiftGroup) { padding-left: 0; }
 .nightColumn > span {

@@ -11,7 +11,39 @@ import {HouseCoverage} from '@/components/HouseCoverage';
 const date='2026-12-02',property='8335835769864192',id='synthetic-karaoke',at=date+'T16:00:00Z';
 const assignment=(patch:Partial<ScheduleAssignment>={}):ScheduleAssignment=>({id:'synthetic-shift',personId:'synthetic-person',person:'Thieyacine',date,function:'Activities',position:'Activity host',start:'19:45',end:'23:00',location:'Rooftop',status:'PUBLISHED',activityId:id,...patch});
 function source(owner='Event Lead'):CoverageActivityOwnerSource{return{propertyId:property,date,section:{state:'CURRENT',asOf:at,source:'Synthetic published source',data:[{id,type:'ACTIVITY',title:'Karaoke',start:'18:00',end:'23:00',location:'Rooftop',owner,readiness:'UNKNOWN',activityBrief:{source:'PUBLISHED_DATED_BRIEF',propertyId:property,date,eventId:id,status:'PUBLISHED',owner}}]}}}
-function view(rows=[assignment()],s=source(),currentSource=true){return renderToStaticMarkup(<HouseCoverage operatingDate={date} currentSource={currentSource} assignments={[]} projection={{scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule({scheduleAssignments:rows},date)}} scheduleStatus="PUBLISHED" activitySource={s}/>).split('data-coverage-department="Activities"')[1]?.split('data-coverage-department=')[0]||'';}
+function coverage(rows=[assignment()],s=source(),currentSource=true){return renderToStaticMarkup(<HouseCoverage operatingDate={date} currentSource={currentSource} assignments={[]} projection={{scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule({scheduleAssignments:rows},date)}} scheduleStatus="PUBLISHED" activitySource={s}/>);}
+function view(rows=[assignment()],s=source(),currentSource=true){return coverage(rows,s,currentSource).split('data-coverage-department="Activities"')[1]?.split('data-coverage-department=')[0]||'';}
+const barback=assignment({id:'support',personId:'bar-person',person:'Uriel J',function:'Bar',position:'Barback',start:'21:00',end:'05:00',endDate:'2026-12-03',activityId:undefined});
+it.each(['Barback','Barback · Dec 2'])('uses the generic lead space for %s while retaining the activity host and other Bar staff',position=>{
+ const rows=[assignment({person:'Hope Y'}),{...barback,position},assignment({...barback,id:'bar',personId:'second-person',person:'Bartender',position:'Bar closing'})];
+ const html=coverage(rows,source('Event Leads')),activity=view(rows,source('Event Leads'));
+ expect(html.match(/data-coverage-shift="support"/g)).toHaveLength(1);
+ expect(html.split('data-coverage-department="Activities"')[0]).toContain('Bartender');
+ expect(activity).not.toContain('Event Leads');
+ expect(activity).toContain('Barback');expect(activity).toContain('Uriel J');expect(activity).toContain('21:00–05:00');
+ expect(activity.indexOf('Hope Y')).toBeGreaterThan(activity.indexOf('Uriel J'));
+ expect(activity).toContain('Karaoke · 19:45–23:00');
+});
+it('groups consecutive overnight shifts without losing either date or duplicating the person',()=>{
+ const prior={...barback,id:'previous',date:'2026-12-01',endDate:date};
+ const html=view([assignment(),prior,barback],source('Event Leads'));
+ expect(html.match(/>Uriel J</g)).toHaveLength(1);
+ expect(html).toContain('data-coverage-shift="previous"');
+ expect(html).toContain('data-coverage-shift="support"');
+ expect(html).toContain('Ended');expect(html).toContain('Next scheduled');
+});
+it('keeps named leads, unmatched assignments and stale coverage separate from Bar',()=>{
+ for(const [rows,s,current] of [
+  [[assignment(),barback],source('Ellie'),true],
+  [[assignment({activityId:'other'}),barback],source('Event Leads'),true],
+  [[assignment(),barback],source('Event Leads'),false],
+ ] as const){
+  expect(view([...rows],s,current)).not.toContain('Uriel J');
+  expect(coverage([...rows],s,current)).toContain('Uriel J');
+  expect(view([...rows],s,current)).toContain(s.section!.data![0].owner);
+ }
+ expect(coverage([assignment(),{...barback,status:'DRAFT'}],source('Event Leads'))).not.toContain('Uriel J');
+});
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(at));auth.profile={permissions:'ALL',properties:[property]};auth.verification='AUTHENTICATED';vi.stubGlobal('fetch',vi.fn(()=>{throw Error('No new source read or write')}))});afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals()});
 it('shows the same explicitly linked Karaoke shift once, retaining exact hours/status and not expanding to event start',()=>{const rows=[assignment()],s=source(),before=JSON.stringify({rows,s}),html=view(rows,s);expect(html).not.toContain('Event Lead');expect(html).not.toContain('data-coverage-activity-owner');expect(html.match(/data-coverage-shift=/g)).toHaveLength(1);expect(html).toContain('Thieyacine');expect(html).toContain('Karaoke · 19:45–23:00');expect(html).toContain('Next scheduled');expect(html).not.toContain('18:00');expect(JSON.stringify({rows,s})).toBe(before);expect(fetch).not.toHaveBeenCalled()});
 it.each(['missing-link','other-event','other-day','draft','other-function','missing-person','invalid-hours'])('keeps generic fallback for %s rather than inferring a match',kind=>{const row=assignment();if(kind==='missing-link')delete row.activityId;if(kind==='other-event')row.activityId='different';if(kind==='other-day')row.date='2026-12-03';if(kind==='draft')row.status='DRAFT';if(kind==='other-function')row.function='Bar';if(kind==='missing-person')row.person=' ';if(kind==='invalid-hours')row.start='TBD';expect(view([row])).toContain('Event Lead')});
