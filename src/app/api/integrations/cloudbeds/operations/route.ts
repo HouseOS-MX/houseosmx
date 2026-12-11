@@ -17,7 +17,6 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  try{
   const mapView=new URL(request.url).searchParams.get('view')==='inventory-map';
   const modeRead=readOperatingMode().catch(()=>null);
-  const activationRead=Promise.allSettled([turnoverThreeSActivated()]);
   // These are independent reads. Start alongside the PMS, then pair only with
   // this request's dated work and current authorized property. No cached holds.
   const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
@@ -27,17 +26,21 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
    tools:readSharedDocumentFields('tools',['maintenanceTickets'])
   }:null;
   if(early)void Promise.allSettled([early.house,early.tools]);
-  const context=mapView?await getCloudbedsOperationsContext():null;
+  // Begin the exact dated bed-work read once the canonical PMS snapshot is known.
+  // The queue, holds and map must still pass their usual checks before use.
+  let datedWork:ReturnType<typeof getSharedDocumentRaw>|undefined;
+  const context=mapView?await getCloudbedsOperationsContext(false,(date,id)=>{
+   if(early&&id===propertyId){datedWork=getSharedDocumentRaw(cloudbedsWorkScope(date));void datedWork.catch(()=>{});}
+  }):null;
   const queue=context?.queue??await getCloudbedsOperationsQueue();
   if(queue.property?.id&&queue.property.id!==propertyId)throw new Error('Saved operational property mismatch.');
-  const sources=early&&context?{...early,work:getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),requirements:listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})}:undefined;
+  const sources=early&&context?{...early,work:datedWork??getSharedDocumentRaw(cloudbedsWorkScope(queue.date)),requirements:listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})}:undefined;
   const inventoryRead=mapView&&context&&mapAllowed?readTurnoverRoomMap(context,sources).then(r=>r.inventory).catch(()=>null):Promise.resolve(undefined);
   const physicalBlocksRead=currentPhysicalBlocks(queue,sources);
   component="TURNOVER_THREE_S";
   let turnoverGovernance;
   try{
-   const [activation]=await activationRead;if(activation.status==='rejected')throw activation.reason;
-   const requirements=activation.value?await(sources?.requirements??listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})):null;
+   const requirements=await turnoverThreeSActivated()?await(sources?.requirements??listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})):null;
    turnoverGovernance=requirements?incompleteTurnoverGovernance(queue,requirements):undefined;
   }catch(error){turnoverGovernance=degradedTurnoverGovernance(queue,error);}
   if(turnoverGovernance)console.error(JSON.stringify({event:'turnover_readiness_degraded',component,reason:turnoverGovernance.reason}));
