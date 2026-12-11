@@ -12,6 +12,14 @@ import styles from './FrontDeskExceptionControls311.module.css';
 
 type Props={row:GuestCase;resolution:ReturnType<typeof useFrontDeskGuestResolution>};
 
+function caseActionLabel(row:GuestCase,type:DeskActionType){
+ if(row.status==='WAITING_OPS'){
+  if(type==='CLOSE_GUEST_CASE')return 'Close without follow-up';
+  if(type==='ROUTE_OPERATIONAL_CAUSE')return 'Assign operational recipient';
+ }
+ return deskActionLabels[type];
+}
+
 function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;cancel:()=>void}){
  const draft=useStaffDraft('case-action:'+resolution.scope+':'+row.id+':'+type);
  const [firstVersion]=useState(row.lifecycleVersion??0);
@@ -65,7 +73,7 @@ function ActionForm({row,type,resolution,cancel}:Props&{type:DeskActionType;canc
   if(await resolution.apply(row,request,draft.operationId())){draft.clear();cancel();}
  };
  return <form className={styles.caseForm} onSubmit={submit} noValidate={restoration}>
-  <strong>{routing&&row.status==='WAITING_OPS'?'Assign operational recipient':deskActionLabels[type]}</strong>
+  <strong>{caseActionLabel(row,type)}</strong>
   {draft.error&&<p role="status">{draft.error}</p>}
   {changed&&<p role="alert">This case changed. Cancel and review the current case before saving.</p>}
   {needsChoice&&<label>{routing?'Send operational work to':type==='CLASSIFY'?'Policy level':'Actual outcome'}<select required value={choice} onChange={e=>change('choice',e.target.value)} disabled={disabled||routing&&!recipients}>
@@ -96,7 +104,7 @@ export default function FrontDeskGuestCaseActions({row,resolution}:Props){
  return <div className={styles.caseActions}>
   <GuestCaseHandoffStatus row={row} scope={resolution.scope} paused={resolution.paused} busy={resolution.locked(row.id)} onFinish={resolution.canFinishHandoff?.(row)?()=>void resolution.finishHandoff(row):undefined}/>
   {explain&&<p>{decision.reason}</p>}
-  {selected&&(actions.includes(selected)||keepWarningDraft)?<ActionForm key={resolution.scope+selected} row={row} type={selected} resolution={resolution} cancel={()=>setSelected(null)}/>:<div className="buttonrow">{actions.map(type=><button type="button" key={type} className="btn" disabled={resolution.paused||resolution.locked(row.id)} onClick={()=>setSelected(type)}>{type==='ROUTE_OPERATIONAL_CAUSE'&&row.status==='WAITING_OPS'?'Assign operational recipient':deskActionLabels[type]}</button>)}</div>}
+  {selected&&(actions.includes(selected)||keepWarningDraft)?<ActionForm key={resolution.scope+selected} row={row} type={selected} resolution={resolution} cancel={()=>setSelected(null)}/>:<div className="buttonrow">{actions.map(type=><button type="button" key={type} className="btn" disabled={resolution.paused||resolution.locked(row.id)} onClick={()=>setSelected(type)}>{caseActionLabel(row,type)}</button>)}</div>}
   {warningFeedback&&<div role={['error','unconfirmed'].includes(warningFeedback.phase)?'alert':'status'}>{warningFeedback.message}
    {warningFeedback.phase==='unconfirmed'&&<button type="button" className="btn" disabled={resolution.paused} onClick={async()=>{if(await resolution.checkSaved(row.id))setSelected(null);}}>Check saved warning</button>}
   </div>}
