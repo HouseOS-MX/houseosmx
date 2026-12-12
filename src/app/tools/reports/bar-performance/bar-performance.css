@@ -131,3 +131,11 @@
 .bar-takeaway{max-width:84ch;margin:16px 0 24px}
 .bar-takeaway .bar-lead{font-size:clamp(17px,1.35vw,21px);line-height:1.4}
 .bar-takeaway p+p{margin-top:12px}
+
+.bar-counter .bar-counter-review{color:#99540b}
+.bar-counter .bar-analysis-table th:first-child{width:23%}
+.bar-counter .bar-analysis-table th:last-child{width:26%}
+.bar-counter .bar-analysis-grid>div{min-width:0}
+.bar-counter details{font-size:14px;line-height:1.55}
+@media(max-width:1120px){.bar-counter .bar-analysis-grid{grid-template-columns:1fr}}
+@media(max-width:520px){.bar-counter .bar-analysis-table{font-size:11px}}
