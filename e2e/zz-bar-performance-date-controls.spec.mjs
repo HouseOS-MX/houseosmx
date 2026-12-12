@@ -42,7 +42,7 @@ for(const width of [1440,390])test(`one night versus one night is the normal Bar
  await page.getByLabel('Compare with another night',{exact:true}).check();await expect(page.locator('input[type=date]')).toHaveCount(2);
  await page.getByLabel('Night A',{exact:true}).click();await page.getByRole('dialog',{name:'Choose Night A',exact:true}).getByRole('button',{name:'November 10, 2026',exact:true}).click();await expect(page.getByLabel('Night A',{exact:true})).toHaveValue('2026-11-10');
  await page.getByLabel('Night B',{exact:true}).press('Alt+ArrowDown');for(let i=0;i<4;i++)await page.keyboard.press('ArrowLeft');await page.keyboard.press('Enter');await expect(page.getByLabel('Night B',{exact:true})).toHaveValue('2026-11-17');await expect(page.getByLabel('Night A',{exact:true})).toHaveValue('2026-11-10');
- expect(reads).toEqual([]);const load=page.getByRole('button',{name:'Load saved report',exact:true});await load.click();const comparison=page.getByRole('region',{name:'Selected period comparison'});await expect(comparison).toContainText('Night A · 2026-11-10');await expect(comparison).toContainText('Night B · 2026-11-17');await expect(page.locator('.bar-performance-body > section').first()).toHaveAttribute('aria-label','Selected period comparison');expect(reads).toEqual([{propertyId:property,startDate:'2026-11-10',endDate:'2026-11-10',compareStartDate:'2026-11-17',compareEndDate:'2026-11-17'}]);
+ expect(reads).toEqual([]);const load=page.getByRole('button',{name:'Load saved report',exact:true});await load.click();const comparison=page.getByRole('region',{name:'Selected period comparison'});await expect(comparison).toContainText('Night A · 2026-11-10');await expect(comparison).toContainText('Night B · 2026-11-17');await expect(page.locator('.bar-performance-body > section').first()).toHaveAttribute('aria-label','Performance analysis');await expect(page.locator('.bar-performance-body > section').nth(1)).toHaveAttribute('aria-label','Selected period comparison');expect(reads).toEqual([{propertyId:property,startDate:'2026-11-10',endDate:'2026-11-10',compareStartDate:'2026-11-17',compareEndDate:'2026-11-17'}]);
  const columnB=await comparison.locator('thead th').nth(2).boundingBox();expect(columnB.x).toBeGreaterThanOrEqual(0);expect(columnB.x+columnB.width).toBeLessThanOrEqual(width);await page.screenshot({path:`.isolated/night-pair-${width}.png`,fullPage:true});await comparison.screenshot({path:`.isolated/night-pair-comparison-${width}.png`});
  await page.reload();await expect(page.getByLabel('Night A',{exact:true})).toHaveValue('2026-11-10');await expect(page.getByLabel('Night B',{exact:true})).toHaveValue('2026-11-17');await expect(page.locator('input[type=date]')).toHaveCount(2);expect(reads).toHaveLength(1);await load.click();await expect(comparison).toContainText('Night B · 2026-11-17');expect(reads).toHaveLength(2);
  await page.getByLabel('Date selection',{exact:true}).selectOption('range');await expect(page.locator('input[type=date]')).toHaveCount(4);await page.getByLabel('Service date through',{exact:true}).fill('2026-11-12');await page.getByLabel('Compare with through',{exact:true}).fill('2026-11-18');await page.reload();await expect(page.getByLabel('Date selection',{exact:true})).toHaveValue('range');await expect(page.getByLabel('Service date through',{exact:true})).toHaveValue('2026-11-12');await expect(page.getByLabel('Compare with through',{exact:true})).toHaveValue('2026-11-18');
@@ -192,4 +192,47 @@ for(const width of [1440,390])test('November to December stays open and weather 
  await expect(page.getByRole('region',{name:'Selected period comparison'})).toHaveCount(0);
  await expect(page.getByRole('cell',{name:/16\.0.*MMMX/})).toBeVisible();
  expect(weather).toHaveLength(2);
+});
+
+for(const width of [1440,390])test('night analysis follows the loaded dates and hourly evidence at '+width,async({page,baseURL})=>{
+ await signInGuestPanelPreview(page,baseURL);
+ await page.setViewportSize({width,height:950});
+ await page.route('**/api/reports/bar-performance?*',async route=>{
+  const q=new URL(route.request().url()).searchParams;
+  const getNight=date=>{
+   const report=period(date,date),d=report.days[0];
+   const better=date==='2026-11-21';
+   const h=d.hours.find(h=>h.hour===19);
+   h.zeroChecks=better?0:4;
+   h.positiveChecks=h.checks-h.zeroChecks;
+   h.products=[{name:better?'House special':'Lager',category:better?'Cocktails':'Beer',net:h.net,units:10,zeroUnits:h.zeroChecks}];
+   return report;
+  };
+  const report=getNight(q.get('startDate'));
+  if(q.has('compareStartDate'))report.comparison=getNight(q.get('compareStartDate'));
+  await route.fulfill({json:{ok:true,report}});
+ });
+ await page.goto('/tools/reports/bar-performance?startDate=2026-11-28&endDate=2026-11-28&compareStartDate=2026-11-21&compareEndDate=2026-11-21');
+ const load=page.getByRole('button',{name:'Load saved report'});
+ const analysis=page.getByRole('region',{name:'Performance analysis'});
+ await load.click();
+ await expect(analysis).toContainText('Night B sold MX$600 more');
+ await expect(analysis).toContainText('6 → 10');
+ await expect(analysis).toContainText('House special');
+ await analysis.locator('summary').click();
+ await expect(analysis).toContainText('Airport');
+ await expect(analysis.locator('b').filter({hasText:'14 → 14'})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+ await analysis.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-105));
+ await page.screenshot({path:'.isolated/analysis-'+width+'.png'});
+ await page.reload();
+ await load.click();
+ await expect(analysis).toContainText('MX$600 more');
+ await page.getByLabel('Night B',{exact:true}).fill('2026-11-28');
+ await expect(analysis).toHaveCount(0);
+ await page.getByLabel('Night A',{exact:true}).fill('2026-11-21');
+ await load.click();
+ await expect(analysis).toContainText('Night B sold MX$600 less');
+ await page.getByLabel('Compare with another night',{exact:true}).uncheck();
+ await expect(analysis).toHaveCount(0);
 });
