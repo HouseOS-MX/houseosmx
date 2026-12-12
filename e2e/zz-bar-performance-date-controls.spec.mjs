@@ -236,3 +236,42 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
  await page.getByLabel('Compare with another night',{exact:true}).uncheck();
  await expect(analysis).toHaveCount(0);
 });
+
+for(const width of [1440,390])test('bar analysis compares ranges and restores weekly dates at '+width,async({page,baseURL})=>{
+ await signInGuestPanelPreview(page,baseURL);
+ await page.setViewportSize({width,height:950});
+ await page.route('**/api/reports/bar-performance?*',async route=>{
+  const q=new URL(route.request().url()).searchParams;
+  const report=period(q.get('startDate'),q.get('endDate'));
+  report.comparison=period(q.get('compareStartDate'),q.get('compareEndDate'));
+  for(const p of [report,report.comparison])for(const d of p.days){
+   const h=d.hours.find(h=>h.hour===19);
+   h.products=[{name:'House special',category:'Apapacho Classics and Specials',net:h.net,units:10,zeroUnits:0}];
+  }
+  await route.fulfill({json:{ok:true,report}});
+ });
+ await page.goto('/tools/reports/bar-performance?startDate=2026-11-20&endDate=2026-11-21&compareStartDate=2026-11-27&compareEndDate=2026-11-28&selectionMode=range');
+ const load=page.getByRole('button',{name:'Load saved report'});
+ const analysis=page.getByRole('region',{name:'Performance analysis'});
+ await load.click();
+ await expect(analysis).toContainText('Period B sold MX$600 less');
+ await expect(analysis).toContainText('Largest change on matching weekdays');
+ await expect(analysis).toContainText('Average paying check');
+ await expect(analysis).toContainText('Classics & specials share');
+ await analysis.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-105));
+ await page.screenshot({path:'.isolated/range-analysis-'+width+'.png'});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+ await page.getByLabel('Service date from',{exact:true}).fill('2026-11-19');
+ await expect(analysis).toHaveCount(0);
+ await load.click();
+ await expect(analysis).toContainText('MX$300 less per night');
+ await page.getByRole('button',{name:'Compare latest completed nights with last week'}).click();
+ await expect(analysis).toHaveCount(0);
+ const q=new URL(page.url()).searchParams;
+ for(const [a,b] of [['startDate','compareStartDate'],['endDate','compareEndDate']])expect(Date.parse(q.get(b))-Date.parse(q.get(a))).toBe(7*86400000);
+ await page.reload();
+ await expect(page.getByLabel('Service date from',{exact:true})).toHaveValue(q.get('startDate'));
+ await expect(page.getByLabel('Compare with through',{exact:true})).toHaveValue(q.get('compareEndDate'));
+ await load.click();
+ await expect(analysis).toBeVisible();
+});
