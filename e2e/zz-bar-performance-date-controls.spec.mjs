@@ -109,3 +109,43 @@ for(const width of [1440,390])test('guest countries line up by night at '+width,
  await section.locator('summary').click();
  await expect(table.locator('tbody td:last-child')).toHaveText(['-7','+6','0','+9']);
 });
+
+for(const width of [1440,390])test('published shifts and activities compare side by side at '+width,async({page,baseURL})=>{
+ await signInGuestPanelPreview(page,baseURL);
+ await page.setViewportSize({width,height:950});
+ const report=period('2026-11-10','2026-11-10');
+ report.comparison=period('2026-11-17','2026-11-17');
+ const [a,b]=[report.days[0],report.comparison.days[0]];
+ for(const d of [a,b]){
+  const early=d===a;
+  const shift=(position,person,start,end,dept='Bar')=>({position,person,start,end,function:dept,date:d.date,endDate:end<start?d.hours.at(-1).calendarDate:d.date,status:'PUBLISHED',knownIdentity:true});
+  d.roster=[shift('Bar Closing',early?'Alex':'Bo','17:00','00:00'),
+    shift('Bar opening coverage',early?'Bo':'Alex','13:00','20:00'),
+    shift(early?'Terrace coverage · Nov 10':'Terrace · Nov 17','Sam','19:00','00:00'),
+    shift('FD Volunteer AM','Jordan','11:00','16:00','Front Desk')];
+  if(!early)d.roster.push(shift('Barback · Nov 17','Remy','21:00','05:00'));
+  d.events=[{title:'Trivia',type:'ACTIVITY',start:'19:30',end:'23:00',lead:early?null:'Host B',unique:early?null:32,average:early?0:30,peak:early?50:45,notes:early?'':'Team feedback',invitationTasks:[],facts:[]}];
+ }
+ await page.route('**/api/reports/bar-performance?*',route=>route.fulfill({json:{ok:true,report}}));
+ await page.goto('/tools/reports/bar-performance?startDate='+a.date+'&endDate='+a.date+'&compareStartDate='+b.date+'&compareEndDate='+b.date);
+ const section=page.locator('.bar-staff-comparison');
+ const open=async()=>{
+  await page.getByRole('button',{name:'Load saved report',exact:true}).click();
+  await section.getByText('Planned staffing and activities',{exact:true}).click();
+  await expect(section.getByRole('row',{name:'Opening Bo Alex'})).toBeVisible();
+  await expect(section.getByRole('row',{name:'Terrace Sam Sam'})).toBeVisible();
+  await expect(section.getByRole('row',{name:'Unique participants Unknown 32'})).toBeVisible();
+ };
+ await open();
+ await section.screenshot({path:'.isolated/compare-staff-'+width+'.png'});
+ await section.getByText('View notes').click();
+ await expect(section.getByText('Team feedback')).toBeInViewport();
+ await section.getByText('View notes').click();
+ await section.getByLabel('Show shift details').check();
+ await expect(section.getByText(/21:00–05:00 · ends 2026-11-18/)).toBeVisible();
+ await section.getByText('View notes').click();
+ await expect(section.getByText('Team feedback')).toBeVisible();
+ expect(await section.locator('table').evaluateAll(tables=>tables.length===2&&tables.every(t=>t.getBoundingClientRect().right<=innerWidth && t.scrollWidth<=t.clientWidth+1))).toBe(true);
+ await page.reload();
+ await open();
+});
