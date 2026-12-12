@@ -4,7 +4,7 @@ import {signInGuestPanelPreview} from './helpers/front-desk-guest-panels.mjs';
 const property='8335835769864192';
 function period(start,end){
  const dates=[];for(let date=start;date<=end;date=new Date(Date.parse(date+'T12:00Z')+86400000).toISOString().slice(0,10))dates.push(date);
- const days=dates.map(date=>{const net=date==='2026-11-28'?400:1000;return{date,basis:'SAVED_ARCHIVE',net,calendarNet:net,checks:10,units:10,discounts:null,sourceAt:null,contextAt:null,guestAt:null,occupancy:null,guests:null,arrivals:null,taps:null,countries:null,unknownNationality:null,unknownCountry:null,roster:null,events:null,referenceNet:null,referenceDifference:null,limitation:'Synthetic local date-control fixture',hours:Array.from({length:24},(_,i)=>{const hour=(i+7)%24;return{hour,calendarDate:hour<7?new Date(Date.parse(date+'T12:00Z')+86400000).toISOString().slice(0,10):date,net:hour===19?net:0,checks:hour===19?10:0,positiveChecks:hour===19?10:0,zeroChecks:0,units:hour===19?10:0,zeroUnits:0,discounts:null,taps:null,teams:null,bar:null,fd:null,weather:null,products:null}})}});
+ const days=dates.map(date=>{const net=date==='2026-11-28'?400:1000;return{date,basis:'SAVED_ARCHIVE',net,calendarNet:net,checks:10,units:10,discounts:null,sourceAt:null,contextAt:null,guestAt:null,occupancy:null,guests:null,arrivals:null,taps:null,countries:null,unknownNationality:null,unknownCountry:null,roster:null,events:null,referenceNet:null,referenceDifference:null,limitation:'Synthetic local date-control fixture',hours:Array.from({length:24},(_,i)=>{const hour=(i+7)%24;return{hour,calendarDate:hour<7?new Date(Date.parse(date+'T12:00Z')+86400000).toISOString().slice(0,10):date,net:hour===19?net:0,checks:hour===19?10:0,positiveChecks:hour===19?10:0,zeroChecks:0,units:hour===19?10:0,zeroUnits:0,discounts:null,taps:null,teams:null,bar:null,fd:null,weather:{reports:1,tempC:14,windKmh:null,codes:null,first:null,last:null},products:null}})}});
  return{propertyId:property,propertyName:'Apapacho',currency:'MXN',startDate:start,endDate:end,generatedAt:new Date().toISOString(),reference:{startDate:'2026-11-01',endDate:'2026-11-30',capturedAt:new Date().toISOString(),weatherCapturedAt:new Date().toISOString(),toolsRevision:1,gameRevision:1,sourceSheet:'',sourceHash:'synthetic'},days,comparisons:[],archiveRead:'AVAILABLE',target:{amount:17000,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}};
 }
 
@@ -51,7 +51,7 @@ for(const width of [1440,390])test(`one night versus one night is the normal Bar
  await page.getByLabel('Night A',{exact:true}).fill('');await load.click();await expect(page.getByRole('form',{name:'Bar Performance selection'}).getByRole('alert')).toContainText('Night A: choose a service night');expect(reads).toHaveLength(3);expect(writes).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });
 
-for(const width of [1440,390])test('bar weather is optional and cannot erase sales at '+width,async({page,baseURL})=>{
+for(const width of [1440,390])test('automatic weather can retry without losing sales at '+width,async({page,baseURL})=>{
  await signInGuestPanelPreview(page,baseURL);await page.setViewportSize({width,height:950});
  let weatherRequests=0;
  await page.route('**/api/reports/bar-performance?*',async route=>{
@@ -62,19 +62,20 @@ for(const width of [1440,390])test('bar weather is optional and cannot erase sal
    return route.fulfill({json:{ok:true,start,end,readAt:'2026-12-11T15:00:00Z',hours:{[start+'T19']:{reports:1,tempC:17.5}}}});
   }
   const report=period(start,end);
+  for(const h of report.days[0].hours)h.weather=null;
   Object.assign(report.days[0],{guests:10,taps:22,events:[{lead:'Synthetic Host',title:'Activity',type:'ACTIVITY',start:'18:00',end:'19:00',unique:null,average:null,peak:null,invitationTasks:[],facts:[]}]});
   await route.fulfill({json:{ok:true,report}});
  });
  await page.goto('/tools/reports/bar-performance?startDate=2026-11-18&endDate=2026-11-18');
  await page.getByRole('button',{name:'Load saved report'}).click();
- const weather=page.getByRole('button',{name:'Load regional weather'});
- await expect(weather).toBeVisible();expect(weatherRequests).toBe(0);
+ const weather=page.getByRole('button',{name:'Retry weather'});
+ await expect(weather).toBeVisible();expect(weatherRequests).toBe(1);
  await expect(page.getByText(/Scheduled lead Synthetic Host/).first()).toBeVisible();
- await weather.click();
- await expect(page.getByText(/Some weather requests failed/)).toBeVisible();
+ await expect(page.getByText(/Some regional weather could not be loaded/)).toBeVisible();
  await expect(page.locator('.report-kpi').first()).toContainText('1,000.00');
  await weather.click();
- await expect(page.getByText(/1 of 24 selected hours/)).toBeVisible();
+ await expect(page.getByText(/Regional weather · MMMX · 1\/24 hours observed/)).toBeVisible();
+ await expect(weather).toHaveCount(0);expect(weatherRequests).toBe(2);
  await expect(page.getByRole('cell',{name:/17.5.*MMMX/})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
 });
@@ -148,4 +149,47 @@ for(const width of [1440,390])test('published shifts and activities compare side
  expect(await section.locator('table').evaluateAll(tables=>tables.length===2&&tables.every(t=>t.getBoundingClientRect().right<=innerWidth && t.scrollWidth<=t.clientWidth+1))).toBe(true);
  await page.reload();
  await open();
+});
+
+for(const width of [1440,390])test('November to December stays open and weather loads for both nights at '+width,async({page,baseURL})=>{
+ await signInGuestPanelPreview(page,baseURL);
+ await page.setViewportSize({width,height:950});
+ await page.clock.setFixedTime(new Date('2026-12-11T18:00:00Z'));
+ const reads=[],weather=[];
+ await page.route('**/api/reports/bar-performance?*',async route=>{
+  const q=new URL(route.request().url()).searchParams;
+  const start=q.get('startDate'),end=q.get('endDate');
+  if(q.has('weatherOnly')){
+   weather.push(start);
+   return route.fulfill({json:{ok:true,start,end,readAt:'2026-12-11T18:00:00Z',hours:{[start+'T19']:{reports:1,tempC:start==='2026-12-03'?16:19}}}});
+  }
+  reads.push(start);
+  const report=period(start,end);
+  report.comparison=period(q.get('compareStartDate'),q.get('compareEndDate'));
+  for(const d of [...report.days,...report.comparison.days])for(const h of d.hours)h.weather=null;
+  return route.fulfill({json:{ok:true,report}});
+ });
+ await page.goto('/tools/reports/bar-performance?startDate=2026-11-30&endDate=2026-11-30&compareStartDate=2026-11-30&compareEndDate=2026-11-30');
+ for(const [label,day] of [['Night B',10],['Night A',3]]){
+  await page.getByRole('button',{name:'Open calendar for '+label}).click();
+  const dialog=page.getByRole('dialog',{name:'Choose '+label});
+  const next=dialog.getByRole('button',{name:'Next month'});
+  await next.click();
+  await expect(dialog.getByText('December 2026')).toBeVisible({timeout:2000});
+  await expect(next).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:'December 12, 2026'})).toBeDisabled();
+  await dialog.getByRole('button',{name:'Previous month'}).click();
+  await next.click();
+  await dialog.getByRole('button',{name:'December '+day+', 2026',exact:true}).click();
+  await expect(page.getByLabel(label,{exact:true})).toHaveValue('2026-12-'+String(day).padStart(2,'0'));
+ }
+ expect(reads).toEqual([]);expect(weather).toEqual([]);
+ await page.getByRole('button',{name:'Load saved report'}).click();
+ const row=page.getByRole('row',{name:/Mean 18:00/});
+ await expect(row.getByRole('cell')).toHaveText(['16 · 1/6 observed hours','19 · 1/6 observed hours']);
+ expect(weather.sort()).toEqual(['2026-12-03','2026-12-10']);expect(reads).toHaveLength(1);
+ await page.getByLabel('Compare with another night',{exact:true}).uncheck();
+ await expect(page.getByRole('region',{name:'Selected period comparison'})).toHaveCount(0);
+ await expect(page.getByRole('cell',{name:/16\.0.*MMMX/})).toBeVisible();
+ expect(weather).toHaveLength(2);
 });

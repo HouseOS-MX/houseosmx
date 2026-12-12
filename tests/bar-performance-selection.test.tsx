@@ -8,7 +8,7 @@ vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
 vi.mock('next/link',()=>({default:({children,prefetch,...p}:any)=><a {...p}>{children}</a>}));
 import Page from '@/app/tools/reports/bar-performance/page';
 const text=(x:unknown):string=>Array.isArray(x)?x.map(text).join(''):x&&typeof x==='object'?text((x as {children?:unknown}).children):x==null?'':String(x);
-const fixture=(date='2026-11-28'):BarPerformanceReport=>({propertyId:'8335835769864192',propertyName:'Apapacho',currency:'MXN',startDate:date,endDate:date,generatedAt:'2026-12-03T14:00:00Z',reference:{startDate:'2026-11-01',endDate:'2026-12-01',capturedAt:'2026-12-02T15:00:00Z',weatherCapturedAt:'2026-12-02T16:00:00Z',toolsRevision:1,gameRevision:1,sourceSheet:'https://example.invalid/fixture',sourceHash:'synthetic'},days:[{...emptyBarDay(date),net:12345,checks:100,basis:'SAVED_ARCHIVE'}],comparisons:[],archiveRead:'AVAILABLE',target:{amount:17000,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}});
+const fixture=(date='2026-11-28'):BarPerformanceReport=>({propertyId:'8335835769864192',propertyName:'Apapacho',currency:'MXN',startDate:date,endDate:date,generatedAt:'2026-12-03T14:00:00Z',reference:{startDate:'2026-11-01',endDate:'2026-12-01',capturedAt:'2026-12-02T15:00:00Z',weatherCapturedAt:'2026-12-02T16:00:00Z',toolsRevision:1,gameRevision:1,sourceSheet:'https://example.invalid/fixture',sourceHash:'synthetic'},days:[{...emptyBarDay(date),hours:emptyBarDay(date).hours.map(h=>({...h,weather:{reports:1,tempC:14,windKmh:null,codes:null,first:null,last:null}})),net:12345,checks:100,basis:'SAVED_ARCHIVE'}],comparisons:[],archiveRead:'AVAILABLE',target:{amount:17000,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}});
 let renderer:ReactTestRenderer,fetcher:ReturnType<typeof vi.fn>;
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-03T14:00:00Z'));f.user.id='synthetic-a';f.profile.permissions='ALL';vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{location:{href:'https://houseos.invalid/tools/reports/bar-performance?startDate=2026-11-28&endDate=2026-11-28&selectionMode=range'},history:{state:null,replaceState:vi.fn()}});fetcher=vi.fn();vi.stubGlobal('fetch',fetcher)});
 afterEach(async()=>{if(renderer)await act(async()=>renderer.unmount());vi.unstubAllGlobals();vi.useRealTimers()});
@@ -39,4 +39,48 @@ describe('single-night first Bar selection',()=>{
  it('changes range mode explicitly and returns to the From dates as single nights without a hidden range',async()=>{url('?startDate=2026-11-10&endDate=2026-11-12&compareStartDate=2026-11-17&compareEndDate=2026-11-18');await mount();await act(async()=>input('Date selection').props.onChange({target:{value:'night'}}));expect(renderer.root.findAllByProps({type:'date'})).toHaveLength(2);expect(text(renderer.toJSON())).toContain('Each From date is now its selected night');fetcher.mockResolvedValue(new Response(JSON.stringify({ok:true,report:{...fixture('2026-11-10'),comparison:fixture('2026-11-17')}})));await submit();const q=new URL(fetcher.mock.calls[0][0],'https://houseos.invalid').searchParams;expect(q.get('endDate')).toBe('2026-11-10');expect(q.get('compareEndDate')).toBe('2026-11-17');await act(async()=>input('Date selection').props.onChange({target:{value:'range'}}));expect(renderer.root.findAllByProps({type:'date'})).toHaveLength(4);expect(text(renderer.toJSON())).not.toContain('Your selected comparison');expect(fetcher).toHaveBeenCalledOnce()});
  it('does not expose the earlier pair after Night B changes while its read is pending',async()=>{url('?startDate=2026-11-10&endDate=2026-11-10');await mount();await enable();await change('Night B','2026-11-17');let resolve!:(r:Response)=>void;fetcher.mockReturnValue(new Promise<Response>(r=>resolve=r));await submit();await change('Night B','2026-11-18');await act(async()=>resolve(new Response(JSON.stringify({ok:true,report:{...fixture('2026-11-10'),comparison:fixture('2026-11-17')}}))));expect(text(renderer.toJSON())).not.toContain('Your selected comparison');expect(input('Night B').props.defaultValue).toBe('2026-11-18');expect(fetcher).toHaveBeenCalledOnce()});
  it('names the missing night instead of requesting invisible Through fields or reading sources',async()=>{url('?startDate=2026-11-10&endDate=2026-11-10');await mount();await enable();await change('Night B','');await submit();expect(text(renderer.toJSON())).toContain('Night B: choose a service night.');expect(renderer.root.findAllByProps({type:'date'})).toHaveLength(2);expect(fetcher).not.toHaveBeenCalled()});
+});
+
+describe('weather after a confirmed report load',()=>{
+ const date='2026-11-28';
+ const partial=()=>{
+  const report=fixture(date);
+  report.days[0].hours.find(h=>h.hour===19)!.weather=null;
+  return report;
+ };
+ const weather=(start=date)=>new Response(JSON.stringify({ok:true,start,end:start,readAt:'2026-12-03T14:00:00Z',hours:{
+  [start+'T19']:{reports:1,tempC:17.5},[start+'T18']:{reports:1,tempC:98.7}
+ }}));
+ it('keeps saved temperatures and deduplicates identical nights',async()=>{
+  window.location.href='https://houseos.invalid/tools/reports/bar-performance?startDate='+date+'&compareStartDate='+date;
+  await mount();
+  fetcher.mockResolvedValueOnce(Response.json({ok:true,report:{...partial(),comparison:partial()}})).mockResolvedValueOnce(weather());
+  await submit();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[1][0]).toContain('weatherOnly=1');
+  const html=text(renderer.toJSON());
+  expect(html).toContain('17.5');expect(html).not.toContain('98.7');expect(html).toContain('12,345.00');
+ });
+ it('renders sales while weather is pending and drops the stale response on a new selection',async()=>{
+  let finish!:(r:Response)=>void;
+  await mount();
+  fetcher.mockResolvedValueOnce(Response.json({ok:true,report:partial()})).mockReturnValueOnce(new Promise<Response>(resolve=>{finish=resolve}));
+  await submit();
+  expect(text(renderer.toJSON())).toContain('Loading regional weather');
+  expect(text(renderer.toJSON())).toContain('12,345.00');
+  const signal=fetcher.mock.calls[1][1].signal;
+  await act(async()=>renderer.root.findByProps({'aria-label':'Service date from'}).props.onChange({target:{value:'2026-11-27'}}));
+  expect(signal.aborted).toBe(true);
+  await act(async()=>finish(weather()));
+  expect(text(renderer.toJSON())).not.toContain('17.5');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+ });
+ it('rejects mismatched archive dates without clearing sales or retrying automatically',async()=>{
+  await mount();
+  fetcher.mockResolvedValueOnce(Response.json({ok:true,report:partial()})).mockResolvedValueOnce(weather('2026-11-27'));
+  await submit();
+  expect(text(renderer.toJSON())).toContain('Retry weather');
+  expect(text(renderer.toJSON())).toContain('12,345.00');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+ });
 });
