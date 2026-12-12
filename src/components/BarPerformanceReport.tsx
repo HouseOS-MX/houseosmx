@@ -1,5 +1,6 @@
 import {barPeriodSummary} from '@/domain/bar-performance-comparison';
 import Link from 'next/link';
+import {BarNightAnalysis} from './BarNightAnalysis';
 import {BarPerformanceComparison,barPeriodLabel} from './BarPerformanceComparison';
 import {barGoalStreak,barHourPeers,barLargestHourGaps,barMedian,barObservation,barTotal,barWeekday,type BarPerformanceReport as Report,type BarReportDay} from '@/domain/bar-performance-report';
 
@@ -12,6 +13,7 @@ const basis=(day:BarReportDay)=>day.basis==='SAVED_ARCHIVE'?'Saved POS archive':
 export function BarPerformanceReportBody({report:r,allowEventLinks=false}:{report:Report;allowEventLinks?:boolean}){
  const all=[...r.days,...r.comparisons],complete=r.days.filter(d=>d.net!==null),total=barTotal(r.days,d=>d.net),checks=barTotal(r.days,d=>d.checks);
  return <div className="bar-performance-body">
+  {r.comparison&&<BarNightAnalysis first={r} second={r.comparison}/>}
   {r.comparison&&<BarPerformanceComparison first={r} second={r.comparison}/>}
   <section className="card"><div className="cardhead"><h2>{r.comparison?barPeriodLabel(r,'A'):r.startDate===r.endDate?`Service night · ${r.startDate}`:'Bar Performance'}</h2><span>{r.propertyName} · {r.startDate} → {r.endDate}</span></div>
    <p className="policy"><strong>Service-night basis · 07:00–06:59 CDMX · MXN.</strong> Finished POS checks after discounts, tax included. Checks are transactions, not people. No separate refund, chargeback or cash-settlement proof. This is sales, not profit.</p>
