@@ -61,19 +61,3 @@
 @media(max-width:720px){.bar-performance-body .report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.bar-performance-controls label{min-width:0;flex:1 1 130px}.bar-performance-controls button{width:100%}.bar-performance-body .cardhead{flex-wrap:wrap;gap:8px}.bar-performance-body .report-kpi b{font-size:21px}}
 @media(max-width:720px){.bar-performance-period-labels,.bar-performance-factor-columns{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.bar-period-inputs{grid-template-columns:minmax(0,1fr);gap:10px}.bar-performance-load{justify-items:stretch}.bar-performance-period{padding:12px}.bar-date-calendar,.bar-date-field-end .bar-date-calendar{box-sizing:border-box;position:fixed;left:50%;right:auto;top:auto;bottom:88px;transform:translateX(-50%);max-height:calc(100dvh - 160px);overflow-y:auto}}
-
-.bar-country-comparison table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
-.bar-country-comparison th,.bar-country-comparison td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.bar-country-comparison tr th:first-child{text-align:left;width:40%}
-.bar-country-comparison thead th{background:var(--paper);font-size:13px;font-weight:700}
-.bar-country-comparison tbody th{font-weight:400}
-.bar-country-comparison td:last-child{font-weight:700}
-.bar-country-comparison label{display:flex;align-items:center;gap:6px;min-height:44px;width:fit-content;font-size:13px;cursor:pointer}
-.bar-country-comparison small{display:block;color:var(--muted);font-size:12px}
-.bar-country-comparison:not(:has(input:checked)) :is(small,.bar-country-key){display:none}
-@media(max-width:480px){
- .bar-country-comparison table{font-size:13px}
- .bar-country-comparison th,.bar-country-comparison td{padding:7px 3px}
- .bar-country-comparison thead th{font-size:12px}
- .bar-country-comparison tr th:first-child{width:36%}
-}

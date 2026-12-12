@@ -78,34 +78,3 @@ for(const width of [1440,390])test('bar weather is optional and cannot erase sal
  await expect(page.getByRole('cell',{name:/17.5.*MMMX/})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
 });
-
-for(const width of [1440,390])test('guest countries line up by night at '+width,async({page,baseURL})=>{
- await signInGuestPanelPreview(page,baseURL);
- await page.setViewportSize({width,height:950});
- const report=period('2026-11-10','2026-11-10');
- report.comparison=period('2026-11-17','2026-11-17');
- const row=(code,name,represented,nationality=0)=>({code,name,represented,nationality,residenceFallback:represented-nationality,taps:null});
- report.days[0].countries=[row('GB','United Kingdom',26,1),row('AU','Australia',15),row('US','United States',18)];
- report.comparison.days[0].countries=[row('AU','Australia',21),row('GB','United Kingdom',19),row('US','United States',18),row('CA','Canada',9)];
- await page.route('**/api/reports/bar-performance?*',route=>route.fulfill({json:{ok:true,report}}));
- await page.goto('/tools/reports/bar-performance?startDate=2026-11-10&endDate=2026-11-10&compareStartDate=2026-11-17&compareEndDate=2026-11-17');
- await page.getByRole('button',{name:'Load saved report',exact:true}).click();
- const section=page.locator('.bar-country-comparison');
- await section.locator('summary').click();
- const table=section.getByRole('table',{name:'Guest counts by country'});
- await expect(table.getByRole('columnheader')).toHaveText(['Country','Nov 10','Nov 17','Change']);
- expect(await table.getByRole('row',{name:/United Kingdom/}).getByRole('cell').allInnerTexts()).toEqual(['26','19','-7']);
- await expect(table.locator('tbody td:last-child')).toHaveText(['-7','+6','0','+9']);
- await section.screenshot({path:'.isolated/countries-'+width+'.png'});
- await section.getByLabel('Show country sources').check();
- await expect(table.getByText('1 / 25',{exact:true})).toBeVisible();
- expect(await table.evaluate(t=>t.getBoundingClientRect().right<=innerWidth && t.scrollWidth<=t.clientWidth+1)).toBe(true);
- await section.getByLabel('Show country sources').uncheck();
- await expect(table.getByText('1 / 25',{exact:true})).toBeHidden();
- await page.getByText('Planned staffing and activities',{exact:true}).click();
- await expect(page.getByText('Roster history unavailable.').first()).toBeVisible();
- await page.reload();
- await page.getByRole('button',{name:'Load saved report',exact:true}).click();
- await section.locator('summary').click();
- await expect(table.locator('tbody td:last-child')).toHaveText(['-7','+6','0','+9']);
-});

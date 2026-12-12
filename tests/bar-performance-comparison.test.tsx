@@ -14,26 +14,3 @@ describe('independent selected Bar Performance periods',()=>{
  it('keeps observed zero separate from null and avoids zero-check ticket division',()=>{const a=period();a.days[0]={...a.days[0],net:0,checks:0,taps:0};expect(barPeriodSummary(a)).toMatchObject({sales:0,salesPerNight:0,checks:0,ticket:null,taps:0});});
  it('labels overlapping ranges and keeps country/team, planned/actual and outcome distinctions',()=>{const a=period('2026-11-21','2026-11-28'),b=period();expect(barPeriodsOverlap(a,b)).toBe(true);const html=renderToStaticMarkup(<BarPerformanceComparison first={a} second={b}/>);for(const s of['not independent samples','explicit nationality','residence fallback','not distinct people','Actual attendance','not purchases','not a causal finding'])expect(html).toContain(s)});
 });
-
-const country=(code:string,name:string,represented:number,nationality=0)=>({code,name,represented,nationality,residenceFallback:represented-nationality,taps:null});
-it('aligns countries by code in both directions and keeps the breakdown',()=>{
- const a=period(), b=period('2026-11-21');
- a.days[0].countries=[country('GB','United Kingdom',26,1),country('AU','Australia',15)];
- b.days[0].countries=[country('AU','Australia',21),country('GB','UK',19),country('CA','Canada',1)];
- const render=(first:BarPerformancePeriod,second:BarPerformancePeriod)=>renderToStaticMarkup(<BarPerformanceComparison first={first} second={second}/>);
- const html=render(a,b);
- expect(html).toContain('United Kingdom</th><td>26<small>1 / 25</small></td><td>19<small>0 / 19</small></td><td>-7</td>');
- expect(html).toContain('<td>+6</td>');
- expect(html).toContain('Canada</th><td>0<small>0 / 0</small></td>');
- expect(render(b,a)).toContain('<td>+7</td>');
- expect(render(a,a)).toContain('<td>0</td>');
-});
-it('keeps absent data unknown and omits the change for partial or unequal ranges',()=>{
- const a=period('2026-11-20','2026-11-21'),b=period();
- const render=()=>renderToStaticMarkup(<BarPerformanceComparison first={a} second={b}/>).split('Guest counts by country')[1].split('</table>')[0];
- expect(render()).toContain('<td>—</td></tr>');
- a.days[0].countries=null;
- expect(render()).toContain('<td>—</td></tr>');
- b.days[0].countries=null;
- expect(render()).toContain('<td>—</td><td>—</td></tr>');
-});
