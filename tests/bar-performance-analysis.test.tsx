@@ -164,7 +164,7 @@ it('labels uneven periods and handles different weekdays, incomplete products an
  start.hours.find(h=>h.hour===22)!.products=null;
  const result=rangeHtml(range(start,end),range(after));
  expect(result).toContain('Executive Takeaway');
- expect(result).toContain('Paying checks per night went from 2 to 2');
+ expect(result).toContain('Paying checks per night held at 2');
  expect(result).toContain('Sales per guest-night went from MX$20 to MX$25');
  expect(result).toContain('available product lines');
  expect(result).not.toContain('Largest change on matching weekdays');

@@ -201,6 +201,7 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
   const q=new URL(route.request().url()).searchParams;
   const getNight=date=>{
    const report=period(date,date),d=report.days[0];
+   if(date==='2026-11-20'){d.hours[0].net=null;d.net=null;return report;}
    const better=date==='2026-11-21';
    const h=d.hours.find(h=>h.hour===19);
    h.zeroChecks=better?0:4;
@@ -220,7 +221,7 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
  await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('Night B sold MX$600 more');
  await expect(analysis).toContainText('Average spend accounted for more');
- await expect(analysis).toContainText('6 → 10');
+ await expect(analysis).toContainText('Paying checks went from 6 to 10');
  await expect(analysis).toContainText('House special');
  await analysis.locator('summary').click();
  await expect(analysis).toContainText('Airport');
@@ -242,6 +243,11 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
  await load.click();
  await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('Both selections cover the same night');
+ await page.getByLabel('Night B',{exact:true}).fill('2026-11-20');
+ await load.click();
+ await expect(takeaway).toBeVisible();
+ await expect(analysis).toContainText('do not add up for Nov 20, 2026');
+ await expect(analysis).not.toContainText('Night B sold');
  await page.getByLabel('Compare with another night',{exact:true}).uncheck();
  await expect(analysis).toHaveCount(0);
 });

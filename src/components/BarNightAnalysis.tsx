@@ -52,6 +52,10 @@ function salesDriver(data:Analysis){
   (main===0?' and contributed equally to the change.':'. '+(main>0?'Average spend':'The number of paying checks')+' accounted for more of the sales change.');
 }
 
+function movement(a:number,b:number,format:(n:number)=>string=fmt.format){
+ return format(a)===format(b)?'held at '+format(a):'went from '+format(a)+' to '+format(b);
+}
+
 function CheckStory({data,base}:{data:Analysis;base:string}){
  const {checksA:a,checksB:b,volume,ticketImpact,perNight,finishedA,finishedB}=data;
  if(!a||!b)return null;
@@ -59,8 +63,8 @@ function CheckStory({data,base}:{data:Analysis;base:string}){
  const zeros=barRound(b.zero-a.zero);
  const finished=finishedA===null||finishedB===null?0:barRound(finishedB-finishedA);
  const explain=zeros*finished>0 && Math.abs(zeros)>Math.abs(finished)/2 && Math.abs(zeros)<=Math.abs(finished);
- return <p>Paying checks{unit} went from {fmt.format(a.paid)} to {fmt.format(b.paid)}.
-  {a.ticket!==null && b.ticket!==null && <> The average paying check went from {money(a.ticket)} to {money(b.ticket)}.</>}
+ return <p>Paying checks{unit} {movement(a.paid,b.paid)}.
+  {a.ticket!==null && b.ticket!==null && <> The average paying check {movement(a.ticket,b.ticket,money)}.</>}
   {explain ? <> Zero-peso checks account for <b>{fmt.format(Math.abs(zeros))} of the {fmt.format(Math.abs(finished))} {finished<0?'fewer':'additional'} checks{unit}</b>.</> :
    zeros!==0 && <> Zero-peso checks{unit} went from {fmt.format(a.zero)} to {fmt.format(b.zero)}.</>}
   {volume!==null && ticketImpact!==null && volume!==0 && ticketImpact!==0 &&
@@ -142,23 +146,23 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
    {range && <p className="bar-analysis-note">{x.nights} vs {y.nights} service nights. {perNight?'Sales, checks, units and operating counts are nightly averages. The weekday mix can differ.':'Sales and check counts cover both full selections.'}</p>}
    {barPeriodsOverlap(first,second)&&<p className="bar-performance-warning">The periods overlap. Shared nights are included in both.</p>}
    <CheckStory data={data} base={headings[0]}/>
-   {x.salesPerGuest!==null && y.salesPerGuest!==null && <p>{range?'Average in-house guest count':'In-house guest count'} went from {fmt.format(x.guests.value!)} to {fmt.format(y.guests.value!)}. Sales per {range?'guest-night':'in-house guest'} went from {money(x.salesPerGuest)} to {money(y.salesPerGuest)}.
+   {x.salesPerGuest!==null && y.salesPerGuest!==null && <p>{range?'Average in-house guest count':'In-house guest count'} {movement(x.guests.value!,y.guests.value!)}. Sales per {range?'guest-night':'in-house guest'} {movement(x.salesPerGuest,y.salesPerGuest,money)}.
     {delta!==0 && barRound(y.salesPerGuest-x.salesPerGuest)*delta>0 && <> Sales were still {delta>0?'higher':'lower'} after accounting for how many guests stayed.</>}</p>}
    {driver ? <p>In hours with item details on both sides, <b>{driver.name}</b> had the largest {delta>0?'gain':'decline'} at {change(driver.delta)}{unit}{mix && <>, while {mix.name} moved the other way ({change(mix.delta)}{unit})</>}.
-    {focus && <> The biggest individual {delta>0?'gain':'decline'} was {focus.name} ({change(focus.delta)}{unit}). Paid units{unit} went from {fmt.format(focus.before.units)} to {fmt.format(focus.after.units)}.</>}
+    {focus && <> The biggest individual {delta>0?'gain':'decline'} was {focus.name} ({change(focus.delta)}{unit}). Paid units{unit} {movement(focus.before.units,focus.after.units)}.</>}
     {(missing>0||gapA!==0||gapB!==0) && <> The item breakdown covers only part of the sales comparison.</>}</p> :
     delta!==0 && <p>The available product lines do not explain the sales change.</p>}
    {w ? <p>The largest two-hour change was <b>{windowLabel}</b> ({change(w.delta)}{unit}). {barRound(delta-w.delta)===0?'The remaining hours added up to the same sales on both sides.':'Across the rest of the service night, the difference was '+change(barRound(delta-w.delta))+unit+'.'}
     </p> : <p>No two-hour window showed a net change.</p>}
    {bigDay && <p><b>Largest change on matching weekdays</b> · {date(bigDay.before)} to {date(bigDay.after)} ({change(bigDay.delta)}).</p>}
    {shiftsA!==null && shiftsB!==null && tapsA!==null && tapsB!==null &&
-    <p>Scheduled bar shifts{unit} went from {fmt.format(shiftsA)} to {fmt.format(shiftsB)}, and game taps{unit} went from {fmt.format(tapsA)} to {fmt.format(tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p>}
+    <p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and game taps{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p>}
    <p className="bar-analysis-next"><b>What to check next</b>
     {w && <>Review orders from {clock(w.hour)} to {clock(w.hour+2)} on the selected dates. </>}
     {focus ? <>{focus.after.units===focus.before.units ? <>Paid units of {focus.name} held steady. Compare prices and discounts.</> :
      focus.after.units>focus.before.units ? <>Ask the team whether recommendations or larger rounds helped sell more {focus.name}. {w && 'Check whether those orders coincided with the biggest swing.'}</> :
      <>Ask the team whether {focus.name} was available throughout service and check for substitutions or price changes.</>}
-     {offered && <> Net sales per paid unit went from {money(focus.before.net/focus.before.units)} to {money(focus.after.net/focus.after.units)}.</>}</> :
+     {offered && <> Net sales per paid unit {movement(focus.before.net/focus.before.units,focus.after.net/focus.after.units,money)}.</>}</> :
      delta===0 && !w ? 'Compare another pair of dates to see whether this pattern repeats.' : 'Compare item availability, discounts and staffing for the same hours before drawing conclusions.'}
    </p>
   </div>
