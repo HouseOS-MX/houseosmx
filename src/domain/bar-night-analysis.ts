@@ -77,12 +77,6 @@ function completeDates(p:BarPerformancePeriod){
   p.days.every((d,i)=>d.date===shiftServiceDate(p.startDate,i));
 }
 
-export function incompleteBarDates(p:BarPerformancePeriod){
- const byDate=new Map(p.days.map(day=>[day.date,day]));
- return Array.from({length:periodDays(p.startDate,p.endDate)},(_,i)=>shiftServiceDate(p.startDate,i))
-  .filter(date=>{const day=byDate.get(date);return !day || !serviceHours(day)});
-}
-
 export function analyzePeriods(a:BarPerformancePeriod,b:BarPerformancePeriod){
  if(!completeDates(a)||!completeDates(b))return null;
  return compareDays(a.days,b.days);
