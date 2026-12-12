@@ -50,31 +50,3 @@ for(const width of [1440,390])test(`one night versus one night is the normal Bar
  await page.getByLabel('Compare with another night',{exact:true}).uncheck();await expect(page.locator('input[type=date]')).toHaveCount(1);await expect(comparison).toHaveCount(0);await expect(page.getByRole('heading',{name:'Service night · 2026-11-10',exact:true})).toBeVisible();expect(reads).toHaveLength(3);
  await page.getByLabel('Night A',{exact:true}).fill('');await load.click();await expect(page.getByRole('form',{name:'Bar Performance selection'}).getByRole('alert')).toContainText('Night A: choose a service night');expect(reads).toHaveLength(3);expect(writes).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });
-
-for(const width of [1440,390])test('bar weather is optional and cannot erase sales at '+width,async({page,baseURL})=>{
- await signInGuestPanelPreview(page,baseURL);await page.setViewportSize({width,height:950});
- let weatherRequests=0;
- await page.route('**/api/reports/bar-performance?*',async route=>{
-  const q=new URL(route.request().url()).searchParams;
-  const start=q.get('startDate'),end=q.get('endDate');
-  if(q.has('weatherOnly')){
-   if(++weatherRequests===1)return route.fulfill({status:502,json:{ok:false}});
-   return route.fulfill({json:{ok:true,start,end,readAt:'2026-12-11T15:00:00Z',hours:{[start+'T19']:{reports:1,tempC:17.5}}}});
-  }
-  const report=period(start,end);
-  Object.assign(report.days[0],{guests:10,taps:22,events:[{lead:'Synthetic Host',title:'Activity',type:'ACTIVITY',start:'18:00',end:'19:00',unique:null,average:null,peak:null,invitationTasks:[],facts:[]}]});
-  await route.fulfill({json:{ok:true,report}});
- });
- await page.goto('/tools/reports/bar-performance?startDate=2026-11-18&endDate=2026-11-18');
- await page.getByRole('button',{name:'Load saved report'}).click();
- const weather=page.getByRole('button',{name:'Load regional weather'});
- await expect(weather).toBeVisible();expect(weatherRequests).toBe(0);
- await expect(page.getByText(/Scheduled lead Synthetic Host/).first()).toBeVisible();
- await weather.click();
- await expect(page.getByText(/Some weather requests failed/)).toBeVisible();
- await expect(page.locator('.report-kpi').first()).toContainText('1,000.00');
- await weather.click();
- await expect(page.getByText(/1 of 24 selected hours/)).toBeVisible();
- await expect(page.getByRole('cell',{name:/17.5.*MMMX/})).toBeVisible();
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
-});

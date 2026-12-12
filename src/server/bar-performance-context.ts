@@ -20,20 +20,11 @@ export function withSavedGuestContext(day:BarReportDay,document:SharedDocument|n
 export function withSavedToolsContext(day:BarReportDay,document:SharedDocument|null):BarReportDay{
  const state=record(document?.state);
  if(!document||document.scope!=='tools'||!Array.isArray(state.scheduleAssignments)||!Array.isArray(state.calendarEvents)||!Array.isArray(state.eventPlans))return{...day,contextNote:(day.contextNote??'')+' Saved roster and event context unavailable.'};
- const next=shiftServiceDate(day.date,1),previous=shiftServiceDate(day.date,-1);
- const from=Date.parse(day.date+'T07:00:00-06:00'),to=from+86400000;
- const assignments=(state.scheduleAssignments as ScheduleAssignment[]).filter(r=>r.status==='PUBLISHED');
- const rows=assignments.filter(r=>[previous,day.date,next].includes(r.date)&&['Bar','Front Desk','Night'].includes(r.function));
- const roster:BarRosterRow[]=rows.map(r=>({date:r.date,start:r.start,end:r.end,endDate:r.endDate??(r.end<r.start?shiftServiceDate(r.date,1):r.date),person:r.person,function:r.function,position:r.position,status:r.status,knownIdentity:Boolean(r.personId),location:r.location})).filter(r=>{
-  const a=time(r.start),b=time(r.end);
-  if(a===null||b===null)return false;
-  const start=Date.parse(r.date+'T00:00:00-06:00')+a*60000,end=Date.parse(r.endDate+'T00:00:00-06:00')+b*60000;
-  return end>start&&start<to&&end>from;
- });
+ const next=shiftServiceDate(day.date,1),rows=(state.scheduleAssignments as ScheduleAssignment[]).filter(r=>r.status==='PUBLISHED'&&[day.date,next].includes(r.date)&&['Bar','Front Desk','Night'].includes(r.function));
+ const roster:BarRosterRow[]=rows.map(r=>({date:r.date,start:r.start,end:r.end,endDate:r.endDate??(r.end<r.start?shiftServiceDate(r.date,1):r.date),person:r.person,function:r.function,position:r.position,status:r.status,knownIdentity:Boolean(r.personId),location:r.location}));
  const plans=state.eventPlans as EventPlan[],events:BarReportEvent[]=(state.calendarEvents as CalendarEvent[]).filter(e=>e.date===day.date&&e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)).map(e=>{
   const p=plans.find(p=>p.eventId===e.id),facts=p?.performance?.facts??{},invites=(p?.departmentWork??[]).filter(w=>/invit|promot|check.?in|announce/i.test(w.task));
-  const leads=assignments.filter(r=>r.date===e.date&&r.activityId===e.id&&r.person).map(r=>r.person);
-  return{lead:[...new Set(leads)].join(', ')||undefined,id:e.id,title:e.title,type:e.type,start:e.start,end:e.end,status:e.status,unique:facts.UNIQUE_EVENT_PARTICIPANTS?.value??null,peak:facts.PEAK_ATTENDANCE?.value??null,average:facts.AVERAGE_ATTENDANCE?.value??null,notes:Object.entries(p?.debrief??{}).filter(([,v])=>typeof v==='string'&&v).map(([k,v])=>k+': '+v).join('\n'),facts:Object.entries(facts).map(([metric,f])=>({metric,value:f?.value,source:f?.source,verification:f?.verification,at:f?.recordedAt,salesBasis:f?.revenueSalesBasis})),invitationTasks:invites.map(w=>({task:w.task,status:w.status,department:w.department,scheduledAt:w.scheduledAt})),doneInvites:invites.filter(w=>w.status==='DONE').length,allInvites:invites.length};
+  return{id:e.id,title:e.title,type:e.type,start:e.start,end:e.end,status:e.status,unique:facts.UNIQUE_EVENT_PARTICIPANTS?.value??null,peak:facts.PEAK_ATTENDANCE?.value??null,average:facts.AVERAGE_ATTENDANCE?.value??null,notes:Object.entries(p?.debrief??{}).filter(([,v])=>typeof v==='string'&&v).map(([k,v])=>k+': '+v).join('\n'),facts:Object.entries(facts).map(([metric,f])=>({metric,value:f?.value,source:f?.source,verification:f?.verification,at:f?.recordedAt,salesBasis:f?.revenueSalesBasis})),invitationTasks:invites.map(w=>({task:w.task,status:w.status,department:w.department,scheduledAt:w.scheduledAt})),doneInvites:invites.filter(w=>w.status==='DONE').length,allInvites:invites.length};
  });
  const hours=day.hours.map(h=>{
   const start=Date.parse(h.calendarDate+'T00:00:00-06:00')+h.hour*3600000,end=start+3600000;
