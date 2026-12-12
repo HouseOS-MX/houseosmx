@@ -169,3 +169,45 @@ it('labels uneven periods and handles different weekdays, incomplete products an
  expect(result).toContain('available product lines');
  expect(result).not.toContain('Largest change on matching weekdays');
 });
+
+import {assessCounter,priorWeekdays} from '@/domain/bar-counter';
+import {BarCounterAnalysis} from '@/components/BarCounterAnalysis';
+function shift(date:string,paid:number,entries:number,latePaid:number,lateEntries:number){
+ const rows=[[19,paid-latePaid,entries-lateEntries],[22,Math.ceil(latePaid/2),Math.floor(lateEntries/2)],[23,Math.floor(latePaid/2),Math.ceil(lateEntries/2)]];
+ const day=fixture(date,rows.map(([h,count])=>[h,count*100,count,0]));
+ day.taps=entries;
+ for(const h of day.hours)h.taps=rows.find(r=>r[0]===h.hour)?.[2]??0;
+ return day;
+}
+const current=()=>shift('2026-12-10',174,138,57,7);
+const peers=()=>priorWeekdays('2026-12-10').map((d,i)=>shift(d,[178,193,249,175][i],[219,206,222,243][i],[56,65,80,76][i],[33,73,62,72][i]));
+it('finds busy stretches lost inside a high total using only prior weekdays across months',()=>{
+ const today=current(),history=peers();
+ const [row]=assessCounter([today],[...history,shift('2026-12-17',200,0,60,0)]);
+ expect(row).toMatchObject({status:'Inconsistent',average:222.5,gap:{hour:22,entries:7,paid:57}});
+ const body=renderToStaticMarkup(<BarCounterAnalysis first={{...period(today),comparisons:history}}/>);
+ expect(body).toContain('22:00–00:00');expect(body).toContain('7 entries during 57 paying checks');
+ expect(body).toContain('33–73 entries');
+});
+it('keeps quiet nights and gaps separate from near-zero activity and missing data',()=>{
+ const rate=(t:BarReportDay,history=peers())=>assessCounter([t],history)[0].status;
+ expect(rate(shift('2026-12-10',100,85,40,35))).toBe('Normal');
+ expect(rate(shift('2026-12-10',100,0,40,0))).toBe('Likely forgotten');
+ expect(rate(shift('2026-12-10',12,0,6,0))).toBe('Insufficient data');
+ expect(rate(current(),peers().slice(0,2))).toBe('Insufficient data');
+ const partial=current();partial.hours[0].taps=null;expect(rate(partial)).toBe('Insufficient data');
+ const missing=current();missing.taps=null;expect(rate(missing)).toBe('Insufficient data');
+ const bad=current();bad.hours[0].net=null;expect(rate(bad)).toBe('Insufficient data');
+});
+it('uses paid units in matched hours, separates unit and mix effects, and finds weekday products',()=>{
+ const start=a(),end=b();
+ end.hours.find(h=>h.hour===0)!.products=null;
+ const result=analyzeNights(start,end)!;
+ expect(result.basketA?.units).toBe(178);expect(result.basketB?.units).toBe(172);
+ expect(result.unitEffect!+result.mixEffect!).toBeCloseTo(23600-19662.5);
+ expect(result.windowProduct?.delta).toBe(4725);
+ const two=analyzePeriods(range(start,fixture('2026-12-04',[])),range(end,fixture('2026-12-11',[])))!;
+ expect(two.daily[0].driver?.item.name).toBe('Lager');
+ expect(two.daily[1].driver).toBeUndefined();
+ expect(two.daily[0].lateB).toBe(7880);
+});
