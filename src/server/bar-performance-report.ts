@@ -1,4 +1,3 @@
-import {assessCounter,priorWeekdays} from '@/domain/bar-counter';
 import type {BarPerformanceReport,BarReportDay,BarReportHour,BarProduct} from '@/domain/bar-performance-report';
 import {BAR_REPORT_PROPERTY,barReportDates,barWeekday,barRound,barTotal,emptyBarDay} from '@/domain/bar-performance-report';
 import {getArchivedParrotDays,type ArchivedParrotDay} from '@/server/parrot-history-read';
@@ -53,19 +52,6 @@ export function retainedBarDay(date:string,reference:BarReference=EMPTY_BAR_REFE
  const old=reference.days.find(d=>d.date===date);if(!old)return null;
  return{...emptyBarDay(date),...old,basis:'RETAINED_STUDY',contextAt:reference.capturedAt,referenceNet:old.net,referenceDifference:null,limitation:'Frozen verified study, captured December 2. Not a current source read or automatic daily refresh. Calendar receipts and the December 2 boundary snapshot established the original coverage.'};
 }
-// Fetch only prior weekdays outside the existing month selection. Keep the
-// historical comparison pool separate from the report's calendar-month peers.
-async function counterHistory(selected:string[],monthStart:string,reference:BarReference){
- const earlier=[...new Set(selected.flatMap(priorWeekdays))].filter(date=>date<monthStart).sort();
- const retained=earlier.flatMap(date=>retainedBarDay(date,reference)??[]);
- const missing=earlier.filter(date=>!retained.some(d=>d.date===date));
- if(!missing.length)return retained;
- try{
-  const archive=await getArchivedParrotDays(missing[0],shiftServiceDate(missing.at(-1)!,1),true);
-  const days=missing.map(date=>archivedBarReportDay(date,archive)).filter(d=>d.net!==null);
-  return retained.concat(await savedBarGame(days));
- }catch{return retained;} // The assessment reports insufficient history.
-}
 export async function getBarPerformanceReport(startDate:string,endDate:string,today:string,referenceOverride?:BarReference):Promise<BarPerformanceReport>{
  if((process.env.CLOUDBEDS_PROPERTY_ID||BAR_REPORT_PROPERTY)!==BAR_REPORT_PROPERTY)throw Error('Bar Performance is scoped to Apapacho.');
  const reference=referenceOverride??await readBarReference();
@@ -88,7 +74,7 @@ export async function getBarPerformanceReport(startDate:string,endDate:string,to
  });
  const weekdays=new Set(selected.map(barWeekday));
  const relevant=all.filter(d=>weekdays.has(barWeekday(d.date))&&!retainedBarDay(d.date,reference));
- const [detail,games,history]=await Promise.all([additionalBarContext(relevant),savedBarGame(relevant).catch(()=>relevant),archiveRead==='AVAILABLE'?counterHistory(selected,monthStart,reference):[]]);
+ const [detail,games]=await Promise.all([additionalBarContext(relevant),savedBarGame(relevant).catch(()=>relevant)]);
  const later=detail.map((day,i)=>{
   const game=games[i];
   if(!game?.gameTeams||day.date!==game.date)return day;
@@ -99,6 +85,5 @@ export async function getBarPerformanceReport(startDate:string,endDate:string,to
  });
  const additional=new Map(later.map(d=>[d.date,d]));all=all.map(d=>additional.get(d.date)??d);
  const {days:_,propertyId:__,...metadata}=reference;
- const days=all.filter(d=>selected.includes(d.date));
- return{counter:assessCounter(days,[...history,...all]),propertyId:BAR_REPORT_PROPERTY,propertyName:'Apapacho',currency:'MXN',startDate,endDate,generatedAt:new Date().toISOString(),reference:metadata,days,comparisons:all.filter(d=>!selected.includes(d.date)).map(d=>({...d,countries:null,roster:null,events:null,hours:d.hours.map(h=>({...h,products:null,bar:null,fd:null,weather:null}))})),archiveRead,target:{amount:BAR_DAILY_AVERAGE_TARGET_MXN,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}};
+ return{propertyId:BAR_REPORT_PROPERTY,propertyName:'Apapacho',currency:'MXN',startDate,endDate,generatedAt:new Date().toISOString(),reference:metadata,days:all.filter(d=>selected.includes(d.date)),comparisons:all.filter(d=>!selected.includes(d.date)).map(d=>({...d,countries:null,roster:null,events:null,hours:d.hours.map(h=>({...h,products:null,bar:null,fd:null,weather:null}))})),archiveRead,target:{amount:BAR_DAILY_AVERAGE_TARGET_MXN,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}};
 }
