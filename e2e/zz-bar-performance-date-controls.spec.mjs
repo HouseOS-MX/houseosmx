@@ -215,8 +215,11 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
  await page.goto('/tools/reports/bar-performance?startDate=2026-11-28&endDate=2026-11-28&compareStartDate=2026-11-21&compareEndDate=2026-11-21');
  const load=page.getByRole('button',{name:'Load saved report'});
  const analysis=page.getByRole('region',{name:'Performance analysis'});
+ const takeaway=analysis.getByRole('heading',{name:'Executive Takeaway'});
  await load.click();
+ await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('Night B sold MX$600 more');
+ await expect(analysis).toContainText('Average spend accounted for more');
  await expect(analysis).toContainText('6 → 10');
  await expect(analysis).toContainText('House special');
  await analysis.locator('summary').click();
@@ -227,12 +230,18 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
  await page.screenshot({path:'.isolated/analysis-'+width+'.png'});
  await page.reload();
  await load.click();
+ await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('MX$600 more');
  await page.getByLabel('Night B',{exact:true}).fill('2026-11-28');
  await expect(analysis).toHaveCount(0);
  await page.getByLabel('Night A',{exact:true}).fill('2026-11-21');
  await load.click();
+ await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('Night B sold MX$600 less');
+ await page.getByLabel('Night B',{exact:true}).fill('2026-11-21');
+ await load.click();
+ await expect(takeaway).toBeVisible();
+ await expect(analysis).toContainText('Both selections cover the same night');
  await page.getByLabel('Compare with another night',{exact:true}).uncheck();
  await expect(analysis).toHaveCount(0);
 });
@@ -253,7 +262,9 @@ for(const width of [1440,390])test('bar analysis compares ranges and restores we
  await page.goto('/tools/reports/bar-performance?startDate=2026-11-20&endDate=2026-11-21&compareStartDate=2026-11-27&compareEndDate=2026-11-28&selectionMode=range');
  const load=page.getByRole('button',{name:'Load saved report'});
  const analysis=page.getByRole('region',{name:'Performance analysis'});
+ const takeaway=analysis.getByRole('heading',{name:'Executive Takeaway'});
  await load.click();
+ await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('Period B sold MX$600 less');
  await expect(analysis).toContainText('Largest change on matching weekdays');
  await expect(analysis).toContainText('Average paying check');
@@ -264,6 +275,7 @@ for(const width of [1440,390])test('bar analysis compares ranges and restores we
  await page.getByLabel('Service date from',{exact:true}).fill('2026-11-19');
  await expect(analysis).toHaveCount(0);
  await load.click();
+ await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('MX$300 less per night');
  await page.getByRole('button',{name:'Compare latest completed nights with last week'}).click();
  await expect(analysis).toHaveCount(0);
@@ -274,4 +286,5 @@ for(const width of [1440,390])test('bar analysis compares ranges and restores we
  await expect(page.getByLabel('Compare with through',{exact:true})).toHaveValue(q.get('compareEndDate'));
  await load.click();
  await expect(analysis).toBeVisible();
+ await expect(takeaway).toBeVisible();
 });
