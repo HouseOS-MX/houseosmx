@@ -97,19 +97,3 @@
  .bar-staff-comparison th,.bar-staff-comparison td{padding:7px 3px}
  .bar-staff-comparison thead th{font-size:12px}
 }
-
-.bar-analysis{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.bar-analysis h2{margin:12px 0 6px;font-size:clamp(21px,2vw,30px);line-height:1.16}
-.bar-analysis p{margin:6px 0;max-width:90ch;line-height:1.5}
-.bar-analysis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 32px;margin:18px 0 12px}
-.bar-analysis-grid>div,.bar-analysis details{border-top:1px solid var(--line);padding-top:12px}
-.bar-analysis h4{margin:0 0 8px;font-size:15px}
-.bar-analysis-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:4px 0;font-size:14px}
-.bar-analysis-row b{text-align:right}
-.bar-analysis-grid .bar-analysis-row b{white-space:nowrap}
-.bar-analysis-row small{display:block;color:var(--muted)}
-.bar-analysis .bar-analysis-next{margin:14px 0;padding:10px 14px;border-left:3px solid var(--orange,#fc5c30);background:var(--paper)}
-.bar-analysis-next b{display:block}
-.bar-analysis summary{cursor:pointer;padding:5px 0}
-.bar-analysis-context{max-width:720px}
-@media(max-width:680px){.bar-analysis-grid{grid-template-columns:1fr}.bar-analysis-context .bar-analysis-row{flex-wrap:wrap;gap:4px 10px}}
