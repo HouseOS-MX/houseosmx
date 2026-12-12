@@ -75,7 +75,7 @@ it('pools checks, matches weekdays and includes after-midnight sales',()=>{
  expect(r).toMatchObject({delta:600,perNight:false,checksA:{paid:7,zero:3},checksB:{paid:6,zero:0},bigDay:{delta:500},strongest:{hour:23,delta:600}});
  expect(r.checksA!.ticket).toBeCloseTo(400/7);
  expect(r.up[0]).toMatchObject({name:'Lager',before:{units:7},after:{units:6},delta:600});
- expect(rangeHtml(first,second)).toContain('Dec 8–9 · We sold MX$600 more');
+ expect(rangeHtml(first,second)).toContain('Period B sold MX$600 more');
  expect(analyzePeriods(second,first)?.delta).toBe(-600);
 });
 it('uses nightly rates for unequal lengths and matched product hours',()=>{
@@ -210,12 +210,4 @@ it('uses paid units in matched hours, separates unit and mix effects, and finds 
  expect(two.daily[0].driver?.item.name).toBe('Lager');
  expect(two.daily[1].driver).toBeUndefined();
  expect(two.daily[0].lateB).toBe(7880);
-});
-
-it('keeps unavailable counter data distinct from a recorded zero in the executive takeaway',()=>{
- const first=a(),second=b();
- first.taps=null; second.taps=null;
- expect(html(first,second)).toContain('No counter records available');
- second.taps=0;
- expect(html(first,second)).toContain('Zero entries recorded. Missing records for 1 night.');
 });

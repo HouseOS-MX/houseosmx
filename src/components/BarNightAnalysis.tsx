@@ -1,4 +1,3 @@
-import {CounterHeadline} from './BarCounterAnalysis';
 import {analyzePeriods,incompleteBarDates} from '@/domain/bar-night-analysis';
 import {barPeriodSummary,barPeriodsOverlap} from '@/domain/bar-performance-comparison';
 import {barRound,barTotal,type BarPerformancePeriod as Period} from '@/domain/bar-performance-report';
@@ -9,12 +8,6 @@ const money=(n:number)=>'MX$'+(Number.isInteger(barRound(n))?fmt:cents).format(n
 const change=(n:number)=> (n<0?'−':n>0?'+':'')+money(Math.abs(n));
 const date=(d:string)=>new Date(d+'T12:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const dates=(p:Period)=>date(p.startDate)+(p.startDate===p.endDate?'':' – '+date(p.endDate));
-function shortPeriod(p:Period,year:boolean){
- const label=(d:string)=>year?date(d):date(d).split(',')[0];
- if(p.startDate===p.endDate)return label(p.startDate);
- if(!year&&p.startDate.slice(0,7)===p.endDate.slice(0,7))return label(p.startDate)+'–'+Number(p.endDate.slice(-2));
- return label(p.startDate)+' – '+label(p.endDate);
-}
 const clock=(h:number)=>String(h%24).padStart(2,'0')+':00';
 const pair=(a:number|null,b:number|null,format:(n:number)=>string=fmt.format)=>
  [a,b].map(n=>n==null?'—':format(n)).join(' → ');
@@ -36,7 +29,7 @@ function Measures({label,rows,headings}:{label:string;rows:Row[];headings:[strin
     kind==='sales'&&a!>0 ? sign+(Math.abs(b!-a!)/a!*100).toFixed(1)+'%' :
     kind==='sales'?change(delta):sign+fmt.format(Math.abs(delta))+(kind==='percent'?' pp':'');
    const color=kind!=='count'&&kind!=='percent'&&delta ? (delta>0?'bar-analysis-gain':'bar-analysis-loss'):'';
-   return <tr key={name}><th scope="row">{name}</th><td data-col={headings[0]}>{value(a)}</td><td data-col={headings[1]}>{value(b)}</td><td data-col="Change" className={color}>{diff}</td></tr>;
+   return <tr key={name}><th scope="row">{name}</th><td>{value(a)}</td><td>{value(b)}</td><td className={color}>{diff}</td></tr>;
   })}</tbody>
  </table>;
 }
@@ -75,7 +68,7 @@ function CheckStory({data,base}:{data:Analysis;base:string}){
   {explain ? <> Zero-peso checks account for <b>{fmt.format(Math.abs(zeros))} of the {fmt.format(Math.abs(finished))} {finished<0?'fewer':'additional'} checks{unit}</b>.</> :
    zeros!==0 && <> Zero-peso checks{unit} went from {fmt.format(a.zero)} to {fmt.format(b.zero)}.</>}
   {volume!==null && ticketImpact!==null && volume!==0 && ticketImpact!==0 &&
-   <> Using the average check for {base}, the change in paying checks was worth {change(volume)}{unit}. The change in spend per paying check accounted for {change(ticketImpact)}{unit}.</>}
+   <> At {base}’s average, the change in paying checks was worth {change(volume)}{unit}. The change in spend per paying check accounted for {change(ticketImpact)}{unit}.</>}
  </p>;
 }
 
@@ -110,14 +103,13 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
      <><p>A full comparison needs complete hourly sales for both {range?'periods':'nights'}.</p>
       <p>{gaps.length?'Hourly sales are incomplete or do not add up for '+gaps.join(' and ')+'.':'The saved dates do not match both selections.'} Missing hours could change which {range?'period':'night'} performed better. The available figures appear below.</p>
       <p>Check the saved receipts for those dates before drawing conclusions. A service night includes sales through 06:59 the next morning.</p></>}
-    {!same&&<CounterHeadline first={first} second={second}/>}
    </div>
   </section>;
  }
  const {delta,up,down,strongest:w,missing,gapA,gapB,perNight,salesA,salesB,checksA,checksB,bigDay}=data;
  const unit=perNight?' per night':'';
- const year=new Set([first.startDate,first.endDate,second.startDate,second.endDate].map(d=>d.slice(0,4))).size>1;
- const headings:[string,string]=[shortPeriod(first,year),shortPeriod(second,year)];
+ const label=range?'Period':'Night';
+ const headings:[string,string]=[label+' A',label+' B'];
  const driver=data.categories.find(c=>c.delta*delta>0);
  const focus=driver?(delta<0?down:up)[0]:undefined;
  const mix=data.categories.find(c=>c.delta*delta<0);
@@ -157,51 +149,30 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
   {header}
   <div className="bar-takeaway">
    <h2>Executive Takeaway</h2>
-   <p className="bar-lead"><strong>{delta===0?'Sales were equal'+unit:<>{headings[1]} · We sold {money(Math.abs(delta))} {delta>0?'more':'less'}{unit}{salesA>0 && <> ({(Math.abs(delta)/salesA*100).toFixed(1)}%)</>}</>}.</strong> {salesDriver(data)}</p>
+   <p className="bar-lead"><strong>{delta===0?'Sales were equal'+unit:<>{label} B sold {money(Math.abs(delta))} {delta>0?'more':'less'}{unit}{salesA>0 && <> ({(Math.abs(delta)/salesA*100).toFixed(1)}%)</>}</>}.</strong> {salesDriver(data)}</p>
    {range && <p className="bar-analysis-note">{x.nights} vs {y.nights} service nights. {perNight?'Sales, checks, units and operating counts are nightly averages. The weekday mix can differ.':'Sales and check counts cover both full selections.'}</p>}
    {barPeriodsOverlap(first,second)&&<p className="bar-performance-warning">The periods overlap. Shared nights are included in both.</p>}
-   <div className="bar-brief">
-    <div className="bar-highlights">
-     <div><span>Bar sales{unit}</span><b>{pair(salesA,salesB,money)}</b></div>
-     <div><span>Average paying check</span><b>{checksA?.ticket==null&&checksB?.ticket==null?'Unavailable':pair(checksA?.ticket??null,checksB?.ticket??null,money)}</b></div>
-     <div><span>{range?'Sales per guest-night':'Sales per in-house guest'}</span><b>{x.salesPerGuest===null&&y.salesPerGuest===null?'Unavailable':pair(x.salesPerGuest,y.salesPerGuest,money)}</b></div>
-    </div>
-    <CounterHeadline first={first} second={second}/>
-   </div>
-   <div className="bar-stories">
-   <div><h4>Checks and spending</h4>
    <CheckStory data={data} base={headings[0]}/>
    {x.salesPerGuest!==null && y.salesPerGuest!==null && <p>{range?'Average in-house guest count':'In-house guest count'} {movement(x.guests.value!,y.guests.value!)}. Sales per {range?'guest-night':'in-house guest'} {movement(x.salesPerGuest,y.salesPerGuest,money)}.
     {delta!==0 && barRound(y.salesPerGuest-x.salesPerGuest)*delta>0 && <> Sales were still {delta>0?'higher':'lower'} after accounting for how many guests stayed.</>}</p>}
-   {!checksA||!checksB?<p>Use the sales totals until the split between paying and zero-peso checks is available.</p>:null}
-   </div>
-   {(basketA&&basketB||driver||delta!==0)&&<div><h4>Products and prices</h4>
    {basketA&&basketB&&unitEffect!==null&&mixEffect!==null&&<p>
     In hours with product detail on both sides, paid units{unit} {movement(basketA.units,basketB.units)} and
     sales per paid unit {movement(basketA.average,basketB.average,money)}.
-    {unitEffect!==0&&<> At the average price for {headings[0]}, the change in units accounted for <b>{change(unitEffect)}</b>{unit}.</>}
-    {mixEffect!==0&&<> The mix of items, prices and discounts accounts for <b>{change(mixEffect)}</b>{unit}.</>}
+    At A’s average, unit volume accounted for <b>{change(unitEffect)}</b>{unit}. The remaining <b>{change(mixEffect)}</b>{unit} reflects the mix of items, prices and discounts.
    </p>}
-   {driver ? <p>{!basketA||!basketB?'In hours with item details on both sides, ':''}<b>{driver.name}</b> had the largest {delta>0?'gain':'decline'} at {change(driver.delta)}{unit}{mix && <>, while {mix.name} moved the other way ({change(mix.delta)}{unit})</>}.
+   {driver ? <p>In hours with item details on both sides, <b>{driver.name}</b> had the largest {delta>0?'gain':'decline'} at {change(driver.delta)}{unit}{mix && <>, while {mix.name} moved the other way ({change(mix.delta)}{unit})</>}.
     {focus && <> The biggest individual {delta>0?'gain':'decline'} was {focus.name} ({change(focus.delta)}{unit}). Paid units{unit} {movement(focus.before.units,focus.after.units)}.</>}
     {(missing>0||gapA!==0||gapB!==0) && <> The item breakdown covers only part of the sales comparison.</>}</p> :
     delta!==0 && <p>The available product lines do not explain the sales change.</p>}
-   </div>}
-   <div><h4>When sales changed</h4>
    {w ? <p>The largest two-hour change was <b>{windowLabel}</b> ({change(w.delta)}{unit}). {barRound(delta-w.delta)===0?'The remaining hours added up to the same sales on both sides.':'Across the rest of the service night, the difference was '+change(barRound(delta-w.delta))+unit+'.'}
     </p> : <p>No two-hour window showed a net change.</p>}
    {w&&windowProduct&&<p>During {windowLabel}, <b>{windowProduct.name}</b> had the biggest {w.delta>0?'gain':'decline'} in item sales ({change(windowProduct.delta)}{unit}). Paid units{unit} {movement(windowProduct.before.units,windowProduct.after.units)}.</p>}
-   </div>
-   {(aligned||bigDay)&&<div><h4>Matching weekdays</h4>
-   {aligned&&<p>{gains===daily.length?'Sales rose on every matching weekday.':daily.every(d=>d.delta<0)?'Sales fell on every matching weekday.':
-    'Of '+daily.length+' matching weekdays, sales rose on '+gains+', fell on '+daily.filter(d=>d.delta<0).length+' and held steady on '+daily.filter(d=>!d.delta).length+'.'}
+   {aligned&&<p>Sales rose on {gains} of {daily.length} matching weekdays and fell on {daily.filter(d=>d.delta<0).length}.
     {firstTwo*delta>0&&Math.abs(firstTwo)<=Math.abs(delta)&&<> The first two nights accounted for {pct(barRound(100*firstTwo/delta))} of the net {delta>0?'increase':'decrease'} ({change(firstTwo)}).</>}</p>}
    {bigDay && <p><b>Largest change on matching weekdays</b> · {date(bigDay.before)} to {date(bigDay.after)} ({change(bigDay.delta)}). From 22:00 to close, sales {movement(bigDay.lateA,bigDay.lateB,money)}.
     {bigDay.zeroA!=null&&bigDay.zeroB!=null&&<> Zero-peso checks for the full night {movement(bigDay.zeroA,bigDay.zeroB)}.</>}</p>}
-   </div>}
    {shiftsA!==null && shiftsB!==null && tapsA!==null && tapsB!==null &&
-    <div><h4>Staffing and counter use</h4><p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and Drink Counter entries{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p></div>}
-   </div>
+    <p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and Drink Counter entries{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p>}
    <p className="bar-analysis-next"><b>What to check next</b>
     {w && <>Review orders from {clock(w.hour)} to {clock(w.hour+2)} on the selected dates. </>}
     {focus ? <>{focus.after.units===focus.before.units ? <>Paid units of {focus.name} held steady. Compare prices and discounts.</> :
@@ -211,14 +182,13 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
      delta===0 && !w ? 'Compare another pair of dates to see whether this pattern repeats.' : 'Compare item availability, discounts and staffing for the same hours before drawing conclusions.'}
    </p>
   </div>
-  <nav className="bar-jumps" aria-label="Report sections"><a href="#bar-drivers">Hours and products</a><a href="#drink-counter">Drink Counter</a><a href="#bar-comparison">Guests, staff and activities</a><a href="#bar-evidence">Hourly records</a></nav>
   <Measures label={'Key figures'+unit} rows={metrics} headings={headings}/>
   {aligned&&<details><summary>Sales by matching weekday</summary>
    <Measures label="Service nights" headings={headings} rows={daily.map(d=>[date(d.before)+' → '+date(d.after),d.salesA,d.salesB])}/>
    {daily.map(d=>d.driver&&<p key={d.after}><b>{date(d.after)} · {clock(d.driver.from)}–{clock(d.driver.to)}</b> · {d.driver.item.name} {change(d.driver.item.delta)} ({pair(d.driver.item.before.units,d.driver.item.after.units)} paid units).</p>)}
    <p className="bar-analysis-note">Each example shows the largest item change in the direction of that day’s sales movement, across time bands with matching product detail.</p>
   </details>}
-  <div id="bar-drivers" className="bar-analysis-grid">
+  <div className="bar-analysis-grid">
    <div><h4>Biggest two-hour swing{unit}</h4>
     {w ? <><b>{windowLabel} · {change(w.delta)}</b>
      <p>{pair(w.before,w.after,money)} during these hours. The other hours combined changed by {change(barRound(delta-w.delta))}{unit}.</p></> :
@@ -226,7 +196,7 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
     {!!data.timeBands.length && <Measures label="Time · CDMX" headings={headings} rows={data.timeBands.map(t=>[clock(t.from)+'–'+clock(t.to),t.before,t.after])}/>}
    </div>
    <div><h4>Sales mix{unit}</h4>
-    {data.categories.length ? <>{driver&&<p><b>{driver.name}</b> · {change(driver.delta)}{unit}</p>}<Measures label="Category" headings={headings} rows={data.categories.map(c=>[c.name,c.before.net,c.after.net])}/></> : <p>No comparable item sales recorded.</p>}
+    {data.categories.length ? <Measures label="Category" headings={headings} rows={data.categories.map(c=>[c.name,c.before.net,c.after.net])}/> : <p>No comparable item sales recorded.</p>}
     {missing>0 && <p className="bar-analysis-note">Product comparison excludes {missing} {missing===1?'hour':'hours'} {perNight?'across every selected night':'from both selections'} with incomplete item detail ({pair(data.unmatchedA,data.unmatchedB,money)} in sales{unit}). Bar sales include them.</p>}
     {(gapA!==0||gapB!==0) && <p className="bar-analysis-note">Check totals minus product lines for comparable hours · {pair(gapA,gapB,money)}{unit}. This difference is unallocated.</p>}
    </div>

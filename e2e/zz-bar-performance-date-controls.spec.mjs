@@ -194,30 +194,7 @@ for(const width of [1440,390])test('November to December stays open and weather 
  expect(weather).toHaveLength(2);
 });
 
-async function checkReportLayout(page,width){
- const body=page.locator('.bar-performance-body');
- await expect(body.locator('.bar-stories')).toBeVisible();
- await expect(body.locator('.bar-pulse')).toHaveAttribute('href','#drink-counter');
- await expect(body.locator('#bar-evidence > section > details')).not.toHaveAttribute('open','');
- const records=body.locator('#bar-evidence > section > details > summary');
- await records.click();
- await expect(body.locator('#bar-evidence .bar-performance-table tbody td').first()).toBeVisible();
- const problems=await body.evaluate(el=>[...el.querySelectorAll('th,td,.bar-takeaway,.bar-pulse,.bar-analysis-table,.bar-performance-table,.bar-highlights')].filter(cell=>{
-  if(cell.closest('details:not([open])')||[cell,cell.closest('thead')].some(node=>node&&getComputedStyle(node).clipPath==='inset(50%)'))return false;
-  const box=cell.getBoundingClientRect();
-  return box.width>0&&(box.right>innerWidth+1||box.left<0||cell.scrollWidth>cell.clientWidth+1||parseFloat(getComputedStyle(cell).fontSize)<13);
- }).map(c=>c.textContent.slice(0,40)));
- await records.click();
- if(width<=420){
-  const first=body.locator('.bar-analysis > .bar-analysis-table tbody tr').first();
-  const labels=await first.locator('td').evaluateAll(cells=>cells.map(c=>getComputedStyle(c,'::before').content.replaceAll('"','')));
-  expect(labels).toEqual(await body.locator('.bar-analysis > .bar-analysis-table thead th:not(:first-child)').allTextContents());
- }
- await body.locator('.bar-takeaway').screenshot({path:'.isolated/brief-'+width+'.png'});
- expect(problems).toEqual([]);
- await body.locator('.bar-counter').screenshot({path:'.isolated/counter-'+width+'.png'});
-}
-for(const width of [1440,834,390])test('night analysis follows the loaded dates and hourly evidence at '+width,async({page,baseURL})=>{
+for(const width of [1440,390])test('night analysis follows the loaded dates and hourly evidence at '+width,async({page,baseURL})=>{
  await signInGuestPanelPreview(page,baseURL);
  await page.setViewportSize({width,height:950});
  await page.route('**/api/reports/bar-performance?*',async route=>{
@@ -247,12 +224,10 @@ for(const width of [1440,834,390])test('night analysis follows the loaded dates 
  const counter=page.getByRole('region',{name:'Drink Counter'});
  await expect(counter).toContainText('7 entries during 57 paying checks');
  await expect(counter).toContainText('Inconsistent');
- await checkReportLayout(page,width);
- await expect(analysis.locator('.bar-pulse')).toContainText('7 entries for 57 paying checks');
  await counter.getByText('Compare earlier nights').first().click();
  await expect(counter.getByText(/2026-10-01 · 60 entries/).first()).toBeVisible();
  await expect(analysis).toContainText('Sales per paid unit');
- await expect(analysis).toContainText('Nov 21 · We sold MX$600 more');
+ await expect(analysis).toContainText('Night B sold MX$600 more');
  await expect(analysis).toContainText('Average spend accounted for more');
  await expect(analysis).toContainText('Paying checks went from 6 to 10');
  await expect(analysis).toContainText('House special');
@@ -271,7 +246,7 @@ for(const width of [1440,834,390])test('night analysis follows the loaded dates 
  await page.getByLabel('Night A',{exact:true}).fill('2026-11-21');
  await load.click();
  await expect(takeaway).toBeVisible();
- await expect(analysis).toContainText('Nov 28 · We sold MX$600 less');
+ await expect(analysis).toContainText('Night B sold MX$600 less');
  await page.getByLabel('Night B',{exact:true}).fill('2026-11-21');
  await load.click();
  await expect(takeaway).toBeVisible();
@@ -280,12 +255,12 @@ for(const width of [1440,834,390])test('night analysis follows the loaded dates 
  await load.click();
  await expect(takeaway).toBeVisible();
  await expect(analysis).toContainText('do not add up for Nov 20, 2026');
- await expect(analysis).not.toContainText('Nov 20 · We sold');
+ await expect(analysis).not.toContainText('Night B sold');
  await page.getByLabel('Compare with another night',{exact:true}).uncheck();
  await expect(analysis).toHaveCount(0);
 });
 
-for(const width of [1440,834,390])test('bar analysis compares ranges and restores weekly dates at '+width,async({page,baseURL})=>{
+for(const width of [1440,390])test('bar analysis compares ranges and restores weekly dates at '+width,async({page,baseURL})=>{
  await signInGuestPanelPreview(page,baseURL);
  await page.setViewportSize({width,height:950});
  await page.route('**/api/reports/bar-performance?*',async route=>{
@@ -305,11 +280,9 @@ for(const width of [1440,834,390])test('bar analysis compares ranges and restore
  await load.click();
  await expect(takeaway).toBeVisible();
  await expect(page.getByRole('region',{name:'Drink Counter'})).toContainText('Insufficient data');
- await expect(analysis.locator('.bar-pulse')).toContainText('No counter records available');
- await checkReportLayout(page,width);
  await analysis.getByText('Sales by matching weekday').click();
  await expect(analysis).toContainText('Sales per paid unit');
- await expect(analysis).toContainText('Nov 27–28 · We sold MX$600 less');
+ await expect(analysis).toContainText('Period B sold MX$600 less');
  await expect(analysis).toContainText('Largest change on matching weekdays');
  await expect(analysis).toContainText('Average paying check');
  await expect(analysis).toContainText('Classics & specials share');
