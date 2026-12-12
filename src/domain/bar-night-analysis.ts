@@ -1,16 +1,4 @@
-import {barRound, barTotal, barWeekday, type BarPerformancePeriod, type BarProduct, type BarReportDay, type BarReportHour} from './bar-performance-report';
-
-import {periodDays,shiftServiceDate} from './reporting-period';
-
-// Service nights close at 07:00 local time. Monday starts a fresh week.
-export function weeklyBarComparison(now:Date){
- const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(now);
- const part=(type:string)=>parts.find(p=>p.type===type)!.value;
- const today=[part('year'),part('month'),part('day')].join('-');
- const end=shiftServiceDate(today,Number(part('hour'))<7?-2:-1);
- const start=shiftServiceDate(end,-((barWeekday(end)+6)%7));
- return {start,end,previousStart:shiftServiceDate(start,-7),previousEnd:shiftServiceDate(end,-7)};
-}
+import {barRound, barTotal, type BarProduct, type BarReportDay, type BarReportHour} from './bar-performance-report';
 
 export function checkBreakdown(day:BarReportDay) {
  const paid=barTotal(day.hours,h=>h.positiveChecks);
@@ -33,12 +21,11 @@ function totals(items:BarProduct[],key:'category'|'name') {
  return result;
 }
 
-function changes(left:BarProduct[],right:BarProduct[],key:'category'|'name',scaleA:number,scaleB:number){
+function changes(left:BarProduct[],right:BarProduct[],key:'category'|'name'){
  const a=totals(left,key),b=totals(right,key);
  const absent={net:0,units:0};
  return [...new Set([...a.keys(),...b.keys()])].map(name=>{
-  const scale=(row:typeof absent,n:number)=>({net:row.net/n,units:row.units/n});
-  const before=scale(a.get(name)??absent,scaleA),after=scale(b.get(name)??absent,scaleB);
+  const before=a.get(name)??absent,after=b.get(name)??absent;
   return {name,before,after,delta:barRound(after.net-before.net)};
  }).sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)||x.name.localeCompare(y.name));
 }
@@ -51,89 +38,35 @@ function lines(h:BarReportHour){
 
 function serviceHours(day:BarReportDay){
  const hours=new Map(day.hours.map(h=>[h.hour,h]));
- if(day.net===null || hours.size!==24 || day.hours.length!==24 ||
-    day.hours.some(h=>!Number.isInteger(h.hour)||h.hour<0||h.hour>23||!Number.isFinite(h.net)) ||
-    barTotal(day.hours,h=>h.net)!==day.net)return null;
- return Array.from({length:24},(_,i)=>hours.get((i+7)%24)!);
-}
-
-function periodData(days:BarReportDay[],perNight:boolean){
- const hours=days.map(serviceHours);
- if(!days.length || hours.some(h=>!h))return null;
- const scale=perNight?days.length:1;
- const net=barTotal(days,d=>d.net)!;
- const checks=barTotal(days,d=>d.checks);
- const counts=days.map(checkBreakdown);
- const paid=barTotal(counts,c=>c?.paid??null);
- const zero=barTotal(counts,c=>c?.zero??null);
- // Use the pooled ticket, so quiet nights do not get extra weight.
- const breakdown=paid===null||zero===null?null:{paid:paid/scale,zero:zero/scale,ticket:paid?net/paid:null};
- const byHour=Array.from({length:24},(_,i)=>hours.map(h=>h![i]));
- return {scale,byHour,sales:net/scale,checks:checks===null?null:checks/scale,breakdown};
-}
-
-function completeDates(p:BarPerformancePeriod){
- return p.days.length===periodDays(p.startDate,p.endDate) &&
-  p.days.every((d,i)=>d.date===shiftServiceDate(p.startDate,i));
-}
-
-export function analyzePeriods(a:BarPerformancePeriod,b:BarPerformancePeriod){
- if(!completeDates(a)||!completeDates(b))return null;
- return compareDays(a.days,b.days);
+ if(hours.size!==24 || day.hours.length!==24 || barTotal(day.hours,h=>h.net)!==day.net)return null;
+ return Array.from({length:24},(_,i)=>hours.get((i+7)%24));
 }
 
 export function analyzeNights(a:BarReportDay,b:BarReportDay){
- return compareDays([a],[b]);
-}
-
-function compareDays(a:BarReportDay[],b:BarReportDay[]){
- const perNight=a.length!==b.length;
- const left=periodData(a,perNight),right=periodData(b,perNight);
- if(!left || !right)return null;
- const delta=barRound(right.sales-left.sales);
- const hourly=(hours:BarReportHour[])=>barTotal(hours,h=>h.net)!;
- const windows=left.byHour.slice(0,-1).map((rows,i)=>{
-  const before=barRound((hourly(rows)+hourly(left.byHour[i+1]))/left.scale);
-  const after=barRound((hourly(right.byHour[i])+hourly(right.byHour[i+1]))/right.scale);
-  return {hour:rows[0].hour,before,after,delta:barRound(after-before)};
+ const left=serviceHours(a),right=serviceHours(b);
+ if(a.net===null || b.net===null || !left || !right || left.some(h=>!h) || right.some(h=>!h))return null;
+ const pairs=left.map((h,i)=>({a:h!,b:right[i]!}));
+ const delta=barRound(b.net-a.net);
+ const windows=pairs.slice(0,-1).map(({a,b},i)=>{
+  const before=barRound(a.net!+pairs[i+1].a.net!),after=barRound(b.net!+pairs[i+1].b.net!);
+  return {hour:a.hour,before,after,delta:barRound(after-before)};
  });
- const timeBands=[[7,17],[17,19],[19,21],[21,23],[23,24],[24,31]].map(([from,to])=>{
-  const amount=(p:typeof left)=>barRound(p.byHour.slice(from-7,to-7).reduce((n,rows)=>n+hourly(rows),0)/p.scale);
-  return {from,to,before:amount(left),after:amount(right)};
- }).filter(t=>t.before!==0||t.after!==0);
- // Prefer a displayed two-hour band when adjacent windows tie.
- const inTable=(hour:number)=>Number(timeBands.some(t=>t.from===hour && t.to-t.from===2));
- const strongest=windows.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)||inTable(y.hour)-inTable(x.hour))[0];
- const aligned=!perNight && a.length>1 && barWeekday(a[0].date)===barWeekday(b[0].date);
- const bigDay=aligned ? a.map((d,i)=>({before:d.date,after:b[i].date,delta:barRound(b[i].net!-d.net!)}))
-  .sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta))[0] : null;
+ const strongest=windows.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta))[0];
  const itemsA:BarProduct[]=[],itemsB:BarProduct[]=[];
  let missing=0,unmatchedA=0,unmatchedB=0;
- // Pair equal periods by service day and hour. With unequal lengths, compare
- // only clock hours with product coverage on every selected night.
- function collect(x:BarReportHour[],y:BarReportHour[]){
-  const first=x.map(lines),second=y.map(lines);
-  if(first.includes(null)||second.includes(null)){
-   missing++;unmatchedA+=hourly(x);unmatchedB+=hourly(y);return;
-  }
-  for(const rows of first)itemsA.push(...rows!);
-  for(const rows of second)itemsB.push(...rows!);
+ for(const pair of pairs){
+  const x=lines(pair.a),y=lines(pair.b);
+  if(!x || !y){missing++;unmatchedA+=pair.a.net!;unmatchedB+=pair.b.net!;continue;}
+  itemsA.push(...x);itemsB.push(...y);
  }
- left.byHour.forEach((rows,i)=>{
-  if(perNight)collect(rows,right.byHour[i]);
-  else rows.forEach((h,j)=>collect([h],[right.byHour[i][j]]));
- });
- unmatchedA/=left.scale;
- unmatchedB/=right.scale;
- const residual=(net:number,items:BarProduct[],excluded:number,n:number)=>barRound(net-excluded-items.reduce((sum,p)=>sum+p.net,0)/n);
- const products=changes(itemsA,itemsB,'name',left.scale,right.scale);
- const categories=changes(itemsA,itemsB,'category',left.scale,right.scale);
- const up=products.filter(p=>p.delta>0).slice(0,4),down=products.filter(p=>p.delta<0).slice(0,4);
- const checksA=left.breakdown,checksB=right.breakdown;
+ const residual=(net:number,items:BarProduct[],excluded:number)=>barRound(net-excluded-items.reduce((n,p)=>n+p.net,0));
+ const products=changes(itemsA,itemsB,'name');
+ const categories=changes(itemsA,itemsB,'category');
+ const up=products.filter(p=>p.delta>0).slice(0,3),down=products.filter(p=>p.delta<0).slice(0,3);
+ const checksA=checkBreakdown(a),checksB=checkBreakdown(b);
  const volume=checksA?.ticket!=null && checksB?.ticket!=null
   ? barRound((checksB.paid-checksA.paid)*checksA.ticket) : null;
- return {delta,perNight,timeBands,bigDay:bigDay?.delta?bigDay:null,salesA:left.sales,salesB:right.sales,
-  finishedA:left.checks,finishedB:right.checks,checksA,checksB,volume,ticketImpact:volume===null?null:barRound(delta-volume),
+ return {delta,checksA,checksB,volume,ticketImpact:volume===null?null:barRound(delta-volume),
   strongest:strongest.delta===0?null:strongest,up,down,categories,missing,unmatchedA,unmatchedB,
-  gapA:residual(left.sales,itemsA,unmatchedA,left.scale),gapB:residual(right.sales,itemsB,unmatchedB,right.scale)};
+  gapA:residual(a.net,itemsA,unmatchedA),gapB:residual(b.net,itemsB,unmatchedB)};
 }
