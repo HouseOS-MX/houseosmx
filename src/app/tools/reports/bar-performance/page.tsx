@@ -6,7 +6,7 @@ import {ToolsNav} from '@/components/ToolsNav';
 import {useAccessSession} from '@/components/AccessGate';
 import {BarPerformanceReportBody} from '@/components/BarPerformanceReport';
 import {BarReportDateField} from '@/components/BarReportDateField';
-import {BAR_REPORT_PROPERTY,canReadBarPerformance,barReportDates,type BarPerformanceReport} from '@/domain/bar-performance-report';
+import {BAR_REPORT_PROPERTY,canReadBarPerformance,barReportDates,type BarPerformancePeriod,type BarPerformanceReport} from '@/domain/bar-performance-report';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
@@ -15,6 +15,37 @@ import './bar-performance.css';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const selectionUrl=(start:string,end:string,compare:boolean,compareStart:string,compareEnd:string,range:boolean)=>{const url=new URL(window.location.href);url.search=new URLSearchParams({startDate:start,endDate:end,...(compare?{compareStartDate:compareStart,compareEndDate:compareEnd}:{}),...(range?{selectionMode:'range'}:{})}).toString();window.history.replaceState(window.history.state,'',url)};
 const validatePeriod=(from:string,through:string,name:string,range:boolean)=>{if(!from||!through)throw Error(`${name}: ${range?'choose both From and Through dates.':'choose a service night.'}`);if(through<from)throw Error(`${name}: Through must be the same day as From or later.`);try{barReportDates(from,through,today())}catch(e){throw Error(`${name}: ${e instanceof Error?e.message:'Choose valid dates.'}`)}};
+function RegionalWeather({report,allowLinks}:{report:BarPerformanceReport;allowLinks:boolean}){
+ const [state,setState]=useState({busy:false,message:'',result:null as BarPerformanceReport|null});
+ const load=async()=>{
+  setState(prev=>({...prev,busy:true,message:'Loading Mexico City airport observations…'}));
+  async function enrich(period:BarPerformancePeriod){
+   const {startDate:start,endDate:end}=period;
+   const query=new URLSearchParams({propertyId:BAR_REPORT_PROPERTY,startDate:start,endDate:end,weatherOnly:'1'});
+   const response=await fetch('/api/reports/bar-performance?'+query,{cache:'no-store'});
+   const data=await response.json();
+   if(!response.ok||!data?.ok||data.start!==start||data.end!==end||!data.hours||!data.readAt)throw Error();
+   return {...period,days:period.days.map(day=>({...day,weatherReadAt:data.readAt,hours:day.hours.map(h=>{
+    const key=h.calendarDate+'T'+String(h.hour).padStart(2,'0');
+    return {...h,weather:h.weather??data.hours[key]??null};
+   })}))};
+  }
+  const first=enrich(report),second=report.comparison;
+  const reads=await Promise.allSettled(second?[first,second.startDate===report.startDate&&second.endDate===report.endDate?first:enrich(second)]:[first]);
+  const a=reads[0].status==='fulfilled'?reads[0].value:report;
+  const b=reads[1]?.status==='fulfilled'?reads[1].value:second;
+  const hours=[...a.days,...(b?.days??[])].flatMap(d=>d.hours);
+  const known=hours.filter(h=>h.weather?.tempC!=null).length;
+  const failed=reads.some(r=>r.status==='rejected');
+  setState({busy:false,result:{...a,comparison:b},message:(failed?'Some weather requests failed. ':'')+known+' of '+hours.length+' selected hours have temperature readings. Missing hours stay unknown.'});
+ };
+ return <>
+  <div className="bar-performance-load"><button type="button" className="btn" onClick={load} disabled={state.busy}>Load regional weather</button>
+   <p role="status">{state.message||'Optional · Mexico City airport observations for the selected dates.'}</p>
+  </div>
+  <BarPerformanceReportBody report={state.result??report} allowEventLinks={allowLinks}/>
+ </>;
+}
 export default function BarPerformancePage(){
  const {user,profile}=useAccessSession(),identity=user?clientSecurityIdentity(user,profile):'',allowed=canReadBarPerformance(profile);
  const [start,setStart]=useState(()=>shiftServiceDate(today(),-1)),[end,setEnd]=useState(()=>shiftServiceDate(today(),-1)),[report,setReport]=useState<BarPerformanceReport|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[ready,setReady]=useState(false);
@@ -59,7 +90,7 @@ export default function BarPerformancePage(){
     </div>
    </form>
    {compare&&report&&!currentComparison&&!loading&&<p role="status">Load saved report to apply the selected comparison. The original period remains below.</p>}
-   {report&&reportIdentity===identity?<BarPerformanceReportBody report={{...report,comparison:currentComparison}} allowEventLinks={canAccessProductionPath(profile,'/operations/events')}/>:!loading&&!error?<section className="card"><h2>Choose the service night to understand</h2><p>See hourly sales and checks, comparable weekdays, published staff plans, regional weather and available guest/game/activity context. Missing evidence stays explicit.</p></section>:null}
+   {report&&reportIdentity===identity?<RegionalWeather key={[report.generatedAt,reportIdentity,currentComparison?.startDate,currentComparison?.endDate].join()} report={{...report,comparison:currentComparison}} allowLinks={canAccessProductionPath(profile,'/operations/events')}/>:!loading&&!error?<section className="card"><h2>Choose the service night to understand</h2><p>See hourly sales and checks, comparable weekdays, published staff plans, regional weather and available guest/game/activity context. Missing evidence stays explicit.</p></section>:null}
   </>}
  </div>;
 }
