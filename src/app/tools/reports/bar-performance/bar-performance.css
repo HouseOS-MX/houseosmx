@@ -37,8 +37,8 @@
 .bar-performance-load .policy{margin:0}
 .bar-performance-compare-toggle{display:flex;align-items:center;gap:8px;margin:14px 0;font-weight:600}
 .bar-performance-date-grid .bar-performance-compare-toggle{margin:0}
-.bar-performance-period-labels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-.bar-performance-period-labels>div{min-width:0;overflow-wrap:anywhere}
+.bar-performance-period-labels,.bar-performance-factor-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.bar-performance-period-labels>div,.bar-performance-factor-columns>div{min-width:0;overflow-wrap:anywhere}
 .bar-performance-period-labels>div{padding:10px;border:1px solid var(--line);border-radius:8px}
 .bar-performance-table{max-width:100%;overflow-x:auto;margin:12px 0}
 .bar-performance-table table{min-width:660px;width:100%}
@@ -59,7 +59,7 @@
 .bar-performance-body .report-kpi b{font-size:24px;overflow-wrap:anywhere}
 .bar-performance-body li{line-height:1.6;margin:6px 0;overflow-wrap:anywhere}
 @media(max-width:720px){.bar-performance-body .report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.bar-performance-controls label{min-width:0;flex:1 1 130px}.bar-performance-controls button{width:100%}.bar-performance-body .cardhead{flex-wrap:wrap;gap:8px}.bar-performance-body .report-kpi b{font-size:21px}}
-@media(max-width:720px){.bar-performance-period-labels{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.bar-performance-period-labels,.bar-performance-factor-columns{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.bar-period-inputs{grid-template-columns:minmax(0,1fr);gap:10px}.bar-performance-load{justify-items:stretch}.bar-performance-period{padding:12px}.bar-date-calendar,.bar-date-field-end .bar-date-calendar{box-sizing:border-box;position:fixed;left:50%;right:auto;top:auto;bottom:88px;transform:translateX(-50%);max-height:calc(100dvh - 160px);overflow-y:auto}}
 
 .bar-country-comparison table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
@@ -76,24 +76,4 @@
  .bar-country-comparison th,.bar-country-comparison td{padding:7px 3px}
  .bar-country-comparison thead th{font-size:12px}
  .bar-country-comparison tr th:first-child{width:36%}
-}
-
-.bar-staff-comparison table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
-.bar-staff-comparison table+table{margin-top:22px}
-.bar-staff-comparison th,.bar-staff-comparison td{padding:7px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere;white-space:normal}
-.bar-staff-comparison th:first-child{width:30%}
-.bar-staff-comparison thead th{background:var(--paper);font-size:13px;font-weight:700}
-.bar-staff-comparison tbody th{font-weight:400}
-.bar-staff-comparison .bar-shift-group>*{font-weight:700;padding-top:13px}
-.bar-staff-comparison label{display:flex;align-items:center;gap:6px;min-height:44px;width:fit-content;font-size:13px;cursor:pointer}
-.bar-staff-comparison small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
-.bar-staff-comparison:not(:has(input:checked)) .bar-shift-detail{display:none}
-.bar-staff-comparison td details{scroll-margin-block:86px;margin:0;padding:0;border:0}
-.bar-staff-comparison td details p{white-space:pre-line}
-.bar-staff-comparison td div+div{margin-top:6px}
-.bar-count-change{font-weight:700;white-space:nowrap}
-@media(max-width:480px){
- .bar-staff-comparison table{font-size:13px}
- .bar-staff-comparison th,.bar-staff-comparison td{padding:7px 3px}
- .bar-staff-comparison thead th{font-size:12px}
 }

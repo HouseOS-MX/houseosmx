@@ -37,34 +37,3 @@ it('keeps absent data unknown and omits the change for partial or unequal ranges
  b.days[0].countries=null;
  expect(render()).toContain('<td>—</td><td>—</td></tr>');
 });
-
-describe('staffing and activities by service night',()=>{
- const render=(first:BarPerformancePeriod,second:BarPerformancePeriod)=>renderToStaticMarkup(<BarPerformanceComparison first={first} second={second}/>).split('Planned staffing and activities')[1];
- it('lines up terrace labels, preserves split shifts and distinguishes roles and overnight dates',()=>{
-  const a=period(), b=period('2026-11-21');
-  const r=a.days[0].roster![0];
-  a.days[0].roster=[{...r,position:'Terrace coverage · Nov 28',person:'Early'},{...r,position:'Terrace coverage · Nov 28',person:'Late'}];
-  b.days[0].roster=[{...b.days[0].roster![0],position:'Terrace · Nov 21',person:'Other'}];
-  const html=render(a,b);
-  expect(html.match(/<th scope="row">Terrace<\/th>/g)).toHaveLength(1);
-  for(const s of ['Early','Late','Other','ends 2026-11-29','(-1)'])expect(html).toContain(s);
- });
- it('keeps zero apart from unavailable figures and compares attendance only for a matching activity',()=>{
-  const a=period(), b=period('2026-11-21');
-  Object.assign(a.days[0].events![0],{unique:null,average:0,peak:5});
-  Object.assign(b.days[0].events![0],{unique:32,average:3,peak:4,lead:'Host B'});
-  const html=render(a,b);
-  for(const s of ['<td>Unknown</td><td>32</td>','Host B','Unconfirmed','(+3)','(-1)','View notes'])expect(html).toContain(s);
-  b.days[0].events![0].title='Different event';
-  expect(render(a,b)).not.toContain('(+3)');
-  b.days[0].events!.push({...a.days[0].events![0],title:'Second event'});
-  expect(render(a,b)).toContain('Second event');
- });
- it('retains the extra night in unequal ranges and distinguishes missing from empty lists',()=>{
-  const a=period('2026-11-20','2026-11-21'), b=period();
-  a.days[0].roster=null;a.days[0].events=null;b.days[0].roster=[];b.days[0].events=[];
-  const html=render(a,b);
-  for(const s of ['Roster history unavailable.','History unavailable','None published','No night','Synthetic Bar Person','Synthetic activity'])expect(html).toContain(s);
-  expect(html).not.toContain('bar-count-change');
- });
-});
