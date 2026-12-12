@@ -1,3 +1,4 @@
+import {BarStaffComparison} from './BarStaffComparison';
 import {barPeriodSummary,barPeriodsOverlap} from '@/domain/bar-performance-comparison';
 import type {BarPerformancePeriod} from '@/domain/bar-performance-report';
 const money=(n:number|null)=>n===null?'Unavailable':new Intl.NumberFormat('en-MX',{style:'currency',currency:'MXN',minimumFractionDigits:2}).format(n);
@@ -64,9 +65,6 @@ export function BarPerformanceComparison({first,second}:{first:BarPerformancePer
   <div className="bar-performance-table bar-performance-comparison-table"><table className="table"><thead><tr><th scope="col">Measure</th><th scope="col">{barPeriodLabel(first,'A')}</th><th scope="col">{barPeriodLabel(second,'B')}</th></tr></thead><tbody>{rows.map(([label,left,right])=><tr key={label}><th scope="row">{label}</th><td>{left}</td><td>{right}</td></tr>)}</tbody></table></div>
   <p className="policy">Sales use 07:00–06:59 service nights, not the POS calendar-day goal. Snapshot means use only available dated observations with their sample counts shown; they are not rooftop traffic. Weather means give each available hour equal weight and describe the airport, not the terrace.</p>
   <CountryComparison first={first} second={second} a={a} b={b}/>
-  <details><summary>Planned staffing and activities</summary><div className="bar-performance-factor-columns">{[[first,a,'A'],[second,b,'B']].map(([period,summary,label])=>{const p=period as BarPerformancePeriod,s=summary as ReturnType<typeof barPeriodSummary>;return <div key={String(label)}><h4>{barPeriodLabel(p,String(label))}</h4>
-   <h4>Published Front Desk + Bar plans · {s.rosterDays}/{s.nights} nights</h4>{p.days.map(d=><div key={d.date}><b>{d.date}</b>{d.roster===null?<p>Roster history unavailable.</p>:d.roster.length?<ul>{d.roster.map((r,i)=><li key={i}>{r.function} / {r.position} · {r.person} · {r.date} {r.start}–{r.end} (ends {r.endDate})</li>)}</ul>:<p>No retained published row; this does not prove no staff were present.</p>}</div>)}<p className="policy">Actual attendance and invitations are not established by a roster. Hourly overlap remains in each period’s service-hour detail.</p>
-   <h4>Activity type and recorded outcome · {s.eventDays}/{s.nights} nights</h4>{p.days.map(d=><div key={d.date}><b>{d.date}</b>{d.events===null?<p>Event history unavailable.</p>:d.events.length?d.events.map((e,i)=><article key={i}><p><b>{e.title} · {e.type}</b> · {e.start}–{e.end} · Scheduled lead {e.lead||'unconfirmed'}</p><p>Recorded participants: unique {number(e.unique)}; average {number(e.average)}; peak {number(e.peak)}.</p><p style={{whiteSpace:'pre-line'}}>{e.notes||'No recorded debrief; outcome unknown.'}</p></article>):<p>No retained published event; no inference of absence.</p>}</div>)}<p className="policy">Debrief is attributed context, not a causal finding. Game taps and POS checks are separate measures. Neither period establishes that a staff action or nationality caused a sales difference.</p>
-  </div>})}</div></details>
+  <BarStaffComparison first={first} second={second}/>
  </section>;
 }
