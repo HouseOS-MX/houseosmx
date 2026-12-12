@@ -1,8 +1,9 @@
 import type {BarPerformanceReport,BarReportDay,BarReportHour,BarProduct} from '@/domain/bar-performance-report';
-import {BAR_REPORT_PROPERTY,barReportDates,barRound,barTotal,emptyBarDay} from '@/domain/bar-performance-report';
+import {BAR_REPORT_PROPERTY,barReportDates,barWeekday,barRound,barTotal,emptyBarDay} from '@/domain/bar-performance-report';
 import {getArchivedParrotDays,type ArchivedParrotDay} from '@/server/parrot-history-read';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {BAR_DAILY_AVERAGE_TARGET_MXN} from '@/domain/bar-performance';
+import {savedBarGame} from './bar-performance-game';
 import {additionalBarContext} from '@/server/bar-performance-context';
 import {EMPTY_BAR_REFERENCE,readBarReference,type BarReference} from '@/server/bar-performance-reference';
 
@@ -71,7 +72,17 @@ export async function getBarPerformanceReport(startDate:string,endDate:string,to
   // On a failed read only, the explicitly labelled historical reference remains useful.
   return archiveRead==='UNAVAILABLE'&&retained?retained:archivedBarReportDay(date,archives,retained??undefined,reference,overnight);
  });
- const later=await additionalBarContext(all.filter(d=>selected.includes(d.date)&&!retainedBarDay(d.date,reference)));
+ const weekdays=new Set(selected.map(barWeekday));
+ const relevant=all.filter(d=>weekdays.has(barWeekday(d.date))&&!retainedBarDay(d.date,reference));
+ const [detail,games]=await Promise.all([additionalBarContext(relevant),savedBarGame(relevant).catch(()=>relevant)]);
+ const later=detail.map((day,i)=>{
+  const game=games[i];
+  if(!game?.gameTeams||day.date!==game.date)return day;
+  const teams=new Map(game.gameTeams.map(t=>[t.code,t.taps]));
+  return {...day,taps:game.taps,gameTeams:game.gameTeams,gameRevision:game.gameRevision,
+   countries:day.countries?.map(c=>({...c,taps:teams.get(c.code)??0}))??null,
+   hours:day.hours.map((h,j)=>({...h,taps:game.hours[j].taps,teams:game.hours[j].teams}))};
+ });
  const additional=new Map(later.map(d=>[d.date,d]));all=all.map(d=>additional.get(d.date)??d);
  const {days:_,propertyId:__,...metadata}=reference;
  return{propertyId:BAR_REPORT_PROPERTY,propertyName:'Apapacho',currency:'MXN',startDate,endDate,generatedAt:new Date().toISOString(),reference:metadata,days:all.filter(d=>selected.includes(d.date)),comparisons:all.filter(d=>!selected.includes(d.date)).map(d=>({...d,countries:null,roster:null,events:null,hours:d.hours.map(h=>({...h,products:null,bar:null,fd:null,weather:null}))})),archiveRead,target:{amount:BAR_DAILY_AVERAGE_TARGET_MXN,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}};
