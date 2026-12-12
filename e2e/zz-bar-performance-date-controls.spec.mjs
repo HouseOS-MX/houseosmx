@@ -203,8 +203,6 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
    const report=period(date,date),d=report.days[0];
    if(date==='2026-11-20'){d.hours[0].net=null;d.net=null;return report;}
    const better=date==='2026-11-21';
-   report.counter=[{date,paid:57,entries:7,average:60,baseline:[1,2,3,4].map(n=>({date:'2026-10-0'+n,paid:60,entries:60})),status:'Inconsistent',
-    gap:{hour:22,entries:7,paid:57,sales:7200,past:[{date:'2026-10-01',entries:60,paid:60}]}}];
    const h=d.hours.find(h=>h.hour===19);
    h.zeroChecks=better?0:4;
    h.positiveChecks=h.checks-h.zeroChecks;
@@ -221,12 +219,6 @@ for(const width of [1440,390])test('night analysis follows the loaded dates and 
  const takeaway=analysis.getByRole('heading',{name:'Executive Takeaway'});
  await load.click();
  await expect(takeaway).toBeVisible();
- const counter=page.getByRole('region',{name:'Drink Counter'});
- await expect(counter).toContainText('7 entries during 57 paying checks');
- await expect(counter).toContainText('Inconsistent');
- await counter.getByText('Compare earlier nights').first().click();
- await expect(counter.getByText(/2026-10-01 · 60 entries/).first()).toBeVisible();
- await expect(analysis).toContainText('Sales per paid unit');
  await expect(analysis).toContainText('Night B sold MX$600 more');
  await expect(analysis).toContainText('Average spend accounted for more');
  await expect(analysis).toContainText('Paying checks went from 6 to 10');
@@ -279,9 +271,6 @@ for(const width of [1440,390])test('bar analysis compares ranges and restores we
  const takeaway=analysis.getByRole('heading',{name:'Executive Takeaway'});
  await load.click();
  await expect(takeaway).toBeVisible();
- await expect(page.getByRole('region',{name:'Drink Counter'})).toContainText('Insufficient data');
- await analysis.getByText('Sales by matching weekday').click();
- await expect(analysis).toContainText('Sales per paid unit');
  await expect(analysis).toContainText('Period B sold MX$600 less');
  await expect(analysis).toContainText('Largest change on matching weekdays');
  await expect(analysis).toContainText('Average paying check');

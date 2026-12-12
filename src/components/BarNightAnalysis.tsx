@@ -127,10 +127,6 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
   const itemNet=data.categories.reduce((n,c)=>n+c[key].net,0);
   return special && itemNet>0?100*special[key].net/itemNet:null;
  };
- const {basketA,basketB,unitEffect,mixEffect,daily,windowProduct}=data;
- const aligned=daily.length>0;
- const gains=daily.filter(d=>d.delta>0).length;
- const firstTwo=aligned&&daily.length>2?barRound(daily[0].delta+daily[1].delta):0;
  const metrics:Row[]=[
   ['Bar sales',salesA,salesB,'sales'],
   ['Finished checks',data.finishedA,data.finishedB,'count'],
@@ -141,9 +137,6 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
   [range?'Mean in-house guests':'In-house guests',complete(x.guests),complete(y.guests),'count'],
   [range?'Sales per guest-night':'Sales per in-house guest',x.salesPerGuest,y.salesPerGuest,'sales']
  ];
- if(basketA&&basketB)metrics.push(
-  ['Paid units · matched hours',basketA.units,basketB.units,'count'],
-  ['Sales per paid unit · matched hours',basketA.average,basketB.average,'sales']);
  if(special)metrics.push(['Classics & specials share of matched items',share('before'),share('after'),'percent']);
  return <section className="card bar-analysis" aria-label="Performance analysis">
   {header}
@@ -155,24 +148,15 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
    <CheckStory data={data} base={headings[0]}/>
    {x.salesPerGuest!==null && y.salesPerGuest!==null && <p>{range?'Average in-house guest count':'In-house guest count'} {movement(x.guests.value!,y.guests.value!)}. Sales per {range?'guest-night':'in-house guest'} {movement(x.salesPerGuest,y.salesPerGuest,money)}.
     {delta!==0 && barRound(y.salesPerGuest-x.salesPerGuest)*delta>0 && <> Sales were still {delta>0?'higher':'lower'} after accounting for how many guests stayed.</>}</p>}
-   {basketA&&basketB&&unitEffect!==null&&mixEffect!==null&&<p>
-    In hours with product detail on both sides, paid units{unit} {movement(basketA.units,basketB.units)} and
-    sales per paid unit {movement(basketA.average,basketB.average,money)}.
-    At A’s average, unit volume accounted for <b>{change(unitEffect)}</b>{unit}. The remaining <b>{change(mixEffect)}</b>{unit} reflects the mix of items, prices and discounts.
-   </p>}
    {driver ? <p>In hours with item details on both sides, <b>{driver.name}</b> had the largest {delta>0?'gain':'decline'} at {change(driver.delta)}{unit}{mix && <>, while {mix.name} moved the other way ({change(mix.delta)}{unit})</>}.
     {focus && <> The biggest individual {delta>0?'gain':'decline'} was {focus.name} ({change(focus.delta)}{unit}). Paid units{unit} {movement(focus.before.units,focus.after.units)}.</>}
     {(missing>0||gapA!==0||gapB!==0) && <> The item breakdown covers only part of the sales comparison.</>}</p> :
     delta!==0 && <p>The available product lines do not explain the sales change.</p>}
    {w ? <p>The largest two-hour change was <b>{windowLabel}</b> ({change(w.delta)}{unit}). {barRound(delta-w.delta)===0?'The remaining hours added up to the same sales on both sides.':'Across the rest of the service night, the difference was '+change(barRound(delta-w.delta))+unit+'.'}
     </p> : <p>No two-hour window showed a net change.</p>}
-   {w&&windowProduct&&<p>During {windowLabel}, <b>{windowProduct.name}</b> had the biggest {w.delta>0?'gain':'decline'} in item sales ({change(windowProduct.delta)}{unit}). Paid units{unit} {movement(windowProduct.before.units,windowProduct.after.units)}.</p>}
-   {aligned&&<p>Sales rose on {gains} of {daily.length} matching weekdays and fell on {daily.filter(d=>d.delta<0).length}.
-    {firstTwo*delta>0&&Math.abs(firstTwo)<=Math.abs(delta)&&<> The first two nights accounted for {pct(barRound(100*firstTwo/delta))} of the net {delta>0?'increase':'decrease'} ({change(firstTwo)}).</>}</p>}
-   {bigDay && <p><b>Largest change on matching weekdays</b> · {date(bigDay.before)} to {date(bigDay.after)} ({change(bigDay.delta)}). From 22:00 to close, sales {movement(bigDay.lateA,bigDay.lateB,money)}.
-    {bigDay.zeroA!=null&&bigDay.zeroB!=null&&<> Zero-peso checks for the full night {movement(bigDay.zeroA,bigDay.zeroB)}.</>}</p>}
+   {bigDay && <p><b>Largest change on matching weekdays</b> · {date(bigDay.before)} to {date(bigDay.after)} ({change(bigDay.delta)}).</p>}
    {shiftsA!==null && shiftsB!==null && tapsA!==null && tapsB!==null &&
-    <p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and Drink Counter entries{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p>}
+    <p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and game taps{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p>}
    <p className="bar-analysis-next"><b>What to check next</b>
     {w && <>Review orders from {clock(w.hour)} to {clock(w.hour+2)} on the selected dates. </>}
     {focus ? <>{focus.after.units===focus.before.units ? <>Paid units of {focus.name} held steady. Compare prices and discounts.</> :
@@ -183,11 +167,6 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
    </p>
   </div>
   <Measures label={'Key figures'+unit} rows={metrics} headings={headings}/>
-  {aligned&&<details><summary>Sales by matching weekday</summary>
-   <Measures label="Service nights" headings={headings} rows={daily.map(d=>[date(d.before)+' → '+date(d.after),d.salesA,d.salesB])}/>
-   {daily.map(d=>d.driver&&<p key={d.after}><b>{date(d.after)} · {clock(d.driver.from)}–{clock(d.driver.to)}</b> · {d.driver.item.name} {change(d.driver.item.delta)} ({pair(d.driver.item.before.units,d.driver.item.after.units)} paid units).</p>)}
-   <p className="bar-analysis-note">Each example shows the largest item change in the direction of that day’s sales movement, across time bands with matching product detail.</p>
-  </details>}
   <div className="bar-analysis-grid">
    <div><h4>Biggest two-hour swing{unit}</h4>
     {w ? <><b>{windowLabel} · {change(w.delta)}</b>
@@ -208,7 +187,7 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
     ['Occupancy',pair(complete(x.occupancy),complete(y.occupancy),pct)],
     ['Scheduled bar shifts'+unit,pair(shiftsA,shiftsB)],
     ['Activities and events',events(first)+' → '+events(second)],
-    ['Drink Counter entries'+unit,pair(tapsA,tapsB)],
+    ['Game taps'+unit,pair(tapsA,tapsB)],
     ['Airport °C · 18:00–23:59',pair(airport(x),airport(y))]
   ].map(([name,value])=><div className="bar-analysis-row" key={name}><span>{name}</span><b>{value}</b></div>)}</div>
   <details><summary>Operating context · A → B</summary>
