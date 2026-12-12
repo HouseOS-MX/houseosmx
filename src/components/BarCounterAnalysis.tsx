@@ -6,14 +6,38 @@ const clock=(h:number)=>String(h%24).padStart(2,'0')+':00';
 const fmt=new Intl.NumberFormat('en-US',{maximumFractionDigits:1});
 const cash=new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
 const n=(x:number|null)=>x==null?'—':fmt.format(x);
+const counterRows=(p:BarPerformancePeriod)=>p.counter??assessCounter(p.days,p.comparisons);
+const flagged=(r:ReturnType<typeof counterRows>[number])=>r.status==='Inconsistent'||r.status==='Likely forgotten';
+
+function activity(rows:ReturnType<typeof counterRows>){
+ const known=rows.filter(r=>r.entries!==null);
+ if(!known.length)return 'No counter records available for these dates.';
+ const used=known.filter(r=>r.entries!>0).length;
+ const missing=rows.length-known.length;
+ return (known.length===1?(used?'Entries recorded.':'Zero entries recorded.'):used+' of '+known.length+' nights with records had entries.')+
+  (missing?' Missing records for '+missing+(missing===1?' night.':' nights.'):'');
+}
+
+export function CounterHeadline({first,second}:{first:BarPerformancePeriod;second:BarPerformancePeriod}){
+ const rows=[...new Map([...counterRows(first),...counterRows(second)].map(r=>[r.date,r])).values()];
+ const issues=rows.filter(flagged);
+ const unknown=rows.filter(r=>r.status==='Insufficient data').length;
+ return <a className={'bar-pulse'+(issues.length?' bar-pulse-review':'')} href="#drink-counter">
+  <strong>Drink Counter · {issues.length?issues.length+(issues.length===1?' night':' nights')+' to review':unknown?'Limited comparison':'Normal usage'}</strong>
+  <span>{activity(rows)}{unknown>0&&rows.some(r=>r.entries!==null)&&<> Insufficient data to assess {unknown} {unknown===1?'night':'nights'}.</>}</span>
+  {issues.slice(0,2).map(r=><span key={r.date}><b>{date(r.date)}</b>{r.gap?
+   <> · {clock(r.gap.hour)}–{clock(r.gap.hour+2)} · {r.gap.entries} entries for {r.gap.paid} paying checks</>:
+   <> · {r.entries} entries for {r.paid} paying checks · {r.status}</>}</span>)}
+  <span className="bar-pulse-link">See all nights and usual counts ↓</span>
+ </a>;
+}
+
 function Usage({period,label}:{period:BarPerformancePeriod;label:string}){
- const rows=period.counter??assessCounter(period.days,period.comparisons);
- const used=rows.filter(r=>r.entries!==null&&r.entries>0).length;
- const unknown=rows.filter(r=>r.entries===null).length;
- const issues=rows.filter(r=>r.status==='Inconsistent'||r.status==='Likely forgotten');
+ const rows=counterRows(period);
+ const issues=rows.filter(flagged);
  return <div>
-  <h4>{label} · {period.startDate}{period.endDate!==period.startDate?' – '+period.endDate:''}</h4>
-  <p><b>{used} of {rows.length} nights with entries</b>{unknown>0&&<> · {unknown} unknown</>}{issues.length>0&&<> · {issues.length} to review</>}</p>
+  <h4>{label} · {date(period.startDate)}{period.endDate!==period.startDate?' – '+date(period.endDate):''} · {period.startDate.slice(0,4)}{period.startDate.slice(0,4)!==period.endDate.slice(0,4)?'–'+period.endDate.slice(0,4):''}</h4>
+  <p><b>{activity(rows)}</b>{issues.length>0&&<> · {issues.length} to review</>}</p>
   {issues.map(r=><p className="bar-analysis-next" key={r.date}>
    <b>{date(r.date)} · {r.status}</b>
    {r.gap ? <>{clock(r.gap.hour)}–{clock(r.gap.hour+2)} · {r.gap.entries} entries during {r.gap.paid} paying checks (MX${cash.format(r.gap.sales)}).
@@ -23,8 +47,8 @@ function Usage({period,label}:{period:BarPerformancePeriod;label:string}){
   </p>)}
   <table className="bar-analysis-table" aria-label={label+' Drink Counter usage'}>
    <thead><tr><th>Night</th><th>Paying checks</th><th>Entries</th><th>Prior avg.</th><th>Usage</th></tr></thead>
-   <tbody>{rows.map(r=><tr key={r.date}><th scope="row">{date(r.date)}</th><td>{n(r.paid)}</td><td>{n(r.entries)}</td>
-    <td>{n(r.average)}{r.baseline.length>0&&r.baseline.length<4&&<> ({r.baseline.length}/4)</>}</td>
+   <tbody>{rows.map(r=><tr key={r.date}><th scope="row">{date(r.date)}</th><td data-label="Paying checks">{n(r.paid)}</td><td data-label="Entries">{n(r.entries)}</td>
+    <td data-label="Prior avg.">{n(r.average)}{r.baseline.length>0&&r.baseline.length<4&&<> ({r.baseline.length}/4)</>}</td>
     <td className={r.status==='Normal'?'bar-analysis-gain':r.status==='Likely forgotten'?'bar-analysis-loss':r.status==='Inconsistent'?'bar-counter-review':''}>{r.status}</td></tr>)}</tbody>
   </table>
   <details><summary>Compare earlier nights</summary>
@@ -41,7 +65,7 @@ function Usage({period,label}:{period:BarPerformancePeriod;label:string}){
 
 export function BarCounterAnalysis({first,second}:{first:BarPerformancePeriod;second?:BarPerformancePeriod}){
  const both=second&&(first.startDate!==second.startDate||first.endDate!==second.endDate);
- return <section className="card bar-analysis bar-counter" aria-label="Drink Counter">
+ return <section id="drink-counter" className="card bar-analysis bar-counter" aria-label="Drink Counter">
   <h3>Drink Counter</h3>
   <p>Did the team use the counter during busy hours? Each night is compared with the previous four of the same weekday.</p>
   <div className={both?'bar-analysis-grid':''}>
