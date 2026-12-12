@@ -56,6 +56,14 @@ function withWeather(period:BarPerformancePeriod,data:AirportData|null){
 }
 
 function RegionalWeather({report,showComparison,allowLinks}:{report:BarPerformanceReport;showComparison:boolean;allowLinks:boolean}){
+ const result=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  // Move to the new result once, never on a background weather update.
+  if(result.current&&result.current.getBoundingClientRect().top>window.innerHeight*0.55){
+   result.current?.focus({preventScroll:true});
+   result.current?.scrollIntoView?.({block:'start'});
+  }
+ },[]);
  const second=report.comparison;
  const same=second?.startDate===report.startDate&&second.endDate===report.endDate;
  const firstRead=useAirportWeather(report);
@@ -64,14 +72,14 @@ function RegionalWeather({report,showComparison,allowLinks}:{report:BarPerforman
  const b=showComparison&&second?withWeather(second,same?firstRead.data:otherRead.data):undefined;
  const busy=firstRead.busy||(b&&otherRead.busy);
  const failed=firstRead.failed||(b&&otherRead.failed);
- return <>
+ return <div ref={result} className="bar-results" tabIndex={-1}>
   {busy&&<p className="policy" role="status">Loading regional weather…</p>}
   {failed&&<div className="bar-performance-load">
    <p role="status">Some regional weather could not be loaded. Saved figures are still available.</p>
    <button type="button" className="btn" onClick={()=>{firstRead.retry();if(b)otherRead.retry()}}>Retry weather</button>
   </div>}
   <BarPerformanceReportBody report={{...a,comparison:b}} allowEventLinks={allowLinks}/>
- </>;
+ </div>;
 }
 export default function BarPerformancePage(){
  const {user,profile}=useAccessSession(),identity=user?clientSecurityIdentity(user,profile):'',allowed=canReadBarPerformance(profile);
@@ -115,7 +123,7 @@ export default function BarPerformancePage(){
  return <div className="page tools-page bar-performance-page"><PageHeader eyebrow="Reports / Saved operating evidence" title="Bar Performance" right="Apapacho · MXN · CDMX"/><ToolsNav/>
   <p><Link href="/tools/reports" prefetch={false}>← Reports</Link></p>
   {!allowed?<section className="card"><h2>Management reporting access required</h2><p>This combined report requires existing financial, guest, event and operational reporting rights for Apapacho. No staff permissions are expanded.</p></section>:<>
-   <form className="card bar-performance-selection" noValidate onSubmit={e=>{e.preventDefault();void load()}} aria-label="Bar Performance selection">
+   <form id="bar-dates" className="card bar-performance-selection" noValidate onSubmit={e=>{e.preventDefault();void load()}} aria-label="Bar Performance selection">
     <div className="bar-performance-date-grid"><p className="policy">Apapacho · MXN · A service night runs from 07:00 to 06:59 the next day in Mexico City.</p>
      <label className="bar-performance-mode">Date selection<select aria-label="Date selection" value={range?'range':'night'} onChange={e=>changeMode(e.target.value==='range')}><option value="night">Single night</option><option value="range">Date range (optional)</option></select></label>
      {range&&<div className="bar-performance-presets"><button type="button" className="btn" onClick={selectWeeks}>Compare latest completed nights with last week</button></div>}
