@@ -127,3 +127,7 @@
  .bar-analysis-table th:first-child{width:30%}
  .bar-analysis .cardhead span{white-space:normal}
 }
+
+.bar-takeaway{max-width:84ch;margin:16px 0 24px}
+.bar-takeaway .bar-lead{font-size:clamp(17px,1.35vw,21px);line-height:1.4}
+.bar-takeaway p+p{margin-top:12px}
