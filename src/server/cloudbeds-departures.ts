@@ -1,4 +1,3 @@
-import {turnoverObservations} from './turnover-observations';
 import {exactUnitCounts} from '@/domain/room-physical-state';
 import {mergeUnitUses,useTag} from './map-unit-use';
 import {reconcileDepartureSubjects,type DepartureSubjectState} from "@/domain/front-desk-controls";
@@ -114,7 +113,7 @@ export function mergeCloudbedsTodaySnapshots(previous:CloudbedsTodaySnapshot|nul
   completedMapUses={...previous.completedMapUses};
   mergeUnitUses(completedMapUses,next.completedMapUses!);
  }
- next={...next,completedMapUses,lastOccupiedAt,turnoverDay:turnoverObservations(previous,next)};
+ next={...next,completedMapUses,lastOccupiedAt};
  if(!previous||previous.date!==next.date||previous.property.id!==next.property.id)return reconcileCloudbedsTodaySnapshot(next);
  const departures=next.departures.map(stay=>({...stay,assignedRooms:[...stay.assignedRooms]}));
  for(const prior of previous.departures.filter(authoritativeCheckedOut)){

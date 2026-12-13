@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import styles from './FrontDeskToday.module.css';
 
 type Summary = {date:string;state:'scheduled'|'unavailable'} |
-    {date:string;state:'current';sourceAsOf:string;added:number;removed:number;checkAdded?:number;checkRemoved?:number;review?:number;partial?:boolean};
+    {date:string;state:'current';sourceAsOf:string;added:number;removed:number};
 
 export function TurnoverSheetCard({date,refreshKey,now,enabled}:{date:string;refreshKey:string;now:number;enabled:boolean}){
     const [summary,setSummary]=useState<Summary|null>(null);
@@ -32,13 +32,8 @@ export function TurnoverSheetCard({date,refreshKey,now,enabled}:{date:string;ref
             const changes=[];
             if(summary.added)changes.push(`${summary.added} ${summary.added===1?'bed':'beds'} added`);
             if(summary.removed)changes.push(`${summary.removed} off the list`);
-            if(summary.checkAdded)changes.push(`${summary.checkAdded} condition check${summary.checkAdded===1?'':'s'} added`);
-            if(summary.checkRemoved)changes.push(`${summary.checkRemoved} condition check${summary.checkRemoved===1?'':'s'} removed`);
             changed=changes.length>0;
             message=changed?`${changes.join(' · ')} since 11 a.m.`:'No changes since 11 a.m.';
-            if(summary.review)message+=` · ${summary.review} for Front Desk review`;
-            if(summary.partial)message+=' · Check Cloudbeds for missing units';
-            changed=changed||!!summary.review||!!summary.partial;
         }else message='List changes unconfirmed';
     }
     return <section className={`card ${styles.turnoverSheet}`}>

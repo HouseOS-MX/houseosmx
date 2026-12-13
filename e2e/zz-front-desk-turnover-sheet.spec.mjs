@@ -24,9 +24,7 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
     const stamp=new Date().toISOString();
     const units=numbers.map(n=>({roomID:'sheet-6-'+n,roomName:'06 - Bed '+n,roomOccupied:false,roomBlocked:false,occupancyState:'VACANT'}));
     const departures=units.map(unit=>({reservationID:'sheet-res-'+unit.roomID,guestName:'Synthetic checkout',guestCount:1,occupiedUnits:1,status:'checked_out',checkIn:date,checkOut:date,assignedRooms:[unit]}));
-    put(pms,{...source,serviceDate:date,syncedAt:stamp,data:{...source.data,date,asOf:stamp,inHouse:[],departures,arrivals:[],activity:{inHouseUnits:0,inHouseUnitIds:[],lateArrivalUnitIds:['late']},
-        completedMapUses:{},turnoverDay:{due:[],overnight:['empty'],unblocked:['released'],blocked:[]},
-        housekeeping:[...units,...[['late','05 - Bed 2'],['empty','22 PR el party forever f3'],['released','23 - Bed 4'],['blocked','08 - Bed 1']].map(([roomID,roomName])=>({roomID,roomName,roomOccupied:false,roomBlocked:roomID==='blocked',occupancyState:'VACANT'}))],counts:{...source.data.counts,departures:units.length,housekeepingAvailable:true}}});
+    put(pms,{...source,serviceDate:date,syncedAt:stamp,data:{...source.data,date,asOf:stamp,inHouse:[],departures,arrivals:[],housekeeping:units,counts:{...source.data.counts,departures:units.length,housekeepingAvailable:true}}});
     put(work,Object.fromEntries(units.map(unit=>['turnover-'+date+'-'+unit.roomID,{status:'SUBMITTED',evidence:[]}])));
   };
   try{
@@ -42,7 +40,7 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       const link=page.getByRole('link',{name:'View and print turnover sheet'});
       await expect(link).toBeVisible();
       const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Housekeeping turnover report'})}).last();
-      await expect(card.getByRole('status')).toHaveText('1 bed added · 1 off the list · 3 condition checks added since 11 a.m.');
+      await expect(card.getByRole('status')).toHaveText('1 bed added · 1 off the list since 11 a.m.');
       await expect(link).toHaveCSS('background-color',await link.evaluate(el=>{
         const chip=document.createElement('span');chip.style.color='var(--orange)';
         el.appendChild(chip);const color=getComputedStyle(chip).color;chip.remove();return color;
@@ -53,17 +51,13 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       const inspectionBeds=page.getByRole('region',{name:'Beds awaiting physical inspection'}).locator('summary b');
       await expect(inspectionBeds).toHaveText(['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4']);
       const popupPromise=page.waitForEvent('popup');await link.click();const sheet=await popupPromise;
-      const cleaning=sheet.getByRole('list',{name:'Rooms and beds'}).getByRole('listitem');
-      const condition=sheet.getByRole('list',{name:'Condition checks'}).getByRole('listitem');
-      await expect(sheet.getByRole('heading',{name:'Cleaning Required (2)'})).toBeVisible();
-      await expect(condition).toHaveText([/05 .*Bed 2 .*Arrival still pending/,/22 .*Vacant overnight/,/23 .*Bed 4 .*Block ended/]);
       const current=['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4 Added since 11'];
-      await expect(cleaning).toHaveText(current);
-      await sheet.reload();await expect(cleaning).toHaveText(current);await expect(condition).toHaveCount(3);
+      await expect(sheet.getByRole('listitem')).toHaveText(current);
+      await sheet.reload();await expect(sheet.getByRole('listitem')).toHaveText(current);
       publishBeds([5,4]);
       await sheet.addInitScript(()=>{window.print=()=>{document.body.dataset.printed='yes'}});
       await sheet.getByRole('button',{name:'Print current sheet'}).click();await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
-      await expect(condition).toHaveCount(3);await expect(cleaning).toHaveText([current[1],'06 · El Popcorn · Bed 5 Added since 11']);
+      await expect(sheet.getByRole('listitem')).toHaveText([current[1],'06 · El Popcorn · Bed 5 Added since 11']);
       await sheet.getByRole('link',{name:'View original 11 a.m. sheet'}).click();
       await expect(sheet.getByRole('listitem')).toHaveText(beds);
       await sheet.getByRole('button',{name:'Print',exact:true}).click();
@@ -71,7 +65,7 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       await sheet.emulateMedia({media:'print'});await expect(sheet.getByRole('button',{name:'Print'})).toBeHidden();
       await expect(sheet.getByRole('listitem').last()).toBeVisible();await sheet.close();
       await page.reload();
-      await expect(card.getByRole('status')).toHaveText('2 beds added · 2 off the list · 3 condition checks added since 11 a.m.');
+      await expect(card.getByRole('status')).toHaveText('2 beds added · 2 off the list since 11 a.m.');
       expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     }
   }finally{
