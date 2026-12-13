@@ -219,11 +219,23 @@ describe("World Guest Map canonical projection",()=>{
   const boxes=labels.map(label=>label.findByType("rect").props);
   for(const [index,box] of boxes.entries())for(const other of boxes.slice(index+1))expect(box.x+box.width<=other.x||other.x+other.width<=box.x||box.y+box.height<=other.y||other.y+other.height<=box.y).toBe(true);
  });
- it("does not route any fixture leader through another country label or cross another leader",async()=>{
-  await mount();const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country");
+ const crowdedCodes="US AU GB NL MX DK DE IE CN CA CH AT AZ CO FR JP MA NZ PL SA SE".split(" ");
+ const regionNames=new Intl.DisplayNames(["en"],{type:"region"});
+ const crowded={countries:crowdedCodes.map(code=>({code,name:regionNames.of(code)!,count:1})),representedGuests:21,totalGuests:23,uniqueCountries:21,unknownGuests:2};
+ it.each([sample,crowded,{...crowded,countries:[...crowded.countries].reverse()}])("keeps country markers clear and lines local in projection %#",async summary=>{
+  await mount({summary});const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country");
   const lines=labels.map(label=>({code:label.props["data-map-callout"],points:(label.findByType("path").props.d as string).slice(1).split("L").map(point=>point.split(",").map(Number)),box:label.findByType("rect").props}));
   const cross=(a:number[],b:number[],c:number[],d:number[])=>{const turn=(p:number[],q:number[],r:number[])=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0};
+  expect(labels).toHaveLength(summary.countries.length);
+  for(const {code,points} of lines){
+   const [[ax,ay],[bx,by]]=points;
+   expect(Math.hypot(ax-bx,ay-by),code).toBeLessThan(["AZ","SA"].includes(code)?90:195);
+  }
   for(const line of lines)for(const other of lines)if(line!==other){
+   const [ax,ay]=line.points[0],b=other.box;
+   expect(ax<b.x-5||ax>b.x+b.width+5||ay<b.y-5||ay>b.y+b.height+5,line.code+" behind "+other.code).toBe(true);
+   const a=line.box;
+   expect(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y).toBe(true);
    const {x,y,width,height}=other.box,corners=[[x,y],[x+width,y],[x+width,y+height],[x,y+height]];
    for(let segment=1;segment<line.points.length;segment++){
     for(let edge=0;edge<4;edge++)expect(cross(line.points[segment-1],line.points[segment],corners[edge],corners[(edge+1)%4]),`${line.code} leader / ${other.code} label`).toBe(false);
