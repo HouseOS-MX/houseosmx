@@ -32,25 +32,41 @@ const crossesText=(a:MapCallout,b:MapCallout)=>{
 function layoutCallouts(rows:CountryRow[]):MapCallout[]{
  const mapped=rows.flatMap(row=>{const shape=shapes.get(codeFor(row.code));return shape?[{row,shape}]:[]}),labels:MapCallout[]=[];
  // Editorial label lanes use SVG layout space only. Geographic anchors stay untouched.
+ const coversMarker=(label:MapCallout)=>mapped.some(other=>covers(label,other.shape.anchor));
  const denseCluster=mapped.filter(({shape})=>shape.anchor[0]>400&&shape.anchor[0]<550&&shape.anchor[1]<145);
  for(const west of [true,false]){
-  const group=denseCluster.filter(({shape})=>(shape.anchor[0]<470)===west).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
-  const start=Math.max(8,group.reduce((sum,item)=>sum+item.shape.anchor[1],0)/Math.max(1,group.length)-(group.length-1)*22-12);
-  const lane=group.map((item,index)=>({...item,width:labelWidth(item.row),x:west?410-labelWidth(item.row):540,y:start+index*44}));
+  let group=denseCluster.filter(({shape})=>(shape.anchor[0]<470)===west).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
+  const makeLane=(edge:number)=>{
+   const start=Math.max(8,group.reduce((sum,item)=>sum+item.shape.anchor[1],0)/Math.max(1,group.length)-(group.length-1)*22-12);
+   return group.map((item,index)=>({...item,width:labelWidth(item.row),x:west?edge-labelWidth(item.row):edge,y:start+index*44}));
+  };
+  let lane=makeLane(west?410:540);
+  // A fixed column can cover markers just outside the cluster. Give them
+  // their own slots and move the column clear of the expanded group.
+  const neighbors=mapped.filter(item=>!denseCluster.includes(item)&&lane.some(label=>covers(label,item.shape.anchor)));
+  if(neighbors.length){
+   group=[...group,...neighbors].sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
+   const anchors=group.map(item=>item.shape.anchor[0]);
+   lane=makeLane(west?Math.min(...anchors)-20:Math.max(...anchors)+20);
+  }
   // Uncross dense fans by exchanging label slots, without moving any country anchor.
   for(let pass=0;pass<lane.length;pass++)for(let i=0;i<lane.length;i++)for(let j=i+1;j<lane.length;j++)if(crosses(lane[i],lane[j])){const y=lane[i].y;lane[i].y=lane[j].y;lane[j].y=y;}
-  labels.push(...lane);
+  // Reposition distant or obstructed slots in the normal map search below.
+  labels.push(...lane.filter(label=>{
+   const [ax,ay]=label.shape.anchor,[ex,ey]=leader(label)[1];
+   return !coversMarker(label)&&Math.hypot(ax-ex,ay-ey)<190;
+  }));
  }
- for(const item of mapped.filter(item=>!denseCluster.includes(item)).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1])){
+ for(const item of mapped.filter(item=>!labels.some(label=>label.shape===item.shape)).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1])){
   const width=labelWidth(item.row),[ax,ay]=item.shape.anchor,candidates:MapCallout[]=[];
   for(const dy of [-24,20,-68,64,-112,108])for(const dx of [-width-20,20])candidates.push({...item,width,x:Math.max(8,Math.min(892-width,ax+dx)),y:Math.max(8,Math.min(348,ay+dy))});
   // Search remaining map space rather than silently dropping a country annotation.
   for(let y=8;y<=348;y+=20)for(let x=8;x+width<=892;x+=24)candidates.push({...item,width,x,y});
   const score=(label:MapCallout)=>{const end=leader(label)[1];return Math.hypot(ax-end[0],ay-end[1])+labels.filter(other=>crosses(label,other)).length*1000};
-  const available=candidates.filter(label=>!labels.some(other=>overlaps(label,other)||crossesText(label,other)||crossesText(other,label))&&!mapped.some(other=>covers(label,other.shape.anchor)));
+  const available=candidates.filter(label=>!labels.some(other=>overlaps(label,other)||crossesText(label,other)||crossesText(other,label))&&!coversMarker(label));
   let chosen=available.sort((a,b)=>score(a)-score(b))[0];
   // An unusually crowded future projection gets additional annotation space, never a top-N cap.
-  if(!chosen){const bottom=Math.max(390,...labels.map(label=>label.y+calloutHeight+calloutGap));chosen={...item,width,x:8,y:bottom};}
+  if(!chosen){const bottom=Math.max(390,...labels.map(label=>label.y+calloutHeight+calloutGap));chosen={...item,width,x:Math.max(8,Math.min(892-width,ax+width+20<=892?ax+20:ax-width-20)),y:bottom};}
   labels.push(chosen);
  }
  return labels;
