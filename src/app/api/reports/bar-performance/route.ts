@@ -2,7 +2,7 @@ import {readAirportWeather} from '@/server/bar-regional-weather';
 import {cookies} from 'next/headers';
 import {sessionUser} from '@/server/house-store';
 import {resolvedAccessProfileForUser} from '@/server/access-control';
-import {BAR_REPORT_PROPERTY,canReadBarPerformance,barReportDates} from '@/domain/bar-performance-report';
+import {BAR_REPORT_PROPERTY,canReadBarPerformance,barReportDates,previousWeekdays} from '@/domain/bar-performance-report';
 import {getBarPerformanceReport} from '@/server/bar-performance-report';
 import {readBarReference} from '@/server/bar-performance-reference';
 
@@ -26,8 +26,15 @@ export async function GET(request:Request){
    const hours=await readAirportWeather(start,end);
    return Response.json({ok:true,start,end,hours,readAt:new Date().toISOString()},{headers});
   }
-  if(!compare)return Response.json({ok:true,report:await getBarPerformanceReport(start,end,today)},{headers});
   const reference=await readBarReference(),first=getBarPerformanceReport(start,end,today,reference);
+  if(!compare){
+   const prior=previousWeekdays(start,end);
+   // A missing benchmark must never hide the selected night's saved report.
+   const [report,weekdayBaseline]=await Promise.all([first,
+    getBarPerformanceReport(prior.start,prior.end,today,reference)
+     .then(p=>({...p,comparisons:[]})).catch(()=>null)]);
+   return Response.json({ok:true,report:{...report,weekdayBaseline}},{headers});
+  }
   const second=start===compareStart&&end===compareEnd?first:getBarPerformanceReport(compareStart!,compareEnd!,today,reference);
   const [a,b]=await Promise.all([first,second]);
   return Response.json({ok:true,report:{...a,comparison:b}},{headers});
