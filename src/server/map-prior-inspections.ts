@@ -8,12 +8,13 @@ import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {latestMapInspectionReceipts,listRequirementsBySourceRefs} from './binding-store';
 import {getSharedDocument,getSharedDocumentsRaw} from './house-store';
+import {priorReleases} from './unfinished-releases';
 import {mergeUnitUses,useTag,type UnitUse} from './map-unit-use';
 import {TURNOVER_STANDARD_KEY} from './turnover-three-s';
 
 function workDate(proof:MapInspectionProof){
  const date=proof.workId?.slice('turnover-'.length,'turnover-'.length+10);
- return /^\d{4}-\d{2}-\d{2}$/.test(date)&&proof.workId===`turnover-${date}-${proof.unitId}`?date:null;
+ return /^\d{4}-\d{2}-\d{2}$/.test(date)&&['','_prior'].some(suffix=>proof.workId===`turnover-${date}-${proof.unitId}${suffix}`)? date:null;
 }
 
 export function priorInspectionCoversUse(proof:MapInspectionProof,today:CloudbedsTodaySnapshot,uses:Record<string,UnitUse>,moves:RoomMoveEvent[]){
@@ -31,7 +32,12 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
  if(last&&(last.date>day||last.date===day&&last.stay!==useTag(proof.reservationId)))return false;
  if(proof.roomMoveId)return proof.sourceRef===proof.workId+':move:'+proof.roomMoveId && relevant.some(move=>
    move.id===proof.roomMoveId&&move.reservationID===proof.reservationId&&move.removedUnits.some(unit=>unit.roomID===id));
- if(proof.sourceRef!==proof.workId||!last)return false;
+ if(proof.sourceRef!==proof.workId)return false;
+ if(proof.workId.endsWith('_prior')){
+  const release=priorReleases(today,moves).releases[id];
+  return !!release&&release.date<day&&release.token===proof.reservationId;
+ }
+ if(!last)return false;
  if(last.date===day)return last.stay===useTag(proof.reservationId);
  // A later physical inspection can cover an earlier stay when a reservation
  // expires without using the bed. Require both exact history and occupancy.
@@ -86,7 +92,7 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const moves=ledger.moves;
  const blockedUnits=new Set<string>();
  for(const workId of new Set(tickets.map(ticket=>ticket.sourceWorkId))){
-   const unit=workId?.match(/^turnover-\d{4}-\d{2}-\d{2}-(.+)$/)?.[1];
+   const unit=workId?.match(/^turnover-\d{4}-\d{2}-\d{2}-(.+?)(?:_prior)?$/)?.[1];
    if(unit&&workId&&activeBlockingTurnoverDefects(tickets,workId).length)blockedUnits.add(unit);
  }
  const receipts=latest.filter(proof=>{
