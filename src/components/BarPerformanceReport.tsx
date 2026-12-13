@@ -1,7 +1,7 @@
 import {BarCounterAnalysis} from './BarCounterAnalysis';
 import {barPeriodSummary} from '@/domain/bar-performance-comparison';
 import Link from 'next/link';
-import {BarNightAnalysis,SelectedSummary} from './BarNightAnalysis';
+import {BarNightAnalysis} from './BarNightAnalysis';
 import {BarPerformanceComparison,barPeriodLabel} from './BarPerformanceComparison';
 import {barGoalStreak,barHourPeers,barLargestHourGaps,barMedian,barObservation,barTotal,barWeekday,type BarPerformanceReport as Report,type BarReportDay} from '@/domain/bar-performance-report';
 
@@ -12,13 +12,11 @@ const hour=(h:number)=>`${String(h).padStart(2,'0')}:00`;
 const basis=(day:BarReportDay)=>day.basis==='SAVED_ARCHIVE'?'Saved POS archive':day.basis==='SAVED_OVERNIGHT'?'Saved archive + overnight receipts':day.basis==='RETAINED_STUDY'?'Retained study · not current':'Unavailable';
 
 export function BarPerformanceReportBody({report:r,allowEventLinks=false}:{report:Report;allowEventLinks?:boolean}){
- const pair=r.comparison?{first:r,second:r.comparison,automatic:false}:
-  r.weekdayBaseline?{first:r.weekdayBaseline,second:r,automatic:true}:null;
  const all=[...r.days,...r.comparisons],complete=r.days.filter(d=>d.net!==null),total=barTotal(r.days,d=>d.net),checks=barTotal(r.days,d=>d.checks);
  return <div className="bar-performance-body">
-  {pair?<BarNightAnalysis {...pair}/>:<SelectedSummary period={r}/>}
-  <BarCounterAnalysis first={pair?.first??r} second={pair?.second}/>
-  {pair&&<BarPerformanceComparison {...pair}/>}
+  {r.comparison&&<BarNightAnalysis first={r} second={r.comparison}/>}
+  <BarCounterAnalysis first={r} second={r.comparison}/>
+  {r.comparison&&<BarPerformanceComparison first={r} second={r.comparison}/>}
   <section className="card"><div className="cardhead"><h2>{r.comparison?barPeriodLabel(r,'A'):r.startDate===r.endDate?`Service night · ${r.startDate}`:'Bar Performance'}</h2><span>{r.propertyName} · {r.startDate} → {r.endDate}</span></div>
    <p className="policy"><strong>Service-night basis · 07:00–06:59 CDMX · MXN.</strong> Finished POS checks after discounts, tax included. Checks are transactions, not people. No separate refund, chargeback or cash-settlement proof. This is sales, not profit.</p>
    <div className="report-kpis"><div className="report-kpi"><b>{money(total)}</b><span>selected service-night sales</span></div><div className="report-kpi"><b>{count(checks)}</b><span>finished checks</span></div><div className="report-kpi"><b>{checks!==null&&checks>0&&total!==null?money(total/checks):'Unavailable'}</b><span>sales per check · not spend per guest</span></div><div className="report-kpi"><b>{complete.length}/{r.days.length}</b><span>fully covered service nights</span></div></div>
@@ -35,7 +33,7 @@ export function BarPerformanceReportBody({report:r,allowEventLinks=false}:{repor
    <details><summary>POS calendar-day goal and streak · a different date basis</summary><p className="policy">Current rule: {money(r.target.amount)} per POS calendar date, midnight to midnight. Historical effective dates are not established. Do not compare this goal directly with 07:00 service-night sales or invent hourly quotas.</p><div className="bar-performance-table"><table className="table"><thead><tr><th>POS calendar date</th><th>Calendar-day sales</th><th>Gap vs current goal</th><th>Below-goal sequence ending here</th></tr></thead><tbody>{r.days.map(d=>{const streak=barGoalStreak(d.date,all,r.target.amount);return <tr key={d.date}><td data-label="POS calendar date">{d.date}</td><td data-label="Calendar-day sales">{money(d.calendarNet)}</td><td data-label="Gap vs current goal">{d.calendarNet===null?'Unavailable':money(d.calendarNet-r.target.amount)}</td><td data-label="Below-goal sequence ending here">{d.calendarNet===null?'Unknown':`${streak.complete?'':'At least '}${streak.count} date(s)`}{!streak.complete&&<small>Earlier coverage boundary; not a complete streak.</small>}</td></tr>})}</tbody></table></div></details>
   </details></section>
   <div id="bar-evidence">{r.comparison||r.days.length>1?
-   <section className="card"><details><summary>{r.comparison?barPeriodLabel(r,'A'):r.startDate+' → '+r.endDate} · all service hours and dated source detail</summary>
+   <section className="card"><details><summary>{barPeriodLabel(r,'A')} · all service hours and dated source detail</summary>
     {r.days.map(d=><Night key={d.date} day={d} report={r} allowEventLinks={allowEventLinks}/>)}
    </details></section>:r.days.map(d=><Night key={d.date} day={d} report={r} allowEventLinks={allowEventLinks}/>)}</div>
   {r.comparison&&<section className="card"><details><summary>{barPeriodLabel(r.comparison,'B')} · all service hours and dated source detail</summary>{r.comparison.days.map(d=><Night key={d.date} day={d} report={r.comparison!} allowEventLinks={allowEventLinks}/>)}</details></section>}
