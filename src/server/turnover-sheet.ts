@@ -68,7 +68,7 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
     for(const row of original?.review??[])due.add(row.unitId);
     const condition:Note[]=[],review:Note[]=[];
     const clean=new Set<string>();
-    let partial=snapshot.unfinishedReleases===null||!occupied||!Array.isArray(snapshot.activity?.lateArrivalUnitIds)||
+    let partial=!occupied||!Array.isArray(snapshot.activity?.lateArrivalUnitIds)||
         snapshot.activity?.diagnostics?.departures?.state==='INCOMPLETE'||queue.counts.unassignedDepartures>0;
     for(const {unit,unitId,workId,label,mapped,houseRoomId} of inventory){
         if(!mapped||inventory.filter(row=>row.unitId===unitId||row.label===label).length!==1){
@@ -83,18 +83,12 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         const inUse=occupied?.has(unitId)||unit.roomOccupied;
         const clear=occupied&&!inUse&&unit.occupancyState==='VACANT'&&!held;
         const released=eligible.find(t=>t.roomID===unitId);
-        if(clear&&released?.readinessReason==='PRIOR_RELEASE'&&released.houseRoomId===houseRoomId&&released.workReleased===true){
-            condition.push({unitId,label,reason:'Previous release · inspection required'});continue;
-        }
         if(clear&&released&&released.houseRoomId===houseRoomId&&(!stayPending||released.readinessReason==='ROOM_MOVE')&&!released.roomBlocked&&released.workReleased===true&&
             (released.mappingConfidence==='EXACT_ID'||released.mappingConfidence==='EXACT_LABEL')){
             clean.add(unitId);continue;
         }
         const unblocked=trace?.unblocked.includes(unitId);
         if(saved?.status==='VERIFIED'&&saved.acceptance&&!unblocked)continue;
-        if(snapshot.unfinishedReleases?.[unitId]&&!item&&!inUse&&held){
-            review.push({unitId,label,reason:'On hold · previous inspection outstanding'});continue;
-        }
         const expected=wasDue||item?.kind==='TURNOVER'||item?.readinessReason==='DEPARTURE';
         if(expected&&(!stayPending||item?.readinessReason==='ROOM_MOVE')&&!(unblocked&&saved?.acceptance&&saved.status==='VERIFIED')){
             review.push({unitId,label,reason:held?'On hold':inUse?'Occupied · confirm with Front Desk':

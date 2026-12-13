@@ -25,7 +25,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  // Current readiness still requires the separate exact current-work proof below.
  const inspectedUnits=new Set(input.proofs.filter(e=>{
   const saved=input.work[e.workId],receipt=saved?.status==='VERIFIED'?turnoverAcceptanceRecord(saved.acceptance):null,at=stamp(receipt?.verifiedAt);
-  return e.propertyId===INVENTORY_MAP_PROPERTY&&['','_prior'].some(suffix=>e.workId==='turnover-'+p?.date+'-'+e.unitId+suffix)&&receipt&&e.verifiedAt===receipt.verifiedAt&&at<=input.now&&operatingDateFor(new Date(at))===p?.date;
+  return e.propertyId===INVENTORY_MAP_PROPERTY&&e.workId==='turnover-'+p?.date+'-'+e.unitId&&receipt&&e.verifiedAt===receipt.verifiedAt&&at<=input.now&&operatingDateFor(new Date(at))===p?.date;
  }).map(e=>e.unitId));
  const pendingPairs=new Set<string>();let assignmentShape=Boolean(p&&Array.isArray(p.arrivals));
  for(const s of p?.arrivals||[]){const st=sourceStatus(s);if(terminal.has(st)||active.has(st))continue;if(!pending.has(st)||s.checkIn!==p?.date||!date(s.checkOut)||s.checkOut!<=p.date||!Array.isArray(s.assignedRooms)||s.assignedRooms.length===0||!s.reservationID){assignmentShape=false;continue}for(const u of s.assignedRooms){if(!u.roomID)assignmentShape=false;else pendingPairs.add(JSON.stringify([s.reservationID,u.roomID]))}}
@@ -98,9 +98,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    }
    if(input.unconfirmed.has(u.roomID)||!acceptance||!currentInspection)return result('UNKNOWN','Exact current turnover inspection proof unavailable');
    const departures=p!.departures.filter(s=>onUnit(s,u.roomID)&&!['canceled','cancelled','no_show'].includes(sourceStatus(s)));
-   const useKnown=item.readinessReason==='PRIOR_RELEASE'?item.reservationID===p!.unfinishedReleases?.[u.roomID]?.token&&
-    p!.completedMapUses?.[u.roomID]?.date!==p!.date&&!(stamp(p!.lastOccupiedAt?.[u.roomID])>=verifiedAt):
-    item.readinessReason==='DEPARTURE'?departures.length===1&&departures[0].reservationID===item.reservationID&&sourceStatus(departures[0])==='checked_out'&&departures[0].checkOut===p!.date:
+   const useKnown=item.readinessReason==='DEPARTURE'?departures.length===1&&departures[0].reservationID===item.reservationID&&sourceStatus(departures[0])==='checked_out'&&departures[0].checkOut===p!.date:
     item.readinessReason==='ROOM_MOVE'&&Boolean(item.roomMoveId)&&Number.isFinite(stamp(item.assignmentChangedAt))&&stamp(item.assignmentChangedAt)<=verifiedAt;
    if(!useKnown)return result('UNKNOWN','Inspection cannot be tied to the latest unit use',inspectedToday);
    let incomingCount:number;

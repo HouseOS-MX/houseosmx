@@ -62,7 +62,7 @@ export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:
   const day=options.inspectionDay;
   const beds:MapBedFact[]=units.map(unit=>{
    const number=mapCloudbedsUnit(unit.roomID,unit.roomName).bedNumber;
-   const saved=day?.work['turnover-'+day.date+'-'+unit.roomID]??day?.work['turnover-'+day.date+'-'+unit.roomID+'_prior'];
+   const saved=day?.work['turnover-'+day.date+'-'+unit.roomID];
    const receipt=saved?.status==='VERIFIED'?turnoverAcceptanceRecord(saved.acceptance):null;
    const verifiedAt=Date.parse(receipt?.verifiedAt||'');
    const verified=Number.isFinite(verifiedAt)&&verifiedAt<=(options.now??Date.now())&&operatingDateFor(new Date(verifiedAt))===day?.date;
