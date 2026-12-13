@@ -1,6 +1,9 @@
 /** Front Desk population truth derived from Cloudbeds accommodation segments. */
 export type CloudbedsActivityDiagnostics={state:"COMPLETE"|"INCOMPLETE";unresolvedRecords:number;unassignedUnits:number;excludedReservations:number};
 export type CloudbedsActivity={
+ /** Exact physical segments due today, excluding continuations and unused allocations. */
+ checkoutUnitIds?:string[];
+ unusedDepartureUnitIds?:string[];
  /** One physical ID per pending accommodation segment. Repeated IDs indicate competing assignments. */
  pendingArrivalUnitIds?:string[]|null;
  /** Confirmed arrivals from earlier dates whose assigned room stay is still open. */
@@ -78,6 +81,8 @@ export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unk
  const late=lateReservations?population([...lateReservations,...inHouse],today,"lateArrival"):null;
  const lateIds=late?.segments.flatMap(segment=>segment.roomID?[segment.roomID]:[]);
  return{
+  checkoutUnitIds:[...remaining,...departure.segments.filter(s=>s.status==="checked_out")].flatMap(s=>s.roomID?[s.roomID]:[]),
+  unusedDepartureUnitIds:departure.segments.flatMap(s=>s.roomID&&s.status==="not_checked_in"&&s.start<today?[s.roomID]:[]),
   ...(lateReservations!==undefined&&{lateArrivalUnitIds:lateIds&&lateIds.length===late?.units?lateIds:null}),
   inHouseUnitIds:inHouseIds.length===current.units?inHouseIds:null,
   pendingArrivalUnitIds:assignedIds.length===arrival.pendingUnits?assignedIds:null,
