@@ -1,3 +1,4 @@
+import {BarOperatingStory} from './BarOperatingStory';
 import {CounterHeadline} from './BarCounterAnalysis';
 import {analyzePeriods,incompleteBarDates} from '@/domain/bar-night-analysis';
 import {barPeriodSummary,barPeriodsOverlap} from '@/domain/bar-performance-comparison';
@@ -94,11 +95,21 @@ function Products({title,rows,unit}:{title:string;rows:Analysis['up'];unit:strin
  </div>;
 }
 
-export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
+export function SelectedSummary({period}:{period:Period}){
+ const x=barPeriodSummary(period);
+ return <section className="card bar-analysis" aria-label="Selected sales summary">
+  <h2>Executive Takeaway</h2>
+  <p className="bar-lead">{dates(period)} · {x.sales===null||coverageNote(period)?'Sales coverage is incomplete.':<>Bar sales were <b>{money(x.sales)}</b>{x.checks!==null&&<> across {fmt.format(x.checks)} finished checks</>}.</>}</p>
+  <p>Matching weekdays are unavailable. Choose Load saved report to try again, or select comparison dates.</p>
+ </section>;
+}
+
+export function BarNightAnalysis({first,second,automatic=false}:{first:Period;second:Period;automatic?:boolean}){
  const range=first.startDate!==first.endDate||second.startDate!==second.endDate;
  const same=first.startDate===second.startDate&&first.endDate===second.endDate;
  const data=analyzePeriods(first,second);
- const header=<div className="cardhead"><h3>Performance analysis</h3><span>A · {dates(first)} → B · {dates(second)}</span></div>;
+ const historical=[...first.days,...second.days].some(d=>d.basis==='RETAINED_STUDY');
+ const header=<><div className="cardhead"><h3>Performance analysis</h3><span>{automatic?'Previous matching weekdays':'A'} · {dates(first)} → {automatic?'Selected':'B'} · {dates(second)}</span></div>{historical&&<p className="bar-performance-warning">This comparison includes a frozen historical study. Current receipts could not be confirmed.</p>}</>;
  if(same || !data){
   const gaps=same?[]:[coverageNote(first),coverageNote(second)].filter(Boolean);
   return <section className="card bar-analysis" aria-label="Performance analysis">
@@ -110,6 +121,8 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
      <><p>A full comparison needs complete hourly sales for both {range?'periods':'nights'}.</p>
       <p>{gaps.length?'Hourly sales are incomplete or do not add up for '+gaps.join(' and ')+'.':'The saved dates do not match both selections.'} Missing hours could change which {range?'period':'night'} performed better. The available figures appear below.</p>
       <p>Check the saved receipts for those dates before drawing conclusions. A service night includes sales through 06:59 the next morning.</p></>}
+    {automatic&&!coverageNote(second)&&<p>Selected sales · <b>{money(barPeriodSummary(second).sales!)}</b></p>}
+    {!same&&<BarOperatingStory first={first} second={second}/>}
     {!same&&<CounterHeadline first={first} second={second}/>}
    </div>
   </section>;
@@ -202,6 +215,7 @@ export function BarNightAnalysis({first,second}:{first:Period;second:Period}){
    {shiftsA!==null && shiftsB!==null && tapsA!==null && tapsB!==null &&
     <div><h4>Staffing and counter use</h4><p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and Drink Counter entries{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p></div>}
    </div>
+   <BarOperatingStory first={first} second={second}/>
    <p className="bar-analysis-next"><b>What to check next</b>
     {w && <>Review orders from {clock(w.hour)} to {clock(w.hour+2)} on the selected dates. </>}
     {focus ? <>{focus.after.units===focus.before.units ? <>Paid units of {focus.name} held steady. Compare prices and discounts.</> :

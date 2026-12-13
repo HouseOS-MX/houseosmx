@@ -6,7 +6,7 @@ import {ToolsNav} from '@/components/ToolsNav';
 import {useAccessSession} from '@/components/AccessGate';
 import {BarPerformanceReportBody} from '@/components/BarPerformanceReport';
 import {BarReportDateField} from '@/components/BarReportDateField';
-import {BAR_REPORT_PROPERTY,canReadBarPerformance,barReportDates,type BarPerformancePeriod,type BarPerformanceReport} from '@/domain/bar-performance-report';
+import {BAR_REPORT_PROPERTY,canReadBarPerformance,barReportDates,previousWeekdays,type BarPerformancePeriod,type BarPerformanceReport} from '@/domain/bar-performance-report';
 import {weeklyBarComparison} from '@/domain/bar-night-analysis';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
@@ -64,12 +64,15 @@ function RegionalWeather({report,showComparison,allowLinks}:{report:BarPerforman
    result.current?.scrollIntoView?.({block:'start'});
   }
  },[]);
- const second=report.comparison;
+ const prior=previousWeekdays(report.startDate,report.endDate);
+ const saved=report.weekdayBaseline;
+ const baseline=!showComparison&&saved?.propertyId===report.propertyId&&saved.startDate===prior.start&&saved.endDate===prior.end?saved:undefined;
+ const second=showComparison?report.comparison:baseline;
  const same=second?.startDate===report.startDate&&second.endDate===report.endDate;
  const firstRead=useAirportWeather(report);
  const otherRead=useAirportWeather(same?undefined:second);
  const a=withWeather(report,firstRead.data);
- const b=showComparison&&second?withWeather(second,same?firstRead.data:otherRead.data):undefined;
+ const b=second?withWeather(second,same?firstRead.data:otherRead.data):undefined;
  const busy=firstRead.busy||(b&&otherRead.busy);
  const failed=firstRead.failed||(b&&otherRead.failed);
  return <div ref={result} className="bar-results" tabIndex={-1}>
@@ -78,7 +81,7 @@ function RegionalWeather({report,showComparison,allowLinks}:{report:BarPerforman
    <p role="status">Some regional weather could not be loaded. Saved figures are still available.</p>
    <button type="button" className="btn" onClick={()=>{firstRead.retry();if(b)otherRead.retry()}}>Retry weather</button>
   </div>}
-  <BarPerformanceReportBody report={{...a,comparison:b}} allowEventLinks={allowLinks}/>
+  <BarPerformanceReportBody report={{...a,comparison:showComparison?b:undefined,weekdayBaseline:baseline?b:undefined}} allowEventLinks={allowLinks}/>
  </div>;
 }
 export default function BarPerformancePage(){
@@ -109,7 +112,7 @@ export default function BarPerformancePage(){
   finally{if(token===generation.current&&scope===identityRef.current)setLoading(false);}
  };
  const select=(from:string,to=from)=>{generation.current++;setStart(from);setEnd(to);setReport(null);setError('');setLoading(false);setSelectionFeedback(`${range?`Period A selected: ${from||'choose From'} → ${to||'choose Through'}`:`Night A selected: ${from||'choose a night'}`}. Choose Load saved report to apply.`);selectionUrl(from,to,compare,compareStart,compareEnd,range)};
- const changeComparison=(enabled:boolean,from=compareStart,to=compareEnd)=>{generation.current++;setCompare(enabled);setCompareStart(from);setCompareEnd(to);setError('');setLoading(false);setSelectionFeedback(enabled?`${range?`Period B selected: ${from||'choose From'} → ${to||'choose Through'}`:`Night B selected: ${from||'choose a night'}`}. Choose Load saved report to apply.`:'Comparison off. Showing only the original selection, when loaded.');selectionUrl(start,end,enabled,from,to,range);if(!enabled)setReport(current=>current?{...current,comparison:undefined}:null)};
+ const changeComparison=(enabled:boolean,from=compareStart,to=compareEnd)=>{generation.current++;setCompare(enabled);setCompareStart(from);setCompareEnd(to);setError('');setLoading(false);setSelectionFeedback(enabled?`${range?`Period B selected: ${from||'choose From'} → ${to||'choose Through'}`:`Night B selected: ${from||'choose a night'}`}. Choose Load saved report to apply.`:'Choose Load saved report to compare the original selection with previous matching weekdays.');selectionUrl(start,end,enabled,from,to,range);if(!enabled)setReport(current=>current?{...current,comparison:undefined}:null)};
  const changeMode=(next:boolean)=>{generation.current++;setRange(next);const aEnd=next?end:start,bEnd=next?compareEnd:compareStart;setEnd(aEnd);setCompareEnd(bEnd);setReport(null);setError('');setLoading(false);setSelectionFeedback(next?'Date range mode. Choose From and Through for each period, then Load saved report.':'Single-night mode. Each From date is now its selected night. Choose Load saved report to apply.');selectionUrl(start,aEnd,compare,compareStart,bEnd,next)};
  const selectWeeks=()=>{
   const {start,end,previousStart,previousEnd}=weeklyBarComparison(new Date());
@@ -130,7 +133,7 @@ export default function BarPerformancePage(){
      <fieldset className="bar-performance-period"><legend>{range?'Period A · Service nights':'Night A'}</legend><div className={range?'bar-period-inputs':'bar-night-input'}><BarReportDateField id="bar-a-from" label={range?'From':'Service night'} ariaLabel={range?'Service date from':'Night A'} value={start} max={today()} onChange={value=>select(value,range?end:value)}/>{range&&<BarReportDateField id="bar-a-through" label="Through" ariaLabel="Service date through" value={end} max={today()} alignEnd onChange={value=>select(start,value)}/>}</div><button type="button" className="btn" onClick={()=>select('2026-11-28')}>Use November 28 for {range?'Period':'Night'} A</button></fieldset>
      <label className="bar-performance-compare-toggle"><input type="checkbox" aria-label={range?'Compare with another period':'Compare with another night'} checked={compare} onChange={e=>changeComparison(e.target.checked)}/>{range?'Compare with another period':'Compare with another night'}</label>
      {compare&&<fieldset className="bar-performance-period"><legend>{range?'Period B · Compare with':'Night B'}</legend><div className={range?'bar-period-inputs':'bar-night-input'}><BarReportDateField id="bar-b-from" label={range?'From':'Service night'} ariaLabel={range?'Compare with from':'Night B'} value={compareStart} max={today()} onChange={value=>changeComparison(true,value,range?compareEnd:value)}/>{range&&<BarReportDateField id="bar-b-through" label="Through" ariaLabel="Compare with through" value={compareEnd} max={today()} alignEnd onChange={value=>changeComparison(true,compareStart,value)}/>}</div><button type="button" className="btn" onClick={()=>changeComparison(true,'2026-11-21','2026-11-21')}>Use November 21 for {range?'Period':'Night'} B</button></fieldset>}
-     <div className="bar-performance-load"><button className="btn primary" type="submit" disabled={loading||!ready}>{loading?'Reading saved evidence…':'Load saved report'}</button><p className="policy">{range?'Up to 31 service nights per period.':'Choose one date per night. Use optional Date range for longer selections.'} Dates stay in the link. Loading the report also checks for missing Mexico City airport weather.</p></div>
+     <div className="bar-performance-load"><button className="btn primary" type="submit" disabled={loading||!ready}>{loading?'Reading saved evidence…':'Load saved report'}</button><p className="policy">{range?'Up to 31 service nights per period.':'Choose a single night or a date range.'} {!compare&&'The report automatically compares the previous matching weekdays. '}Dates stay in the link. Loading the report also checks for missing Mexico City airport weather.</p></div>
      {error&&<p ref={errorRef} tabIndex={-1} className="bar-performance-warning" role="alert">{error}</p>}{loading?<p role="status">Reading saved evidence for {compare?(range?'both selected periods':'both selected nights'):(range?'Period A':'Night A')}… No outcome is inferred while this loads.</p>:selectionFeedback&&!error?<p className="policy" role="status">{selectionFeedback}</p>:null}
     </div>
    </form>

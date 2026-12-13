@@ -219,3 +219,26 @@ it('keeps unavailable counter data distinct from a recorded zero in the executiv
  second.taps=0;
  expect(html(first,second)).toContain('Zero entries recorded. Missing records for 1 night.');
 });
+
+import {previousWeekdays} from '@/domain/bar-performance-report';
+it('pairs non-overlapping weekdays across month and year boundaries',()=>{
+ expect(previousWeekdays('2026-12-10','2026-12-10')).toEqual({start:'2026-12-03',end:'2026-12-03'});
+ expect(previousWeekdays('2026-12-07','2026-12-11')).toEqual({start:'2026-11-30',end:'2026-12-04'});
+ expect(previousWeekdays('2026-01-01','2026-01-31')).toEqual({start:'2025-11-27',end:'2025-12-27'});
+});
+it('describes the activity, occupancy, airport and house mix without attributing sales to a country',()=>{
+ const first=a(),second=b();
+ [first,second].forEach((d,i)=>{
+  d.events=[{title:i?'Trivia':'Beer Pong'} as NonNullable<BarReportDay['events']>[number]];
+  d.occupancy=i?90:80;
+  d.hours.forEach(h=>h.weather={tempC:i?14:16,codes:i&&h.hour===20?'RA':null,reports:1,windKmh:null,first:null,last:null});
+  d.countries=['UK','US'].map((name,k)=>({name,code:name,nationality:0,residenceFallback:k===i?60:40,represented:k===i?60:40,taps:null}));
+  d.unknownCountry=0;
+ });
+ const text=html(first,second).replace(/<[^>]+>/g,'');
+ for(const word of ['Dec 3 · Beer Pong. Dec 10 · Trivia.','80% to 90%','2°C cooler','0/6 → 1/6','20 percentage points','Residence fills missing nationalities','cannot tell us whether weather affected'])expect(text).toContain(word);
+ second.hours.find(h=>h.hour===21)!.weather=null;
+ second.events=null;second.countries=null;second.occupancy=null;
+ const missing=html(first,second);
+ for(const word of ['airport readings are missing','change in guest mix is unknown','Missing house snapshots','activity list is missing'])expect(missing).toContain(word);
+});
