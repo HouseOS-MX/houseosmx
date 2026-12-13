@@ -44,6 +44,7 @@ export type CloudbedsHousekeepingUnit={
   sourceRoomOccupied?:boolean;
   roomCondition:string;
   roomBlocked:boolean;
+  blockKnown?:boolean;
   doNotDisturb:boolean;
   refusedService:boolean;
   vacantPickup:boolean;
@@ -64,6 +65,7 @@ export type CloudbedsTodaySnapshot={
   mapUseHistory?:import('./map-unit-use').MapUseHistory;
   completedMapUses?:Record<string,import('./map-unit-use').UnitUse>;
   lastOccupiedAt?:Record<string,string>;
+  turnoverDay?:import("./turnover-observations").TurnoverDay;
   ok:true;
   source:"cloudbeds"|"SYNTHETIC_PREVIEW";
   property:{id:string;name:string};
@@ -185,6 +187,7 @@ function normalizeHousekeeping(payload:unknown):CloudbedsHousekeepingUnit[]{
     roomOccupied:flag(row,["roomOccupied","occupied"]),
     roomCondition:(str(row,["roomCondition","condition","status"])||"unknown").toLowerCase(),
     roomBlocked:flag(row,["roomBlocked","blocked"]),
+    blockKnown:/^(true|false|1|0)$/.test(String(row.roomBlocked??row.blocked??'')),
     doNotDisturb:flag(row,["doNotDisturb"]),
     refusedService:flag(row,["refusedService"]),
     vacantPickup:flag(row,["vacantPickup"]),
