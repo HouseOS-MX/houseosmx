@@ -236,3 +236,6 @@
  .bar-performance-body .bar-analysis-table td[data-col]{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
  .bar-analysis-table td[data-col]::before{content:attr(data-col);font-weight:400;text-align:left;color:var(--ink)}
 }
+
+.bar-operating-story{line-height:1.55}
+.bar-operating-story .bar-analysis-note{margin-top:8px}

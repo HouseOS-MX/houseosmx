@@ -196,7 +196,8 @@ for(const width of [1440,390])test('November to December stays open and weather 
 
 async function checkReportLayout(page,width){
  const body=page.locator('.bar-performance-body');
- await expect(body.locator('.bar-stories')).toBeVisible();
+ await expect(body.locator('.bar-stories:not(.bar-operating-story)')).toBeVisible();
+ await expect(body.locator('.bar-operating-story')).toBeVisible();
  await expect(body.locator('.bar-pulse')).toHaveAttribute('href','#drink-counter');
  await expect(body.locator('#bar-evidence > section > details')).not.toHaveAttribute('open','');
  const records=body.locator('#bar-evidence > section > details > summary');
@@ -331,4 +332,51 @@ for(const width of [1440,834,390])test('bar analysis compares ranges and restore
  await load.click();
  await expect(analysis).toBeVisible();
  await expect(takeaway).toBeVisible();
+});
+
+for(const width of [1440,834,390])test('automatic executive summary for one selection at '+width,async({page,baseURL})=>{
+ await signInGuestPanelPreview(page,baseURL);
+ await page.setViewportSize({width,height:950});
+ const reads=[],weather=[];
+ await page.route('**/api/reports/bar-performance?*',async route=>{
+  const q=new URL(route.request().url()).searchParams;
+  const start=q.get('startDate'),end=q.get('endDate');
+  if(q.has('weatherOnly')){
+   weather.push(start);
+   return route.fulfill({json:{ok:true,start,end,readAt:'2026-12-05T19:00:00Z',hours:{[start+'T19']:{tempC:start==='2026-11-28'?12:18,reports:1}}}});
+  }
+  reads.push(start);
+  const report=period(start,end);
+  const prior=period('2026-11-21',start===end?'2026-11-21':'2026-11-22');
+  [prior,report].forEach((p,i)=>p.days.forEach((d,j)=>{
+   d.events=[{title:i?'Trivia':'Beer Pong',type:'ACTIVITY',status:'PUBLISHED',start:'19:30',end:'22:30',facts:[],invitationTasks:[],allInvites:0,doneInvites:0,notes:'',unique:null,average:null,peak:null}];
+   d.occupancy=i?91:87;d.guests=100;
+   d.countries=['Australia','Canada'].map((name,k)=>({name,code:name,represented:k===i?60:40,nationality:k===i?60:40,residenceFallback:0,taps:null}));
+   d.unknownCountry=0;
+   if(!j)d.hours.find(h=>h.hour===19).weather=null;
+  }));
+  await route.fulfill({json:{ok:true,report:{...report,weekdayBaseline:prior}}});
+ });
+ const load=page.getByRole('button',{name:'Load saved report'});
+ const area=page.getByRole('region',{name:'Performance analysis'});
+ for(const end of ['2026-11-28','2026-11-29']){
+  await page.goto('/tools/reports/bar-performance?startDate=2026-11-28&endDate='+end+(end==='2026-11-29'?'&selectionMode=range':''));
+  await load.click();
+  await expect(area.getByRole('heading',{name:'Executive Takeaway'})).toBeVisible();
+  await expect(area).toContainText('Previous matching weekdays');
+  await expect(area).toContainText('91%');
+  await expect(area).toContainText('Trivia');
+  await expect(area).toContainText('20 percentage points');
+  await expect(area).toContainText('cooler');
+  await expect(area).toContainText('MX$600 less');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+  await area.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-105));
+  await page.screenshot({path:'.isolated/automatic-'+end+'-'+width+'.png'});
+  await area.locator('.bar-operating-story').screenshot({path:'.isolated/context-'+end+'-'+width+'.png'});
+  expect(new URL(page.url()).searchParams.has('compareStartDate')).toBe(false);
+ }
+ await page.reload();await load.click();
+ await expect(area).toContainText('20 percentage points');
+ await expect(area).toContainText('cooler');
+ expect(reads).toHaveLength(3);expect(weather).toHaveLength(6);
 });
