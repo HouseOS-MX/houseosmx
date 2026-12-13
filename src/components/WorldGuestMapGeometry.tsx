@@ -13,8 +13,14 @@ type MapCallout={row:CountryRow;shape:CountryShape;x:number;y:number;width:numbe
 type Point=readonly number[];
 const calloutHeight=34,calloutGap=8;
 const labelWidth=(row:CountryRow)=>Math.max(80,row.name.length*6.8+12);
+const verticalLeader=({shape,x,width}:MapCallout)=>shape.anchor[0]>=x&&shape.anchor[0]<=x+width;
 const leader=(label:MapCallout):Point[]=>{
  const [anchorX,anchorY]=label.shape.anchor,endX=anchorX<label.x+label.width/2?label.x:label.x+label.width,endY=label.y+11;
+ if(verticalLeader(label)){
+  const edgeY=anchorY<label.y?label.y-3:label.y+calloutHeight+3;
+  const x=Math.max(label.x+6,Math.min(label.x+label.width-6,anchorX));
+  return [[anchorX,anchorY],[x,(anchorY+edgeY)/2],[x,edgeY]];
+ }
  return [[anchorX,anchorY],[endX+(anchorX<endX?-12:12),endY],[endX,endY]];
 };
 const intersects=(a:Point,b:Point,c:Point,d:Point)=>{
@@ -62,9 +68,13 @@ function layoutCallouts(rows:CountryRow[]):MapCallout[]{
   for(const dy of [-24,20,-68,64,-112,108])for(const dx of [-width-20,20])candidates.push({...item,width,x:Math.max(8,Math.min(892-width,ax+dx)),y:Math.max(8,Math.min(348,ay+dy))});
   // Search remaining map space rather than silently dropping a country annotation.
   for(let y=8;y<=348;y+=20)for(let x=8;x+width<=892;x+=24)candidates.push({...item,width,x,y});
-  const score=(label:MapCallout)=>{const end=leader(label)[1];return Math.hypot(ax-end[0],ay-end[1])+labels.filter(other=>crosses(label,other)).length*1000};
+  const score=(label:MapCallout)=>{const end=leader(label)[1];return Math.hypot(ax-end[0],ay-end[1])+(verticalLeader(label)?25:0)+labels.filter(other=>crosses(label,other)).length*1000};
   const available=candidates.filter(label=>!labels.some(other=>overlaps(label,other)||crossesText(label,other)||crossesText(other,label))&&!coversMarker(label));
-  let chosen=available.sort((a,b)=>score(a)-score(b))[0];
+  let chosen:MapCallout|undefined,best=Infinity;
+  for(const candidate of available){
+   const cost=score(candidate);
+   if(cost<best){chosen=candidate;best=cost;}
+  }
   // An unusually crowded future projection gets additional annotation space, never a top-N cap.
   if(!chosen){const bottom=Math.max(390,...labels.map(label=>label.y+calloutHeight+calloutGap));chosen={...item,width,x:Math.max(8,Math.min(892-width,ax+width+20<=892?ax+20:ax-width-20)),y:bottom};}
   labels.push(chosen);

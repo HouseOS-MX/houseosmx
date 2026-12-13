@@ -227,9 +227,12 @@ describe("World Guest Map canonical projection",()=>{
   const lines=labels.map(label=>({code:label.props["data-map-callout"],points:(label.findByType("path").props.d as string).slice(1).split("L").map(point=>point.split(",").map(Number)),box:label.findByType("rect").props}));
   const cross=(a:number[],b:number[],c:number[],d:number[])=>{const turn=(p:number[],q:number[],r:number[])=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0};
   expect(labels).toHaveLength(summary.countries.length);
-  for(const {code,points} of lines){
-   const [[ax,ay],[bx,by]]=points;
-   expect(Math.hypot(ax-bx,ay-by),code).toBeLessThan(["AZ","SA"].includes(code)?90:195);
+  for(const {code,points,box} of lines){
+   const [[ax,ay],[bx,by],[endX,endY]]=points;
+   expect(Math.hypot(ax-bx,ay-by)+Math.hypot(endX-bx,endY-by),code).toBeLessThan(["AZ","SA"].includes(code)?90:195);
+   // Each line must approach its own label from outside the text.
+   expect(points.every(([x])=>x<=box.x)||points.every(([x])=>x>=box.x+box.width)||
+    points.every(([,y])=>y<=box.y)||points.every(([,y])=>y>=box.y+box.height),code).toBe(true);
   }
   for(const line of lines)for(const other of lines)if(line!==other){
    const [ax,ay]=line.points[0],b=other.box;
