@@ -11,6 +11,7 @@ import {reconcileCloudbedsRoomMoves,getCloudbedsRoomMoveLedger} from "@/server/r
 import {liveSourceRefreshAllowed,LIVE_REFRESH_MS} from './live-source-policy';
 import {roomMovesForOperatingDate} from '@/domain/room-move';
 import {apapacho} from '@/config/properties/apapacho';
+import {operatingDateFor} from '@/domain/operating-day';
 import {departureCheckoutTiming} from '@/domain/departure-checkout-timing';
 
 const DEFAULT_CHECKIN="14:00";
@@ -68,7 +69,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const turnoverByRoom=new Map<string,CloudbedsWorkItem>();
   const reconciliationRows:CloudbedsWorkItem[]=[];
 
-  const addTurnover=(unit:CloudbedsAssignedUnit,reservationID:string,guestName:string,release:TurnoverRelease={released:true,state:"RELEASED"},reason:"DEPARTURE"|"ROOM_MOVE"="DEPARTURE",move?:RoomMoveEvent)=>{
+  const addTurnover=(unit:CloudbedsAssignedUnit,reservationID:string,guestName:string,release:TurnoverRelease={released:true,state:"RELEASED"},reason:"DEPARTURE"|"PRIOR_RELEASE"|"ROOM_MOVE"="DEPARTURE",move?:RoomMoveEvent)=>{
     const next=arrivalsByRoom.get(unit.roomID)?.[0];
     const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);
     const hk=housekeepingByRoom.get(unit.roomID);
@@ -78,7 +79,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
     const late=release.lateCheckout??null;
     const holdLabel=release.state==="LATE_CHECKOUT_HOLD"&&late?`Approved late checkout until ${late.checkoutTime}; Cleaning is held until Cloudbeds confirms departure.`:release.state==="DEPARTURE_CONFIRMATION_REQUIRED"&&late?`Approved late checkout ended at ${late.checkoutTime}, but Cloudbeds still shows the guest checked in. Front Desk departure confirmation is required before Cleaning starts.`:null;
     const roomMoveLabel=reason==="ROOM_MOVE"&&move?`Cloudbeds moved ${guestName} away from this physical unit at ${new Date(move.detectedAt).toLocaleTimeString("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"})}. The vacated unit requires a fresh turnover cycle.`:null;
-    const id=`turnover-${snapshot.date}-${unit.roomID}`;
+    const id=`turnover-${snapshot.date}-${unit.roomID}`+(reason==="PRIOR_RELEASE"?"_prior":"");
     const item:CloudbedsWorkItem={
       id,
       kind:mapped?"TURNOVER":"RECONCILE",
@@ -91,8 +92,8 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       priority:mapped?(sameDay?"SAME_DAY_ARRIVAL":"STANDARD"):"UNASSIGNED",
       ownerFunction:mapped?"Cleaning":"Front Desk",
       dueAt:!mapped?"Reconcile now":release.released?(next?(next.etaKnown?`Before ${next.deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Today"):late?`Release after confirmed departure · approved through ${late.checkoutTime}`:"Await confirmed departure",
-      outcome:!mapped?`Map Cloudbeds unit ${unit.roomName} (${unit.roomID}) to its exact House OS room/bed before Cleaning acts on it.`:roomMoveLabel?`${roomMoveLabel} ${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before its next use.`:holdLabel?`${holdLabel} After release, ${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before the next arrival.`:`${location} is stripped/reset after checkout, cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before release.`,
-      evidence:mapped?(roomMoveLabel?`Cloudbeds assignment change · ${move?.id}`:release.released?"Departure confirmed by Cloudbeds":late?`Authorized late checkout · ${late.checkoutTime} · Cloudbeds still checked in`:"Cloudbeds departure confirmation pending"):"Confirmed Cloudbeds → House OS mapping",
+      outcome:reason==="PRIOR_RELEASE"?`${location} needs a physical inspection after its last release. Confirm readiness before use.`:!mapped?`Map Cloudbeds unit ${unit.roomName} (${unit.roomID}) to its exact House OS room/bed before Cleaning acts on it.`:roomMoveLabel?`${roomMoveLabel} ${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before its next use.`:holdLabel?`${holdLabel} After release, ${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before the next arrival.`:`${location} is stripped/reset after checkout, cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before release.`,
+      evidence:reason==="PRIOR_RELEASE"?"Previous release · no passing inspection recorded":mapped?(roomMoveLabel?`Cloudbeds assignment change · ${move?.id}`:release.released?"Departure confirmed by Cloudbeds":late?`Authorized late checkout · ${late.checkoutTime} · Cloudbeds still checked in`:"Cloudbeds departure confirmation pending"):"Confirmed Cloudbeds → House OS mapping",
       nextGuest:next?.stay.guestName,
       nextArrivalTime:next?.arrivalTime,
       arrivalDeadline:next?.deadline??null,
@@ -206,6 +207,38 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
 
   for(const move of roomMoves.filter(physicalInHouseRoomMove)){
     for(const unit of move.removedUnits)addTurnover(unit,move.reservationID,move.guestName,{released:true,state:"RELEASED"},"ROOM_MOVE",move);
+  }
+
+  // A prior release is inspection work, never a new guest departure. An
+  // independent work key prevents a later same-day checkout inheriting a pass.
+  const history=snapshot.mapUseHistory;
+  if(snapshot.unfinishedReleases&&history&&snapshot.completedMapUses&&snapshot.lastOccupiedAt&&
+     currentUnits&&snapshot.counts.housekeepingAvailable&&options.sourceConfirmation?.current&&
+     history.through===new Date(Date.parse(snapshot.date)-86400000).toISOString().slice(0,10)){
+    const seen=new Set<string>();
+    const repeated=new Set<string>();
+    for(const unit of snapshot.housekeeping){
+      const m=mapCloudbedsUnit(unit.roomID,unit.roomName);
+      const key=m.houseRoomId+'-'+m.bedNumber;
+      if(seen.has(key))repeated.add(key);
+      seen.add(key);
+    }
+    for(const unit of snapshot.housekeeping){
+      const id=unit.roomID,prior=snapshot.unfinishedReleases[id];
+      if(!prior||prior.date<history.from||prior.date>history.through||!prior.token||
+         turnoverByRoom.has(id)||reconciliationRows.some(r=>r.roomID===id)||currentUnits.has(id)||
+         snapshot.completedMapUses[id]?.date===snapshot.date||snapshot.activity?.checkoutUnitIds?.includes(id)||
+         unit.roomOccupied!==false||unit.sourceRoomOccupied===true||unit.occupancyState!=='VACANT'||
+         unit.roomBlocked!==false||unit.blockKnown===false||unit.doNotDisturb||unit.refusedService||
+         snapshot.housekeeping.filter(row=>row.roomID===id).length!==1)continue;
+      const last=snapshot.lastOccupiedAt[id];
+      if(last&&(!Number.isFinite(Date.parse(last))||operatingDateFor(new Date(last))>prior.date))continue;
+      const m=mapCloudbedsUnit(id,unit.roomName);
+      const room=apapacho.rooms.find(r=>r.id===m.houseRoomId);
+      if(!room||m.confidence==='UNMAPPED'||repeated.has(m.houseRoomId+'-'+m.bedNumber)||
+         (room.kind==='PRIVATE'?m.bedNumber!==null:!m.bedNumber))continue;
+      addTurnover(unit,prior.token,'Previous release',{released:true,state:'RELEASED'},'PRIOR_RELEASE');
+    }
   }
 
   // Apapacho does not maintain Cloudbeds housekeeping condition as an operational

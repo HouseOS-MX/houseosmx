@@ -52,7 +52,7 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
    requiredCanonicalSourceRefs:new Set([...currentOperationalCloudbedsSourceRefs(queue)].filter(ref=>!routineArrivalOrDeparture(ref))),
    currentTurnovers,
    physicalUnits:Object.fromEntries((today.data.housekeeping||[]).map(unit=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);return[unit.roomID,{houseRoomId:mapping.houseRoomId,mappingConfidence:mapping.confidence}];})),
-   turnoverSuccessorRefs:new Set(queue.turnover.filter(item=>item.kind==='TURNOVER'&&item.workReleased!==false&&item.roomOccupied!==true&&['DEPARTURE','ROOM_MOVE'].includes(item.readinessReason||'')).map(cloudbedsRequirementSourceRef))}:null};
+   turnoverSuccessorRefs:new Set(queue.turnover.filter(item=>item.kind==='TURNOVER'&&item.workReleased!==false&&item.roomOccupied!==true&&['DEPARTURE','ROOM_MOVE','PRIOR_RELEASE'].includes(item.readinessReason||'')).map(cloudbedsRequirementSourceRef))}:null};
 }
 
 /** Normal reads load active work plus only the exact current turnover references
