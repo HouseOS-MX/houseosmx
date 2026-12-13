@@ -57,7 +57,7 @@ export function trainingCheckoutBed(item: CloudbedsWorkItem, context: TurnoverTr
         Boolean(item.roomMoveId&&item.roomID&&item.previousRoomIDs?.includes(item.roomID))&&
         item.requirementSourceRef===`${item.id}:move:${item.roomMoveId}`;
     return Boolean(currentTurnoverTraining(context, at) && !blocked && item.kind === 'TURNOVER' &&
-        item.ownerFunction === 'Cleaning' && (item.readinessReason === 'DEPARTURE'||releasedByMove) &&
+        item.ownerFunction === 'Cleaning' && (item.readinessReason === 'DEPARTURE'||item.readinessReason==='PRIOR_RELEASE'||releasedByMove) &&
         item.roomID && item.houseRoomId && ['EXACT_ID', 'EXACT_LABEL'].includes(item.mappingConfidence || '') &&
         item.workReleased === true && item.releaseState === 'RELEASED' &&
         item.roomOccupied === false && item.roomBlocked === false);

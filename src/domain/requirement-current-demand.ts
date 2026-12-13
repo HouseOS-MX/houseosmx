@@ -42,7 +42,7 @@ export type RequirementCurrentContext={
 };
 export type RequirementRelevance={requirement:Requirement;category:string;disposition:'CURRENT'|'HISTORICAL'|'UNCERTAIN'|'HISTORY'|'SCHEDULED';reason:string;reasonCode:string;classification:'CLASSIFIED'|'UNKNOWN / NEEDS POLICY';policyId:string;actionable:boolean};
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
-const physicalUnit=(ref:string)=>/^turnover-\d{4}-\d{2}-\d{2}-(.+?)(?::move:|$)/.exec(ref)?.[1]??null;
+const physicalUnit=(ref:string)=>/^turnover-\d{4}-\d{2}-\d{2}-(.+?)(?::move:|_prior$|$)/.exec(ref)?.[1]??null;
 
 export const requirementLifecycleCategory=(row:Requirement)=>lifecyclePolicyFor(row).id;
 

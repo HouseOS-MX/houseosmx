@@ -4,6 +4,7 @@ import {dobGuestKey} from "./cloudbeds-dob";
 import {getCanonicalData,canonicalStatus,readCanonicalData} from "@/server/canonical-data";
 import {readPreviewGuestSource} from "@/server/preview-guest-fixtures";
 import {operatingDateFor} from '@/domain/operating-day';
+import {withUnfinishedReleases} from './unfinished-releases';
 import {firstPhysicalInspectionAt} from './binding-store';
 import {mergeUnitUses,type UnitUse} from './map-unit-use';
 import {getCloudbedsTodaySnapshot,readCompletedMapUses,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -61,7 +62,7 @@ async function loadTodayWithMapHistory(previous:CloudbedsTodaySnapshot|null){
 export async function getCanonicalCloudbedsToday(force=false){
   const fixture=await readPreviewGuestSource();
   if(fixture)return{data:mergeCloudbedsTodaySnapshots(null,fixture.today),sync:{...fixture.sync,domain:"pms-today"}};
-  return getCanonicalData<CloudbedsTodaySnapshot>({liveSource:'CLOUDBEDS',domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,reconcile:mergeCloudbedsTodaySnapshots,loadWithPrevious:loadTodayWithMapHistory});
+  return getCanonicalData<CloudbedsTodaySnapshot>({liveSource:'CLOUDBEDS',domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,reconcile:mergeCloudbedsTodaySnapshots,loadWithPrevious:async previous=>withUnfinishedReleases(await loadTodayWithMapHistory(previous),previous)});
 }
 
 export async function getCanonicalCloudbedsFinance(force=false){
