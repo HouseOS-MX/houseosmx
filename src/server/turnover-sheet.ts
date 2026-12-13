@@ -2,13 +2,18 @@ import {cloudbedsWorkScope, normalizeCloudbedsWorkRecord, workTitle} from '@/dom
 import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
 import {turnoverTrainingClock, TURNOVER_TRAINING_START_MINUTE, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
+import {exactUnitCounts} from '@/domain/room-physical-state';
+import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
+import {apapacho} from '@/config/properties/apapacho';
 import type {RuntimeState} from '@/domain/types';
-import {getCloudbedsOperationsQueue} from './cloudbeds-operations';
+import {getCloudbedsOperationsContext} from './cloudbeds-operations';
 import {currentPhysicalBlocks} from './current-physical-blocks';
 import {getSharedDocumentRaw, readSharedDocumentFields, saveSharedDocument} from './house-store';
 
-type TurnoverSheet = {date:string; capturedAt:string; beds:string[]; unitIds?:string[]};
+type Note={unitId:string;label:string;reason:string};
+type TurnoverSheet = {date:string; capturedAt:string; beds:string[]; unitIds?:string[];condition?:Note[];review?:Note[];partial?:boolean};
 const scope = (date:string) => 'front-desk-turnover-sheet-' + date;
+const numeric=(a:Note,b:Note)=>a.label.localeCompare(b.label,'en',{numeric:true});
 
 export async function readTurnoverSheet(date:string):Promise<TurnoverSheet|null> {
     const doc = await getSharedDocumentRaw(scope(date));
@@ -18,16 +23,28 @@ export async function readTurnoverSheet(date:string):Promise<TurnoverSheet|null>
         !Array.isArray(sheet.beds) || !sheet.beds.every(bed => typeof bed === 'string' && bed.trim()) ||
         (sheet.unitIds !== undefined && (!Array.isArray(sheet.unitIds) || sheet.unitIds.length !== sheet.beds.length ||
         !sheet.unitIds.every(id=>typeof id==='string' && id.trim())))) throw Error('Invalid turnover sheet.');
+    for(const rows of [sheet.condition,sheet.review])if(rows!==undefined&&(!Array.isArray(rows)||
+        !rows.every(row=>[row?.unitId,row?.label,row?.reason].every(v=>typeof v==='string'&&v.trim()))))throw Error('Invalid sheet detail.');
     return sheet as TurnoverSheet;
 }
 
-async function currentTurnoverList(date:string) {
-    const queue = await getCloudbedsOperationsQueue();
+async function currentTurnoverList(date:string,original?:TurnoverSheet) {
+    const {queue,today}=await getCloudbedsOperationsContext();
+    const snapshot=today.data;
+    if(snapshot.date!==date||snapshot.property.id!==queue.property.id||snapshot.asOf!==queue.asOf)
+        throw Error('Turnover source mismatch.');
+    const inventory=snapshot.housekeeping.map(unit=>{
+        const m=mapCloudbedsUnit(unit.roomID,unit.roomName);
+        const room=apapacho.rooms.find(r=>r.id===m.houseRoomId);
+        const label=String(m.houseRoomNumber).padStart(2,'0')+' · '+m.houseRoomName+(m.bedNumber?' · Bed '+m.bedNumber:'');
+        return {unit,unitId:unit.roomID,houseRoomId:m.houseRoomId,workId:'turnover-'+date+'-'+unit.roomID,label,
+            mapped:!!room&&(room.kind==='PRIVATE'?m.bedNumber===null:!!m.bedNumber)};
+    });
     const sources = {
         house:readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),
         work:getSharedDocumentRaw(cloudbedsWorkScope(date)),
     };
-    const [houseDoc,workDoc,physicalBlocks] = await Promise.all([sources.house,sources.work,currentPhysicalBlocks(queue,sources)]);
+    const [houseDoc,workDoc,physicalBlocks] = await Promise.all([sources.house,sources.work,currentPhysicalBlocks(queue,sources,inventory)]);
     const house = houseDoc?.state as Partial<RuntimeState> | undefined;
     const at = new Date();
     if (queue.date !== date || house?.operatingDate !== date || !Array.isArray(house.guestCases) ||
@@ -36,12 +53,71 @@ async function currentTurnoverList(date:string) {
     for (const obstruction of cleaningObstructionViews(house.guestCases)) {
         if (obstruction.status === 'OPEN') blocked.add(obstruction.unitId);
     }
-    const items = verificationBedList(queue,normalizeCloudbedsWorkRecord(workDoc?.state),blocked,at,true);
-    return {items,at,sourceAsOf:queue.asOf};
+    const work=normalizeCloudbedsWorkRecord(workDoc?.state);
+    const eligible=verificationBedList(queue,work,blocked,at,true);
+    const occupied=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
+    const trace=snapshot.turnoverDay;
+    const yesterday=new Date(Date.parse(date)-86400000).toISOString().slice(0,10);
+    const history=snapshot.mapUseHistory;
+    const late=new Set([...(snapshot.activity?.lateArrivalUnitIds??[]),...(snapshot.activity?.unusedDepartureUnitIds??[])]);
+    const due=new Set([...(trace?.due??[]),...(snapshot.activity?.checkoutUnitIds??[])]);
+    for(const [id,use] of Object.entries(snapshot.completedMapUses??{}))if(use.date===date)due.add(id);
+    const originalLabels=new Map(original?.unitIds?.map((id,i)=>[id,original.beds[i]] as const));
+    if(original&&!original.unitIds)for(const row of inventory)if(original.beds.includes(row.label))originalLabels.set(row.unitId,row.label);
+    for(const id of originalLabels.keys())due.add(id);
+    for(const row of original?.review??[])due.add(row.unitId);
+    const condition:Note[]=[],review:Note[]=[];
+    const clean=new Set<string>();
+    let partial=!occupied||!Array.isArray(snapshot.activity?.lateArrivalUnitIds)||
+        snapshot.activity?.diagnostics?.departures?.state==='INCOMPLETE'||queue.counts.unassignedDepartures>0;
+    for(const {unit,unitId,workId,label,mapped,houseRoomId} of inventory){
+        if(!mapped||inventory.filter(row=>row.unitId===unitId||row.label===label).length!==1){
+            if(due.has(unitId)||late.has(unitId)||queue.turnover.some(t=>t.roomID===unitId))partial=true;
+            continue;
+        }
+        const wasDue=due.delete(unitId);
+        const item=queue.turnover.find(t=>t.roomID===unitId);
+        const saved=work[item?.id??workId];
+        const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;
+        const held=blocked.has(unitId)||unit.roomBlocked!==false||unit.blockKnown===false||unit.doNotDisturb||unit.refusedService;
+        const inUse=occupied?.has(unitId)||unit.roomOccupied;
+        const clear=occupied&&!inUse&&unit.occupancyState==='VACANT'&&!held;
+        const released=eligible.find(t=>t.roomID===unitId);
+        if(clear&&released&&released.houseRoomId===houseRoomId&&(!stayPending||released.readinessReason==='ROOM_MOVE')&&!released.roomBlocked&&released.workReleased===true&&
+            (released.mappingConfidence==='EXACT_ID'||released.mappingConfidence==='EXACT_LABEL')){
+            clean.add(unitId);continue;
+        }
+        const unblocked=trace?.unblocked.includes(unitId);
+        if(saved?.status==='VERIFIED'&&saved.acceptance&&!unblocked)continue;
+        const expected=wasDue||item?.kind==='TURNOVER'||item?.readinessReason==='DEPARTURE';
+        if(expected&&(!stayPending||item?.readinessReason==='ROOM_MOVE')&&!(unblocked&&saved?.acceptance&&saved.status==='VERIFIED')){
+            review.push({unitId,label,reason:held?'On hold':inUse?'Occupied · confirm with Front Desk':
+                !clear?'Vacancy unconfirmed':'Confirm release and inspection'});
+            continue;
+        }
+        if(!clear||unit.sourceRoomOccupied===true||item?.readinessReason==='OCCUPANCY_CONFLICT')continue;
+        // A daytime rollout or missed early refresh may have no overnight sample.
+        // Only use covered history with a positive last-use record, never absence alone.
+        const last=snapshot.lastOccupiedAt?.[unitId];
+        const unused=history?.through===yesterday&&history.from<=yesterday&&
+            history.units[unitId]?.date<=yesterday&&last&&Date.parse(last)<Date.parse(yesterday+'T11:00:00-06:00')&&
+            snapshot.completedMapUses!==undefined&&snapshot.completedMapUses[unitId]?.date!==date;
+        const reason=unblocked?'Block ended':stayPending?'Arrival still pending':
+            trace?.overnight.includes(unitId)||unused?'Vacant overnight':null;
+        if(reason)condition.push({unitId,label,reason});
+    }
+    // A unit lost from the current source can never be silently treated as inspected.
+    for(const unitId of due){
+        const label=originalLabels.get(unitId)??original?.review?.find(r=>r.unitId===unitId)?.label;
+        if(label)review.push({unitId,label,reason:'Current assignment unconfirmed'});
+        partial=true;
+    }
+    const items=eligible.filter(item=>item.roomID&&clean.delete(item.roomID));
+    return {items,at,sourceAsOf:queue.asOf,condition:condition.sort(numeric),review:review.sort(numeric),partial};
 }
 
 export async function readTurnoverReprint(original:TurnoverSheet) {
-    const {items,sourceAsOf} = await currentTurnoverList(original.date);
+    const {items,sourceAsOf,condition,review,partial} = await currentTurnoverList(original.date,original);
     // Older 11 a.m. sheets saved the printed room and bed labels only.
     const originalUnits = new Set(original.unitIds ?? original.beds);
     const beds = items.map(item => {
@@ -49,7 +125,8 @@ export async function readTurnoverReprint(original:TurnoverSheet) {
         const key = original.unitIds ? (item.roomID || item.id) : label;
         return {label,added:!originalUnits.has(key)};
     });
-    return {sourceAsOf,beds};
+    const checks=new Set(original.condition?.map(row=>row.unitId));
+    return {sourceAsOf,beds,condition:condition.map(row=>({...row,added:!checks.has(row.unitId)})),review,partial};
 }
 
 // Keep the first successful morning capture immutable.
@@ -58,10 +135,10 @@ export async function captureTurnoverSheet() {
     if (!clock || clock.minute < TURNOVER_TRAINING_START_MINUTE || clock.minute >= TURNOVER_TRAINING_INSPECTION_MINUTE) return 'NOT_DUE';
     const {date} = clock;
     if (await readTurnoverSheet(date)) return 'SAVED';
-    const {items,at} = await currentTurnoverList(date);
+    const {items,at,condition,review,partial} = await currentTurnoverList(date);
     const completed = turnoverTrainingClock(at);
     if (!completed || completed.date !== date || completed.minute >= TURNOVER_TRAINING_INSPECTION_MINUTE) return 'NOT_DUE';
-    const sheet:TurnoverSheet = {date,capturedAt:at.toISOString(),beds:items.map(workTitle),unitIds:items.map(item => item.roomID || item.id)};
+    const sheet:TurnoverSheet = {date,capturedAt:at.toISOString(),condition,review,partial,beds:items.map(workTitle),unitIds:items.map(item => item.roomID || item.id)};
     const saved = await saveSharedDocument(scope(date),sheet,0,'SYSTEM · Housekeeping turnover sheet');
     if (!saved.ok && !await readTurnoverSheet(date)) throw Error('Turnover sheet save unconfirmed.');
     return 'SAVED';
