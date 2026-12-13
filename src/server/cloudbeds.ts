@@ -62,6 +62,7 @@ type CloudbedsDashboard={
 };
 
 export type CloudbedsTodaySnapshot={
+  unfinishedReleases?:import("./unfinished-releases").UnfinishedReleases|null;
   mapUseHistory?:import('./map-unit-use').MapUseHistory;
   completedMapUses?:Record<string,import('./map-unit-use').UnitUse>;
   lastOccupiedAt?:Record<string,string>;

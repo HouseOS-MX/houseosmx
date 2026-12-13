@@ -6,7 +6,7 @@ import {turnoverAcceptanceRecord,type TurnoverAcceptanceRecord} from "@/domain/t
 
 export type CloudbedsPriority="SAME_DAY_ARRIVAL"|"STANDARD"|"UNASSIGNED";
 export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
-export type CloudbedsReadinessReason="DEPARTURE"|"ROOM_MOVE"|"VACANT_DIRTY"|"OCCUPANCY_CONFLICT";
+export type CloudbedsReadinessReason="DEPARTURE"|"PRIOR_RELEASE"|"ROOM_MOVE"|"VACANT_DIRTY"|"OCCUPANCY_CONFLICT";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ATTENTION"|"ON_TRACK"|"NO_DEADLINE";
 export type TurnoverReleaseState="RELEASED"|"LATE_CHECKOUT_HOLD"|"DEPARTURE_CONFIRMATION_REQUIRED";

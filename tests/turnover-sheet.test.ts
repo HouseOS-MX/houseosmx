@@ -1,5 +1,6 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {captureTurnoverSheet,readTurnoverSheet,readTurnoverReprint} from '@/server/turnover-sheet';
+import {createTurnoverAcceptanceRecord,TURNOVER_ACCEPTANCE_CRITERIA} from '@/domain/turnover-acceptance';
 import {verificationBedList} from '@/domain/turnover-training';
 import type {CloudbedsWorkItem,CloudbedsWorkQueue,CloudbedsWorkState} from '@/domain/cloudbeds-work';
 
@@ -153,4 +154,17 @@ it('moves a pending departure to cleaning when released and flags it once on rep
     const report=await readTurnoverReprint(original);
     expect(report.beds.map(r=>r.added)).toEqual([false,true]);
     expect(report.review.map(r=>r.unitId)).toEqual(['hold']);
+});
+
+it('puts unfinished prior releases under Check Condition once and leaves the original alone',async()=>{
+    const original={date,capturedAt:at('11:00').toISOString(),beds:[],unitIds:[]};
+    const item=bed(1,{readinessReason:'PRIOR_RELEASE'});
+    f.queue.mockResolvedValue({...queue('11:00'),turnover:[item]});
+    const result=await readTurnoverReprint(original);
+    expect(result.beds).toEqual([]);
+    expect(result.review).toEqual([]);
+    expect(result.condition).toEqual([expect.objectContaining({unitId:'bed1',reason:'Previous release · inspection required',added:true})]);
+    f.docs.set('housekeeping-'+date,{state:{unit1:{status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Desk',at('11:00').toISOString())}}});
+    expect((await readTurnoverReprint(original)).condition).toEqual([]);
+    expect(f.save).not.toHaveBeenCalled();
 });
