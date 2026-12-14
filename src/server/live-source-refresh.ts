@@ -2,6 +2,7 @@ import {withLiveSourceRefresh,liveSourceRefreshAllowed,type LiveSource} from './
 import {runLiveRefreshInterval,type RefreshPhase} from './live-refresh-cadence';
 import {getCanonicalCloudbedsToday,getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,type GuestHistoryPhase} from './cloudbeds-sync';
 import {getCloudbedsOperationsQueue} from './cloudbeds-operations';
+import {captureInspectionHistory} from './turnover-inspection-history';
 import {refreshTurnoverSource} from './turnover-source-refresh';
 import {getCloudbedsDobSnapshot,DOB_REFRESH_MS,type DobHorizonPhase} from './cloudbeds-dob-snapshot';
 import {getCloudbedsTravelPartySource,getBirthdayPartyContexts} from './cloudbeds-travel-party';
@@ -53,6 +54,10 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  // Queue backing is established once from this same saved PMS population/date.
  const queue=await getCloudbedsOperationsQueue();
  const turnover=await refreshTurnoverSource(queue);phases.push({name:'turnover-backing',ok:!turnover.turnoverGovernance});
+ if(today.data?.source==='cloudbeds'&&today.data.date===liveCalendarDate()&&today.data.property.id===LIVE_PROPERTY){
+  try{await captureInspectionHistory(today.data,queue);}
+  catch{console.error('Occupancy history unavailable during Cloudbeds refresh');}
+ }
  // Reconciliation belongs to this existing shared interval, not each browser.
  try{const value=await runFrontDeskAutomation();phases.push({name:'front-desk-controls',ok:value.ok===true,...(value.ok?{receipt:{schemaVersion:1,kind:'FRONT_DESK',date:today.data.date,confirmedAt:new Date().toISOString(),value:{...value,sourceAsOf:today.sync.syncedAt}}}: {})});}
  catch{phases.push({name:'front-desk-controls',ok:false});}

@@ -1,7 +1,7 @@
 import type {CloudbedsAssignedUnit,CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {cloudbedsDepartureSubjects} from "@/server/cloudbeds-departures";
-import {currentBedOccupancy,exactUnitCounts} from "@/domain/room-physical-state";
+import {confirmedUnitCheckIn,currentBedOccupancy,exactUnitCounts} from "@/domain/room-physical-state";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {compareCloudbedsTurnoverRoute,compareCloudbedsWork,type CloudbedsWorkItem,type CloudbedsWorkQueue,type TurnoverReleaseState} from "@/domain/cloudbeds-work";
 import {lateCheckoutDisposition,lateCheckoutScope,normalizeLateCheckoutState,type LateCheckoutRecord} from "@/domain/late-checkout";
@@ -107,6 +107,9 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       mappingConfidence:mapping.confidence,
       housekeepingCondition:hk?.roomCondition??null,
       roomOccupied:hk?.roomOccupied??false,
+      ...(hk&&options.sourceConfirmation?.current&&snapshot.counts.housekeepingAvailable&&
+        confirmedUnitCheckIn(hk,currentUnits?.get(unit.roomID))&&snapshot.housekeeping.filter(row=>row.roomID===unit.roomID).length===1
+        ?{confirmedCheckIn:true}:{}),
       roomBlocked:hk?.roomBlocked??false,
       workReleased:release.released,
       releaseState:release.state,

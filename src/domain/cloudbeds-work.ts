@@ -14,6 +14,7 @@ export type TurnoverReleaseState="RELEASED"|"LATE_CHECKOUT_HOLD"|"DEPARTURE_CONF
 export type CloudbedsEvidence=HumanAttributed&{id:string;name:string;path:string|null;contentType:string|null;size:number|null;uploadedAt:string|null;uploadedBy:string|null;uploadedByUserId?:string;legacy?:boolean;};
 
 export type CloudbedsWorkItem={
+  confirmedCheckIn?:boolean;
   roomMoveVacancyConfirmed?:boolean;
   departureCheckout?:import('./departure-checkout-timing').DepartureCheckoutTiming;
   sourceObservedAt?:string;
