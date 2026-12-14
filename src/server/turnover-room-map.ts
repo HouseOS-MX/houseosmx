@@ -1,4 +1,3 @@
-import {inspectedMoves} from '@/domain/inspected-moves';
 import {overnightBedRead} from '@/domain/housekeeping-day-view';
 import {carryPriorMapInspections} from './map-prior-inspections';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
@@ -68,6 +67,14 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
     const unconfirmed = commissioningUnconfirmedUnitIds(house?.guestCases || [], queue.turnover, states, queue.date);
     for (const item of queue.turnover) if (item.roomID && unavailable.has(item.id)) unconfirmed.add(item.roomID);
     const source = current ? queue : null, context = trainingContextForQueue(source);
+    const rooms = overviewRoomMap(today.data, queue.turnover, states, controls, blocked, { verifiedOnly: true, readinessAvailable: current, unconfirmedUnitIds: unconfirmed, training: context, trainingUnavailableWorkIds: unavailable });
+    const units = today.data.housekeeping.map(unit => {
+        const mapping = mapCloudbedsUnit(unit.roomID, unit.roomName), item = queue.turnover.find(row => row.roomID === unit.roomID && row.kind === 'TURNOVER'), state = item ? states[item.id] : undefined;
+        const isBlocked = blocked.has(unit.roomID), unknown = unconfirmed.has(unit.roomID) || Boolean(item && unavailable.has(item.id));
+        const display = turnoverUnitReadiness(unit, item, state, source, isBlocked, unknown);
+        const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
+        return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
+    });
     let inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:today.sync?.freshness==='LIVE',governanceIssues:unavailable,training:context,workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
     if(current&&Array.isArray(tools?.maintenanceTickets)){
         // A historic move is not a permanent hold. Only a later, independently
@@ -77,21 +84,8 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
             const history=commissioningRoomMoveHistory(row);
             if(history&&history.sourceDate>(moveDates.get(history.unitId)??''))moveDates.set(history.unitId,history.sourceDate);
         }
-        try{inventory=await carryPriorMapInspections(inventory,today.data,queue.turnover,unconfirmed,tools.maintenanceTickets,moveDates,house?.guestCases);}
+        try{inventory=await carryPriorMapInspections(inventory,today.data,queue.turnover,unconfirmed,tools.maintenanceTickets,moveDates);}
         catch{/* Preserve current occupancy and leave historical readiness unconfirmed. */}
     }
-    const passes=inspectedMoves(inventory,queue.asOf,Date.now());
-    for(const id of passes.keys()){
-        blocked.delete(id);
-        unconfirmed.delete(id);
-    }
-    const rooms = overviewRoomMap(today.data, queue.turnover, states, controls, blocked, { verifiedOnly: true, readinessAvailable: current, unconfirmedUnitIds: unconfirmed, training: context, trainingUnavailableWorkIds: unavailable });
-    const units = today.data.housekeeping.map(unit => {
-        const mapping = mapCloudbedsUnit(unit.roomID, unit.roomName), item = queue.turnover.find(row => row.roomID === unit.roomID && row.kind === 'TURNOVER'), state = item ? states[item.id] : undefined;
-        const isBlocked = blocked.has(unit.roomID), unknown = unconfirmed.has(unit.roomID) || Boolean(item && unavailable.has(item.id));
-        const display = passes.has(unit.roomID)?{status:"READY" as const,label:"Verified ready"}:turnoverUnitReadiness(unit, item, state, source, isBlocked, unknown);
-        const training = context && item && state && ['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status) && !unknown && trainingCheckoutBed(item, context, new Date(), isBlocked) ? { context, state: state.status as 'OPEN' | 'IN_PROGRESS' | 'SUBMITTED' } : undefined;
-        return { unitId: unit.roomID, roomId: mapping.houseRoomId, bedNumber: mapping.bedNumber, ...display, ...(training ? { training } : {}) };
-    });
     return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, inventory:{...inventory,workRevision:workDoc?.revision??0},workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
 }
