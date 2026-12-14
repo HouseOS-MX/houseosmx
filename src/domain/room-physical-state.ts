@@ -25,3 +25,7 @@ export function physicalUnitAxes(unit:PhysicalUnitLike,blocked=unit.roomBlocked,
  const readiness=unconfirmed?'UNCONFIRMED · commissioning history is not verification':(unit.roomCondition||"UNKNOWN").toUpperCase();
  return`Guest ${occupancy} · Readiness ${readiness} · Inventory ${blocked?"BLOCKED":"AVAILABLE"}`;
 }
+
+export function confirmedUnitCheckIn(unit:PhysicalUnitLike&{occupancyBasis?:string},segments:number|undefined){
+ return segments===1&&currentBedOccupancy(unit,segments)==='OCCUPIED';
+}

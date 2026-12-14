@@ -13,4 +13,4 @@ export function inspectionDays(start:string,end:string,now:Date){
   return reportingDates(start,end,7);
 }
 export type InspectionEntry={time:string;unit:string;verifier:string;checks:number;nextMorning:boolean};
-export type InspectionReport={asOf:string;days:{date:string;rows:InspectionEntry[]}[]};
+export type InspectionReport={asOf:string;days:{date:string;rows:InspectionEntry[];missing?:string[]|null}[]};
