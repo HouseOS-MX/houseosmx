@@ -2,6 +2,7 @@ import {cloudbedsWorkScope, normalizeCloudbedsWorkRecord, workTitle} from '@/dom
 import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
 import {turnoverTrainingClock, TURNOVER_TRAINING_START_MINUTE, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
+import {inspectedMoves} from '@/domain/inspected-moves';
 import {bedReviewReason} from '@/domain/house-inventory-map-presentation';
 import {readTurnoverRoomMap} from './turnover-room-map';
 import {listRequirementsBySourceRefs} from './binding-store';
@@ -60,7 +61,8 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
     const at = new Date();
     if (queue.date !== date || house?.operatingDate !== date || !Array.isArray(house.guestCases) ||
         physicalBlocks.status !== 'CURRENT' || !currentInspectionQueue({...queue,physicalBlocks},date,at.getTime())) throw Error('Current verification list unavailable.');
-    const blocked = new Set(physicalBlocks.unitIds);
+    const passes=inspectedMoves(projection.inventory,queue.asOf,at.getTime());
+    const blocked = new Set(physicalBlocks.unitIds.filter(id=>!passes.has(id)));
     for (const obstruction of cleaningObstructionViews(house.guestCases)) {
         if (obstruction.status === 'OPEN') blocked.add(obstruction.unitId);
     }
