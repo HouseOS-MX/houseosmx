@@ -117,7 +117,7 @@ it('separates released beds, pending arrivals, empty private rooms and lifted bl
     expect(await readTurnoverSheet(date)).toEqual(sheet);
     expect(f.save).toHaveBeenCalledTimes(1);
 });
-it('keeps conflicting vacancy and in-house signals for desk review',async()=>{
+it('keeps checkouts visible after release even when a reprint follows a new assignment',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:[],unitIds:[]};
     vi.setSystemTime(at('14:15'));
     f.queue.mockResolvedValue({...daily('14:15',{turnoverDay:{...turnoverDay,due:['released']},
@@ -166,20 +166,5 @@ it('puts unfinished prior releases under Check Condition once and leaves the ori
     expect(result.condition).toEqual([expect.objectContaining({unitId:'bed1',reason:'Previous release · inspection required',added:true})]);
     f.docs.set('housekeeping-'+date,{state:{unit1:{status:'VERIFIED',evidence:[],acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Desk',at('11:00').toISOString())}}});
     expect((await readTurnoverReprint(original)).condition).toEqual([]);
-    expect(f.save).not.toHaveBeenCalled();
-});
-
-it.each(['OCCUPIED','INCOMPLETE'])('drops confirmed occupants from all current sheet sections including prior reviews (%s)',async occupancyState=>{
-    const ids=['hold','released','empty'];
-    const original={date,capturedAt:at('11:00').toISOString(),beds:['10 · El Backpacker · Bed 3'],unitIds:['released'],
-        review:[{unitId:'hold',label:'04 · El Wonderwall · Bed 2',reason:'Occupied'}]};
-    const current=housekeeping.map(u=>ids.includes(u.roomID)?{...u,roomOccupied:true,occupancyState,occupancyBasis:'CONTRADICTORY'}:u);
-    f.queue.mockResolvedValue(daily('11:00',{housekeeping:current,activity:{...activity,inHouseUnits:3,inHouseUnitIds:ids},
-        completedMapUses:{released:{date},empty:{date}}}));
-    const report=await readTurnoverReprint(original);
-    expect(report.review.map(r=>r.unitId)).toEqual(['pending']);
-    expect(report.condition.map(c=>c.unitId)).toEqual(['late']);
-    expect(report.beds.map(b=>b.label)).toEqual(['02 · El Backpacker · Bed 1']);
-    expect(original.review).toHaveLength(1);
     expect(f.save).not.toHaveBeenCalled();
 });

@@ -2,7 +2,7 @@ import {cloudbedsWorkScope, normalizeCloudbedsWorkRecord, workTitle} from '@/dom
 import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
 import {turnoverTrainingClock, TURNOVER_TRAINING_START_MINUTE, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
-import {confirmedUnitCheckIn,exactUnitCounts} from '@/domain/room-physical-state';
+import {exactUnitCounts} from '@/domain/room-physical-state';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {apapacho} from '@/config/properties/apapacho';
 import type {RuntimeState} from '@/domain/types';
@@ -76,8 +76,6 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
             continue;
         }
         const wasDue=due.delete(unitId);
-        // Current occupancy supersedes all earlier checkout and original-sheet references.
-        if(confirmedUnitCheckIn(unit,occupied?.get(unitId)))continue;
         const item=queue.turnover.find(t=>t.roomID===unitId);
         const saved=work[item?.id??workId];
         const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;

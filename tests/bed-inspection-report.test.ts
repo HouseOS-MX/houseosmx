@@ -51,28 +51,3 @@ it('bounds saved event reads and retrieves every page without reservation data',
  expect(query.getAll('occurred_at')).toEqual(['gte.2026-12-09','lt.2026-12-12']);
  expect(query.get('select')).not.toMatch(/guest|reservation|\*/i);
 });
-
-import {observeTurnovers} from '@/server/turnover-inspection-history';
-import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
-import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
-it('retains the first confirmed reoccupation with no guest data and no inferred inspection',()=>{
- const date=days[1],asOf=now.toISOString(),property={id:'8335835769864192'};
- const pms={date,asOf,property,counts:{housekeepingAvailable:true},activity:{inHouseUnits:1,inHouseUnitIds:['sample']},
-   housekeeping:[{...units[0],roomOccupied:true,occupancyState:'OCCUPIED'}],
-   completedMapUses:{sample:{date,stay:'PRIVATE',segment:'PRIVATE'}}} as CloudbedsTodaySnapshot;
- const queue={property,date,asOf,sourceFreshness:'LIVE',turnover:[]} as unknown as CloudbedsWorkQueue;
- const first=observeTurnovers([],pms,queue);
- expect(first).toEqual([{roomID:'sample',workId:'turnover-'+date+'-sample',label:'12 · El Wonderwall · Bed 5',occupiedAt:asOf}]);
- expect(observeTurnovers(first,pms,queue)).toBe(first);
- expect(observeTurnovers([],{...pms,completedMapUses:{}},queue)).toEqual([]);
- expect(observeTurnovers([],pms,{...queue,sourceFreshness:'STALE'})).toEqual([]);
- expect(observeTurnovers([],{...pms,housekeeping:[...pms.housekeeping,...pms.housekeeping]},queue)).toEqual([]);
- const pending=observeTurnovers([],{...pms,activity:undefined},queue);
- expect(pending).toEqual([]);
- const history=new Map([[date,first]]);
- expect(inspectionReport(days,[event],units,now,history).days[0].missing).toEqual([first[0].label]);
- const match={...event,workId:first[0].workId};
- expect(inspectionReport(days,[match],units,now,history).days[0].missing).toEqual([]);
- expect(inspectionReport(days,[match],units,now,new Map([[date,[{...first[0],occupiedAt:'2026-12-10T20:00:00Z'}]]])).days[0].missing).toEqual([first[0].label]);
- expect(inspectionReport(days,[],units,now,history).days[0].rows).toEqual([]);
-});
