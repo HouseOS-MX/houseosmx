@@ -56,19 +56,6 @@ it('a later guest, checkout, move or rejection defeats an old pass on the affect
  db.latest.mockResolvedValue([proofs[1]]); // The latest recorded decision for private was a rejection.
  expect(states(await render())).toEqual(['UNKNOWN','INCOMING','UNKNOWN']);
 });
-it('requires a later full pass by the recorded verifier to supersede an archived room move',async()=>{
- const check=async(date:string,items:Parameters<typeof carryPriorMapInspections>[2]=[])=>states(await carryPriorMapInspections(
-  map,today,items,new Set(['private','bed1']),[],new Map([['private',date]])));
- expect(await check('2026-09-12')).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
- const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Reception fixture',verifiedAt);
- const save=(verifier:string)=>db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-04',{state:{
-   [proofs[0].workId]:{status:'VERIFIED',acceptance,verifier}
- }}]]));
- save('Other');expect((await check('2026-09-12'))[0]).toBe('UNKNOWN');
- save('Reception fixture');expect((await check('2026-09-12'))[0]).toBe('VACANT');
- expect((await check('2026-12-04'))[0]).toBe('UNKNOWN');
- expect((await check('2026-09-12',[{roomID:'private'} as never]))[0]).toBe('UNKNOWN');
-});
 it('preserves active turnover, blocks and missing or stale evidence',async()=>{
  expect(states(await carryPriorMapInspections(map,today,[{roomID:'private'} as never],new Set(['bed1']),[]))).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
  const blocked={sourceWorkId:'turnover-2026-12-05-private',defectImpact:'BLOCKING',status:'OPEN'} as never;

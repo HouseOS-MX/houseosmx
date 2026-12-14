@@ -62,7 +62,7 @@ function confirmedVacancyWork(unit:InventoryMapUnit,today:CloudbedsTodaySnapshot
     d.status==='checked_out'&&d.sourceStatus?.toLowerCase()==='confirmed')return item;
 }
 
-export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsTodaySnapshot,turnovers:CloudbedsWorkItem[],unconfirmed:Set<string>,tickets:MaintenanceTicket[],moveDates:ReadonlyMap<string,string>=new Map()){
+export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsTodaySnapshot,turnovers:CloudbedsWorkItem[],unconfirmed:Set<string>,tickets:MaintenanceTicket[]){
  const history=today.mapUseHistory,activity=today.activity;
  if(!map.current||!history||history.through!==new Date(Date.parse(today.date)-86400000).toISOString().slice(0,10)
     ||!today.completedMapUses||!today.lastOccupiedAt||!activity||!Array.isArray(activity.lateArrivalUnitIds))return map;
@@ -74,8 +74,7 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const currentWork=new Map<string,CloudbedsWorkItem>();
  const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>{
    const id=unit.unitId;
-   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||unit.houseHold||unit.entryHold||
-      (unconfirmed.has(id)&&(!moveDates.has(id)||workUnits.has(id)))||
+   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||unit.houseHold||unit.entryHold||unconfirmed.has(id)||
       occupied.has(id)||(incoming.get(id)??0)>1)return false;
    if(!workUnits.has(id))return unit.reason==='Exact released turnover unavailable';
    const item=confirmedVacancyWork(unit,today,turnovers);
@@ -112,9 +111,6 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const ready=new Map<string,boolean>();
  for(const proof of receipts){
    const work=states.get(cloudbedsWorkScope(workDate(proof)!))?.[proof.workId];
-   const moveDate=moveDates.get(proof.unitId);
-   if(unconfirmed.has(proof.unitId)&&(!moveDate||workDate(proof)!<=moveDate||
-      !work?.verifier||work.verifier!==work.acceptance?.verifiedBy))continue;
    const requirement=requirements.find(r=>r.id===proof.requirementId&&r.sourceRef===proof.sourceRef);
    if(work?.status==='VERIFIED'&&work.acceptance?.verifiedAt===proof.verifiedAt&&requirement?.status==='VERIFIED'
      &&requirement.policy.standardId===TURNOVER_STANDARD_KEY&&requirement.policy.standardVersion===1)ready.set(proof.unitId,operatingDateFor(new Date(proof.verifiedAt))===today.date);
