@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {trainingInspectionAllowed,trainingTurnoverLabel,turnoverTrainingPhase,trainingContextForQueue,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from '@/domain/turnover-training';
+import {bedAwaitsInspection,trainingInspectionAllowed,trainingTurnoverLabel,turnoverTrainingPhase,trainingContextForQueue,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from '@/domain/turnover-training';
 import {applyHousekeepingWorkAction} from '@/domain/housekeeping-workflow';
 import {TURNOVER_ACCEPTANCE_CRITERIA} from '@/domain/turnover-acceptance';
 import {overviewRoomMap,displayRoomMap} from '@/domain/overview-room-map';
@@ -51,6 +51,15 @@ describe('scheduled property-scoped turnover training',()=>{
   expect(trainingInspectionAllowed(item,open,context('13:24'),at('13:30'))).toBe(false);
   expect(trainingInspectionAllowed(item,open,context('13:31'),at('13:30'))).toBe(false);
   expect(trainingInspectionAllowed(item,open,context(),at('13:30'),true)).toBe(false);
+ });
+ it('lists fresh overnight releases immediately without enabling early sign-off',()=>{
+  const now=at('03:00'),source=context('03:00');
+  expect(bedAwaitsInspection(item,open,source,now,false,true)).toBe(true);
+  expect(bedAwaitsInspection(item,open,source,now,false)).toBe(false);
+  expect(trainingInspectionAllowed(item,open,source,now,false)).toBe(false);
+  expect(bedAwaitsInspection(item,open,source,now,true,true)).toBe(false);
+  expect(bedAwaitsInspection(item,open,context('02:50'),now,false,true)).toBe(false);
+  expect(bedAwaitsInspection(item,open,context('23:59'),at('00:01','2026-12-02'),false,true)).toBe(false);
  });
  it('does not carry yesterday’s training cohort through property midnight or the07operating rollover',()=>{
   expect(turnoverTrainingPhase(context('23:59'),at('00:00','2026-12-02'))).toBeNull();

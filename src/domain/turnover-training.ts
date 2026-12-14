@@ -1,4 +1,5 @@
 import type { CloudbedsWorkItem, CloudbedsWorkState, CloudbedsWorkQueue } from './cloudbeds-work';
+import {overnightBedRead} from './housekeeping-day-view';
 import { HOUSE_TIME_ZONE, operatingDateFor } from './operating-day';
 export const TURNOVER_TRAINING_PROPERTY = '8335835769864192';
 export const TURNOVER_TRAINING_START_DATE = '2026-12-01';
@@ -35,11 +36,14 @@ export function turnoverTrainingClock(at: Date) {
     };
 }
 export function currentTurnoverTraining(context: TurnoverTrainingContext | null | undefined, at = new Date()) {
+    return currentTrainingSource(context,at,false);
+}
+function currentTrainingSource(context:TurnoverTrainingContext|null|undefined,at:Date,listingOnly:boolean){
     const clock = turnoverTrainingClock(at);
     const age = at.getTime() - Date.parse(context?.asOf || '');
     if (!context?.available || !context.enabled || context.propertyId !== TURNOVER_TRAINING_PROPERTY ||
         !clock || context.date < TURNOVER_TRAINING_START_DATE || context.date !== clock.date ||
-        context.date !== operatingDateFor(at) || context.sourceFreshness !== 'LIVE' ||
+        (context.date !== operatingDateFor(at) && !(listingOnly&&overnightBedRead(operatingDateFor(at),context.date,context.asOf,at))) || context.sourceFreshness !== 'LIVE' ||
         context.housekeepingAvailable !== true || !Number.isFinite(age) || age < 0 ||
         age > TURNOVER_TRAINING_SOURCE_MAX_MS)
         return false;
@@ -53,10 +57,13 @@ export function turnoverTrainingPhase(context: TurnoverTrainingContext | null | 
 }
 /** A training handoff never supplies physical release, mapping or source authority. */
 export function trainingCheckoutBed(item: CloudbedsWorkItem, context: TurnoverTrainingContext | null | undefined, at = new Date(), blocked = false) {
+    return releasedTrainingBed(item,context,at,blocked,false);
+}
+function releasedTrainingBed(item:CloudbedsWorkItem,context:TurnoverTrainingContext|null|undefined,at:Date,blocked:boolean,listingOnly:boolean){
     const releasedByMove=item.readinessReason==='ROOM_MOVE'&&item.roomMoveVacancyConfirmed===true&&
         Boolean(item.roomMoveId&&item.roomID&&item.previousRoomIDs?.includes(item.roomID))&&
         item.requirementSourceRef===`${item.id}:move:${item.roomMoveId}`;
-    return Boolean(currentTurnoverTraining(context, at) && !blocked && !item.entryHold && !item.confirmedCheckIn && item.kind === 'TURNOVER' &&
+    return Boolean(currentTrainingSource(context, at, listingOnly) && !blocked && !item.entryHold && !item.confirmedCheckIn && item.kind === 'TURNOVER' &&
         item.ownerFunction === 'Cleaning' && (item.readinessReason === 'DEPARTURE'||item.readinessReason==='PRIOR_RELEASE'||releasedByMove) &&
         item.roomID && item.houseRoomId && ['EXACT_ID', 'EXACT_LABEL'].includes(item.mappingConfidence || '') &&
         item.workReleased === true && item.releaseState === 'RELEASED' &&
@@ -92,7 +99,7 @@ export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWor
     // Front Desk disables its controls. New releases still require a clear bed.
     if (state.status === 'SUBMITTED') return includeMorningHandoff || trainingTurnoverLabel(item, state, context, at, blocked) !== 'TURNOVER';
     if (includeMorningHandoff && turnoverTrainingPhase(context, at) !== 'INSPECTION')
-        return ['OPEN', 'IN_PROGRESS', 'REJECTED'].includes(state.status) && trainingCheckoutBed(item, context, at, blocked);
+        return ['OPEN', 'IN_PROGRESS', 'REJECTED'].includes(state.status) && releasedTrainingBed(item, context, at, blocked, true);
     return trainingInspectionAllowed(item, state, context, at, blocked);
 }
 
