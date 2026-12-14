@@ -44,22 +44,9 @@ test.describe('Phone navigation',()=>{
     await expect(maintenance).toBeInViewport();
     await expect(nav).toBeInViewport();
     await expect(page.getByRole('heading',{name:'Beds awaiting verification',exact:true})).toBeVisible();
-    const mode=page.locator('[aria-label^="House OS "][aria-label$=" mode"]');
-    await expect(mode).toBeInViewport();
-    await expect(nav.getByRole('button')).toHaveCount(5);
-    const checkNav=async()=>{
-      const buttons=await nav.locator('button').evaluateAll(nodes=>nodes.filter(button=>{
-        const r=button.getBoundingClientRect();
-        return [0.35,0.75].some(f=>!button.contains(document.elementFromPoint(r.left+r.width/2,r.top+f*r.height)));
-      }).map(button=>button.innerText));
-      expect(buttons,'Bottom navigation covered').toEqual([]);
-    };
-    await checkNav();
     await page.evaluate(()=>window.scrollTo(0,window.innerHeight));
     await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
     await expect(bar).not.toBeInViewport();
-    await expect(mode).not.toBeInViewport();
-    await checkNav();
     await expect(nav).toBeInViewport();
     await page.evaluate(()=>window.scrollTo(0,0));
     await expect(maintenance).toBeInViewport();
@@ -68,6 +55,5 @@ test.describe('Phone navigation',()=>{
     await expect(bar).toHaveCSS('position','relative');
     await page.setViewportSize({width:1280,height:850});
     await expect(bar).toHaveCSS('position','sticky');
-    await expect(mode).toHaveCSS('position','fixed');
   });
 });

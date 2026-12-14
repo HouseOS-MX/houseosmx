@@ -14,5 +14,5 @@ export function OperatingModeBadge(){
   },[]);
   if(!mode)return null;
   const explanation=mode==="DEVELOPMENT"?"TEST MODE · development work does not count as live operating performance":mode==="PILOT"?"PILOT MODE · only designated workflows count as operating performance":"LIVE MODE · full accountability rules active";
-  return <div aria-label={`House OS ${mode} mode`} title={explanation} className="operating-mode-badge">MODE · {mode}{mode!=="LIVE"&&<span style={{fontWeight:500,letterSpacing:".03em"}}> · NOT LIVE PERFORMANCE</span>}</div>;
+  return <div aria-label={`House OS ${mode} mode`} title={explanation} style={{position:"fixed",left:12,bottom:12,zIndex:10000,padding:"7px 10px",border:"1px solid currentColor",borderRadius:4,background:"Canvas",color:"CanvasText",fontSize:10,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",boxShadow:"0 2px 8px rgba(0,0,0,.12)"}}>MODE · {mode}{mode!=="LIVE"&&<span style={{fontWeight:500,letterSpacing:".03em"}}> · NOT LIVE PERFORMANCE</span>}</div>;
 }
