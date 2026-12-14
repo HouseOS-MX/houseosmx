@@ -32,28 +32,3 @@ test('Quick actions remain visible and usable as the House OS header narrows',as
   await expect(page).toHaveURL(/\/tools\/maintenance/);
   await expect(payment).toBeVisible();
 });
-
-test.describe('Phone navigation',()=>{
-  test.use({viewport:{width:393,height:852},hasTouch:true,isMobile:true});
-  test('Quick menu scrolls away while bottom navigation stays reachable',async({page,baseURL})=>{
-    await signInGuestPanelPreview(page,baseURL,'Owner');
-    await page.goto('/app');
-    const bar=page.locator('header.topbar');
-    const nav=page.locator('.mobile-bottom-nav');
-    const maintenance=bar.getByRole('button',{name:'+ Maintenance',exact:true});
-    await expect(maintenance).toBeInViewport();
-    await expect(nav).toBeInViewport();
-    await expect(page.getByRole('heading',{name:'Beds awaiting verification',exact:true})).toBeVisible();
-    await page.evaluate(()=>window.scrollTo(0,window.innerHeight));
-    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
-    await expect(bar).not.toBeInViewport();
-    await expect(nav).toBeInViewport();
-    await page.evaluate(()=>window.scrollTo(0,0));
-    await expect(maintenance).toBeInViewport();
-    await maintenance.tap();
-    await expect(page).toHaveURL(/\/tools\/maintenance/);
-    await expect(bar).toHaveCSS('position','relative');
-    await page.setViewportSize({width:1280,height:850});
-    await expect(bar).toHaveCSS('position','sticky');
-  });
-});

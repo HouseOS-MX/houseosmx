@@ -8,7 +8,7 @@
 @media (pointer:coarse){
   .topactions button.btn,.topactions .role-select{min-height:44px}
 }
-/* Scroll the quick menu with the mobile page and in short or zoomed views. */
-@media (max-width:780px), (max-height:520px){
+/* Leave room for page content in short, zoomed and keyboard-reduced views. */
+@media (max-height:520px){
   .topbar{position:relative}
 }
