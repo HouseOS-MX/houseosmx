@@ -1,0 +1,45 @@
+.page {display:grid;min-width:0;gap:18px;padding:clamp(14px,2.5vw,32px);font-size:15px;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
+.page :is(h1,h2,h3,p) {margin:0;color:inherit}
+.page h1 {font-size:clamp(34px,5vw,54px);line-height:1.12;letter-spacing:-.045em}
+.page h2 {font-size:19px;letter-spacing:-.02em}
+.page h3 {font-size:16px}
+.line,.section,.page nav,.scale {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 18px}
+.page nav a {color:inherit;text-underline-offset:4px}
+.views {display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.page button,.page summary {cursor:pointer;font:inherit;font-weight:600;color:inherit}
+.page button {background:var(--color-surface,#f7f5ef);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 13px}
+.page button[aria-pressed=true] {background:var(--ink);color:var(--white,#faf8f3)}
+.page button.primary {background:#ff602e;color:#191812;border-color:transparent}
+.page :is(button,summary):focus-visible {outline:3px solid #bc480e;outline-offset:2px}
+.page summary {padding:16px 18px}
+.panel,.notice {border:1px solid var(--line);background:var(--color-surface,#f7f5ef);border-radius:12px;min-width:0}
+.section {padding:15px 18px}
+.section span,.page .meta,.item small {font:13px/1.48 "Courier New",monospace}
+.item small {display:block;margin-top:3px}
+.section span,.page .meta,.item small {color:var(--muted)}
+@media(min-width:681px) and (max-width:950px){.views button{padding-inline:6px;font-size:14px}}
+.row,.item,.panel>details,.panel>p {border-top:1px solid var(--line)}
+.row,.item>div,.panel>p,.notice {padding:15px 18px}
+.row,.item>div {display:grid;gap:6px}
+.row p,.item p {max-width:90ch}
+.item>summary {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
+.item>summary::before {content:"+";font:20px/1 monospace}
+.item[open]>summary::before {content:"−"}
+.item>summary::-webkit-details-marker {display:none}
+.item[open]>summary,.scale {background:var(--bg)}
+.badge {font:700 12px/1.4 "Courier New",monospace;border-radius:4px;padding:4px 8px;letter-spacing:.02em;background:#ede9df;color:#454237}
+.badge[data-result="NON_COMPLIANT"],.badge[data-result="FAILED"] {color:#852e18;background:#fbe2d8}
+.badge[data-result="COMPLIANT"],.badge[data-result="PASSED"] {color:#14563e;background:#dcece2}
+.notice {border-left:4px solid #c84923}
+.scale {padding:6px 12px;border-radius:8px}
+.scale div {display:flex;gap:6px}
+.scale button {min-width:44px}
+@media(max-width:680px){
+ .views {grid-template-columns:repeat(2,1fr)}
+ .page {gap:12px}
+ .page button {padding:8px;font-size:14px}
+ .section,.row,.page summary,.item>div,.panel>p {padding:13px}
+ .item>summary {grid-template-columns:auto 1fr;gap:6px 10px}
+ .item .badge {grid-column:2;justify-self:start}
+ .scale {padding:8px}
+}

@@ -29,7 +29,9 @@ test('compact House saves preserve complete history across reload and authorized
  }
  try{
   await page.request.post('/api/auth/logout');await page.goto('/operations/standards');await signIn('01','2468');
-  const saved=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/shared/house'&&r.request().method()==='PUT');await page.getByRole('button',{name:'+ Condition',exact:true}).click();expect((await saved).ok()).toBe(true);await expect(page.getByText('HOUSE SHARED',{exact:false})).toBeVisible();
+  await page.getByRole('group',{name:'Standards sections'}).getByRole('button',{name:'Verification',exact:true}).click();
+  await page.getByText('Patina or neglect',{exact:true}).click();
+  const saved=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/shared/house'&&r.request().method()==='PUT');await page.getByRole('button',{name:'Log condition as Neglect',exact:true}).click();expect((await saved).ok()).toBe(true);await expect(page.getByText('HOUSE SHARED',{exact:false})).toBeVisible();
   await page.goto('/operations/audit');await expect(page.getByText('Condition classified as Neglect',{exact:true})).toBeVisible();await page.reload();await expect(page.getByText('Condition classified as Neglect',{exact:true})).toBeVisible();expect(digest()).toBe(before);
   const envelope=await (await page.request.get('/api/shared/house')).json();const changed={...envelope.state,auditTrail:[{id:'H1B-OLD-CLIENT',type:'AUDIT',actor:'H1B synthetic Owner',record:'Old client compatibility',time:'12:00'},...envelope.state.auditTrail],developmentTaskArchive:[]};
   const oldSave=await page.request.put('/api/shared/house',{data:{state:changed,expectedRevision:envelope.revision}});expect(oldSave.ok()).toBe(true);expect((await oldSave.json()).state).not.toHaveProperty('developmentTaskArchive');expect(digest()).toBe(before);
