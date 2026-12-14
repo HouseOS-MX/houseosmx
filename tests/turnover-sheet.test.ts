@@ -12,6 +12,8 @@ vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsContext:asyn
         housekeeping:queue.turnover.map((t:CloudbedsWorkItem)=>({roomID:t.roomID,roomName:t.houseRoomNumber+' - Bed '+t.bedNumber,
             roomBlocked:t.roomBlocked,roomOccupied:t.roomOccupied,occupancyState:t.roomOccupied?'OCCUPIED':'VACANT'})),...queue.fixture}}};
 }}));
+vi.mock('@/server/binding-store',()=>({listRequirementsBySourceRefs:async()=>[]}));
+vi.mock('@/server/turnover-room-map',()=>({readTurnoverRoomMap:async(context:any)=>({current:true,inventory:{rooms:[{units:context.queue.mapUnits??[]}]}})}));
 vi.mock('@/server/current-physical-blocks',()=>({currentPhysicalBlocks:f.blocks}));
 vi.mock('@/server/house-store',()=>({
     getSharedDocumentRaw:async(key:string)=>f.docs.get(key)??null,
@@ -182,4 +184,19 @@ it.each(['OCCUPIED','INCOMPLETE'])('drops confirmed occupants from all current s
     expect(report.beds.map(b=>b.label)).toEqual(['02 · El Backpacker · Bed 1']);
     expect(original.review).toHaveLength(1);
     expect(f.save).not.toHaveBeenCalled();
+});
+
+it('uses map reviews and proven prior passes, with a specific entry restriction on the current sheet',async()=>{
+ const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
+ const units=housekeeping.map(u=>u.roomID==='bed1'?{...u,doNotDisturb:true}:u);
+ f.queue.mockResolvedValue({...daily('11:00',{housekeeping:units}),mapUnits:[
+  {unitId:'empty',state:'VACANT',occupancy:'VACANT'},
+  {unitId:'late',state:'ASSIGNED',occupancy:'VACANT',pendingArrivalCount:1}
+ ]});
+ const report=await readTurnoverReprint(original);
+ expect(report.beds).toEqual([]);
+ expect(report.condition.map(c=>c.unitId)).toEqual(['released']);
+ expect(report.review).toContainEqual(expect.objectContaining({unitId:'bed1',reason:'Do Not Disturb'}));
+ expect(report.review).toContainEqual(expect.objectContaining({unitId:'late',reason:'Arrival assigned · check inspection'}));
+ expect(f.save).not.toHaveBeenCalled();
 });
