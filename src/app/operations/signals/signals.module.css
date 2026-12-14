@@ -10,10 +10,11 @@
 }
 .head nav {font-size:14px;gap:12px}
 .page a {color:inherit;text-underline-offset:3px;text-decoration:underline}
-.lead {background:var(--ink); color:var(--panel); padding:clamp(16px,2.3vw,28px);gap:20px 36px}
+.lead {background:var(--ink); color:var(--white,#f6f3ea); padding:clamp(16px,2.3vw,28px);gap:20px 36px}
 .lead>div:first-child {flex:1 1 415px}
 .lead h2 {max-width:48ch;font-size:clamp(20px,2vw,27px);line-height:1.22;letter-spacing:-.025em;margin:10px 0}
 .lead p {font-size:15px}
+.lead :is(h2,p,.figures) {color:inherit}
 .kicker,.tag,.meta,.figures,.panel>summary span,.panel>h2 span {font:12px/1.45 "Courier New",monospace}
 .kicker,.tag,.figures,.meta {text-transform:uppercase;letter-spacing:.03em}
 .kicker {color:#ebc887}
@@ -21,7 +22,7 @@
 .figures b {display:block;font:700 29px/1.25 system-ui,sans-serif}
 .figures div:first-child b {color:#ff9979}
 .figures div:last-child b {color:#94d4ac}
-.panel,.manual>:global(.card) {background:var(--panel);border:1px solid var(--line);min-width:0}
+.panel,.manual>:global(.card) {background:var(--color-surface,#f7f5ef);border:1px solid var(--line);min-width:0}
 .panel>summary,.panel>h2,.archive>summary,.feedbackHead,.repeat,.pages {padding:14px 18px}
 .panel>summary span,.panel>h2 span {float:right;margin-left:12px;padding-top:3px;color:var(--muted)}
 .page summary {cursor:pointer}
