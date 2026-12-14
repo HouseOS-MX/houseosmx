@@ -9,7 +9,7 @@ import { cloudbedsRequirementSourceRef, cloudbedsWorkScope, normalizeCloudbedsWo
 import { effectiveCloudbedsWorkState } from '@/domain/cloudbeds-readiness';
 import { openBedBlockUnitIds } from '@/domain/front-desk-controls';
 import { cleaningObstructionViews, workAfterCleaningClearance } from '@/domain/cleaning-obstruction';
-import { commissioningUnconfirmedUnitIds } from '@/domain/commissioning-room-move';
+import { commissioningRoomMoveHistory, commissioningUnconfirmedUnitIds } from '@/domain/commissioning-room-move';
 import { activeBlockingTurnoverDefects } from '@/domain/housekeeping-defects';
 import { overviewRoomMap } from '@/domain/overview-room-map';
 import { trainingCheckoutBed, trainingContextForQueue, TURNOVER_TRAINING_PROPERTY } from '@/domain/turnover-training';
@@ -77,7 +77,14 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
     });
     let inventory=await projectHouseInventoryMap({today:today.data,confirmedAt:today.sync?.syncedAt??null,current:today.sync?.freshness==='LIVE',governanceIssues:unavailable,training:context,workCurrent:current,holds:blocked,holdsKnown:current,roomHolds:new Set(Object.entries(controls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status||'')).map(([id])=>id)),turnover:queue.turnover,work:states,requirementIds:new Map(queue.turnover.flatMap(item=>{const r=governedRequirement(item,requirements);return r?[[item.id,r.id] as [string,string]]:[]})),unconfirmed,now:Date.now()});
     if(current&&Array.isArray(tools?.maintenanceTickets)){
-        try{inventory=await carryPriorMapInspections(inventory,today.data,queue.turnover,unconfirmed,tools.maintenanceTickets);}
+        // A historic move is not a permanent hold. Only a later, independently
+        // verified pass can resolve it on a day without any current work for that unit.
+        const moveDates=new Map<string,string>();
+        for(const row of house?.guestCases??[]){
+            const history=commissioningRoomMoveHistory(row);
+            if(history&&history.sourceDate>(moveDates.get(history.unitId)??''))moveDates.set(history.unitId,history.sourceDate);
+        }
+        try{inventory=await carryPriorMapInspections(inventory,today.data,queue.turnover,unconfirmed,tools.maintenanceTickets,moveDates);}
         catch{/* Preserve current occupancy and leave historical readiness unconfirmed. */}
     }
     return { ok: true, propertyId: TURNOVER_TRAINING_PROPERTY, date: queue.date, asOf: queue.asOf, current, rooms, units, inventory:{...inventory,workRevision:workDoc?.revision??0},workRevision: workDoc?.revision ?? 0, ...(verificationPending ? { verificationPending: true as const } : {}) };
