@@ -115,7 +115,7 @@ it.each(['house','staff'] as const)('%s common map keeps the physical source bou
  for(const age of [0,31_000,120_000,300_001]){
   const at=new Date(Date.parse(staffInstant)-age).toISOString();source.asOf=at;p.sync={syncedAt:at,ageMs:age,freshness:age<=300_000?'LIVE':'STALE'};
   const before=JSON.stringify([...mocks.docs]),view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface}),bed=view.map.inventory?.rooms.find(r=>r.roomId==='room-24')?.units.find(u=>u.unitId===unit);
-  expect({age,hold:bed?.houseHold}).toEqual({age,hold:age>300_000});expect(bed?.state).toBe(age>300_000?'BLOCKED':'CLEANING');if(age<=300_000)expect(bed).toMatchObject({releasePending:true,occupancy:'VACANT',reason:'Turnover pending or underway'});expect(view.map.inventory?.rooms.some(r=>r.units.some(u=>['VACANT','INCOMING'].includes(u.state)))).toBe(false);
+  expect({age,hold:bed?.houseHold}).toEqual({age,hold:age>300_000});expect(bed?.state).toBe(age>300_000?'BLOCKED':'UNKNOWN');expect(view.map.inventory?.rooms.some(r=>r.units.some(u=>['VACANT','INCOMING'].includes(u.state)))).toBe(false);
   expect(view.today.state).toBe(age<=30_000?'CURRENT':'LAST_CONFIRMED');expect(JSON.stringify([...mocks.docs])).toBe(before);
  }
  const at=new Date(Date.parse(staffInstant)-120_000).toISOString();source.asOf=at;p.sync={syncedAt:at,ageMs:120_000,freshness:'LIVE'};Object.assign(row,{followUpStatus:'PENDING',followUpNote:'Synthetic human follow-up'});

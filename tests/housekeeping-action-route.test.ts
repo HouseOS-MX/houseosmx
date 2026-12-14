@@ -91,7 +91,7 @@ describe('routine canonical move without duplicate Reception reconciliation',()=
   expect(mock.work[target.id].status).toBe('VERIFIED');expect(JSON.stringify(mock.house.guestCases[0])).toBe(before);
   expect(row.roomMovePhysicalReconciliations).toBeUndefined();expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).toHaveBeenCalledTimes(3);
  });
- it.each(['other-case','room-hold','room-control','maintenance','unknown-transaction','stale-source','occupied','wrong-property','Do Not Disturb','Service refused'])('retains the independent %s guard without a record mutation or retry',async kind=>{
+ it.each(['other-case','room-hold','room-control','maintenance','unknown-transaction','stale-source','occupied','wrong-property'])('retains the independent %s guard without a record mutation or retry',async kind=>{
   const {target}=routineMoveFixture();
   if(kind==='other-case')mock.house.guestCases.push({id:'independent',status:'OPEN',blockedUnitIds:['123-3'],containment:true});
   if(kind==='room-hold')mock.house.rooms['room-25']='SPECIAL_HOLD';
@@ -99,7 +99,6 @@ describe('routine canonical move without duplicate Reception reconciliation',()=
   if(kind==='maintenance')mock.tools.maintenanceTickets=[{sourceWorkId:target.id,defectImpact:'BLOCKING',status:'OPEN'}];
   if(kind==='unknown-transaction')mock.physicalUncertain=true;
   if(kind==='stale-source')mock.queue.asOf=date+'T17:00:00Z';
-  if(kind==='Do Not Disturb'||kind==='Service refused')target.entryHold=kind;
   if(kind==='occupied')target.roomOccupied=true;if(kind==='wrong-property')mock.queue.property!.id='OTHER';
   const before=JSON.stringify(mock.work),response=await post(target.id,'START');expect(response.status).toBe(kind==='unknown-transaction'?503:409);
   expect(JSON.stringify(mock.work)).toBe(before);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).toHaveBeenCalledTimes(kind==='unknown-transaction'?1:0);

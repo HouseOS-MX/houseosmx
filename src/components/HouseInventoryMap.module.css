@@ -6,12 +6,9 @@
 .legendItem {display:inline-flex;align-items:center;gap:5px;font-size:11px}
 .legendItem svg {width:20px;height:21px}
 .OCCUPIED {color:#23852c}
-.INCOMING {color:#91ae95}
-.ASSIGNED {color:#c28a12}
-.map .review {color:var(--ink);font-weight:600;margin-top:5px;overflow-wrap:anywhere}
+.INCOMING,.ASSIGNED {color:#91ae95}
 .VACANT {color:#77756f}
-.CLEANING {color:var(--orange)}
-.INSPECTION {color:#b78913}
+.CLEANING,.INSPECTION {color:#b78913}
 .BLOCKED {color:#b13928}
 .UNKNOWN {color:#45433f}
 .floors {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}

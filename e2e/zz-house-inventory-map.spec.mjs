@@ -20,7 +20,7 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
  const sampleStates=['OCCUPIED','OCCUPIED','INSPECTION','INSPECTION','VACANT','VACANT'];
  sampleRoom.units.forEach((unit,index)=>{unit.state=sampleStates[index];unit.cloudbedsBlock=false;unit.inspectedToday=unit.state==='VACANT'});
  for(const unit of [sampleRoom.units[5],map.rooms.find(room=>room.roomId==='room-18').units[0]]){
-  Object.assign(unit,{state:'ASSIGNED',cloudbedsBlock:false,occupancy:'VACANT',pendingArrivalCount:1,entryHold:'Do Not Disturb',inspectedToday:false,reason:'Do Not Disturb'});
+  Object.assign(unit,{state:'ASSIGNED',cloudbedsBlock:false,inspectedToday:false,reason:'Exact incoming assignment; inspection unconfirmed'});
  }
  const pms={ok:true,source:'SYNTHETIC_PREVIEW',property:queue.property,date,asOf:stamp,sync:{syncedAt:stamp},counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,occupancyPct:0,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},housekeeping:[],rooms:[],arrivals:[],departures:[],inHouse:[]};
  // A fresh PMS-only Overview read can lack the work that the dedicated map still has.
@@ -39,10 +39,10 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   await expect(section.locator('[data-state="BLOCKED"]')).toHaveCount(map.rooms.flatMap(r=>r.units).filter(u=>u.cloudbedsBlock).length);
   for(const [room,index] of [['room-2',5],['room-18',0]]){
    const assigned=section.locator('[data-room-id="'+room+'"] [data-unit-id]').nth(index);
-   await expect(assigned).toHaveAttribute('aria-label',/Front Desk review · do not enter · Do Not Disturb/);
-   await expect(assigned.locator('svg path:first-child')).toHaveCount(room==='room-18'?2:1);
-   await expect(assigned.locator('use')).toHaveCount(0);
-   await expect(section.locator('[data-room-id="'+room+'"]')).toContainText('Do Not Disturb');
+   await expect(assigned).toHaveAttribute('aria-label',/Incoming assignment · readiness unconfirmed/);
+   const glyphs=assigned.locator('use');
+   await expect(glyphs).toHaveCount(room==='room-18'?2:1);
+   for(const glyph of await glyphs.all())await expect(glyph).toHaveAttribute('href',/#hollow$/);
   }
   const volunteers=section.locator('[data-room-id="room-11"]');
   const floorTwoFigures=await section.locator('[data-room-id="room-10"] svg,[data-room-id="room-11"] svg,[data-room-id="room-12"] svg').evaluateAll(figures=>figures.map(figure=>{
@@ -68,9 +68,9 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   await expect(section.getByRole('img',{name:/Cloudbeds block/i}).first()).toBeVisible();
   await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
   const legend=section.getByLabel('Map legend',{exact:true});
-  await expect(legend.getByText('Front Desk review · do not enter')).toBeVisible();
+  await expect(legend.getByText(/^Incoming assignment/)).toHaveCount(0);
   const items=legend.locator(':scope > span');
-  await expect(items).toHaveCount(8);
+  await expect(items).toHaveCount(7);
   const columns=await legend.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
   const iconLefts=await items.locator('svg').evaluateAll(icons=>icons.map(icon=>icon.getBoundingClientRect().left));
   for(let i=columns;i<iconLefts.length;i++)expect(Math.abs(iconLefts[i]-iconLefts[i-columns])).toBeLessThan(1);

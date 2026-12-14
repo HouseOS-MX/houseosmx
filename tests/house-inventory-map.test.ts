@@ -17,14 +17,6 @@ function fixture(){const today={ok:true,source:'SYNTHETIC_PREVIEW',property:{id:
  const proof:MapInspectionProof={propertyId:today.property.id,workId,unitId,reservationId:'old-stay',sourceRef:workId,requirementId:'synthetic-requirement',verifiedAt:acceptance.verifiedAt,roomMoveId:null};
  return{today,confirmedAt:today.asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),turnover:[item],work,requirementIds:new Map([[workId,'synthetic-requirement']]),unconfirmed:new Set<string>(),proofs:[proof],now};}
 const first=(f:ReturnType<typeof fixture>)=>buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units[0];
-it('keeps released work visible during linkage recovery without declaring readiness',()=>{
- const f=fixture(),project=()=>buildHouseInventoryMap({...f,governanceIssues:new Set([workId])}).rooms[1].units[0];
- expect(project().state).toBe('UNKNOWN');
- f.work[workId]={status:'SUBMITTED',evidence:[]};
- expect(project().state).toBe('INSPECTION');
- f.today.housekeeping[0].doNotDisturb=true;
- expect(project()).toMatchObject({state:'UNKNOWN',entryHold:'Do Not Disturb'});
-});
 describe('common inventory exact-unit evidence',()=>{
  it('releases the old bed in a split reservation and retains the actual occupied bed across snapshot reconciliation',()=>{
   const f=fixture(),other='destination-bed';

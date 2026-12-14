@@ -32,7 +32,7 @@ const tile=(id:string)=>view!.root.findAll(n=>n.props['data-room-id']===id||n.ty
 describe('Front Desk physical map authority',()=>{
  it('keeps an active physical obstruction visible to Front Desk without raw GuestCase authority',async()=>{
   m.permissions=['FRONT_DESK_VIEW','HOUSE_MAP_VIEW','ROOM_OCCUPANCY_VIEW'];m.obstructions=[{id:'SYN-ISSUE',workId:'SYN-WORK',requirementId:'SYN-REQ',date:m.date,unitId:'syn-2',location:'Room 2 · Bed 1',reason:'GUEST_BELONGINGS',note:'Bag remains',status:'OPEN',version:1,reportedAt:stamp,reportedBy:'Synthetic Cleaner'}];
-  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2')?.props['aria-label']).toBe('Room 2 · Front Desk review');expect(unitLabel()).toContain('Front Desk review · do not enter');expect(unitLabel()).toContain('House OS hold');expect(unitLabel()).not.toContain('Cloudbeds block');
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2')?.props['aria-label']).toBe('Room 2 · UNKNOWN');expect(unitLabel()).toContain('House OS hold');expect(unitLabel()).not.toContain('Cloudbeds block');
  });
  it('keeps a vacant clean unit unverified across the date mismatch',async()=>{await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(tile('room-2')?.props['aria-label']).toContain('UNKNOWN');expect(tile('room-2')?.props['aria-label']).not.toContain('READY');});
  it.each([['2026-11-04T05:59:59Z','2026-11-03','2026-11-03'],['2026-11-04T06:00:01Z','2026-11-03','2026-11-04'],['2026-11-04T12:59:59Z','2026-11-03','2026-11-04'],['2026-11-04T13:00:00Z','2026-11-04','2026-11-04']])('%s keeps the same physical states around midnight/07:00',async(at,houseDate,calendar)=>{
