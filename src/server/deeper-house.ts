@@ -1,4 +1,3 @@
-import {reviewRow,repeatedRejections,type ReviewRow} from '@/domain/deeper-house-review';
 import {retiredDeskRecord,retiredDeskCase} from '@/domain/automatic-desk-alerts';
 import {operatingDateFor} from "@/domain/operating-day";
 import {assignmentHistoryScope,roomMoveClearedFromPanel,type BedOccupancyHistory} from '@/domain/reoccupied-room-moves';
@@ -39,7 +38,6 @@ export type DeeperHouseReadModel={
   doing:DeeperHouseInsight[];
   changes:DeeperHouseChange[];
   patterns:DeeperHousePattern[];
-  review:{rows:ReviewRow[];repeats:ReturnType<typeof repeatedRejections>;sampleSize:number};
   requirementPopulation:{status:"COMPLETE";total:number;visible:number};
   requirements:ControlQueueItem[];
   guestConsequenceVerification:{counts:{verificationRequired:number;genuinelyOpen:number;ambiguous:number;unassigned:number};items:Array<GuestConsequenceQueueItem&{ownerName:string}>};
@@ -128,22 +126,16 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
   const guestConsequence=buildGuestConsequenceVerificationQueue({
     requirements:[...requirementMap.values()].filter(row=>currentIds.has(row.id)),guestCases:(runtime.guestCases||[]).filter(row=>!retiredDeskCase(row)),tasks:runtime.tasks||[],
   });
-  const alertIds=new Set(alertItems.map(item=>item.requirementId));
-  const recent=history.filter(row=>!retiredDeskRecord(row));
-  const review={
-    rows:panelItems.map(item=>reviewRow(item,alertIds.has(item.requirementId),isAtRisk(item),queue.asOf,names.get(item.owner))),
-    repeats:repeatedRejections(recent),sampleSize:recent.length,
-  };
   const doing=alertItems.length||!panelItems.length?executionSummary(alertItems):[];
   return{
-    ok:true,asOf:new Date().toISOString(),attentionSummary,review,
+    ok:true,asOf:new Date().toISOString(),attentionSummary,
     metrics:{
       needsAttention:panelItems.filter(item=>item.actionableNow!==false).length,atRisk:panelItems.filter(isAtRisk).length,
       awaitingVerification:panelItems.filter(item=>item.status==="WAITING_VERIFICATION").length,
       withoutStandard:panelItems.filter(item=>item.policySource==="LEGACY_UNBOUND").length,
     },
     understands:alertItems.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing,
-    changes:events.filter(event=>!retiredIds.has(event.requirementId||"")&&!/^(arrival-ready-|departure-reconcile-|capacity:|FD-AUTO-(NOSHOW|LATE)-)/.test(event.sourceRef||"")).slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(recent),
+    changes:events.filter(event=>!retiredIds.has(event.requirementId||"")&&!/^(arrival-ready-|departure-reconcile-|capacity:|FD-AUTO-(NOSHOW|LATE)-)/.test(event.sourceRef||"")).slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history.filter(row=>!retiredDeskRecord(row))),
     requirementPopulation:{status:"COMPLETE",total:panelItems.length,visible:requirements.length},requirements,
     guestConsequenceVerification:{
       counts:guestConsequence.counts,
