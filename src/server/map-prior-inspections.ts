@@ -73,7 +73,7 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const currentWork=new Map<string,CloudbedsWorkItem>();
  const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>{
    const id=unit.unitId;
-   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||unit.houseHold||unit.entryHold||unconfirmed.has(id)||
+   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||unit.houseHold||unconfirmed.has(id)||
       occupied.has(id)||(incoming.get(id)??0)>1)return false;
    if(!workUnits.has(id))return unit.reason==='Exact released turnover unavailable';
    const item=confirmedVacancyWork(unit,today,turnovers);

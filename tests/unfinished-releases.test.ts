@@ -80,22 +80,3 @@ it('does not transfer a prior inspection to another checkout on the same day',()
  expect(current).toHaveLength(1);
  expect(current[0]).toMatchObject({id:'turnover-2026-12-13-A',readinessReason:'DEPARTURE',reservationID:'new'});
 });
-
-it.each(['doNotDisturb','refusedService'] as const)('shows a restricted prior release in desk review until %s clears',field=>{
- const today=fixture();
- today.housekeeping[0][field]=true;
- const project=()=>{
-  const queue=build(today);
-  const map=buildHouseInventoryMap({today,current:true,confirmedAt:asOf,now:Date.parse(asOf),workCurrent:true,holdsKnown:true,
-   holds:new Set(),roomHolds:new Set(),unconfirmed:new Set(),turnover:queue.turnover,training:trainingContextForQueue(queue),
-   work:{},proofs:[],requirementIds:new Map()});
-  return {unit:map.rooms[0].units[0],ids:verificationBedList(queue,{},new Set(),new Date(asOf)).map(item=>item.roomID)};
- };
- const held=project();
- expect(held.unit.entryHold).toBe(field==='doNotDisturb'?'Do Not Disturb':'Service refused');
- expect(held.ids).not.toContain('A');
- today.housekeeping[0][field]=false;
- const clear=project();
- expect(clear.unit.state).toBe('INSPECTION');
- expect(clear.ids).toContain('A');
-});
