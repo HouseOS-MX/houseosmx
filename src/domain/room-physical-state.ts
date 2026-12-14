@@ -5,6 +5,14 @@ export type PhysicalUnitLike={
  occupancyState?:"OCCUPIED"|"VACANT"|"INCOMPLETE";
 };
 
+/** A Cloudbeds service restriction is an entry hold, never an inventory block or an inspection. */
+export function bedEntryHold(unit:{doNotDisturb?:boolean;refusedService?:boolean;blockKnown?:boolean}){
+ if(unit.doNotDisturb)return 'Do Not Disturb';
+ if(unit.refusedService)return 'Service refused';
+ if(unit.blockKnown===false)return 'Block status unknown';
+ return undefined;
+}
+
 export function physicalOccupancyState(unit:PhysicalUnitLike){return unit.occupancyState??(unit.roomOccupied?"OCCUPIED":"VACANT");}
 export function exactUnitCounts(ids:unknown,total:unknown){
  if(!Array.isArray(ids)||ids.length!==total||!ids.every(id=>typeof id==='string'&&id.trim().length>0))return null;

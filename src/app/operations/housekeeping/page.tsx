@@ -71,7 +71,7 @@ export default function HousekeepingPage(){
     load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
   },[state.operatingDate]);
 
-  const cleaning=useMemo(()=>queue?.turnover.filter(x=>x.ownerFunction==="Cleaning"&&x.kind==="TURNOVER"&&!x.confirmedCheckIn)??[],[queue]);
+  const cleaning=useMemo(()=>queue?.turnover.filter(x=>x.ownerFunction==="Cleaning"&&x.kind==="TURNOVER"&&!x.confirmedCheckIn&&!x.entryHold)??[],[queue]);
   const sorted=(rows:CloudbedsWorkItem[])=>[...rows].sort(compareCloudbedsWork);
   const held=sorted(cleaning.filter(x=>x.workReleased===false||x.roomOccupied===true));
   const releasedCleaning=cleaning.filter(x=>x.workReleased!==false&&x.roomOccupied!==true);

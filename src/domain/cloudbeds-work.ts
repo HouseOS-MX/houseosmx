@@ -15,6 +15,7 @@ export type CloudbedsEvidence=HumanAttributed&{id:string;name:string;path:string
 
 export type CloudbedsWorkItem={
   confirmedCheckIn?:boolean;
+  entryHold?:string;
   roomMoveVacancyConfirmed?:boolean;
   departureCheckout?:import('./departure-checkout-timing').DepartureCheckoutTiming;
   sourceObservedAt?:string;

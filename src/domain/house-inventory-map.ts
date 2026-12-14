@@ -5,7 +5,7 @@ import type {CloudbedsWorkItem,CloudbedsWorkState} from './cloudbeds-work';
 import {turnoverAcceptanceRecord} from './turnover-acceptance';
 import {bedAwaitsInspection,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from './turnover-training';
 import {operatingDateFor} from './operating-day';
-import {currentBedOccupancy,exactUnitCounts} from './room-physical-state';
+import {bedEntryHold,currentBedOccupancy,exactUnitCounts} from './room-physical-state';
 import {cloudbedsRequirementSourceRef} from './cloudbeds-work';
 
 export * from './house-inventory-map-presentation';
@@ -64,8 +64,11 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    // Split stays can still reference this bed on older reservation-level room lists.
    const incomingOnly=pendingArrivalCount===1&&currentCounts!==null&&!currentCounts.has(u.roomID)
     &&u.roomBlocked===false&&!houseHold&&(occupancy==='VACANT'||occupancy==='INCOMPLETE'&&u.occupancyBasis==='CONTRADICTORY'&&u.roomOccupied===false);
+   const entryHold=exactUnit&&occupancy!=='OCCUPIED'?bedEntryHold(u):undefined;
+   const releasePending=exactUnit&&occupancy==='VACANT'&&Boolean(p?.unfinishedReleases?.[u.roomID]||
+    p?.completedMapUses?.[u.roomID]?.date===p?.date||input.turnover.some(t=>t.roomID===u.roomID&&t.kind==='TURNOVER'&&t.workReleased));
    const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({
-    unitId:u.roomID,bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,
+    unitId:u.roomID,...(entryHold?{entryHold}:{}),...(releasePending?{releasePending:true}:{}),bedNumber:room.kind==='PRIVATE'?null:mapping.bedNumber,
     state:state==='UNKNOWN'&&incomingOnly?'ASSIGNED' as const:state,pendingArrivalCount,cloudbedsBlock,
     cloudbedsBlockKnown:typeof u.roomBlocked==='boolean',houseHold,inspectedToday,occupancy,reason
    });
@@ -78,11 +81,11 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    const proofs=acceptance&&item?input.proofs.filter(e=>e.propertyId===INVENTORY_MAP_PROPERTY&&e.unitId===u.roomID&&e.workId===item.id&&e.sourceRef===cloudbedsRequirementSourceRef(item)&&e.reservationId===item.reservationID&&e.verifiedAt===acceptance.verifiedAt&&e.requirementId===input.requirementIds.get(item.id)&&e.roomMoveId===(item.roomMoveId||null)):[];
    const verifiedAt=stamp(acceptance?.verifiedAt),inspectedToday=inspectedUnits.has(u.roomID),currentInspection=proofs.length>0&&verifiedAt<=input.now&&operatingDateFor(new Date(verifiedAt))===p!.date;
    if(occupancy==='OCCUPIED')return result('OCCUPIED','Current checked-in occupancy',inspectedToday);
+   if(entryHold)return result('UNKNOWN',entryHold);
    if(occupancy!=='VACANT')return result('UNKNOWN','Occupancy unresolved',inspectedToday);
    if(!input.workCurrent||p!.date!==operatingDateFor(new Date(input.now)))return result('UNKNOWN','Dated inspection/readiness source unavailable',inspectedToday);
    if(!input.holdsKnown||typeof u.roomBlocked!=='boolean')return result('UNKNOWN','Hold or governed readiness evidence unconfirmed',inspectedToday);
    if(!item||item.workReleased!==true||item.roomOccupied===true||item.roomBlocked===true||items.length!==1)return result('UNKNOWN','Exact released turnover unavailable',inspectedToday);
-   if(input.governanceIssues?.has(item.id))return result('UNKNOWN','Current turnover linkage unavailable',inspectedToday);
    if(currentCounts?currentCounts.has(u.roomID):!Array.isArray(p!.inHouse)||p!.inHouse.some(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s))))return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);
    if (!w || ['OPEN','IN_PROGRESS','REJECTED','SUBMITTED'].includes(w.status)) {
     const saved=w??{status:'OPEN',evidence:[]};
@@ -96,6 +99,9 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
     }
     return row;
    }
+   // A confirmed release remains work while its backing record catches up.
+   // That record is still mandatory for signing off or displaying readiness.
+   if(input.governanceIssues?.has(item.id))return result('UNKNOWN','Current turnover linkage unavailable',inspectedToday);
    if(input.unconfirmed.has(u.roomID)||!acceptance||!currentInspection)return result('UNKNOWN','Exact current turnover inspection proof unavailable');
    const departures=p!.departures.filter(s=>onUnit(s,u.roomID)&&!['canceled','cancelled','no_show'].includes(sourceStatus(s)));
    const useKnown=item.readinessReason==='PRIOR_RELEASE'?item.reservationID===p!.unfinishedReleases?.[u.roomID]?.token&&

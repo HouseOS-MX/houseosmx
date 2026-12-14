@@ -1,7 +1,7 @@
 import type {CloudbedsAssignedUnit,CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {cloudbedsDepartureSubjects} from "@/server/cloudbeds-departures";
-import {confirmedUnitCheckIn,currentBedOccupancy,exactUnitCounts} from "@/domain/room-physical-state";
+import {bedEntryHold,confirmedUnitCheckIn,currentBedOccupancy,exactUnitCounts} from "@/domain/room-physical-state";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {compareCloudbedsTurnoverRoute,compareCloudbedsWork,type CloudbedsWorkItem,type CloudbedsWorkQueue,type TurnoverReleaseState} from "@/domain/cloudbeds-work";
 import {lateCheckoutDisposition,lateCheckoutScope,normalizeLateCheckoutState,type LateCheckoutRecord} from "@/domain/late-checkout";
@@ -107,6 +107,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       mappingConfidence:mapping.confidence,
       housekeepingCondition:hk?.roomCondition??null,
       roomOccupied:hk?.roomOccupied??false,
+      ...(hk&&bedEntryHold(hk)?{entryHold:bedEntryHold(hk)}:{}),
       ...(hk&&options.sourceConfirmation?.current&&snapshot.counts.housekeepingAvailable&&
         confirmedUnitCheckIn(hk,currentUnits?.get(unit.roomID))&&snapshot.housekeeping.filter(row=>row.roomID===unit.roomID).length===1
         ?{confirmedCheckIn:true}:{}),
@@ -232,7 +233,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
          turnoverByRoom.has(id)||reconciliationRows.some(r=>r.roomID===id)||currentUnits.has(id)||
          snapshot.completedMapUses[id]?.date===snapshot.date||snapshot.activity?.checkoutUnitIds?.includes(id)||
          unit.roomOccupied!==false||unit.sourceRoomOccupied===true||unit.occupancyState!=='VACANT'||
-         unit.roomBlocked!==false||unit.blockKnown===false||unit.doNotDisturb||unit.refusedService||
+         unit.roomBlocked!==false||bedEntryHold(unit)||
          snapshot.housekeeping.filter(row=>row.roomID===id).length!==1)continue;
       const last=snapshot.lastOccupiedAt[id];
       if(last&&(!Number.isFinite(Date.parse(last))||operatingDateFor(new Date(last))>prior.date))continue;

@@ -56,7 +56,7 @@ export function trainingCheckoutBed(item: CloudbedsWorkItem, context: TurnoverTr
     const releasedByMove=item.readinessReason==='ROOM_MOVE'&&item.roomMoveVacancyConfirmed===true&&
         Boolean(item.roomMoveId&&item.roomID&&item.previousRoomIDs?.includes(item.roomID))&&
         item.requirementSourceRef===`${item.id}:move:${item.roomMoveId}`;
-    return Boolean(currentTurnoverTraining(context, at) && !blocked && item.kind === 'TURNOVER' &&
+    return Boolean(currentTurnoverTraining(context, at) && !blocked && !item.entryHold && !item.confirmedCheckIn && item.kind === 'TURNOVER' &&
         item.ownerFunction === 'Cleaning' && (item.readinessReason === 'DEPARTURE'||item.readinessReason==='PRIOR_RELEASE'||releasedByMove) &&
         item.roomID && item.houseRoomId && ['EXACT_ID', 'EXACT_LABEL'].includes(item.mappingConfidence || '') &&
         item.workReleased === true && item.releaseState === 'RELEASED' &&
@@ -85,7 +85,7 @@ export function nextTurnoverTrainingBoundary(at = new Date()) {
 
 /** Reception and the inventory map describe the same physical inspection queue. */
 export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean, includeMorningHandoff = false) {
-    if (item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
+    if (item.entryHold || item.confirmedCheckIn || item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
     // Both lists include released beds immediately. Sign-off and the map's
     // inspection state still follow the authorized handoff time.
     // Keep an already submitted checklist in place if a hold arrives mid-edit.
