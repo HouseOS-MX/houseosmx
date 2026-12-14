@@ -141,14 +141,14 @@ it('keeps conflicting vacancy and in-house signals for desk review',async()=>{
     expect(result.review.find(row=>row.unitId==='released')?.reason).toMatch(/Occupied/);
     expect(result.condition.some(row=>row.unitId==='released')).toBe(false);
 });
-it('never sends Housekeeping into blocked, held, duplicate, unavailable or do-not-disturb inventory',async()=>{
+it('ignores Apapacho DND while excluding blocked, refused, duplicate and unavailable inventory',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
     const changed=housekeeping.map(u=>u.roomID==='late'?{...u,doNotDisturb:true}:u.roomID==='empty'?{...u,refusedService:true}:u);
     f.queue.mockResolvedValue({...daily('11:00',{housekeeping:[...changed,unit('dup','10 - bed 3')]}),
         turnover:[bed(3,{roomBlocked:true})]});
     const report=await readTurnoverReprint(original);
     expect(report.beds).toEqual([]);
-    expect(report.condition.map(c=>c.unitId)).toEqual(['bed1']);
+    expect(report.condition.map(c=>c.unitId)).toEqual(['bed1','late']);
     f.queue.mockResolvedValue(daily('11:00',{activity:{...activity,inHouseUnitIds:null}}));
     expect(await readTurnoverReprint(original)).toMatchObject({beds:[],condition:[],partial:true});
 });
@@ -199,7 +199,7 @@ it.each(['OCCUPIED','INCOMPLETE'])('drops confirmed occupants from all current s
     expect(f.save).not.toHaveBeenCalled();
 });
 
-it('uses map reviews and proven prior passes, with a specific entry restriction on the current sheet',async()=>{
+it('keeps an Apapacho checkout with DND on the cleaning list without altering the original',async()=>{
  const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
  const units=housekeeping.map(u=>u.roomID==='bed1'?{...u,doNotDisturb:true}:u);
  f.queue.mockResolvedValue({...daily('11:00',{housekeeping:units}),mapUnits:[
@@ -207,9 +207,10 @@ it('uses map reviews and proven prior passes, with a specific entry restriction 
   {unitId:'late',state:'ASSIGNED',occupancy:'VACANT',pendingArrivalCount:1}
  ]});
  const report=await readTurnoverReprint(original);
- expect(report.beds).toEqual([]);
+ expect(report.beds).toEqual([{label:'02 · El Backpacker · Bed 1',added:true}]);
  expect(report.condition.map(c=>c.unitId)).toEqual(['released']);
- expect(report.review).toContainEqual(expect.objectContaining({unitId:'bed1',reason:'Do Not Disturb'}));
+ expect(report.review.map(row=>row.unitId)).not.toContain('bed1');
+ expect(original.beds).toEqual([]);
  expect(report.review).toContainEqual(expect.objectContaining({unitId:'late',reason:'Arrival assigned · check inspection'}));
  expect(f.save).not.toHaveBeenCalled();
 });

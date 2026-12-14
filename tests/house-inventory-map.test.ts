@@ -37,7 +37,11 @@ it('keeps released work visible during linkage recovery without declaring readin
  f.work[workId]={status:'SUBMITTED',evidence:[]};
  expect(project().state).toBe('INSPECTION');
  f.today.housekeeping[0].doNotDisturb=true;
- expect(project()).toMatchObject({state:'UNKNOWN',entryHold:'Do Not Disturb'});
+ expect(project().state).toBe('INSPECTION');
+ expect(project().entryHold).toBeUndefined();
+ expect(f.today.housekeeping[0].doNotDisturb).toBe(true);
+ f.today.housekeeping[0].refusedService=true;
+ expect(project()).toMatchObject({state:'UNKNOWN',entryHold:'Service refused'});
 });
 describe('common inventory exact-unit evidence',()=>{
  it('releases the old bed in a split reservation and retains the actual occupied bed across snapshot reconciliation',()=>{

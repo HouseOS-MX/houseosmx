@@ -59,7 +59,7 @@ it('never releases on assignment alone or with stale, blocked, occupied, ambiguo
  const today=fixture(),a=today.housekeeping[0];
  expect(build(today,false).turnover).toHaveLength(0);
  expect(build({...today,unfinishedReleases:{}}).turnover).toHaveLength(0);
- for(const change of [{roomOccupied:true},{roomBlocked:true},{sourceRoomOccupied:true},{doNotDisturb:true},{refusedService:true},{blockKnown:false}]){
+ for(const change of [{roomOccupied:true},{roomBlocked:true},{sourceRoomOccupied:true},{refusedService:true},{blockKnown:false}]){
   expect(build({...today,housekeeping:[{...a,...change}]}).turnover).toHaveLength(0);
  }
  expect(build({...today,housekeeping:[a,a]}).turnover).toHaveLength(0);
@@ -81,9 +81,10 @@ it('does not transfer a prior inspection to another checkout on the same day',()
  expect(current[0]).toMatchObject({id:'turnover-2026-12-13-A',readinessReason:'DEPARTURE',reservationID:'new'});
 });
 
-it.each(['doNotDisturb','refusedService'] as const)('shows a restricted prior release in desk review until %s clears',field=>{
+it('ignores Apapacho DND on a prior release but keeps an explicit service refusal until it clears',()=>{
  const today=fixture();
- today.housekeeping[0][field]=true;
+ today.housekeeping[0].doNotDisturb=true;
+ today.housekeeping[0].refusedService=true;
  const project=()=>{
   const queue=build(today);
   const map=buildHouseInventoryMap({today,current:true,confirmedAt:asOf,now:Date.parse(asOf),workCurrent:true,holdsKnown:true,
@@ -92,9 +93,9 @@ it.each(['doNotDisturb','refusedService'] as const)('shows a restricted prior re
   return {unit:map.rooms[0].units[0],ids:verificationBedList(queue,{},new Set(),new Date(asOf)).map(item=>item.roomID)};
  };
  const held=project();
- expect(held.unit.entryHold).toBe(field==='doNotDisturb'?'Do Not Disturb':'Service refused');
+ expect(held.unit.entryHold).toBe('Service refused');
  expect(held.ids).not.toContain('A');
- today.housekeeping[0][field]=false;
+ today.housekeeping[0].refusedService=false;
  const clear=project();
  expect(clear.unit.state).toBe('INSPECTION');
  expect(clear.ids).toContain('A');
