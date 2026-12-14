@@ -1,3 +1,4 @@
+import {cloudbedsServiceHold} from '@/domain/room-physical-state';
 import {randomUUID} from 'node:crypto';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import {automaticRoomMoveIdentity,commissioningRoomMoveHistory} from '@/domain/commissioning-room-move';
@@ -47,7 +48,7 @@ export async function reconcileRoomMovePhysical(command:RoomMoveReconciliationCo
   if(!today||today.data.property?.id!==PROPERTY||today.data.date!==command.date||runtime.operatingDate!==operatingDateFor()||today.sync.scope!==`canonical:${PROPERTY}:pms-today`||today.sync.freshness!=='LIVE'||!Number.isSafeInteger(today.sync.revision)||today.sync.revision<1||![sourceAt,confirmedAt].every(at=>Number.isFinite(at)&&at<=now&&now-at<=5*60_000)||!today.data.counts.housekeepingAvailable||!Array.isArray(today.data.inHouse)||today.data.counts.inHouseReservations!==today.data.inHouse.length)return reply('Fresh complete property, occupancy and assignment evidence is unavailable.');
   const units=today.data.housekeeping.filter(u=>u.roomID===id.unitId),party=today.data.inHouse.filter(s=>s.reservationID===id.reservationID);
   const occupied=today.data.inHouse.some(s=>s.assignedRooms.some(u=>u.roomID===id.unitId));
-  if(units.length!==1||units[0].roomOccupied!==false||units[0].roomBlocked!==false||units[0].occupancyState!=='VACANT'||units[0].doNotDisturb||units[0].refusedService||occupied||party.length!==1||!['checked_in','in_house','inhouse'].includes(party[0].status.toLowerCase().replaceAll('-','_').replaceAll(' ','_'))||!party[0].assignedRooms.length)return reply('Exact-unit vacancy and the original party’s current assignment away from it are not established.');
+  if(units.length!==1||units[0].roomOccupied!==false||units[0].roomBlocked!==false||units[0].occupancyState!=='VACANT'||cloudbedsServiceHold(units[0],today.data.property.id)||occupied||party.length!==1||!['checked_in','in_house','inhouse'].includes(party[0].status.toLowerCase().replaceAll('-','_').replaceAll(' ','_'))||!party[0].assignedRooms.length)return reply('Exact-unit vacancy and the original party’s current assignment away from it are not established.');
   const ledger=normalizeRoomMoveLedger(ledgerDoc?.state),move=ledger.moves.find(m=>m.operatingDate===id.sourceDate&&m.reservationID===id.reservationID&&m.fromPhase==='IN_HOUSE'&&m.toPhase==='IN_HOUSE'&&m.removedUnits.some(u=>u.roomID===id.unitId));
   if(!move)return reply('The original retained in-house move evidence is unavailable.');
   if(openBedBlockUnitIds(runtime.guestCases.filter(c=>c.id!==row.id)).has(id.unitId)||['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(runtime.rooms?.[row.roomId!]||''))return reply('An independent physical hold remains.');

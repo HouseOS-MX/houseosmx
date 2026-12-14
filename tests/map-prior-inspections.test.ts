@@ -110,7 +110,8 @@ it('retires only automatic move holds covered by a later full pass for the same 
     {completedMapUses:{[id]:{date:'2026-12-05',stay:'other',segment:'other'}}}]){
    expect(states(await check([old],{...source,...changes}))).toEqual(['BLOCKED']);
  }
- for(const change of [{roomOccupied:true},{roomBlocked:true},{sourceRoomOccupied:true},{doNotDisturb:true},{refusedService:true},{blockKnown:false}]){
+ expect(states(await check([old],{...source,housekeeping:[{...source.housekeeping[0],doNotDisturb:true}]}))).toEqual(['INCOMING']);
+ for(const change of [{roomOccupied:true},{roomBlocked:true},{sourceRoomOccupied:true},{refusedService:true},{blockKnown:false}]){
    expect(states(await check([old],{...source,housekeeping:[{...source.housekeeping[0],...change}]}))).toEqual(['BLOCKED']);
  }
  expect(states(await check([old],source,{...original,rooms:[{...original.rooms[0],houseHold:true}]}))).toEqual(['BLOCKED']);

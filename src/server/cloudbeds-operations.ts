@@ -80,6 +80,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
     const holdLabel=release.state==="LATE_CHECKOUT_HOLD"&&late?`Approved late checkout until ${late.checkoutTime}; Cleaning is held until Cloudbeds confirms departure.`:release.state==="DEPARTURE_CONFIRMATION_REQUIRED"&&late?`Approved late checkout ended at ${late.checkoutTime}, but Cloudbeds still shows the guest checked in. Front Desk departure confirmation is required before Cleaning starts.`:null;
     const roomMoveLabel=reason==="ROOM_MOVE"&&move?`Cloudbeds moved ${guestName} away from this physical unit at ${new Date(move.detectedAt).toLocaleTimeString("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"})}. The vacated unit requires a fresh turnover cycle.`:null;
     const id=`turnover-${snapshot.date}-${unit.roomID}`+(reason==="PRIOR_RELEASE"?"_prior":"");
+    const entryHold=hk&&bedEntryHold(hk,snapshot.property?.id);
     const item:CloudbedsWorkItem={
       id,
       kind:mapped?"TURNOVER":"RECONCILE",
@@ -107,7 +108,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       mappingConfidence:mapping.confidence,
       housekeepingCondition:hk?.roomCondition??null,
       roomOccupied:hk?.roomOccupied??false,
-      ...(hk&&bedEntryHold(hk)?{entryHold:bedEntryHold(hk)}:{}),
+      ...(entryHold?{entryHold}:{}),
       ...(hk&&options.sourceConfirmation?.current&&snapshot.counts.housekeepingAvailable&&
         confirmedUnitCheckIn(hk,currentUnits?.get(unit.roomID))&&snapshot.housekeeping.filter(row=>row.roomID===unit.roomID).length===1
         ?{confirmedCheckIn:true}:{}),
@@ -233,7 +234,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
          turnoverByRoom.has(id)||reconciliationRows.some(r=>r.roomID===id)||currentUnits.has(id)||
          snapshot.completedMapUses[id]?.date===snapshot.date||snapshot.activity?.checkoutUnitIds?.includes(id)||
          unit.roomOccupied!==false||unit.sourceRoomOccupied===true||unit.occupancyState!=='VACANT'||
-         unit.roomBlocked!==false||bedEntryHold(unit)||
+         unit.roomBlocked!==false||bedEntryHold(unit,snapshot.property?.id)||
          snapshot.housekeeping.filter(row=>row.roomID===id).length!==1)continue;
       const last=snapshot.lastOccupiedAt[id];
       if(last&&(!Number.isFinite(Date.parse(last))||operatingDateFor(new Date(last))>prior.date))continue;
