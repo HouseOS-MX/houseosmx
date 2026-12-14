@@ -36,7 +36,7 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
  const {runtime,tools,queue,today}=input,date=runtime.operatingDate||null;
  const coherent=Boolean(queue&&today&&queue.date===today.data.date&&queue.asOf===today.data.asOf&&today.data.property?.id===PROPERTY_ID);
  const standards=(tools.standards||[]).filter(row=>isExecutablePublishedStandard(row)&&row.execution?.trigger==='CLOUDBEDS_STAYOVER');
- const stayoverRefs=new Set(today?stayoverConditionSources(today.data.inHouse||[],today.data.housekeeping||[],today.data.date)
+ const stayoverRefs=new Set(today?stayoverConditionSources(today.data.inHouse||[],today.data.housekeeping||[],today.data.date,today.data.property?.id)
   .filter(source=>standards.some(standard=>standardMatchesContext(standard,stayoverContext(source)))).map(source=>source.sourceRef):[]);
  const work=input.workState===undefined?null:normalizeCloudbedsWorkRecord(input.workState),blocked=openBedBlockUnitIds(runtime.guestCases||[],queue&&work?roomMoveBlockContext(queue,work):undefined);
  const recordedWorkSourceRefs=input.workState&&typeof input.workState==='object'&&!Array.isArray(input.workState)?new Set(Object.keys(input.workState)):undefined;
