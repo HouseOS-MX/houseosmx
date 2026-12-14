@@ -62,10 +62,15 @@ function InspectionHistory(){
     </form>
     {error?<p role="alert">{error}</p>:!report?<p role="status">Loading inspections…</p>:<>
       <p role="status">Updated at {report.asOf} · Times show when staff saved all 12 checks.</p>
-      <div className="bed-history-days">{report.days.map(({date,rows})=>
+      <div className="bed-history-days">{report.days.map(({date,rows,missing})=>
         <section key={date} className="card">
           <div className="cardhead"><h3>{date===today?'Today · ':date===shiftServiceDate(today,-1)?'Yesterday · ':''}{date}</h3>
           <strong>{rows.length} completed</strong></div>
+          {missing===null?<p>Check-in history unavailable.</p>:!!missing?.length&&<details>
+            <summary>{missing.length} checked in without a recorded inspection</summary>
+            <p>No matching 12-check inspection was on file when Cloudbeds showed these beds occupied after release.</p>
+            <ul>{missing.map(unit=><li key={unit}>{unit}</li>)}</ul>
+          </details>}
           {!rows.length?<p>No completed inspections recorded.</p>:<>
             <p>First {rows[0].time}{rows[0].nextMorning?' (+1 day)':''} · Last {rows[rows.length-1].time}{rows[rows.length-1].nextMorning?' (+1 day)':''}</p>
             <table aria-label={'Inspections on '+date}>
