@@ -104,7 +104,7 @@ describe("W3.12 production foundation hardening",()=>{
  it("keeps the canonical unavailable-state wording centralized",()=>{
   expect(NOT_AVAILABLE_YET).toBe("Not available yet");
   expect(read("src/app/owner/page.tsx")).toContain("NOT_AVAILABLE_YET");
-  expect(read("src/app/operations/page.tsx")).toContain("NOT_AVAILABLE_YET");
+  expect(read("src/components/ManagementActions.tsx")).toContain("NOT_AVAILABLE_YET");
  });
 
  it("rejects obvious demo/mock production-value identifiers across operating, Front Desk, owner and Tools UI source",()=>{
