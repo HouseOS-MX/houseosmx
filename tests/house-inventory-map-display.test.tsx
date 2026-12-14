@@ -62,7 +62,8 @@ describe('shared static inventory presentation',()=>{
   Object.assign(units[2],{state:'BLOCKED',houseHold:true,occupancy:'INCOMPLETE'});
   const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
   expect(html).toMatch(/Bed 1 · Checked in[^"]*House OS hold" data-state="OCCUPIED"|Bed 1 · Checked in[^"]*House OS hold · inspected today" data-state="OCCUPIED"/);
-  for(const n of [2,3])expect(html).toContain('Bed '+n+' · State unconfirmed · Synthetic unit proof · House OS hold" data-state="UNKNOWN"');
+  expect(html).toContain('Bed 2 · Front Desk review · do not enter · Synthetic unit proof · House OS hold" data-state="ASSIGNED"');
+  expect(html).toContain('Bed 3 · State unconfirmed · Synthetic unit proof · House OS hold" data-state="UNKNOWN"');
   expect(html.match(/data-state="BLOCKED"/g)).toHaveLength(1);
  });
  it('shows an unconfirmed bed as a hollow figure with a text equivalent',()=>{
@@ -78,4 +79,13 @@ describe('shared static inventory presentation',()=>{
  it('does not present expired state as current but retains a recorded House hold',()=>{const map=fixture();map.asOf='2026-12-03T17:10:00Z';map.rooms[0].units[2].houseHold=true;const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html.match(/data-unit-id=/g)).toHaveLength(7);expect(html).toContain('Last confirmed ·');expect(html).toContain('Bed 3 · Last confirmed · State unconfirmed · Synthetic unit proof · House OS hold');expect(html).not.toContain('data-state="VACANT"');expect(html).toContain('Current unit evidence is unconfirmed')});
  it('does not create physical beds from the configured capacity or an unavailable response',()=>{const html=renderToStaticMarkup(<HouseInventoryMap map={null} now={now}/>);expect(html).not.toContain('data-room-id=');expect(html).not.toContain('data-unit-id=');expect(html.match(/Current unit evidence is unconfirmed/g)).toHaveLength(1)});
  it('names both hold sources accessibly and never calls yesterday or expired proof inspected today',()=>{const map=fixture();map.rooms[0].units[0].houseHold=true;map.rooms[0].units[0].cloudbedsBlock=true;let html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html).toContain('House OS hold · Cloudbeds block');map.asOf='2026-12-03T17:10:00Z';html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);expect(html).not.toContain(' · inspected today')});
+});
+
+it('uses a visible warning instead of a green outline for assigned beds without readiness',()=>{
+ const map=fixture();
+ Object.assign(map.rooms[0].units[3],{state:'ASSIGNED',occupancy:'VACANT',entryHold:'Do Not Disturb'});
+ const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
+ expect(html).toContain('Front Desk review · do not enter');
+ expect(html).toContain('Bed 04 · Do Not Disturb');
+ expect(html).toMatch(/data-state="ASSIGNED"[^>]*><svg[^>]*><path/);
 });
