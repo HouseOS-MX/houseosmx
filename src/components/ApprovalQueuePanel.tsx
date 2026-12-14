@@ -1,32 +1,77 @@
 "use client";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {approvalIsOpen,type Approval, type ApprovalAuthorityStep} from "@/domain/approval";
+import {pollVisibleSource} from "@/lib/poll-visible-source";
 import {useStaffNotePrompt} from "./StaffNotePrompt";
-
-import {useCallback,useEffect,useMemo,useState} from "react";
-import type {Approval,ApprovalAuthorityStep} from "@/domain/approval";
+import styles from "./ManagementActions.module.css";
 
 type ApprovalView=Approval&{canAct:boolean;isRequester:boolean;currentAuthority:ApprovalAuthorityStep|null};
-type ApprovalResponse={ok:true;approvals:ApprovalView[]}|{ok:false;error:string};
+const date=(value:string)=>new Date(value).toLocaleString("en-US",{timeZone:"America/Mexico_City",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+const due=(a:Approval)=>a.dueAt?Date.parse(a.dueAt):Infinity;
+const order=(a:Approval,b:Approval)=>due(a)-due(b)||Date.parse(b.requestedAt)-Date.parse(a.requestedAt);
 
-const terminal=new Set(["APPROVED","DECLINED"]);
-const statusTone=(status:Approval["status"])=>status==="APPROVED"?"blue":status==="DECLINED"?"bad":status==="ESCALATED"?"warn":"warn";
-const timeLabel=(dueAt:string|null)=>{
-  if(!dueAt)return"NO APPROVED DEADLINE";
-  const diff=Date.parse(dueAt)-Date.now();if(!Number.isFinite(diff))return"DEADLINE INVALID";
-  const minutes=Math.round(Math.abs(diff)/60_000);
-  return diff<0?`${minutes} MIN OVERDUE`:minutes<60?`${minutes} MIN REMAINING`:`${Math.round(minutes/60)} H REMAINING`;
-};
-
-export function ApprovalQueuePanel({limit=8}:{limit?:number}){
-  const notes=useStaffNotePrompt("approval-decision");
-  const [rows,setRows]=useState<ApprovalView[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState("");
-  const load=useCallback(async()=>{try{const response=await fetch("/api/approvals",{cache:"no-store"});const body=await response.json() as ApprovalResponse;if(!response.ok||!body.ok)throw new Error("error" in body?body.error:"Approval queue unavailable");setRows(body.approvals);setError("")}catch(err){setError(err instanceof Error?err.message:"Approval queue unavailable")}},[]);
-  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30_000);return()=>window.clearInterval(timer)},[load]);
-  const ordered=useMemo(()=>[...rows].sort((a,b)=>{
-    const aOpen=terminal.has(a.status)?1:0,bOpen=terminal.has(b.status)?1:0;if(aOpen!==bOpen)return aOpen-bOpen;
-    const aDue=a.dueAt?Date.parse(a.dueAt):Number.MAX_SAFE_INTEGER,bDue=b.dueAt?Date.parse(b.dueAt):Number.MAX_SAFE_INTEGER;if(aDue!==bDue)return aDue-bDue;
-    return Date.parse(b.requestedAt)-Date.parse(a.requestedAt);
-  }),[rows]);
-  const openCount=rows.filter(row=>!terminal.has(row.status)).length;
-  const act=async(row:ApprovalView,action:"APPROVE"|"DECLINE")=>{const group=row.id+":"+action;const note=await notes.ask(group,action==="APPROVE"?"Approval note (optional)":"Why is this declined?","");if(note===null)return;setBusy(row.id);try{const response=await fetch("/api/approvals",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id:row.id,action,note})});const body=await response.json();if(!response.ok||!body?.ok)throw new Error(body?.error||"Approval decision failed.");notes.clear(group);await load()}catch(err){setError(err instanceof Error?err.message:"Approval decision failed.")}finally{setBusy("")}};
-  return <section className="card ops-exceptions">{notes.element}<div className="cardhead"><h3>Approval queue</h3><span>{openCount} OPEN · AUTHORITY CONTROL</span></div><p className="policy">A consequential action remains blocked until the authorized decision exists. Silence never counts as approval.</p>{error&&<p className="policy">{error}</p>}<div className="rows">{ordered.slice(0,limit).map(row=>{const open=!terminal.has(row.status);return <div className="row" key={row.id}><div><b>{row.requiredDecision}</b><p>{row.impact}</p><small>REQUESTED BY · {row.requestedBy.name} · AUTHORITY · {row.currentAuthority?.label||"NOT CONFIGURED"}<br/>RECOMMENDATION · {row.recommendedAction}<br/>NO DECISION · {row.noDecisionConsequence}{open?` · ${timeLabel(row.dueAt)}`:""}{row.policyGap?` · OPERATING RULE UNDEFINED: ${row.policyGap.replaceAll("_"," ")}`:""}</small></div><div className="actions" style={{margin:0}}><span className={`tag ${statusTone(row.status)}`}>{row.status.replaceAll("_"," ")}</span>{open&&row.canAct&&<><button className="btn" disabled={busy===row.id} onClick={()=>void act(row,"DECLINE")}>Decline</button><button className="btn primary" disabled={busy===row.id} onClick={()=>void act(row,"APPROVE")}>{busy===row.id?"…":"Approve"}</button></>}</div></div>})}{!ordered.length&&!error&&<div className="row"><div><b>No approval is currently waiting.</b><p>House OS will show a decision here only when an approved workflow creates one.</p></div></div>}</div></section>;
+export function ApprovalQueuePanel(){
+ const notes=useStaffNotePrompt("approval-decision");
+ const [rows,setRows]=useState<ApprovalView[]|null>(null);
+ const [error,setError]=useState(""),[feedback,setFeedback]=useState(""),[busy,setBusy]=useState("");
+ const seq=useRef(0);
+ const load=useCallback(async(signal?:AbortSignal)=>{
+  const request=++seq.current;
+  try{
+   const response=await fetch("/api/approvals",{cache:"no-store",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)});
+   if(request!==seq.current||signal?.aborted)return;
+   if(response.status===401||response.status===403){setRows(null);setFeedback("");throw Error("Approval access could not be verified.");}
+   const body=await response.json();
+   if(request!==seq.current||signal?.aborted)return;
+   if(!response.ok||!body.ok||!Array.isArray(body.approvals))throw Error(body.error||"Approvals unavailable.");
+   setRows(body.approvals);setError("");
+  }catch(err){
+   if(request===seq.current&&!signal?.aborted)setError(err instanceof Error?err.message:"Approvals unavailable.");
+  }
+ },[]);
+ useEffect(()=>pollVisibleSource(30000,load),[load]);
+ const pending=rows?.filter(approvalIsOpen).sort(order)??[];
+ const history=rows?.filter(row=>!approvalIsOpen(row)).sort((a,b)=>Date.parse(b.decidedAt||b.requestedAt)-Date.parse(a.decidedAt||a.requestedAt))??[];
+ const act=async(row:ApprovalView,action:"APPROVE"|"DECLINE")=>{
+  const group=row.id+":"+action;
+  const note=await notes.ask(group,action==="APPROVE"?"Approval note (optional)":"Why is this declined?","");
+  if(note===null)return;
+  setBusy(row.id);setFeedback("");
+  try{
+   const response=await fetch("/api/approvals",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id:row.id,action,note})});
+   const body=await response.json();
+   if(!response.ok||!body.ok||body.approval?.id!==row.id||approvalIsOpen(body.approval))throw Error(body.error||"Decision unconfirmed. Check the request before retrying.");
+   if(body.approval.status!==(action==="APPROVE"?"APPROVED":"DECLINED"))throw Error("A different decision is already recorded. Check decision history.");
+   notes.clear(group);
+   setFeedback(row.requiredDecision+" · "+(body.approval.status==="APPROVED"?"Approved":"Declined")+" · See decision history.");
+  }catch(err){setFeedback(err instanceof Error?err.message:"Decision unconfirmed. Check the request before retrying.");}
+  finally{await load();setBusy("");}
+ };
+ const render=(row:ApprovalView)=>{
+  const open=approvalIsOpen(row);
+  return <article className={styles.item} key={row.id}>
+   <div className={styles.line}><strong>{row.requiredDecision}</strong><b>{row.status.toLowerCase()}</b></div>
+   <p>{row.impact}</p>
+   <p>Requested by {row.requestedBy.name} · {date(row.requestedAt)}</p>
+   {open?<p><b>Decision by {row.currentAuthority?.label||"unassigned authority"}</b> · {row.dueAt?(due(row)<Date.now()?"Overdue · ":"Due ")+date(row.dueAt):"No deadline set"}</p>:
+   <p>{row.decidedBy?.name}{row.decidedAt&&" · "+date(row.decidedAt)}{row.decisionNote&&" · "+row.decisionNote}</p>}
+   <details><summary>Recommendation and request history</summary>
+    <p>{row.recommendedAction}</p><p>If left undecided · {row.noDecisionConsequence}</p>
+    {row.policyGap&&<p>Policy gap · {row.policyGap.replaceAll("_"," ").toLowerCase()}</p>}
+    {row.events.map(e=><p key={e.id}>{date(e.at)} · {e.actorName} · {e.type.toLowerCase()}{e.note&&" · "+e.note}</p>)}
+   </details>
+   {open&&row.canAct&&<div className={styles.buttons}>
+    <button className="btn" disabled={!!busy||!!error} onClick={()=>void act(row,"DECLINE")}>Decline</button>
+    <button className="btn primary" disabled={!!busy||!!error} onClick={()=>void act(row,"APPROVE")}>{busy===row.id?"Saving…":"Approve"}</button>
+   </div>}
+  </article>;
+ };
+ return <section className={styles.panel} id="approvals" aria-label="Approvals">
+  {notes.element}
+  <div className={styles.line}><h2>Approvals</h2><b>{error?"Unconfirmed":rows?pending.length+" waiting":"Loading…"}</b></div>
+  {error&&<p role="alert">{rows?"Last confirmed. ":""}{error} <button className="btn" onClick={()=>void load()}>Retry</button></p>}
+  {feedback&&<p role="status">{feedback}</p>}
+  {pending.map(render)}
+  {!!history.length&&<details><summary>Decision history ({history.length})</summary>{history.map(render)}</details>}
+ </section>;
 }
