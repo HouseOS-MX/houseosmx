@@ -1,5 +1,8 @@
 import type {InventoryMap,InventoryMapUnit,MapInspectionProof} from '@/domain/house-inventory-map-presentation';
-import {exactUnitCounts} from '@/domain/room-physical-state';
+import type {GuestCase} from '@/domain/types';
+import {automaticMoveObservation} from '@/domain/inspected-moves';
+import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
+import {bedEntryHold,exactUnitCounts} from '@/domain/room-physical-state';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem} from '@/domain/cloudbeds-work';
 import {housekeepingCalendarDate} from '@/domain/housekeeping-day-view';
 import {operatingDateFor} from '@/domain/operating-day';
@@ -62,7 +65,7 @@ function confirmedVacancyWork(unit:InventoryMapUnit,today:CloudbedsTodaySnapshot
     d.status==='checked_out'&&d.sourceStatus?.toLowerCase()==='confirmed')return item;
 }
 
-export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsTodaySnapshot,turnovers:CloudbedsWorkItem[],unconfirmed:Set<string>,tickets:MaintenanceTicket[],moveDates:ReadonlyMap<string,string>=new Map()){
+export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsTodaySnapshot,turnovers:CloudbedsWorkItem[],unconfirmed:Set<string>,tickets:MaintenanceTicket[],moveDates:ReadonlyMap<string,string>=new Map(),cases:GuestCase[]=[]){
  const history=today.mapUseHistory,activity=today.activity;
  if(!map.current||!history||history.through!==new Date(Date.parse(today.date)-86400000).toISOString().slice(0,10)
     ||!today.completedMapUses||!today.lastOccupiedAt||!activity||!Array.isArray(activity.lateArrivalUnitIds))return map;
@@ -72,12 +75,32 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  for(const id of activity.lateArrivalUnitIds)incoming.set(id,(incoming.get(id)??0)+1);
  const workUnits=new Set(turnovers.map(item=>item.roomID));
  const currentWork=new Map<string,CloudbedsWorkItem>();
+ // An old automatic hold may be the only thing hiding a saved pass.
+ // Keep independent holds and current work out of this historical path.
+ const otherHolds=openBedBlockUnitIds(cases.filter(row=>!automaticMoveObservation(row)));
+ const heldMoves=new Map<string,number>();
+ if(map.date===today.date&&map.asOf===today.asOf&&map.propertyId===today.property.id){
+   for(const row of cases){
+     const move=automaticMoveObservation(row);
+     if(!move)continue;
+     const id=move.unitId;
+     const room=map.rooms.find(r=>r.units.some(u=>u.unitId===id));
+     const unit=room?.units.find(u=>u.unitId===id);
+     if(!room||room.mappingUnknown||room.houseHold||!unit?.houseHold||!unit.cloudbedsBlockKnown||
+        workUnits.has(id)||otherHolds.has(id))continue;
+     if(room.roomId!==move.roomId||move.sourceDate>today.date){otherHolds.add(id);heldMoves.delete(id);continue;}
+     const [physical,duplicate]=today.housekeeping.filter(u=>u.roomID===id);
+     if(!physical||duplicate||physical.roomOccupied!==false||physical.sourceRoomOccupied===true||
+        physical.roomBlocked!==false||bedEntryHold(physical))continue;
+     heldMoves.set(id,Math.max(move.observed,heldMoves.get(id)??0));
+   }
+ }
  const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>{
    const id=unit.unitId;
-   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||unit.houseHold||unit.entryHold||
+   if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||(unit.houseHold&&!heldMoves.has(id))||unit.entryHold||
       (unconfirmed.has(id)&&(!moveDates.has(id)||workUnits.has(id)))||
       occupied.has(id)||(incoming.get(id)??0)>1)return false;
-   if(!workUnits.has(id))return unit.reason==='Exact released turnover unavailable';
+   if(!workUnits.has(id))return heldMoves.has(id)||unit.reason==='Exact released turnover unavailable';
    const item=confirmedVacancyWork(unit,today,turnovers);
    if(!item)return false;
    currentWork.set(id,item);
@@ -99,6 +122,9 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  }
  const receipts=latest.filter(proof=>{
    const item=currentWork.get(proof.unitId);
+   const observed=heldMoves.get(proof.unitId);
+   if(observed!==undefined&&(!(Date.parse(proof.verifiedAt)>observed)||
+      !Number.isFinite(Date.parse(today.lastOccupiedAt?.[proof.unitId]??''))))return false;
    if(item&&(proof.workId!==item.id||proof.reservationId!==item.reservationID||proof.roomMoveId))return false;
    return candidateIds.has(proof.unitId)&&!blockedUnits.has(proof.unitId)&&priorInspectionCoversUse(proof,today,uses,moves);
  });
@@ -109,16 +135,18 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
    getSharedDocumentsRaw(scopes)
  ]);
  const states=new Map([...docs].map(([key,doc])=>[key,normalizeCloudbedsWorkRecord(doc.state)]));
- const ready=new Map<string,boolean>();
+ const ready=new Map<string,string>();
  for(const proof of receipts){
    const work=states.get(cloudbedsWorkScope(workDate(proof)!))?.[proof.workId];
    const moveDate=moveDates.get(proof.unitId);
-   if(unconfirmed.has(proof.unitId)&&(!moveDate||workDate(proof)!<=moveDate||
-      !work?.verifier||work.verifier!==work.acceptance?.verifiedBy))continue;
+   if(unconfirmed.has(proof.unitId)&&(!moveDate||workDate(proof)!<=moveDate))continue;
+   if((unconfirmed.has(proof.unitId)||heldMoves.has(proof.unitId))&&
+      (!work?.verifier||work.verifier!==work.acceptance?.verifiedBy))continue;
    const requirement=requirements.find(r=>r.id===proof.requirementId&&r.sourceRef===proof.sourceRef);
    if(work?.status==='VERIFIED'&&work.acceptance?.verifiedAt===proof.verifiedAt&&requirement?.status==='VERIFIED'
-     &&requirement.policy.standardId===TURNOVER_STANDARD_KEY&&requirement.policy.standardVersion===1)ready.set(proof.unitId,operatingDateFor(new Date(proof.verifiedAt))===today.date);
+     &&requirement.policy.standardId===TURNOVER_STANDARD_KEY&&requirement.policy.standardVersion===1)ready.set(proof.unitId,proof.verifiedAt);
  }
  return {...map,rooms:map.rooms.map(room=>({...room,units:room.units.map(unit=>ready.has(unit.unitId)?
-   {...unit,inspectedToday:ready.get(unit.unitId)!,state:incoming.has(unit.unitId)?'INCOMING' as const:'VACANT' as const,reason:'Inspection passed after last use'}:unit)}))};
+   {...unit,...(heldMoves.has(unit.unitId)?{houseHold:false,moveInspectionAt:ready.get(unit.unitId)}:{}),
+    inspectedToday:operatingDateFor(new Date(ready.get(unit.unitId)!))===today.date,state:incoming.has(unit.unitId)?'INCOMING' as const:'VACANT' as const,reason:'Inspection passed after last use'}:unit)}))};
 }

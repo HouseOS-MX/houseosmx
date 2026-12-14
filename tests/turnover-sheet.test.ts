@@ -13,7 +13,7 @@ vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsContext:asyn
             roomBlocked:t.roomBlocked,roomOccupied:t.roomOccupied,occupancyState:t.roomOccupied?'OCCUPIED':'VACANT'})),...queue.fixture}}};
 }}));
 vi.mock('@/server/binding-store',()=>({listRequirementsBySourceRefs:async()=>[]}));
-vi.mock('@/server/turnover-room-map',()=>({readTurnoverRoomMap:async(context:any)=>({current:true,inventory:{rooms:[{units:context.queue.mapUnits??[]}]}})}));
+vi.mock('@/server/turnover-room-map',()=>({readTurnoverRoomMap:async(context:any)=>({current:true,inventory:{current:true,date:context.queue.date,asOf:context.queue.asOf,confirmedAt:context.queue.asOf,rooms:[{roomId:"room-5",units:context.queue.mapUnits??[]}]}})}));
 vi.mock('@/server/current-physical-blocks',()=>({currentPhysicalBlocks:f.blocks}));
 vi.mock('@/server/house-store',()=>({
     getSharedDocumentRaw:async(key:string)=>f.docs.get(key)??null,
@@ -78,6 +78,19 @@ it.each(['10:59','13:30'])('does not capture at %s',async(time)=>{
     vi.setSystemTime(at(time));expect(await captureTurnoverSheet()).toBe('NOT_DUE');expect(f.queue).not.toHaveBeenCalled();
 });
 
+it('drops an inspected automatic move from the current print while preserving the original and separate holds',async()=>{
+ const original={date,capturedAt:at('11:00').toISOString(),beds:[],review:[{unitId:'late',label:'05 · El Dorm · Bed 1',reason:'House OS hold'}]};
+ f.blocks.mockResolvedValue({status:'CURRENT',unitIds:['late','pending']});
+ f.queue.mockResolvedValue({...daily('11:00'),mapUnits:[
+  {unitId:'late',state:'INCOMING',occupancy:'VACANT',cloudbedsBlockKnown:true,cloudbedsBlock:false,houseHold:false,moveInspectionAt:at('10:30').toISOString()}
+ ]});
+ const report=await readTurnoverReprint(original);
+ expect(report.review.map(entry=>entry.unitId)).not.toContain('late');
+ expect(report.condition.map(entry=>entry.unitId)).not.toContain('late');
+ expect(report.review).toContainEqual(expect.objectContaining({unitId:'pending',reason:'On hold'}));
+ expect(original.review).toHaveLength(1);
+ expect(f.save).not.toHaveBeenCalled();
+});
 it('places a later checkout in numeric room and bed order for printing and verification',async()=>{
     const upper=bed(11,{houseRoomId:'room-10',houseRoomNumber:10,dueAt:'09:00'}), earlier=bed(10,{dueAt:'10:00'}), added=bed(2,{dueAt:'15:00'});
     f.queue.mockResolvedValue({...queue('11:00'),turnover:[upper,earlier]});
