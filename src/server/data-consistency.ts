@@ -14,13 +14,13 @@ export function verifyCanonicalConsistency(input:{
   const checks:ConsistencyCheck[]=[
     {key:"service_date.finance",ok:input.pms.date===input.finance.date,expected:input.pms.date,actual:input.finance.date,consumers:["Financial health","Financial pulse","Daily briefing"]},
     {key:"service_date.guests",ok:input.pms.date===input.guests.date,expected:input.pms.date,actual:input.guests.date,consumers:["Guest intelligence","Daily briefing"]},
-    {key:"service_date.operations",ok:input.pms.date===input.operations.date,expected:input.pms.date,actual:input.operations.date,consumers:["Housekeeping","Front Desk","Daily briefing"]},
-    {key:"occupancy",ok:sameNumber(input.pms.counts.occupancyPct,input.finance.operations.occupancyPct),expected:String(input.pms.counts.occupancyPct),actual:String(input.finance.operations.occupancyPct),consumers:["House overview","Financial health","Financial pulse","Daily briefing","Front Desk"]},
+    {key:"service_date.operations",ok:input.pms.date===input.operations.date,expected:input.pms.date,actual:input.operations.date,consumers:["Housekeeping","Command center","Daily briefing"]},
+    {key:"occupancy",ok:sameNumber(input.pms.counts.occupancyPct,input.finance.operations.occupancyPct),expected:String(input.pms.counts.occupancyPct),actual:String(input.finance.operations.occupancyPct),consumers:["House overview","Financial health","Financial pulse","Daily briefing","Command center"]},
     {key:"booked_units",ok:input.pms.counts.bookedUnits===input.finance.operations.bookedUnits,expected:String(input.pms.counts.bookedUnits),actual:String(input.finance.operations.bookedUnits),consumers:["House overview","Financial health","Financial pulse","Daily briefing"]},
     {key:"available_units",ok:input.pms.counts.availableUnits===input.finance.operations.availableUnits,expected:String(input.pms.counts.availableUnits),actual:String(input.finance.operations.availableUnits),consumers:["House overview","Financial pulse","Daily briefing"]},
-    {key:"arrivals",ok:input.pms.counts.arrivals===input.operations.counts.arrivals,expected:String(input.pms.counts.arrivals),actual:String(input.operations.counts.arrivals),consumers:["House overview","Housekeeping","Front Desk","Daily briefing"]},
-    {key:"departures",ok:input.pms.counts.departures===input.operations.counts.departures,expected:String(input.pms.counts.departures),actual:String(input.operations.counts.departures),consumers:["House overview","Housekeeping","Front Desk","Daily briefing"]},
-    {key:"operations_snapshot",ok:input.pms.asOf===input.operations.asOf,expected:input.pms.asOf,actual:input.operations.asOf,consumers:["Housekeeping","Front Desk","Daily briefing"]},
+    {key:"arrivals",ok:input.pms.counts.arrivals===input.operations.counts.arrivals,expected:String(input.pms.counts.arrivals),actual:String(input.operations.counts.arrivals),consumers:["House overview","Housekeeping","Command center","Daily briefing"]},
+    {key:"departures",ok:input.pms.counts.departures===input.operations.counts.departures,expected:String(input.pms.counts.departures),actual:String(input.operations.counts.departures),consumers:["House overview","Housekeeping","Command center","Daily briefing"]},
+    {key:"operations_snapshot",ok:input.pms.asOf===input.operations.asOf,expected:input.pms.asOf,actual:input.operations.asOf,consumers:["Housekeeping","Command center","Daily briefing"]},
   ];
   return{consistent:checks.every(check=>check.ok),checks,summary:{passed:checks.filter(check=>check.ok).length,failed:checks.filter(check=>!check.ok).length}};
 }

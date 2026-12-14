@@ -146,6 +146,3 @@
  .page .risk,.page .tag {max-width:100%;}
  .panel > summary small {display:block; margin:5px 0 0;}
 }
-
-/* Keep approvals mounted during independent summary refreshes. */
-.page > .head,.page > .notice,.page > .summary{order:-1}

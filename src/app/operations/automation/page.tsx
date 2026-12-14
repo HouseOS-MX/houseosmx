@@ -5,9 +5,6 @@ import {canReadBusinessPlan,type BusinessPlanSnapshot} from '@/domain/business-p
 import {operatingDateFor} from '@/domain/operating-day';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {inspectionWeek,managementReview,reviewRow,type ReviewRow} from '@/domain/deeper-house-review';
-import {ManagementActions} from "@/components/ManagementActions";
-import {canAccessProductionPath} from "@/config/access/production-route-permissions";
-import {clientSecurityIdentity} from "@/lib/client-security-context";
 import Link from "next/link";
 import {useEffect,useState} from "react";
 import {useAccessSession} from "@/components/AccessGate";
@@ -237,7 +234,6 @@ export default function AutomationPage(){
   <header className={styles.head}><h1>Deeper House</h1><span>{model?`${error||!enabled?"Last confirmed":"Updated"} ${time(model.asOf)} · Mexico City`:error?"Unavailable":"Loading…"}</span></header>
   {error&&<div className={styles.notice} role="status"><span>{model?"Showing the last confirmed records. ":""}{error}</span><button type="button" onClick={retry}>Retry</button></div>}
   {model&&!complete&&<p className={styles.notice} role="status">Current coverage is incomplete. {model.currentRelevance?.uncertain?model.currentRelevance.uncertain+" requirements need source confirmation. ":""}Totals are unconfirmed.</p>}
-  {enabled&&profile&&user&&canAccessProductionPath(profile,"/operations")&&<ManagementActions key={clientSecurityIdentity(user,profile)}/>}
   {model?<Review key={user?.id} model={model} complete={complete} owner={enabled&&canReadBusinessPlan(user,profile)} inspections={enabled&&canReadBedInspections(profile)}/>:<p className={styles.notice}>{error?"Current work is unavailable.":"Reading current work…"}</p>}
   {model&&<><GuestVerification guest={model.guestConsequenceVerification} complete={complete}/>
    <details className={styles.panel}><summary>Patterns and operating context</summary><div className={styles.body}>
