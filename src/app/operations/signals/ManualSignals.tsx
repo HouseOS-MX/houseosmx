@@ -1,6 +1,4 @@
 'use client';
-import {feedbackReview} from './review';
-import styles from './signals.module.css';
 import {useEffect,useRef,useState} from 'react';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {useAccessSession} from '@/components/AccessGate';
@@ -35,8 +33,6 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
  const setPending=(value:ManualCommand|null)=>value?recovery.change('pending',JSON.stringify(value)):recovery.forget(['pending']);
  const [readDenied,setReadDenied]=useState(false);
  const selected=useRef(''),detailRequest=useRef(0),listRequest=useRef(0),drafts=useRef(new Map<string,SignalUpdate>());
- const detailRef=useRef<HTMLElement>(null);
- useEffect(()=>{if(detail?.signal.id)detailRef.current?.scrollIntoView({block:"start"});},[detail?.signal.id]);
  const locked=busy||pending!==null;
  async function list(page=0){const ticket=++listRequest.current;try{const r=await fetch(endpoint+'?page='+page,{cache:'no-store'}),j=await r.json();if(ticket!==listRequest.current)return;if(r.status===403)setReadDenied(true);if(!r.ok||!j.ok)throw Error(j.error||'Signals could not be read.');if(!draftIdentity.current)draftIdentity.current=j.actorUserId;if(j.actorUserId!==draftIdentity.current){setServerIdentityChanged(true);return;}setReadDenied(false);setServerIdentityChanged(false);setWorkspace(j.workspace);setAuthority(j.authority);}catch(e){if(ticket===listRequest.current)setError((e as Error).message+' Any shown records are last confirmed; entries remain on screen.');}}
  useEffect(()=>{let current=true;if(initialSignalId){setDetail(null);setDraft(null);setError('');}void list().then(()=>{if(current&&initialSignalId)void inspect(initialSignalId);});return()=>{current=false;listRequest.current++;detailRequest.current++;};},[initialSignalId]);
@@ -68,29 +64,9 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
  if(serverIdentityChanged||(draftIdentity.current&&user?.id!==draftIdentity.current))return <section className="card"><p role="alert" className="policy">The signed-in account changed. Previous entries are hidden and cannot be submitted by this identity. Return to the original account to continue.</p><button className="btn" onClick={()=>void list()}>Check signed-in account</button></section>;
  if(readDenied)return <section className="card"><p role="alert" className="policy">Authorized management access to Apapacho is required to view manual signal records.</p><button className="btn" onClick={()=>void list()}>Check management access</button></section>;
  const chosen=detail?.signal,meta=chosen?.metrics_json.manual;
- const review=feedbackReview(workspace?.signals??[]);
- const report=(row:ManualSignal)=>{
-  const info=row.metrics_json.manual;
-  return <button type="button" className={styles.report} key={row.id} disabled={locked} aria-pressed={selected.current===row.id} onClick={()=>void inspect(row.id)}>
-   <span className={styles.tag} data-tone={row.severity}>{row.severity.toLowerCase()}</span>
-   <span className={styles.topic}><strong>{row.title}</strong><span>{info.responsibleFunction} · {info.nextAction}</span></span>
-   <span className={styles.meta}>{row.status.toLowerCase()}<b>{info.followUpDate?'Follow up '+info.followUpDate:'Recorded '+new Date(info.createdAt).toLocaleDateString('en-US',{timeZone:'America/Mexico_City'})}</b></span>
-  </button>;
- };
- return <section className={styles.manual} aria-label="Manual signal management">
-  {workspace&&<section className={styles.panel} aria-label="Recurring patterns">
-   <h2>Recurring patterns <span>{review.repeats.length}</span></h2>
-   {review.repeats.length?review.repeats.map(({items,sources})=><div key={items[0].id} className={styles.repeat}>
-    <strong>{items[0].title}</strong>
-    <p>{sources} separate reports · Compare the original accounts before deciding what to change.</p>
-    <div className="actions">{items.map((item,i)=><button type="button" className="btn" key={item.id} disabled={locked} onClick={()=>void inspect(item.id)}>Issue {i+1} · {when(item.metrics_json.manual.createdAt)}</button>)}</div>
-   </div>):<p>No open issue on this page has the same title and department in multiple reports.</p>}
-  </section>}
-  <section className={styles.panel} id="feedback">
-   <div className={styles.feedbackHead}><h2>Guest feedback &amp; investigations</h2>
-    <div className="actions">{authority.create&&<button className="btn primary" disabled={locked} onClick={()=>setCreate(v=>!v)}>{create?'Hide entry form':'Record Signal'}</button>}<button className="btn" disabled={locked} onClick={()=>void list(workspace?.page||0)}>Refresh saved signals</button></div>
-   </div>
-   {workspace&&<p>{review.open.length} open · {new Set(review.open.map(s=>s.metrics_json.manual.sourceId)).size} source reports · {review.open.filter(s=>!s.metrics_json.manual.followUpDate).length} without a follow-up date{(workspace.page>0||workspace.hasMore)?' · Counts and patterns cover this page only.':''}</p>}
+ return <section aria-label="Manual signal management">
+  <div className="pagehead"><div><div className="eyebrow">Evidence / investigation / verified outcome</div><h2>Manual signals</h2></div><div className="actions">{authority.create&&<button className="btn primary" disabled={locked} onClick={()=>setCreate(v=>!v)}>{create?'Hide entry form':'Record Signal'}</button>}<button className="btn" disabled={locked} onClick={()=>void list(workspace?.page||0)}>Refresh saved signals</button></div></div>
+  <p className="policy">Original reports remain available after resolution or dismissal. An allegation is not a confirmed operating condition. Automatic signals below retain their existing source controls.</p>
   {recovery.error&&<p role="alert">{recovery.error}</p>}
   {error&&<p role="alert" className="policy">{error}</p>}{feedback&&<p role="status" className="policy">{feedback}</p>}
   {pending&&<div className="actions"><p className="policy">The last action is not confirmed. Retry its exact request before entering another action.</p><button className="btn primary" disabled={busy} onClick={()=>void save(pending)}>Retry same save</button></div>}
@@ -110,13 +86,11 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
     {issues.length>1&&<button type="button" className="btn" onClick={()=>setIssues(rows=>rows.filter((_,i)=>i!==index))}>Remove issue {index+1}</button>}</section>)}
    <div className="actions"><button type="button" className="btn" disabled={issues.length>=10} onClick={()=>setIssues(rows=>[...rows,emptyIssue()])}>Add another issue from this source</button><button className="btn primary" type="submit">{busy?'Saving…':'Save WATCHING signal(s)'}</button></div>
   </fieldset></form></section>}
-  {!workspace?<p role="status">{error?'Guest feedback unavailable.':'Loading guest feedback…'}</p>:<>
-   {review.open.length?review.open.map(report):<p>No open investigations on this page.</p>}
-   {review.history.length>0&&<details className={styles.archive}><summary>Resolved and dismissed · {review.history.length}</summary>{review.history.map(report)}</details>}
-   {(workspace.page>0||workspace.hasMore)&&<div className={styles.pages}><button className="btn" disabled={locked||workspace.page===0} onClick={()=>void list(workspace.page-1)}>Previous signals</button><span>Page {workspace.page+1}</span><button className="btn" disabled={locked||!workspace.hasMore} onClick={()=>void list(workspace.page+1)}>Next signals</button></div>}
-  </>}
+  <section className="card"><div className="cardhead"><h3>Retained manual signals</h3><span>All statuses · original reports preserved</span></div>
+   {!workspace?<p className="policy">Loading canonical records…</p>:workspace.signals.length?<div>{workspace.signals.map(s=><button className="btn" key={s.id} disabled={locked} aria-pressed={selected.current===s.id} onClick={()=>void inspect(s.id)}>{s.title+' · '+s.status+' / '+s.severity}</button>)}</div>:<p className="policy">No manual signals on this page.</p>}
+   {workspace&&<div className="actions"><button className="btn" disabled={locked||workspace.page===0} onClick={()=>void list(workspace.page-1)}>Previous signals</button><span>Page {workspace.page+1}</span><button className="btn" disabled={locked||!workspace.hasMore} onClick={()=>void list(workspace.page+1)}>Next signals</button></div>}
   </section>
-  {chosen&&detail&&meta&&<section ref={detailRef} className="card" aria-label="Signal detail"><div className="cardhead"><h3>{chosen.title}</h3><span>{chosen.status+' / '+chosen.severity+' · revision '+meta.revision}</span></div>
+  {chosen&&detail&&meta&&<section className="card" aria-label="Signal detail"><div className="cardhead"><h3>{chosen.title}</h3><span>{chosen.status+' / '+chosen.severity+' · revision '+meta.revision}</span></div>
    <p className="policy">{chosen.domain+' · '+chosen.signal_type+' · '+chosen.polarity}</p><p><b>Standard</b><br/>{detail.standard?.title||'Original Standard unavailable'}{' · '+(detail.standard?.standard_key||chosen.standard_id)}</p>
    <p className="policy" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><b>Original issue evidence</b><br/>{detail.evidenceExcerpt}</p><p><b>Responsible function</b><br/>{meta.responsibleFunction}</p><p><b>Next required action</b><br/>{meta.nextAction}</p><p>Follow-up: {meta.followUpDate||'Not specified'}</p>
    <p className="policy">Created {when(meta.createdAt)} · {meta.createdBy.actorName+' / '+meta.createdBy.actorRole+' / '+meta.createdBy.actorUserId}</p>
