@@ -16,20 +16,6 @@ function fixture(){const today={ok:true,source:'SYNTHETIC_PREVIEW',property:{id:
  const work:Record<string,CloudbedsWorkState>={[workId]:{status:'VERIFIED',evidence:[],acceptance}};
  const proof:MapInspectionProof={propertyId:today.property.id,workId,unitId,reservationId:'old-stay',sourceRef:workId,requirementId:'synthetic-requirement',verifiedAt:acceptance.verifiedAt,roomMoveId:null};
  return{today,confirmedAt:today.asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),turnover:[item],work,requirementIds:new Map([[workId,'synthetic-requirement']]),unconfirmed:new Set<string>(),proofs:[proof],now};}
-it('shows cleaning for an overnight checkout and requires exact inspection proof before an arrival is ready',()=>{
- const f=fixture();
- f.today.asOf=f.confirmedAt=date+'T09:10:00Z';f.now=Date.parse(f.today.asOf);
- f.today.activity={...f.today.activity,pendingArrivalUnitIds:[],pendingArrivalUnits:0,lateArrivalUnitIds:[unitId],inHouseUnits:0,inHouseUnitIds:[]};
- f.work[workId]={status:'OPEN',evidence:[]};
- expect(first(f).state).toBe('CLEANING');
- const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(x=>x.id),'Synthetic inspector',date+'T09:00:00Z');
- f.work[workId]={status:'VERIFIED',evidence:[],acceptance};
- expect(first(f).state).toBe('ASSIGNED');
- f.proofs[0].verifiedAt=acceptance.verifiedAt;
- expect(first(f).state).toBe('INCOMING');
- f.holds.add(unitId);
- expect(first(f).state).toBe('BLOCKED');
-});
 const first=(f:ReturnType<typeof fixture>)=>buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units[0];
 it('keeps released work visible during linkage recovery without declaring readiness',()=>{
  const f=fixture(),project=()=>buildHouseInventoryMap({...f,governanceIssues:new Set([workId])}).rooms[1].units[0];

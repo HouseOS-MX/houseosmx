@@ -1,4 +1,3 @@
-import {overnightBedRead} from '@/domain/housekeeping-day-view';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord} from '@/domain/cloudbeds-work';
 import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
@@ -33,7 +32,7 @@ export async function currentPhysicalBlocks(queue:CloudbedsWorkQueue,sources?:Pa
    // House/Maintenance hold in the read view, just as the atomic action does.
    const guardTools=training||sheetUnits.length?tools:await(sources?.tools??readSharedDocumentFields('tools',['maintenanceTickets']));
    const maintenance=(guardTools?.state as Partial<ToolsState>|undefined)?.maintenanceTickets;
-   if(training&&house.operatingDate!==queue.date&&!overnightBedRead(house.operatingDate,queue.date,queue.asOf)||!Array.isArray(maintenance))return{status:'UNAVAILABLE',unitIds:null};
+   if(training&&house.operatingDate!==queue.date||!Array.isArray(maintenance))return{status:'UNAVAILABLE',unitIds:null};
    const guarded=[...sheetUnits,...(training?queue.turnover.filter(item=>item.roomID).map(item=>({unitId:item.roomID!,houseRoomId:item.houseRoomId,workId:item.id})):[]),
     ...handoffs.map(row=>({unitId:row.blockedUnitIds![0],houseRoomId:row.roomId,workId:`turnover-${queue.date}-${row.blockedUnitIds![0]}`}))];
    for(const item of guarded)if(activeBlockingTurnoverDefects(maintenance,item.workId).length||item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>house!.rooms?.[item.houseRoomId!]===hold||house!.roomControls?.[item.houseRoomId!]?.status===hold))blocked.add(item.unitId);

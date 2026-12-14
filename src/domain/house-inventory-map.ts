@@ -4,7 +4,6 @@ import type {CloudbedsTodaySnapshot,CloudbedsStay} from '@/server/cloudbeds';
 import type {CloudbedsWorkItem,CloudbedsWorkState} from './cloudbeds-work';
 import {turnoverAcceptanceRecord} from './turnover-acceptance';
 import {bedAwaitsInspection,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from './turnover-training';
-import {canonicalHousekeepingActionDateAllowed} from './housekeeping-day-view';
 import {operatingDateFor} from './operating-day';
 import {bedEntryHold,currentBedOccupancy,exactUnitCounts} from './room-physical-state';
 import {cloudbedsRequirementSourceRef} from './cloudbeds-work';
@@ -80,13 +79,11 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    const items=input.turnover.filter(t=>t.roomID===u.roomID&&t.kind==='TURNOVER'),item=items.length===1?items[0]:undefined,w=item?input.work[item.id]:undefined;
    const acceptance=w?.status==='VERIFIED'?turnoverAcceptanceRecord(w.acceptance):null;
    const proofs=acceptance&&item?input.proofs.filter(e=>e.propertyId===INVENTORY_MAP_PROPERTY&&e.unitId===u.roomID&&e.workId===item.id&&e.sourceRef===cloudbedsRequirementSourceRef(item)&&e.reservationId===item.reservationID&&e.verifiedAt===acceptance.verifiedAt&&e.requirementId===input.requirementIds.get(item.id)&&e.roomMoveId===(item.roomMoveId||null)):[];
-   const verifiedAt=stamp(acceptance?.verifiedAt),inspectedToday=inspectedUnits.has(u.roomID),currentInspection=proofs.length>0&&verifiedAt<=input.now&&canonicalHousekeepingActionDateAllowed(p!.date,new Date(verifiedAt));
+   const verifiedAt=stamp(acceptance?.verifiedAt),inspectedToday=inspectedUnits.has(u.roomID),currentInspection=proofs.length>0&&verifiedAt<=input.now&&operatingDateFor(new Date(verifiedAt))===p!.date;
    if(occupancy==='OCCUPIED')return result('OCCUPIED','Current checked-in occupancy',inspectedToday);
    if(entryHold)return result('UNKNOWN',entryHold);
    if(occupancy!=='VACANT')return result('UNKNOWN','Occupancy unresolved',inspectedToday);
-   // inventoryMapCurrent already checks both CDMX clocks. workCurrent requires
-   // the exact queue date, current House controls and fresh physical evidence.
-   if(!input.workCurrent)return result('UNKNOWN','Dated inspection/readiness source unavailable',inspectedToday);
+   if(!input.workCurrent||p!.date!==operatingDateFor(new Date(input.now)))return result('UNKNOWN','Dated inspection/readiness source unavailable',inspectedToday);
    if(!input.holdsKnown||typeof u.roomBlocked!=='boolean')return result('UNKNOWN','Hold or governed readiness evidence unconfirmed',inspectedToday);
    if(!item||item.workReleased!==true||item.roomOccupied===true||item.roomBlocked===true||items.length!==1)return result('UNKNOWN','Exact released turnover unavailable',inspectedToday);
    if(currentCounts?currentCounts.has(u.roomID):!Array.isArray(p!.inHouse)||p!.inHouse.some(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s))))return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);

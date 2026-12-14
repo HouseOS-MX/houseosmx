@@ -8,20 +8,6 @@ vi.mock('@/server/house-store',()=>({
  getSharedDocumentRaw:async(scope:string)=>f.docs.get(scope),
 }));
 const queue={ok:true,date:'2026-11-12',asOf:'2026-11-12T16:00:00Z',turnover:[],arrivalReadiness:[],counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0}} satisfies CloudbedsWorkQueue;
-it('retains all physical holds before the House rollover and refuses stale dates',async()=>{
- vi.useFakeTimers({toFake:['Date']});
- try{
-  vi.setSystemTime(new Date('2026-11-12T09:00:00Z'));
-  const house=f.docs.get('house').state;
-  house.operatingDate='2026-11-11';
-  f.docs.set('tools',{state:{maintenanceTickets:[]}});
-  const q={...queue,asOf:'2026-11-12T08:59:00Z',turnoverTraining:{propertyId:'8335835769864192',enabled:true,available:true,revision:1}};
-  expect(await currentPhysicalBlocks(q)).toEqual({status:'CURRENT',unitIds:['123-3']});
-  expect((await currentPhysicalBlocks({...q,asOf:'2026-11-12T08:54:59Z'})).status).toBe('UNAVAILABLE');
-  house.operatingDate='2026-11-10';
-  expect((await currentPhysicalBlocks(q)).status).toBe('UNAVAILABLE');
- }finally{vi.useRealTimers()}
-});
 const cleaner={id:'synthetic-cleaner',label:'Synthetic Cleaning',mode:'USER' as const,properties:['8335835769864192'],permissions:['HOUSEKEEPING_VIEW' as const]};
 beforeEach(()=>{f.failed=false;f.docs=new Map([['house',{state:{guestCases:[{id:'PRIVATE-CASE',reservationID:'PRIVATE-RESERVATION',guest:'PRIVATE-GUEST',detail:'PRIVATE-NOTE',status:'OPEN',blockedUnitIds:['123-3']}]}}]]);});
 it('provides exact physical blocks without granting Cleaning Guest visibility',async()=>{

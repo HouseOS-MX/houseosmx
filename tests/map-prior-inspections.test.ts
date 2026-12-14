@@ -27,17 +27,6 @@ beforeEach(()=>{
  const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Reception fixture',verifiedAt);
  db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-04',{state:Object.fromEntries(proofs.map(p=>[p.workId,{status:'VERIFIED',acceptance}]))}]]));
 });
-it('retains the inspected previous release for a late arrival across midnight until another use',async()=>{
- const last=uses.private,token=useTag(JSON.stringify(['private',last.date,last.stay,last.segment]));
- const verifiedAt='2026-12-07T06:40:00Z',workId='turnover-2026-12-07-private_prior';
- const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Reception fixture',verifiedAt);
- const pms={...today,asOf:'2026-12-08T09:00:00Z',activity:{...today.activity!,lateArrivalUnitIds:['private']}};
- db.latest.mockResolvedValue([{...proofs[0],verifiedAt,workId,sourceRef:workId,reservationId:token}]);
- db.requirements.mockResolvedValue([{id:proofs[0].requirementId,sourceRef:workId,status:'VERIFIED',policy:{standardId:'std-cloudbeds-turnover',standardVersion:1}}]);
- db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-07',{state:{[workId]:{status:'VERIFIED',acceptance}}}]]));
- expect(states(await render(pms))[0]).toBe('INCOMING');
- expect(states(await render({...pms,lastOccupiedAt:{private:'2026-12-08T08:00:00Z'}}))[0]).toBe('UNKNOWN');
-});
 it('keeps the inspected private room ready and the inspected dorm bed ready for its arrival after four days',async()=>{
  const result=await render();
  expect(states(result)).toEqual(['VACANT','INCOMING','UNKNOWN']);

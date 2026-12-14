@@ -20,13 +20,6 @@ export function housekeepingWorkDateAllowed(date:string,houseDate:string,prelaun
  if(!Number.isFinite(at.getTime())||houseDate!==operatingDateFor(at))return false;
  return date===(prelaunch?housekeepingCalendarDate(at):houseDate);
 }
-/** Read only. Between midnight and 07:00 a fresh calendar queue can use the
- * still-current House holds. Never apply this exception to a save or a report day. */
-export function overnightBedRead(houseDate:string|undefined,queueDate:string,asOf:string,at=new Date()){
- const source=new Date(asOf),age=at.getTime()-source.getTime();
- return age>=0&&age<=300000&&houseDate!==queueDate&&houseDate===operatingDateFor(at)
-  &&queueDate===housekeepingCalendarDate(at)&&queueDate===housekeepingCalendarDate(source);
-}
 /** Existing Front Desk actions follow their exact canonical queue, including pre07 continuity. */
 export function canonicalHousekeepingActionDateAllowed(date:string,at=new Date()){
  return Number.isFinite(at.getTime())&&(date===housekeepingCalendarDate(at)||date===operatingDateFor(at));

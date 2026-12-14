@@ -1,7 +1,6 @@
 import type {InventoryMap,InventoryMapUnit,MapInspectionProof} from '@/domain/house-inventory-map-presentation';
 import {exactUnitCounts} from '@/domain/room-physical-state';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem} from '@/domain/cloudbeds-work';
-import {housekeepingCalendarDate} from '@/domain/housekeeping-day-view';
 import {operatingDateFor} from '@/domain/operating-day';
 import {physicalInHouseRoomMove,type RoomMoveEvent} from '@/domain/room-move';
 import type {MaintenanceTicket} from '@/domain/tools';
@@ -22,7 +21,7 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
  const history=today.mapUseHistory,at=Date.parse(proof.verifiedAt);
  if(!history||!Number.isFinite(at)||at>Date.parse(today.asOf)||proof.propertyId!==today.property.id)return false;
  const day=workDate(proof),id=proof.unitId;
- if(!day||day<history.from||day>today.date||day>housekeepingCalendarDate(new Date(at))||!proof.reservationId)return false;
+ if(!day||day<history.from||day>today.date||day>operatingDateFor(new Date(at))||!proof.reservationId)return false;
  if(Date.parse(today.lastOccupiedAt?.[id]??'')>=at)return false;
  // The move ledger retains its most recent 300 moves. A truncated interval
  // cannot independently rule out another use of this physical bed.

@@ -1,4 +1,3 @@
-import {overnightBedRead} from '@/domain/housekeeping-day-view';
 import {carryPriorMapInspections} from './map-prior-inspections';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import { getCloudbedsOperationsContext } from './cloudbeds-operations';
@@ -35,8 +34,7 @@ export async function readTurnoverRoomMap(sourceContext?:Awaited<ReturnType<type
     const requirements = requirementsRead.status==='fulfilled'?requirementsRead.value:[];
     const house = houseDoc?.state as Partial<RuntimeState> | undefined, tools = toolsDoc?.state as Partial<ToolsState> | undefined;
     const age = Date.now() - Date.parse(queue.asOf);
-    const current = Boolean(workRead.status==='fulfilled' && requirementsRead.status==='fulfilled' && house && tools && Array.isArray(house.guestCases) && Array.isArray(tools.maintenanceTickets) && (house.operatingDate === queue.date ||
-        (today.data.date === queue.date && today.data.asOf === queue.asOf && overnightBedRead(house.operatingDate,queue.date,queue.asOf))) && queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true && Number.isFinite(age) && age >= 0 && age <= 300000);
+    const current = Boolean(workRead.status==='fulfilled' && requirementsRead.status==='fulfilled' && house && tools && Array.isArray(house.guestCases) && Array.isArray(tools.maintenanceTickets) && house.operatingDate === queue.date && queue.sourceFreshness === 'LIVE' && queue.housekeepingAvailable === true && Number.isFinite(age) && age >= 0 && age <= 300000);
     const governance = incompleteTurnoverGovernance(queue, requirements), unavailable = new Set(governance.issues.map(issue => issue.workId));
     const states = workAfterCleaningClearance(queue.turnover, normalizeCloudbedsWorkRecord(workDoc?.state), cleaningObstructionViews(house?.guestCases || []));
     const blocked = openBedBlockUnitIds(house?.guestCases || [], current?roomMoveBlockContext(queue,states):undefined);
