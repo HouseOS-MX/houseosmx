@@ -3,6 +3,7 @@ import {useStaffNotePrompt} from './StaffNotePrompt';
 import {useFrontDeskMilestone} from '@/lib/front-desk-startup';
 import {useStaffDraft,staffSubmissionId} from '@/lib/use-staff-draft';
 import {readFrontDeskSource} from '@/lib/front-desk-source-read';
+import {inspectedMoves,inspectedMoveCase} from '@/domain/inspected-moves';
 import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {currentInspectionQueue,useFrontDeskInspectionSource} from '@/lib/use-front-desk-inspection-source';
 import {HouseInventoryMap} from './HouseInventoryMap';
@@ -201,7 +202,8 @@ export default function FrontDeskCommand311(){
   const age=trainingNow-Date.parse(pms?.sync?.syncedAt||'');
   const scoped=Boolean(mapAllowed&&pmsScope===conditionScope&&pms?.property.id==='8335835769864192'&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS);
   const sameRead=Boolean(inspectionReady&&queue&&pms&&queue.date===pms.date&&queue.asOf===pms.asOf&&queue.physicalBlocks?.status==='CURRENT');
-  const holds=new Set([...openBedBlockUnitIds(state.guestCases,sameRead&&queue?roomMoveBlockContext(queue,work):undefined),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:[])]);
+  const passes=inspectedMoves(inspectionReady&&!queueError?queue?.inventoryMap:null,queue?.asOf??'',trainingNow);
+  const holds=new Set([...openBedBlockUnitIds(state.guestCases.filter(row=>!inspectedMoveCase(row,passes)),sameRead&&queue?roomMoveBlockContext(queue,work):undefined),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds.filter(id=>!passes.has(id)):[])]);
   const roomHolds=new Set(Object.entries(state.roomControls).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status)).map(([id])=>id));
   for(const [id,status] of Object.entries(state.rooms))if(['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(status))roomHolds.add(id);
   const turnover=sameRead&&queue?queue.turnover:[];
@@ -210,7 +212,7 @@ export default function FrontDeskCommand311(){
    current:scoped&&!pmsError&&pms?.sync?.freshness==='LIVE',workCurrent:sameRead&&workSync.status==='SYNCED',holds,holdsKnown:sameRead,roomHolds,
    training:sameRead?trainingContextForQueue(queue):null,governanceIssues:new Set(queue?.turnoverGovernance?.issues.map(issue=>issue.workId)),
    turnover,work:sameRead?work:{},requirementIds:new Map(),unconfirmed:new Set(),proofs:[],now:trainingNow});
- },[pms,pmsError,pmsScope,conditionScope,mapAllowed,mapClock,trainingNow,inspectionReady,workSync.status,state.roomControls,state.rooms,state.guestCases,state.cleaningObstructions,queue,work,tools.maintenanceTickets]);
+ },[pms,pmsError,pmsScope,conditionScope,mapAllowed,mapClock,trainingNow,inspectionReady,queueError,workSync.status,state.roomControls,state.rooms,state.guestCases,state.cleaningObstructions,queue,work,tools.maintenanceTickets]);
  const displayedMap=preferredInventoryMap(queueError&&queue?.inventoryMap?{...queue.inventoryMap,current:false}:queue?.inventoryMap,physicalMapFallback,trainingNow);
  const deskReviews=mapAllowed&&inspectionReady&&!queue?.inventoryMapPending&&displayedMap.current&&inventoryMapCurrent(displayedMap,trainingNow)
   ?displayedMap.rooms.flatMap(room=>room.units.flatMap(unit=>{
