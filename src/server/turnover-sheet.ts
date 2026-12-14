@@ -2,7 +2,11 @@ import {cloudbedsWorkScope, normalizeCloudbedsWorkRecord, workTitle} from '@/dom
 import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
 import {turnoverTrainingClock, TURNOVER_TRAINING_START_MINUTE, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
-import {confirmedUnitCheckIn,exactUnitCounts} from '@/domain/room-physical-state';
+import {bedReviewReason} from '@/domain/house-inventory-map-presentation';
+import {readTurnoverRoomMap} from './turnover-room-map';
+import {listRequirementsBySourceRefs} from './binding-store';
+import {cloudbedsRequirementSourceRef} from '@/domain/cloudbeds-work';
+import {bedEntryHold,confirmedUnitCheckIn,exactUnitCounts} from '@/domain/room-physical-state';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {apapacho} from '@/config/properties/apapacho';
 import type {RuntimeState} from '@/domain/types';
@@ -29,7 +33,8 @@ export async function readTurnoverSheet(date:string):Promise<TurnoverSheet|null>
 }
 
 async function currentTurnoverList(date:string,original?:TurnoverSheet) {
-    const {queue,today}=await getCloudbedsOperationsContext();
+    const context=await getCloudbedsOperationsContext();
+    const {queue,today}=context;
     const snapshot=today.data;
     if(snapshot.date!==date||snapshot.property.id!==queue.property.id||snapshot.asOf!==queue.asOf)
         throw Error('Turnover source mismatch.');
@@ -43,8 +48,14 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
     const sources = {
         house:readSharedDocumentFields('house',['guestCases','operatingDate','rooms','roomControls']),
         work:getSharedDocumentRaw(cloudbedsWorkScope(date)),
+        tools:readSharedDocumentFields('tools',['maintenanceTickets']),
+        requirements:listRequirementsBySourceRefs({propertyId:snapshot.property.id,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}),
     };
-    const [houseDoc,workDoc,physicalBlocks] = await Promise.all([sources.house,sources.work,currentPhysicalBlocks(queue,sources,inventory)]);
+    // Share the map's inspection proofs and restrictions, including passes from earlier days.
+    const [houseDoc,workDoc,physicalBlocks,projection] = await Promise.all([
+        sources.house,sources.work,currentPhysicalBlocks(queue,sources,inventory),readTurnoverRoomMap(context,sources)
+    ]);
+    const mappedUnits=new Map(projection.inventory?.rooms.flatMap(room=>room.units.map(unit=>[unit.unitId,unit] as const)));
     const house = houseDoc?.state as Partial<RuntimeState> | undefined;
     const at = new Date();
     if (queue.date !== date || house?.operatingDate !== date || !Array.isArray(house.guestCases) ||
@@ -68,7 +79,7 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
     for(const row of original?.review??[])due.add(row.unitId);
     const condition:Note[]=[],review:Note[]=[];
     const clean=new Set<string>();
-    let partial=snapshot.unfinishedReleases===null||!occupied||!Array.isArray(snapshot.activity?.lateArrivalUnitIds)||
+    let partial=!projection.current||snapshot.unfinishedReleases===null||!occupied||!Array.isArray(snapshot.activity?.lateArrivalUnitIds)||
         snapshot.activity?.diagnostics?.departures?.state==='INCOMPLETE'||queue.counts.unassignedDepartures>0;
     for(const {unit,unitId,workId,label,mapped,houseRoomId} of inventory){
         if(!mapped||inventory.filter(row=>row.unitId===unitId||row.label===label).length!==1){
@@ -81,7 +92,15 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         const item=queue.turnover.find(t=>t.roomID===unitId);
         const saved=work[item?.id??workId];
         const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;
-        const held=blocked.has(unitId)||unit.roomBlocked!==false||unit.blockKnown===false||unit.doNotDisturb||unit.refusedService;
+        const mappedUnit=mappedUnits.get(unitId);
+        const restriction=bedEntryHold(unit);
+        const held=blocked.has(unitId)||unit.roomBlocked!==false||!!restriction;
+        const reasonForDesk=restriction||(mappedUnit&&bedReviewReason(mappedUnit));
+        if(reasonForDesk&&!unit.roomBlocked){
+            review.push({unitId,label,reason:reasonForDesk});continue;
+        }
+        if(mappedUnit?.state==='OCCUPIED')continue;
+        if(!held&&(mappedUnit?.state==='INCOMING'||mappedUnit?.state==='VACANT')&&!trace?.unblocked.includes(unitId))continue;
         const inUse=occupied?.has(unitId)||unit.roomOccupied;
         const clear=occupied&&!inUse&&unit.occupancyState==='VACANT'&&!held;
         const released=eligible.find(t=>t.roomID===unitId);
