@@ -65,7 +65,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    // Split stays can still reference this bed on older reservation-level room lists.
    const incomingOnly=pendingArrivalCount===1&&currentCounts!==null&&!currentCounts.has(u.roomID)
     &&u.roomBlocked===false&&!houseHold&&(occupancy==='VACANT'||occupancy==='INCOMPLETE'&&u.occupancyBasis==='CONTRADICTORY'&&u.roomOccupied===false);
-   const entryHold=exactUnit&&occupancy!=='OCCUPIED'?bedEntryHold(u,p?.property?.id):undefined;
+   const entryHold=exactUnit&&occupancy!=='OCCUPIED'?bedEntryHold(u):undefined;
    const releasePending=exactUnit&&occupancy==='VACANT'&&Boolean(p?.unfinishedReleases?.[u.roomID]||
     p?.completedMapUses?.[u.roomID]?.date===p?.date||input.turnover.some(t=>t.roomID===u.roomID&&t.kind==='TURNOVER'&&t.workReleased));
    const result=(state:InventoryMapState,reason:string,inspectedToday=inspectedUnits.has(u.roomID))=>({

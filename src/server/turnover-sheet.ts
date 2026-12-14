@@ -95,7 +95,7 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         const saved=work[item?.id??workId];
         const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;
         const mappedUnit=mappedUnits.get(unitId);
-        const restriction=bedEntryHold(unit,snapshot.property.id);
+        const restriction=bedEntryHold(unit);
         const held=blocked.has(unitId)||unit.roomBlocked!==false||!!restriction;
         const reasonForDesk=restriction||(mappedUnit&&bedReviewReason(mappedUnit));
         if(reasonForDesk&&!unit.roomBlocked){

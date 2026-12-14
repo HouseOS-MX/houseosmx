@@ -1,4 +1,3 @@
-import {cloudbedsServiceHold} from '@/domain/room-physical-state';
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID,createHash} from 'node:crypto';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
@@ -43,7 +42,7 @@ function assertReleased(c:Awaited<ReturnType<typeof context>>,unitId:string){
  if(c.item)assertObstructionUnit(c.item,c.queue.date,unitId);
  const units=c.today.data.housekeeping.filter(u=>u.roomID===unitId);
  const stillOccupied=c.today.data.inHouse.some(s=>['checked_in','in_house','inhouse'].includes(s.status.toLowerCase().replaceAll('-','_').replaceAll(' ','_'))&&s.assignedRooms.some(u=>u.roomID===unitId));
- if(units.length!==1||units[0].roomOccupied!==false||units[0].roomBlocked!==false||units[0].occupancyState==='INCOMPLETE'||units[0].occupancyBasis==='CONTRADICTORY'||stillOccupied||c.item?.roomOccupied===true||c.item?.roomBlocked===true||c.item?.workReleased===false||cloudbedsServiceHold(units[0],c.today.data.property?.id))throw Error('The unit is occupied, held or its physical release is unconfirmed. Reconcile the source first.');
+ if(units.length!==1||units[0].roomOccupied!==false||units[0].roomBlocked!==false||units[0].occupancyState==='INCOMPLETE'||units[0].occupancyBasis==='CONTRADICTORY'||stillOccupied||c.item?.roomOccupied===true||c.item?.roomBlocked===true||c.item?.workReleased===false||units[0].doNotDisturb===true||units[0].refusedService===true)throw Error('The unit is occupied, held or its physical release is unconfirmed. Reconcile the source first.');
 }
 /** Saved-source reads only. No producer, enrichment, roster scan or upstream client. */
 async function context(command:ObstructionCommand){

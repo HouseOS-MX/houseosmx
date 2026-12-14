@@ -233,7 +233,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
     const states=normalizeCloudbedsWorkRecord(workDoc?.state);
     const turnoverSubjects=new Set(operations.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.houseRoomId||item.reservationID));
     for(const item of [...operations.turnover,...operations.arrivalReadiness]){const state=effectiveCloudbedsWorkState(item,states[item.id]||{status:"OPEN",evidence:[]});const coveredByTurnover=item.kind==="ARRIVAL_READY"&&turnoverSubjects.has(item.houseRoomId||item.reservationID);collect(()=>cloudbedsCandidates(item,state,tools,coveredByTurnover));}
-    const stayovers=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date,today.data.property?.id);
+    const stayovers=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date);
     const rule=await stayoverRuleCandidate(tools,stayovers.length>0);if(rule)candidates.push(rule);
     for(const source of stayovers)collect(()=>stayoverRequirementCandidates(source,tools));
     const ledger=await getCloudbedsRoomMoveLedger();moveContext={date:operations.date,moves:ledger.moves,items:[...operations.turnover,...operations.arrivalReadiness]};

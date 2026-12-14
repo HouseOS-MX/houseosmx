@@ -36,7 +36,7 @@ async function toolsState(){const tools=await ensureApprovedW35Definitions();ret
 export async function currentStayoverSources(){
  await ensureApprovedW35Definitions();
  const today=await getCanonicalCloudbedsToday();
- const sources=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date,today.data.property?.id).map(source=>{
+ const sources=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date).map(source=>{
   const mapping=mapCloudbedsUnit(source.roomID,source.roomName);
   return{...source,houseRoomId:mapping.houseRoomId||null,mappingConfidence:mapping.confidence};
  });

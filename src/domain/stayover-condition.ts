@@ -1,5 +1,3 @@
-import {usesCloudbedsDnd} from './room-physical-state';
-
 export interface StayoverAssignedUnitSource{roomID:string;roomName:string;}
 export interface StayoverReservationSource{
   reservationID:string;
@@ -64,7 +62,6 @@ export function stayoverConditionSources(
   stays:StayoverReservationSource[],
   housekeeping:StayoverHousekeepingSource[],
   operatingDate:string,
-  propertyId?:string,
 ):StayoverConditionSource[]{
   const housekeepingByRoom=new Map(housekeeping.map(row=>[row.roomID,row]));
   const out:StayoverConditionSource[]=[];
@@ -89,7 +86,7 @@ export function stayoverConditionSources(
         roomOccupied:condition?.roomOccupied??null,
         housekeepingCondition:condition?.roomCondition?.trim().toLowerCase()||"unknown",
         roomBlocked:condition?.roomBlocked??null,
-        doNotDisturb:usesCloudbedsDnd(propertyId)?condition?.doNotDisturb??null:null,
+        doNotDisturb:condition?.doNotDisturb??null,
         refusedService:condition?.refusedService??null,
       });
     }

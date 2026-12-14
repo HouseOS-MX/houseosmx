@@ -5,21 +5,12 @@ export type PhysicalUnitLike={
  occupancyState?:"OCCUPIED"|"VACANT"|"INCOMPLETE";
 };
 
-// Apapacho does not use Cloudbeds DND. Keep the provider record intact and
-// apply the exception only to this property, never to a staff-recorded hold.
-export function usesCloudbedsDnd(propertyId:string|undefined){
- return propertyId!=='8335835769864192';
-}
-
-type ServiceFlags={doNotDisturb?:boolean;refusedService?:boolean};
-export function cloudbedsServiceHold(unit:ServiceFlags,propertyId:string|undefined){
- if(unit.doNotDisturb&&usesCloudbedsDnd(propertyId))return 'Do Not Disturb';
+/** A Cloudbeds service restriction is an entry hold, never an inventory block or an inspection. */
+export function bedEntryHold(unit:{doNotDisturb?:boolean;refusedService?:boolean;blockKnown?:boolean}){
+ if(unit.doNotDisturb)return 'Do Not Disturb';
  if(unit.refusedService)return 'Service refused';
+ if(unit.blockKnown===false)return 'Block status unknown';
  return undefined;
-}
-
-export function bedEntryHold(unit:ServiceFlags&{blockKnown?:boolean},propertyId:string|undefined){
- return cloudbedsServiceHold(unit,propertyId)??(unit.blockKnown===false?'Block status unknown':undefined);
 }
 
 export function physicalOccupancyState(unit:PhysicalUnitLike){return unit.occupancyState??(unit.roomOccupied?"OCCUPIED":"VACANT");}
