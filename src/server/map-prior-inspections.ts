@@ -91,7 +91,7 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
      if(room.roomId!==move.roomId||move.sourceDate>today.date){otherHolds.add(id);heldMoves.delete(id);continue;}
      const [physical,duplicate]=today.housekeeping.filter(u=>u.roomID===id);
      if(!physical||duplicate||physical.roomOccupied!==false||physical.sourceRoomOccupied===true||
-        physical.roomBlocked!==false||bedEntryHold(physical))continue;
+        physical.roomBlocked!==false||bedEntryHold(physical,today.property.id))continue;
      heldMoves.set(id,Math.max(move.observed,heldMoves.get(id)??0));
    }
  }
