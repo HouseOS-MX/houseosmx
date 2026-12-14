@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAccessSession } from "@/components/AccessGate";
 import { canAccessProductionPath } from "@/config/access/production-route-permissions";
@@ -29,6 +30,7 @@ export default function HouseManagerDay({ today }: { today: string }) {
       <label>Operating date <input type="date" value={date} max={today} disabled={saving}
         onChange={event => selectDate(event.target.value)} /></label>
     </header>
+    {date===today&&canAccessProductionPath(profile,"/operations")&&<Link prefetch={false} href="/operations/automation#department-progress">Today’s department progress &amp; exceptions →</Link>}
     <DayEditor key={date} date={date} onSaving={setSaving} />
   </div>;
 }

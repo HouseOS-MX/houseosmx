@@ -1,0 +1,21 @@
+.group{display:grid;gap:12px;min-width:0}
+.panel{min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:14px 16px;scroll-margin-top:110px;font-size:15px;line-height:1.45}
+.panel h2,.panel h3{margin:0;font-size:18px;line-height:1.3}
+.panel summary{cursor:pointer;font-weight:600;line-height:1.5}
+.panel details{margin-top:8px;font-size:14px}
+.panel details summary{padding:7px 0}
+.panel p{font-size:14px;line-height:1.5;margin:6px 0}
+.item{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;scroll-margin-top:110px}
+.line,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.line>b{font-size:13px;font-weight:600;text-transform:capitalize}
+.buttons{justify-content:flex-start;margin-top:8px}
+.buttons button,.panel :global(.actions) button{min-height:44px;scroll-margin-block:150px}
+.panel :global(.card){margin-top:14px;min-width:0}
+.panel :global(.row){display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
+.panel :global(.row) > div:first-child{min-width:0;flex:1 1 320px}
+.panel :global(.actions){flex-wrap:wrap;max-width:100%}
+.panel :global(.tag){white-space:normal;overflow-wrap:anywhere}
+.panel :global(.cardhead){flex-wrap:wrap;gap:8px}
+.panel a{font-weight:600}
+.panel [role=status],.panel [role=alert]{padding:10px;background:var(--paper,#eeeae2);font-weight:600}
+@media(max-width:600px){.panel{padding:12px}.buttons button{flex:1}.line{align-items:flex-start}}

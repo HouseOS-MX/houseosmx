@@ -80,7 +80,7 @@ export function OverviewSectionState({section,compact=false}:{section:StaffSecti
 
 function AuthorizedLink({href,children,className}:{href:string;children:ReactNode;className?:string}){
  const {profile}=useAccessSession();
- return canAccessProductionPath(profile,href)?<Link href={href} prefetch={false} className={className}>{children}</Link>:<div className={className}>{children}</div>;
+ return canAccessProductionPath(profile,href==='/operations/automation#exceptions'?'/operations':href)?<Link href={href} prefetch={false} className={className}>{children}</Link>:<div className={className}>{children}</div>;
 }
 
 export function OperatingMetricGrid({picture}:{picture:OperatingPicture|null|undefined}){
@@ -117,7 +117,7 @@ export function OperationalAttention({data,deeperRisk}:{data:StaffOverview|undef
  }
  if(!HOUSEKEEPING_ALERTS_PAUSED&&controls?.unconfirmedBeds)rows.push({label:'Physical readiness',title:`${controls.unconfirmedBeds} units with unconfirmed readiness`,detail:'Current physical readiness is not established. Cleaning and independent verification remain required.',href:'/operations/housekeeping'});
  if(!HOUSEKEEPING_ALERTS_PAUSED&&(controls?.turnover.atRisk||controls?.turnover.inspectionDue))rows.push({label:'Housekeeping readiness',title:`${controls.turnover.atRisk} turnovers at risk · ${controls.turnover.inspectionDue} awaiting verification`,detail:context?.verificationEvidence?.detail||'Independent verification is required.',href:'/operations/housekeeping'});
- if(controls?.exceptions.active)rows.push({label:'Operational exceptions',title:`${controls.exceptions.active} material exceptions`,detail:`${controls.exceptions.critical} critical · canonical operational follow-up required.`,href:'/operations'});
+ if(controls?.exceptions.active)rows.push({label:'Operational exceptions',title:`${controls.exceptions.active} material exceptions`,detail:`${controls.exceptions.critical} critical · canonical operational follow-up required.`,href:'/operations/automation#exceptions'});
  if(controls?.maintenance.active)rows.push({label:'Maintenance',title:`${controls.maintenance.active} urgent or critical maintenance items`,detail:`${controls.maintenance.critical} critical · recorded operational controls.`,href:'/tools/maintenance'});
  if(summary&&(atRisk||summary.verificationRequired))rows.push({label:'Operational Requirements',title:atRisk==null?'Requirements at risk unavailable':`${atRisk} Requirements at risk`,detail:`${summary.verificationRequired} awaiting verification · ${summary.escalated} escalated · ${summary.overdue} overdue`,href:'/operations/automation'});
  if(context?.verificationEvidence?.state==='INCOMPLETE'||context?.verificationEvidence?.state==='UNAVAILABLE')rows.push({label:'Work evidence',title:'Housekeeping completion is not established',detail:context.verificationEvidence.detail,href:'/operations/housekeeping'});
