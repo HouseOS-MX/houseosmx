@@ -1,0 +1,52 @@
+import type {ControlQueueItem} from '@/server/control-engine';
+import type {Requirement} from './requirement';
+import {operatingDateFor} from './operating-day';
+
+// A presentation of existing work. No lifecycle, escalation or policy changes.
+export function reviewRow(item:ControlQueueItem, alert:boolean, risk:boolean, at:string, name?:string) {
+ const barDay=/^bar-revenue-pace:(\d{4}-\d{2}-\d{2})$/.exec(item.sourceRef)?.[1];
+ const past=!!barDay && barDay<operatingDateFor(new Date(at));
+ const status=item.requirementStatus||item.status;
+ const failed=status==='REJECTED';
+ const blocked=status==='BLOCKED'||status==='DISPUTED'||item.physicalExecutionBlocked===true;
+ const verify=status==='WAITING_VERIFICATION';
+ const attention=alert&&item.actionableNow!==false;
+ const atRisk=alert&&risk;
+ const overdue=attention&&!past&&Date.parse(item.deadline)<Date.parse(at);
+ const owner=name||(/^PERSON-/i.test(item.owner)?item.ownerFunction:item.owner)||'Unassigned';
+ const next=verify?'Check the evidence before signing off':failed?'Review the rejection and agree a correction':
+  blocked?'Confirm what is blocking the work':owner==='Unassigned'?'Assign someone to follow through':
+  overdue?'Confirm the delay and agree a new commitment':item.actionableNow===false?'Check the current dependency':'';
+ return {requirementId:item.requirementId,observation:item.observation,requiredOutcome:item.requiredOutcome,
+  owner,deadline:item.deadline,priority:item.priority,status,attention,atRisk,verify,overdue,past,failed,blocked,next};
+}
+export type ReviewRow=ReturnType<typeof reviewRow>;
+
+export function managementReview(rows:ReviewRow[]) {
+ const retiredTargets=rows.filter(r=>r.past);
+ const current=rows.filter(r=>!r.past);
+ const issues=current.filter(r=>r.failed||r.blocked);
+ const decisions=current.filter(r=>r.attention||r.atRisk||r.verify||r.failed||r.blocked);
+ const rank=(r:ReviewRow)=>r.atRisk?0:r.failed||r.blocked?1:r.overdue?2:r.verify?3:4;
+ decisions.sort((a,b)=>rank(a)-rank(b));
+ return {decisions,issues,retiredTargets,other:current.filter(r=>!r.attention&&!r.atRisk&&!r.verify&&!r.failed&&!r.blocked)};
+}
+
+// Count distinct recorded rejections, never the number of times a routine standard ran.
+export function repeatedRejections(history:Requirement[]) {
+ const groups=new Map<string,{title:string;ids:Set<string>}>();
+ for(const r of history) {
+  const key=r.policy.standardId;
+  if(!key||!(r.status==='REJECTED'||r.verification?.result==='REJECTED'))continue;
+  const group=groups.get(key)??{title:r.policy.standardTitle||key,ids:new Set<string>()};
+  group.ids.add(r.id);
+  groups.set(key,group);
+ }
+ return [...groups.values()].filter(g=>g.ids.size>1).map(g=>({title:g.title,ids:[...g.ids]})).sort((a,b)=>b.ids.length-a.ids.length);
+}
+
+// A missing day means the comparison is incomplete, even if other days have no gaps.
+export function inspectionWeek(days:{date:string;missing?:string[]|null}[],dates:string[]) {
+ const rows=dates.map(date=>days.find(d=>d.date===date)?.missing).filter((v):v is string[]=>Array.isArray(v));
+ return {covered:rows.length,total:rows.length===7?rows.reduce((n,list)=>n+list.length,0):null};
+}

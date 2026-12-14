@@ -1,5 +1,10 @@
 "use client";
 
+import {canReadBedInspections,type InspectionReport} from '@/domain/bed-inspection-report';
+import {canReadBusinessPlan,type BusinessPlanSnapshot} from '@/domain/business-plan';
+import {operatingDateFor} from '@/domain/operating-day';
+import {shiftServiceDate} from '@/domain/reporting-period';
+import {inspectionWeek,managementReview,reviewRow,type ReviewRow} from '@/domain/deeper-house-review';
 import Link from "next/link";
 import {useEffect,useState} from "react";
 import {useAccessSession} from "@/components/AccessGate";
@@ -8,7 +13,7 @@ import type {getDeeperHouseReadModel} from "@/server/deeper-house";
 import styles from "./automation.module.css";
 
 type Model=Awaited<ReturnType<typeof getDeeperHouseReadModel>>;
-type Requirement=Model["requirements"][number];
+
 type Change=Model["changes"][number];
 type RevenueModel={ok:true;status:string;asOf:string;policy:null|{standardTitle:string;standardVersion:number};upgradeOpportunities:Array<{date:string;occupancyPct:number;fromTier:number;toTier:number;reopenBeds:number;eligibleReservations:Array<{reservationID:string}>}>;eventCheckpoints:Array<{eventId:string;title:string;date:string;daysUntil:number;cumulativeReleaseTargetPct:number;priceIncreasePct:number}>;warnings:string[]};
 const readable=(value:string)=>value.replaceAll("_"," ");
@@ -26,21 +31,12 @@ function useVisibleRead<T>(url:string,interval:number,enabled:boolean){
     if(response.status===401||response.status===403){setSaved(null);throw Error("Access to these records could not be verified.");}
     const data=await response.json();
     if(signal.aborted)return;
-    if(!response.ok||data?.ok!==true)throw Error(data?.error||"This source is unavailable.");
+    if(!response.ok||(url.startsWith('/api/reports/bed-inspections?')?!Array.isArray(data?.report?.days):data?.ok!==true))throw Error(data?.error||"This source is unavailable.");
     setSaved(data as T);setError("");
    }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"This source is unavailable.");}
   });
  },[url,interval,retry,enabled]);
  return {saved,error,retry:()=>setRetry(n=>n+1)};
-}
-
-function RequirementRow({item}:{item:Requirement}){
- const due=item.deadline&&item.deadline!=="Not configured"?time(item.deadline):"Not configured";
- return <Link prefetch={false} href={requirementHref(item.requirementId)} className={styles.work} aria-label={`Open Requirement ${item.observation}`}>
-  <div className={styles.workHeading}><b>{item.requiredOutcome}</b><small>{readable(item.status)}</small></div>
-  {item.observation!==item.requiredOutcome&&<span>{item.observation}</span>}
-  <div className={styles.meta}><span>Owner <b>{item.owner||"Unassigned"}</b></span><span>Due <b>{due}</b></span><span>{readable(item.priority)} priority</span><span>Evidence &amp; history →</span></div>
- </Link>;
 }
 
 function ChangeRow({change}:{change:Change}){
@@ -85,35 +81,160 @@ function Revenue({enabled}:{enabled:boolean}){
  </div>;
 }
 
+type Filter="all"|"attention"|"risk"|"late"|"verify"|"issues";
+const filters=[["attention","Need attention"],["risk","At risk"],["late","Overdue"],["verify","To verify"]] as const;
+const human=(v:string)=>readable(v).toLowerCase().replace(/^./,s=>s.toUpperCase());
+const hasDeadline=(r:ReviewRow)=>Number.isFinite(Date.parse(r.deadline));
+const shortOwner=(v:string)=>v==='Unassigned'?'No owner':v;
+function Outcome({row:r,archive=false}:{row:ReviewRow;archive?:boolean}){
+ const tag=r.past?'Past target':r.failed?'Rejected':r.blocked?'Blocked':r.verify?'To verify':r.overdue?'Overdue':r.atRisk?'At risk':human(r.status);
+ return <Link className={styles.work} href={requirementHref(r.requirementId)} prefetch={false} aria-label={'Open Requirement '+r.observation}>
+  <div className={styles.workHeading}><b>{r.observation||r.requiredOutcome}</b><small className={!archive&&(r.failed||r.atRisk||r.overdue||r.blocked)?styles.risk:styles.tag}>{tag}</small></div>
+  {r.observation&&r.observation!==r.requiredOutcome&&<span>{r.requiredOutcome}</span>}
+  {r.next&&!archive&&<strong className={styles.next}>{r.next}</strong>}
+  <div className={styles.meta}><b>{shortOwner(r.owner)}</b><span>{hasDeadline(r)?'Due '+time(r.deadline):'No due date'}</span><span>{human(r.priority)} priority</span><span>{human(r.status)}</span><b>Evidence &amp; history →</b></div>
+ </Link>;
+}
+function Outcomes({rows,archive=false}:{rows:ReviewRow[];archive?:boolean}){
+ const render=(r:ReviewRow)=><Outcome row={r} archive={archive} key={r.requirementId}/>;
+ return <>{rows.slice(0,5).map(render)}{rows.length>5&&<details className={styles.more}><summary>Show {rows.length-5} more</summary>{rows.slice(5).map(render)}</details>}</>;
+}
+
+function OwnerReview(){
+ const {saved,error,retry}=useVisibleRead<{snapshot:BusinessPlanSnapshot}>('/api/operations/business-plan',300_000,true);
+ const item=saved?.snapshot?.review?.outcomes?.items?.find(i=>i.id==='independence');
+ const log=item?.proof.find(p=>p.source==='Open owner intervention log');
+ return <section className={styles.panel}>
+  <h3>Management independence</h3>
+  <div className={styles.body}>
+   {error&&<p role="status">Couldn’t refresh the owner review. <button onClick={retry}>Retry</button></p>}
+   {item?<><small>Business Plan · {item.period}</small><p><b>{item.result}</b></p>
+    <p>{item.responsibility} · {item.nextAction}</p>
+    {log&&/^https:\/\/studiomarsu-my\.sharepoint\.com\//.test(log.url)&&<a className={styles.moreLink} href={log.url} target="_blank" rel="noopener noreferrer">Open owner intervention log ↗</a>}
+   </>:!error&&<p>{saved?'No owner review in the saved plan.':'Reading the owner review…'}</p>}
+  </div>
+ </section>;
+}
+
+function InspectionComparison({date}:{date:string}){
+ const dates=(offset:number)=>Array.from({length:7},(_,i)=>shiftServiceDate(date,i-offset));
+ const recent=dates(7),prior=dates(14);
+ const query=(week:string[])=>'/api/reports/bed-inspections?from='+week[0]+'&to='+week[6];
+ const a=useVisibleRead<{report:InspectionReport}>(query(recent),300_000,true);
+ const b=useVisibleRead<{report:InspectionReport}>(query(prior),300_000,true);
+ if(a.error||b.error)return <p role="status">Comparison unavailable. <button onClick={()=>{a.retry();b.retry()}}>Retry</button></p>;
+ if(!a.saved||!b.saved)return <p>Reading completed days…</p>;
+ const latest=inspectionWeek(a.saved.report.days,recent),before=inspectionWeek(b.saved.report.days,prior);
+ const line=(week:string[],data:ReturnType<typeof inspectionWeek>)=><Link className={styles.work} href={query(week).replace('/api/','/tools/')} prefetch={false}>
+  <span>{week[0]} – {week[6]}</span><b>{data.total===null?'Incomplete · '+data.covered+' of 7 days recorded':data.total+' bed-days with missing records'} →</b>
+ </Link>;
+ const change=latest.total===null||before.total===null?null:latest.total-before.total;
+ return <div>{line(recent,latest)}{line(prior,before)}
+  <p>{change===null?'Both weeks need seven recorded days to show a change.':change===0?'Same number of gaps in both weeks.':Math.abs(change)+(change>0?' more':' fewer')+' than the previous week.'}</p>
+  <p className={styles.note}>Each bed counts once per day. Today is excluded.</p>
+ </div>;
+}
+
+function InspectionGaps({date}:{date:string}){
+ const [compare,setCompare]=useState(false);
+ const url='/api/reports/bed-inspections?from='+date+'&to='+date;
+ const {saved,error,retry}=useVisibleRead<{report:InspectionReport}>(url,60_000,true);
+ const day=saved?.report?.days?.find(d=>d.date===date);
+ return <div className={styles.gaps}>
+  <b>Check-ins without a recorded inspection</b>
+  {error?<p role="status">Inspection history unavailable. <button onClick={retry}>Retry</button></p>
+   :!saved?<p>Checking inspection history…</p>
+   :!day?.missing?<p>Today’s inspection coverage is unconfirmed.</p>
+   :day.missing.length?<><p>Front Desk should confirm whether the inspection was missed or just wasn’t recorded.</p>
+    <ul>{day.missing.map(label=><li key={label}>{label}</li>)}</ul></>:<p>No gaps recorded for this operating day.</p>}
+  <Link prefetch={false} className={styles.moreLink} href={'/tools/reports/bed-inspections?from='+date+'&to='+date}>Bed Inspections · {date} →</Link>
+  <details className={styles.more} onToggle={e=>setCompare(e.currentTarget.open)}><summary>Compare the last two weeks</summary>{compare&&<InspectionComparison date={date}/>}</details>
+ </div>;
+}
+
+function Review({model,complete,owner,inspections}:{model:Model;complete:boolean;owner:boolean;inspections:boolean}){
+ const [filter,setFilter]=useState<Filter>("all");
+ const rows=model.review?.rows??model.requirements.map(r=>reviewRow(r,true,r.priority==='HIGH'||r.priority==='CRITICAL',model.asOf));
+ const {decisions,issues,retiredTargets,other}=managementReview(rows);
+ const groups={all:decisions,issues,attention:decisions.filter(r=>r.attention),risk:decisions.filter(r=>r.atRisk),
+  late:decisions.filter(r=>r.overdue),verify:decisions.filter(r=>r.verify)};
+ const shown=groups[filter];
+ const metric=(value:number|undefined)=>value!==undefined&&(value>0||complete)?String(value):"—";
+ const top=decisions[0];
+ const lead=groups.risk.length?groups.risk.length+(groups.risk.length===1?' item is':' items are')+' at risk':
+  issues.length?'Review blocked or rejected work':groups.late.length?'Follow up on overdue work':groups.verify.length?'Check the submitted work':top?'Review open commitments':'No current requirements need attention.';
+ const due=groups.late[0];
+ const action=top&&(top.next||(top.observation.startsWith('Authorized Guest Moment')?'Confirm what the guest received and record the outcome.':'Check the evidence and agree the next action.'));
+ const repeats=model.review?.repeats;
+ return <>
+  <section className={styles.summary} aria-label="Executive summary">
+   <div className={styles.kicker}>Executive summary</div>
+   <div className={styles.lead}>{complete?lead:'Current action totals are unconfirmed.'}</div>
+   {top&&<p><b>{shortOwner(top.owner)}</b> · {top.observation||top.requiredOutcome}{hasDeadline(top)?' · Due '+time(top.deadline):''}</p>}
+   {action&&complete&&<p><b>Next step</b> · {action}</p>}
+   {due&&due!==top&&<p><b>Overdue</b> · {shortOwner(due.owner)} · {due.observation}</p>}
+   {groups.verify.length>0&&<p>{groups.verify.length===1?'One outcome needs':groups.verify.length+' outcomes need'} verification before closure.</p>}
+   <div className={styles.metrics}>
+    {filters.map(([id,label])=><button type="button" key={id} aria-pressed={filter===id} aria-controls="review-list" onClick={()=>setFilter(filter===id?'all':id)}>
+     <b>{metric(groups[id].length)}</b><span>{label}</span>
+    </button>)}
+   </div>
+   <div className={styles.caption}>Select a count to filter the list. An item can appear in more than one group.</div>
+  </section>
+  <div className={styles.primary}>
+   <section className={styles.panel} id="review-list">
+    <div className={styles.sectionHead}><h2>Required outcomes</h2>{filter!=='all'&&<button onClick={()=>setFilter('all')}>Show all</button>}</div>
+    <p className={styles.counts} aria-live="polite">{filter==='all'?'Management review':filter==='issues'?'Blocked or rejected':filters.find(([id])=>id===filter)?.[1]} · {metric(shown.length)}</p>
+    {shown.length?<Outcomes key={filter} rows={shown}/>:<p className={styles.body}>{!complete?'Current action totals are unconfirmed.':filter==='all'?'No current requirements need attention.':'No items in this group.'}</p>}
+   </section>
+   <div className={styles.stack}>
+    <section className={styles.panel}>
+     <h3>Operational exceptions</h3>
+     <div className={styles.body}>
+      {issues.length?<button className={styles.moreLink} aria-controls="review-list" aria-pressed={filter==='issues'} onClick={()=>{setFilter(filter==='issues'?'all':'issues');document.getElementById('review-list')?.scrollIntoView({block:'start'});}}>{issues.length} blocked or rejected · {filter==='issues'?'Show all':'Review'} →</button>:<p>{complete?'No blocked or rejected work recorded.':'Blocked and rejected work is unconfirmed.'}</p>}
+      {inspections&&<InspectionGaps key={operatingDateFor(new Date(model.asOf))} date={operatingDateFor(new Date(model.asOf))}/>}
+     </div>
+    </section>
+    <section className={styles.panel}>
+     <h3>Recurring problems</h3>
+     <div className={styles.body}>
+      {repeats?.length?repeats.map(group=><details key={group.ids[0]} className={styles.more}><summary>{group.title} · {group.ids.length} rejected outcomes</summary>
+       {group.ids.map((id,index)=><Link key={id} className={styles.work} prefetch={false} href={requirementHref(id)}>Review evidence {index+1} →</Link>)}
+      </details>):<p>{repeats?'No repeated rejections under the same standard in this sample.':'Recent history unavailable.'}</p>}
+      {repeats&&<p className={styles.note}>Based on {model.review.sampleSize} recent records. Routine tasks don’t count as failures.</p>}
+     </div>
+    </section>
+    {owner&&<OwnerReview/>}
+   </div>
+  </div>
+  <details className={styles.panel}><summary>Department work &amp; history</summary>
+   <div className={styles.body}>
+    <p>Alerts · {metric(model.attentionSummary?.needsAttention)} need attention · {metric(model.attentionSummary?.atRisk)} at risk</p>
+    {model.metrics.awaitingVerification>0&&<p>{model.metrics.awaitingVerification} awaiting verification</p>}
+    <p>{model.requirementPopulation.total} records across departments. Original counts include past targets where still open.</p>
+   </div>
+   {retiredTargets.length>0&&<details className={styles.more}><summary>Past bar targets ({retiredTargets.length})</summary><Outcomes archive rows={retiredTargets}/></details>}
+   {other.length>0&&<details className={styles.more}><summary>Routine and other work ({other.length})</summary><Outcomes archive rows={other}/></details>}
+   <h2>Recent changes</h2>
+   {model.changes.filter(x=>x.href).map(change=><ChangeRow key={change.id} change={change}/>)}
+   {!model.changes.some(x=>x.href)&&<p className={styles.body}>No linked work changes in the recent sample.</p>}
+   {model.changes.some(x=>!x.href)&&<details className={styles.more}><summary>System activity and other changes</summary>{model.changes.filter(x=>!x.href).map(change=><ChangeRow key={change.id} change={change}/>)}</details>}
+  </details>
+ </>;
+}
+
 export default function AutomationPage(){
- const {verification}=useAccessSession();
+ const {verification,user,profile}=useAccessSession();
  const enabled=verification==="AUTHENTICATED";
  const {saved:model,error,retry}=useVisibleRead<Model>("/api/deeper-house",60_000,enabled);
  const [revenueOpen,setRevenueOpen]=useState(false);
- const complete=Boolean(model?.currentRelevance?.status==="ESTABLISHED"&&model.currentRelevance.uncertain===0);
+ const complete=Boolean(enabled&&!error&&model?.currentRelevance?.status==="ESTABLISHED"&&model.currentRelevance.uncertain===0);
  const metric=(value:number|undefined)=>value!==undefined&&(value>0||complete)?String(value):"—";
- const work=model?.requirements??[],actionable=work.filter(item=>item.actionableNow!==false),other=work.filter(item=>item.actionableNow===false);
  return <div className={styles.page}>
   <header className={styles.head}><h1>Deeper House</h1><span>{model?`${error||!enabled?"Last confirmed":"Updated"} ${time(model.asOf)} · Mexico City`:error?"Unavailable":"Loading…"}</span></header>
   {error&&<div className={styles.notice} role="status"><span>{model?"Showing the last confirmed records. ":""}{error}</span><button type="button" onClick={retry}>Retry</button></div>}
   {model&&!complete&&<p className={styles.notice} role="status">Current coverage is incomplete. {model.currentRelevance?.uncertain?model.currentRelevance.uncertain+" requirements need source confirmation. ":""}Totals are unconfirmed.</p>}
-  <div className={styles.primary}>
-   <section className={styles.panel}><h2>Required outcomes</h2>
-    {!model?<p className={styles.body}>{error?"Current work is unavailable.":"Reading current work…"}</p>:<>
-     <p className={styles.counts}>Alerts · {metric(model.attentionSummary?.needsAttention)} need attention · {metric(model.attentionSummary?.atRisk)} at risk</p>
-     {model.metrics.awaitingVerification>0&&<p className={styles.counts}>{model.metrics.awaitingVerification} awaiting verification</p>}
-     {actionable.slice(0,5).map(item=><RequirementRow key={item.requirementId} item={item}/>)}
-     {!actionable.length&&<p className={styles.body}>{!complete?"Current action totals are unconfirmed.":error||!enabled?"The last confirmed read contained no actionable requirements.":"No current requirements need attention."}</p>}
-     {actionable.length>5&&<details className={styles.more}><summary>More required outcomes ({actionable.length-5})</summary>{actionable.slice(5).map(item=><RequirementRow key={item.requirementId} item={item}/>)}</details>}
-     {!!other.length&&<details className={styles.more}><summary>Other current requirements ({other.length})</summary>{other.map(item=><RequirementRow key={item.requirementId} item={item}/>)}</details>}
-     {model.requirementPopulation.visible<model.requirementPopulation.total&&<p className={styles.counts}>{model.requirementPopulation.visible} displayed of {model.requirementPopulation.total} recorded requirements.</p>}
-    </>}
-   </section>
-   <section className={styles.panel}><h2>Recent changes</h2>
-    {model?<>{model.changes.slice(0,3).map(change=><ChangeRow key={change.id} change={change}/>)}{model.changes.length>3&&<details className={styles.more}><summary>More recent changes ({model.changes.length-3})</summary>{model.changes.slice(3).map(change=><ChangeRow key={change.id} change={change}/>)}</details>}
-     {!model.changes.length&&<p className={styles.body}>No changes in the returned history.</p>}</>:<p className={styles.body}>{error?"Recent history is unavailable.":"Reading recent changes…"}</p>}
-   </section>
-  </div>
+  {model?<Review key={user?.id} model={model} complete={complete} owner={enabled&&canReadBusinessPlan(user,profile)} inspections={enabled&&canReadBedInspections(profile)}/>:<p className={styles.notice}>{error?"Current work is unavailable.":"Reading current work…"}</p>}
   {model&&<><GuestVerification guest={model.guestConsequenceVerification} complete={complete}/>
    <details className={styles.panel}><summary>Patterns and operating context</summary><div className={styles.body}>
     <h3>Patterns in recent history</h3>{model.patterns.map(item=>item.href?<Link prefetch={false} className={styles.work} href={item.href} key={item.id}><b>{item.title}</b><span>{item.detail}</span></Link>:<p key={item.id}>{item.title} · {item.detail}</p>)}
