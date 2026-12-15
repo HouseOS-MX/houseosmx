@@ -1,4 +1,5 @@
-import type {CalendarEvent,EventPlan} from "@/domain/tools";
+import {eligibleAverageGuestSpendFact} from "./event-average-guest-spend";
+import type {CalendarEvent,EventActualFact,EventPlan} from "@/domain/tools";
 
 export type EventPerformanceRow={
  eventId:string;
@@ -12,6 +13,7 @@ export type EventPerformanceRow={
  capacityFillPct:number|null;
  ticketPrice:number|null;
  eventRevenue:number|null;
+ eventBarRevenue:number|null;
  commissionAmount:number|null;
  netRevenue:number|null;
  recorded:boolean;
@@ -30,8 +32,30 @@ export type ActivityPerformanceGroup={
 };
 const safe=(value:number|undefined)=>typeof value==="number"&&Number.isFinite(value)&&value>=0?value:null;
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+// A saved draft must never fall back to a different count or to a sales target.
+const actual=(fact:EventActualFact|undefined,legacy?:number)=>
+ fact===undefined?safe(legacy):eligibleAverageGuestSpendFact(fact)?fact.value:null;
+
 export function eventPerformanceRows(events:CalendarEvent[],plans:EventPlan[]):EventPerformanceRow[]{
- return events.filter(event=>event.type==="EVENT"||event.type==="ACTIVITY").map(event=>{const p=plans.find(plan=>plan.eventId===event.id)?.performance,participants=safe(p?.participants),capacity=safe(p?.capacity)??safe(event.expectedAttendance),guestsInHouse=safe(p?.guestsInHouse),spotsSold=safe(p?.spotsSold),eventRevenue=safe(p?.eventRevenue),commissionAmount=safe(p?.commissionAmount),ticketPrice=safe(p?.ticketPrice),recorded=[participants,spotsSold,eventRevenue,commissionAmount,ticketPrice].some(value=>value!==null);return{eventId:event.id,title:event.title,date:event.date,expectedAttendance:capacity,guestsInHouse,spotsSold,participants,participationRatePct:participants!==null&&guestsInHouse!==null&&guestsInHouse>0?round(participants/guestsInHouse*100):null,capacityFillPct:participants!==null&&capacity!==null&&capacity>0?round(participants/capacity*100):null,ticketPrice,eventRevenue,commissionAmount,netRevenue:eventRevenue!==null&&commissionAmount!==null?round(eventRevenue-commissionAmount):null,recorded};}).sort((a,b)=>b.date.localeCompare(a.date));
+ return events.filter(event=>event.type==="EVENT"||event.type==="ACTIVITY").map(event=>{
+  const p=plans.find(plan=>plan.eventId===event.id)?.performance;
+  const participants=actual(p?.facts?.UNIQUE_EVENT_PARTICIPANTS,p?.participants);
+  const guestsInHouse=actual(p?.facts?.GUESTS_IN_HOUSE,p?.guestsInHouse);
+  const eventBarRevenue=actual(p?.facts?.EVENT_ATTRIBUTED_BAR_REVENUE);
+  // General event income and commission are separate from bar sales attributed to an event.
+  const eventRevenue=safe(p?.eventRevenue),commissionAmount=safe(p?.commissionAmount);
+  const capacity=safe(p?.capacity)??safe(event.expectedAttendance);
+  const spotsSold=safe(p?.spotsSold),ticketPrice=safe(p?.ticketPrice);
+  const recorded=[participants,eventBarRevenue,spotsSold,eventRevenue,commissionAmount,ticketPrice].some(value=>value!==null);
+  return {
+   eventId:event.id,title:event.title,date:event.date,expectedAttendance:capacity,
+   guestsInHouse,spotsSold,participants,eventBarRevenue,
+   participationRatePct:participants!==null&&guestsInHouse!==null&&guestsInHouse>0?round(participants/guestsInHouse*100):null,
+   capacityFillPct:participants!==null&&capacity!==null&&capacity>0?round(participants/capacity*100):null,
+   ticketPrice,eventRevenue,commissionAmount,
+   netRevenue:eventRevenue!==null&&commissionAmount!==null?round(eventRevenue-commissionAmount):null,recorded,
+  };
+ }).sort((a,b)=>b.date.localeCompare(a.date));
 }
 export function activityPerformanceGroups(rows:EventPerformanceRow[]):ActivityPerformanceGroup[]{
  const groups=new Map<string,EventPerformanceRow[]>();for(const row of rows){const key=row.title.trim().toLocaleLowerCase("es-MX");groups.set(key,[...(groups.get(key)||[]),row]);}
@@ -41,6 +65,8 @@ export function eventPerformanceSummary(rows:EventPerformanceRow[]){
  const recorded=rows.filter(row=>row.recorded),participantRows=recorded.filter(row=>row.participants!==null),soldRows=recorded.filter(row=>row.spotsSold!==null),revenueRows=recorded.filter(row=>row.eventRevenue!==null),commissionRows=recorded.filter(row=>row.commissionAmount!==null),netRows=recorded.filter(row=>row.netRevenue!==null),participationRows=recorded.filter(row=>row.participationRatePct!==null),mostPopular=[...participantRows].sort((a,b)=>(b.participants||0)-(a.participants||0))[0]||null;
  return{
   eventsTracked:rows.length,
+  eventsWithParticipants:participantRows.length,
+  eventsWithBarRevenue:recorded.filter(row=>row.eventBarRevenue!==null).length,
   eventsWithResults:recorded.length,
   coveragePct:rows.length?round(recorded.length/rows.length*100):0,
   spotsSold:soldRows.reduce((sum,row)=>sum+(row.spotsSold||0),0),
