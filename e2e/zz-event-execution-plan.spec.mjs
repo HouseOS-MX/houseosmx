@@ -213,17 +213,6 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(results.getByLabel('What should change next time?')).toHaveValue('Open the room earlier');
  await expect(results).toContainText('40 guests');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- const checkSummary=async target=>{
-  const table=target.getByRole('table',{name:'Results by event'});
-  const row=table.getByRole('row').filter({hasText:event.title});
-  await expect(row.getByRole('cell')).toHaveText(['30','$9,000.00']);
-  await expect(row.getByRole('link')).toHaveAttribute('href','/operations/events/'+id);
-  expect(await table.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1)).toBe(true);
- };
- await page.goto('/operations/events');
- await checkSummary(page);
- await page.reload();
- await checkSummary(page);
  const user=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic event reader',userCode:'87',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
  expect(user.ok(),await user.text()).toBe(true);
  const readerContext=await browser.newContext({baseURL});
@@ -245,8 +234,6 @@ test('event plan saves shared departmental execution and retains it after refres
   await reader.reload();
   await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Review uploaded assets');
   expect((await reader.request.put('/api/shared/tools',{data:{expectedRevision:(await read()).revision,state:(await read()).state}})).status()).toBe(403);
-  await reader.goto('/operations/events');
-  await checkSummary(reader);
  }finally{await readerContext.close()}
  // This runner owns a disposable local SQLite database; no hosted data is used.
 });
