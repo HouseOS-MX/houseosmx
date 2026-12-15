@@ -4,8 +4,7 @@ vi.mock("@/server/house-store",()=>({getSharedDocument:mocks.read,saveSharedDocu
 vi.mock("@/server/requirement-engine",()=>({reconcileRequirements:mocks.reconcile}));
 vi.mock("@/server/binding-store",()=>({appendOperationalEvent:mocks.event,appendOperationalEventOnce:mocks.event}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:mocks.cloudbeds}));
-vi.mock("@/server/cloudbeds",()=>({guestCareDepartures:vi.fn(async()=>[{reservationID:"R-old",guestName:"Previous guest",checkIn:"2026-09-10",checkOut:"2026-09-12"}])}));
-import {createGuestCase,actOnGuestCase,actOnGuestConductCase,createGuestConductCase} from "@/server/guest-case-service";
+import {actOnGuestCase,actOnGuestConductCase,createGuestConductCase} from "@/server/guest-case-service";
 
 const user={id:"U-1",displayName:"Synthetic Operator"} as never;
 const state=(guestCases:unknown[]=[])=>({operatingDate:"2026-09-15",guestCases});
@@ -18,22 +17,6 @@ describe("canonical guest conduct persistence",()=>{
   expect(mocks.save).not.toHaveBeenCalled();expect(mocks.event).not.toHaveBeenCalled();
  });
  beforeEach(()=>{vi.clearAllMocks();mocks.read.mockResolvedValue({revision:2,state:state()});mocks.save.mockResolvedValue({ok:true});mocks.reconcile.mockResolvedValue([]);mocks.event.mockResolvedValue(undefined);mocks.cloudbeds.mockResolvedValue({data:{inHouse:[{reservationID:"R-1",guestName:"Canonical Cloudbeds Guest",status:"checked_in"}]},sync:{freshness:"LIVE"}})});
- it("rechecks the original stay and never holds the current room or auto-blacklists a guest",async()=>{
-  const stay={reservationID:"R-old",guest:"Previous guest",checkoutDate:"2026-09-12",roomId:"room-1",location:"Current occupant",detail:"Synthetic past incident."};
-  const input={...stay,offense:"NOISE_AFTER_QUIET_HOURS" as const,occurredAt:"2026-09-12T03:00:00Z"};
-  await expect(createGuestConductCase({...input,guest:"Wrong guest"},user)).rejects.toThrow(/confirm/);
-  await expect(createGuestConductCase({...input,occurredAt:"2026-09-13T09:00:00Z"},user)).rejects.toThrow(/original stay/);
-  const complaint={...stay,category:"Complaint",severity:"medium" as const,guestOwner:"Reception",opsOwner:"Reception"};
-  await expect(createGuestCase({...complaint,containment:true},user)).rejects.toThrow();
-  expect(mocks.save).not.toHaveBeenCalled();
-  const saved=await createGuestConductCase(input,user);
-  expect(saved.roomId).toBeUndefined();expect(saved.location).toContain(stay.checkoutDate);
-  expect(saved.conduct?.blacklistReview).toBe('NOT_REQUIRED');
-  expect(saved.conduct?.occurredAt).toBe("2026-09-12T03:00:00.000Z");
-  const plain=await createGuestCase(complaint,user);
-  expect(plain.guest).toBe(stay.guest);expect(plain.roomId).toBeUndefined();
-  expect(mocks.cloudbeds).not.toHaveBeenCalled();
- });
  it("creates one canonical case with policy-derived severity, identity, management event, and no automatic external action",async()=>{
   const row=await createGuestConductCase({reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest made a direct threat.",occurredAt:"2026-09-15T06:00:00.000Z"},user);
   expect(row).toMatchObject({guest:"Canonical Cloudbeds Guest",category:"Guest Conduct & Safety",severity:"high",guestOwner:"Management",conduct:{policyLevel:3,reportingActor:{id:"U-1"},futureManagementNotification:{transport:"UNSPECIFIED"}}});

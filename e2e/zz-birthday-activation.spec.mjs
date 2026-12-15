@@ -25,8 +25,8 @@ test('Birthday history is distinct and action evidence survives refresh and anot
   await expect(page.getByText('Birthday identified after the actionable window ended.')).toBeVisible();
   await expect(page.getByText(/E2E Historical Birthday.*Late discovery/)).toBeVisible();
   const denied=await page.request.post('/api/guest-moments',{data:{action:'PREFERS_NO_ATTENTION',key}});expect(denied.status()).toBe(409);
-  await page.getByRole('button',{name:'Prefers no attention',exact:true}).click();await page.getByRole('button',{name:'Confirm no attention',exact:true}).click();
-  await expect(page.getByText('Guest preference recorded. No birthday attention required.')).toBeVisible();
+  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Prefers no attention',exact:true}).click();
+  await expect(page.getByText('Guest preference recorded: no birthday attention required.')).toBeVisible();
   expect((await (await page.request.get('/api/guest-moments')).json()).state[key].completion).toMatchObject({recognitionRecorded:true,preference:'NO_ATTENTION',disposition:'PREFERS_NO_ATTENTION'});
   await page.reload();await expect(page.getByText('PREFERS NO ATTENTION',{exact:true}).first()).toBeVisible();
   const created=await page.request.post('/api/auth/users',{data:{displayName:'E2E P7 Reception',userCode:'83',pin:'7755',role:'Reception',permissions:'ROLE_DEFAULT',properties:['8335835769864192']}});expect(created.ok(),await created.text()).toBe(true);

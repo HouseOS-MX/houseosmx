@@ -1,4 +1,3 @@
-import {guestCareDepartures} from "@/server/cloudbeds";
 import {readCurrentHouseFields} from './operational-read-projections';
 import {createHash,randomUUID} from "node:crypto";
 import {applyCaseTransition,currentConduct,type CaseTransition,type CaseMutation} from "@/domain/guest-case-lifecycle";
@@ -39,14 +38,7 @@ const stateFrom=(value:unknown)=>{
  } as RuntimeState;
 };
 
-export class PastStayNotConfirmed extends Error {}
-async function previousStay(day:string,reservationID:string,expectedName:string|undefined){
- const stay=(await guestCareDepartures(day)).find(row=>row.reservationID===text(reservationID));
- if(!stay||stay.guestName!==text(expectedName))throw new PastStayNotConfirmed("Cloudbeds could not confirm this checked-out guest. Check the original reservation.");
- return {...stay,location:"Checked out · "+day+" · Cloudbeds "+stay.reservationID};
-}
 export interface CreateGuestCaseInput{
- checkoutDate?:string;
  requestId?:string;
  guest:string;
  reservationID:string;
@@ -63,8 +55,6 @@ export interface CreateGuestCaseInput{
 }
 
 export interface CreateGuestConductInput{
- checkoutDate?:string;
- guest?:string;
  reservationID:string;
  offense:GuestConductOffense;
  qualifiers?:Record<string,string>;
@@ -127,11 +117,6 @@ export async function listGuestCases(){
 }
 
 export async function createGuestCase(input:CreateGuestCaseInput,user:StoredUser){
- if(input.checkoutDate!==undefined){
-  if(text(input.category)!=="Complaint"||input.containment||input.blockedUnitIds?.length)throw Error("Use a complaint or a conduct report for a checked-out guest.");
-  const past=await previousStay(input.checkoutDate,input.reservationID,input.guest);
-  input={...input,guest:past.guestName,roomId:undefined,location:past.location,immediateAction:past.location};
- }
  validateCreate(input);
  if(input.requestId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.requestId))throw new Error('Invalid guest case submission identity.');
  const stamp=new Date().toISOString(),isBedBug=text(input.category)==="Bed Bugs";
@@ -154,14 +139,7 @@ function validateConduct(input:CreateGuestConductInput){
 
 export async function createGuestConductCase(input:CreateGuestConductInput,user:StoredUser){
  validateConduct(input);
- const past=input.checkoutDate!==undefined?await previousStay(input.checkoutDate,input.reservationID,input.guest):null;
- if(past){
-  const occurred=new Date(input.occurredAt);
-  const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City"}).format(occurred);
-  if(day<past.checkIn||day>past.checkOut||occurred.getTime()>Date.now())throw new PastStayNotConfirmed("Choose an incident time during the original stay in Mexico City.");
-  input={...input,roomId:undefined,location:past.location};
- }
- const stay=past??(await getCanonicalCloudbedsToday()).data.inHouse.find(row=>row.reservationID===text(input.reservationID)&&row.status.toLowerCase()==="checked_in");
+ const source=await getCanonicalCloudbedsToday(),stay=source.data.inHouse.find(row=>row.reservationID===text(input.reservationID)&&row.status.toLowerCase()==="checked_in");
  if(!stay)throw new Error("The conduct incident must be linked to a current canonical Cloudbeds stay.");
  const createdAt=new Date().toISOString(),definition=guestConductDefinition(input.offense),level=definition.level,owner=guestConductOwner(level);
  const saved=await mutateHouse(user.displayName,current=>{

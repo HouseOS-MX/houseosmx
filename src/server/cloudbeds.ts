@@ -218,30 +218,6 @@ async function pagedRows(endpoint:string,params:Record<string,string|number|bool
   throw cloudbedsMalformedResponse("Cloudbeds reservation pagination did not complete.");
 }
 
-// Guest Care requests one checkout day explicitly. Never expose the raw reservation.
-export function validGuestCheckoutDay(day:string){
- return /^\d{4}-\d{2}-\d{2}$/.test(day)&&day<=mexicoCityDate()&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
-}
-export async function guestCareDepartures(day:string){
- if(!validGuestCheckoutDay(day))throw Error("Choose a valid checkout date through today in Mexico City.");
- const rows=await pagedRows("getReservations",{propertyID:PROPERTY_ID,includeGuestsDetails:false,includeAllRooms:true,datesQueryMode:"rooms",checkOutFrom:day,checkOutTo:day});
- const confirmed=new Map<string,{reservationID:string;guestName:string;checkOut:string;checkIn:string}>();
- const uncertain=new Set<string>();
- for(const row of rows){
-  const stay=normalizeStay(row),{guestName,reservationID}=stay,checkIn=stay.checkIn?.slice(0,10);
-  const property=str(row,["propertyID","propertyId"]);
-  const prior=confirmed.get(reservationID);
-  if((property&&property!==PROPERTY_ID)||reservationID==="unknown"||!guestName||guestName==="Guest"||
-     !["checked_out","checkedout"].includes(stay.status.trim().toLowerCase().replace(/[ -]/g,"_"))||
-     stay.checkOut?.slice(0,10)!==day||!checkIn||!validGuestCheckoutDay(checkIn)||checkIn>day||
-     prior&&(prior.guestName!==guestName||prior.checkIn!==checkIn)){
-   uncertain.add(reservationID);continue;
-  }
-  confirmed.set(reservationID,{reservationID,guestName,checkOut:day,checkIn});
- }
- return [...confirmed.values()].filter(stay=>!uncertain.has(stay.reservationID)).sort((a,b)=>a.guestName.localeCompare(b.guestName));
-}
-
 export async function readCompletedMapUses(from:string,to:string){
   const rows=await pagedRows("getReservations",{propertyID:PROPERTY_ID,includeGuestsDetails:false,includeAllRooms:true,datesQueryMode:"rooms",checkOutFrom:from,checkOutTo:to});
   return completedUnitUses(rows,from,to);

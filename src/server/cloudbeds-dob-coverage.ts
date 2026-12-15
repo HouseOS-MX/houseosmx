@@ -3,7 +3,7 @@ import type {CloudbedsGuestIntelligence,GuestSignal} from '@/server/cloudbeds-gu
 import {readCanonicalDataMany} from '@/server/canonical-data';
 import {readCloudbedsDobSnapshot,reconcileDobGuests,DOB_REFRESH_MS,type CloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
 import {dobGuestKey,extractDobFromPayload} from '@/server/cloudbeds-dob';
-import {isCurrentDobGuest,dobPopulationFromToday,reconcileCurrentDobCoverage,reconcileCurrentDobProfiles,type DobPopulation} from '@/server/cloudbeds-dob-population';
+import {dobPopulationFromToday,reconcileCurrentDobCoverage,reconcileCurrentDobProfiles,type DobPopulation} from '@/server/cloudbeds-dob-population';
 import {terminalBirthdayStay} from '@/domain/booked-birthdays';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
@@ -60,43 +60,11 @@ function uniqueDobPopulation(today:CloudbedsTodaySnapshot|null,population:DobPop
  return duplicates?{population:{...population,expectedGuests:population.expectedGuests-duplicates,stays:population.stays.map(stay=>({...stay,guestCount:stay.guestCount-(removed.get(stay.reservationID)??0)}))},duplicates}:unchanged;
 }
 
-// Only resolve an overfull stay when two current reads agree on every identity.
-// Keep all historical rows in storage. Never infer identity from a name or DOB.
-function currentStayEvidence(today:CloudbedsTodaySnapshot|null,population:DobPopulation|null,snapshot:CloudbedsDobSnapshot|null,profiles:GuestSignal[],profileAsOf:string|null,retained:GuestSignal[]){
- if(!today||!population?.authoritative||!snapshot||snapshot.date!==today.date||snapshot.status==='FAILED'||snapshot.roster.attemptStatus==='FAILED')return retained;
- const {roster}=snapshot;
- const now=Date.now();
- const fresh=(at?:string|null)=>Boolean(at&&now>=Date.parse(at)&&now-Date.parse(at)<=DOB_REFRESH_MS);
- if(!fresh(profileAsOf)||!fresh(today.asOf)||!fresh(roster.observedAt))return retained;
- const ignored=new Set<GuestSignal>();
- for(const stay of today.inHouse){
-  const rows=retained.filter(g=>g.reservationID===stay.reservationID);
-  if(stay.guestCount<1||rows.length<=stay.guestCount||!stay.checkIn||!stay.checkOut)continue;
-  const live=profiles.filter(g=>g.reservationID===stay.reservationID);
-  const exact=(g:GuestSignal)=>isCurrentDobGuest(g)&&g.guestID&&g.checkIn?.slice(0,10)===stay.checkIn?.slice(0,10)&&g.checkOut?.slice(0,10)===stay.checkOut?.slice(0,10);
-  if(live.length!==stay.guestCount||new Set(live.map(dobGuestKey)).size!==stay.guestCount)continue;
-  const confirmed=live.every(g=>{
-   const key=dobGuestKey(g),proof=roster.attemptEvidence?.[key];
-   return exact(g)&&profiles.filter(p=>p.guestID===g.guestID).length===1&&rows.some(r=>exact(r)&&r.guestID===g.guestID)&&
-    (proof==='DOB_PRESENT'||proof==='DOB_ABSENT_CONFIRMED')&&fresh(roster.observedAtByGuest?.[key])&&
-    !roster.departedGuestKeys?.includes(key)&&!roster.excludedMembershipGuestKeys?.includes(JSON.stringify([stay.reservationID,key]));
-  });
-  const extras=rows.filter(r=>!live.some(g=>g.guestID===r.guestID));
-  if(!confirmed||extras.some(g=>{
-   const key=dobGuestKey(g);
-   return !g.guestID||roster.attemptEvidence?.[key]!==undefined||fresh(roster.attemptedAtByGuest?.[key])||
-    fresh(roster.observedAtByGuest?.[key])||roster.verifiedMembershipGuestKeys?.includes(JSON.stringify([stay.reservationID,key]));
-  }))continue;
-  for(const row of extras)ignored.add(row);
- }
- return retained.filter(g=>!ignored.has(g));
-}
-
 export function projectCurrentDobCoverage(today:CloudbedsTodaySnapshot|null,snapshot:CloudbedsDobSnapshot|null,profiles:GuestSignal[]=[],profileAsOf:string|null=null){
  const population=dobPopulationFromToday(today);
  const evidenceAt=snapshot?.roster.observedAt??snapshot?.lastAttemptAt;
  const profilesNewer=Boolean(profileAsOf&&(!evidenceAt||profileAsOf>=evidenceAt));
- const retained=currentStayEvidence(today,population,snapshot,profiles,profileAsOf,reconcileCurrentDobProfiles(snapshot?.roster.guests??[]));
+ const retained=reconcileCurrentDobProfiles(snapshot?.roster.guests??[]);
  const prior=new Map(retained.map(guest=>[dobGuestKey(guest),guest]));
  const current=profiles.filter(guest=>{const old=prior.get(dobGuestKey(guest));return(!old||!old.checkIn||!guest.checkIn||guest.checkIn>=old.checkIn)&&(!old||profilesNewer||!['checked_out','checkedout'].includes(guest.status.replaceAll('-','_').replaceAll(' ','_').toLowerCase()))}).map(guest=>!profilesNewer&&snapshot?.roster.evidence?.[dobGuestKey(guest)]==='DOB_ABSENT_CONFIRMED'?{...guest,birthDate:null}:guest);
  const evidence=Object.fromEntries(current.map(guest=>[dobGuestKey(guest),guest.birthDate?'DOB_PRESENT':'UNCONFIRMED'] as const));

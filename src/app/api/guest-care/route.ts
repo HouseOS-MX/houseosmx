@@ -13,10 +13,9 @@ import type {GuestRecoveryAction} from "@/domain/guest-recovery";
 import type {GuestCase} from "@/domain/types";
 import {isGuestConductOffense,type GuestConductAction,type GuestConductLevel} from "@/domain/guest-conduct";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
-import {PastStayNotConfirmed,actOnGuestCase,actOnGuestConductCase,createGuestCase,createGuestConductCase,GuestCaseFollowUpPending,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
+import {actOnGuestCase,actOnGuestConductCase,createGuestCase,createGuestConductCase,GuestCaseFollowUpPending,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
 import {sessionUser} from "@/server/house-store";
 import {readCanonicalData} from '@/server/canonical-data';
-import {guestCareDepartures,validGuestCheckoutDay} from "@/server/cloudbeds";
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import {noShowCurrentAssessment,noShowSourceFromToday} from '@/domain/no-show-current';
 
@@ -57,15 +56,6 @@ export async function GET(request:Request){
  const headers={'cache-control':'no-store'};
  try{
   const params=new URL(request.url).searchParams,caseId=params.get('caseId');
-  if(params.has("checkoutDate")){
-   if(!hasPermission(access.profile,"DEPARTURES_VIEW"))return permissionDenied("DEPARTURES_VIEW");
-   if(!hasPermission(access.profile,"RESERVATION_DETAIL_VIEW"))return permissionDenied("RESERVATION_DETAIL_VIEW");
-   if(!any(access.profile,["GUEST_CASE_CREATE","GUEST_ISSUE_LOG","GUEST_REQUEST_LOG","GUEST_CONDUCT_REPORT"]))return permissionDenied("GUEST_ISSUE_LOG");
-   const day=params.get("checkoutDate")!;
-   if(!validGuestCheckoutDay(day))return Response.json({ok:false,error:"Choose a valid checkout date through today."},{status:400,headers});
-   try{return Response.json({ok:true,departures:await guestCareDepartures(day)},{headers})}
-   catch{return Response.json({ok:false,error:"Cloudbeds could not confirm departures. Try again."},{status:503,headers})}
-  }
   if(caseId!==null){
    const matches=(await listGuestCases()).filter(row=>row.id===caseId);
    if(!caseId||matches.length!==1)return Response.json({ok:false,error:'The requested case could not be identified.'},{status:matches.length>1?409:404,headers});
@@ -82,29 +72,20 @@ export async function GET(request:Request){
  }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503,headers});}
 }
 
-function checkoutDateRejected(row:Record<string,unknown>,error:unknown):error is PastStayNotConfirmed{
- return Object.hasOwn(row,"checkoutDate")&&error instanceof PastStayNotConfirmed;
-}
 async function postUntimed(request:Request){
  const access=await auth();if(access.response||!access.user||!access.profile)return access.response!;
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Guest care action body is required."},{status:400});const row=body as Record<string,unknown>,action=text(row.action);
  try{
-  const checkoutDate=Object.hasOwn(row,"checkoutDate")?text(row.checkoutDate):undefined;
-  if(checkoutDate!==undefined){
-   if(!hasPermission(access.profile,"DEPARTURES_VIEW"))return permissionDenied("DEPARTURES_VIEW");
-   if(!hasPermission(access.profile,"RESERVATION_DETAIL_VIEW"))return permissionDenied("RESERVATION_DETAIL_VIEW");
-   if(!validGuestCheckoutDay(checkoutDate))return Response.json({ok:false,error:"Check the checkout date."},{status:400});
-  }
   if(action==="CREATE"){
    if(!any(access.profile,["GUEST_CASE_CREATE","GUEST_ISSUE_LOG","GUEST_REQUEST_LOG"]))return permissionDenied("GUEST_CASE_CREATE");
-   const severity=text(row.severity) as GuestCase["severity"];const input:CreateGuestCaseInput={checkoutDate,requestId:text(row.requestId)||undefined,guest:text(row.guest),reservationID:text(row.reservationID),category:text(row.category),severity,detail:text(row.detail),immediateAction:text(row.immediateAction)||undefined,guestOwner:text(row.guestOwner)||"Reception",opsOwner:text(row.opsOwner)||"Reception",containment:Boolean(row.containment),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined,blockedUnitIds:Array.isArray(row.blockedUnitIds)?row.blockedUnitIds.filter((value):value is string=>typeof value==="string"):undefined};const caseRecord=await createGuestCase(input,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
+   const severity=text(row.severity) as GuestCase["severity"];const input:CreateGuestCaseInput={requestId:text(row.requestId)||undefined,guest:text(row.guest),reservationID:text(row.reservationID),category:text(row.category),severity,detail:text(row.detail),immediateAction:text(row.immediateAction)||undefined,guestOwner:text(row.guestOwner)||"Reception",opsOwner:text(row.opsOwner)||"Reception",containment:Boolean(row.containment),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined,blockedUnitIds:Array.isArray(row.blockedUnitIds)?row.blockedUnitIds.filter((value):value is string=>typeof value==="string"):undefined};const caseRecord=await createGuestCase(input,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   if(action==="CREATE_CONDUCT"){
    if(!hasPermission(access.profile,"GUEST_CONDUCT_REPORT"))return permissionDenied("GUEST_CONDUCT_REPORT");
    if(Object.hasOwn(row,"severity")||Object.hasOwn(row,"policyLevel"))return Response.json({ok:false,error:"Staff report the offense and facts; House OS assigns the policy level."},{status:400});
    const offense=text(row.offense);if(!isGuestConductOffense(offense))return Response.json({ok:false,error:"A governed conduct offense is required."},{status:400});
    const qualifiers=row.qualifiers&&typeof row.qualifiers==="object"&&!Array.isArray(row.qualifiers)?Object.fromEntries(Object.entries(row.qualifiers as Record<string,unknown>).filter((entry):entry is [string,string]=>typeof entry[1]==="string")):undefined;
-   const caseRecord=await createGuestConductCase({...(checkoutDate?{checkoutDate,guest:text(row.guest)}:{}),reservationID:text(row.reservationID),offense,qualifiers,detail:text(row.detail),occurredAt:text(row.occurredAt),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined},access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
+   const caseRecord=await createGuestConductCase({reservationID:text(row.reservationID),offense,qualifiers,detail:text(row.detail),occurredAt:text(row.occurredAt),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined},access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   const id=text(row.id);if(!id)return Response.json({ok:false,error:"Guest case ID is required."},{status:400});
   if(["RECORD_VERBAL_WARNING","RECORD_FINAL_WARNING","ADD_EVIDENCE_REFERENCE","ADD_WITNESS_REFERENCE","CLASSIFY","RECORD_REMOVAL_OUTCOME","RECORD_EMERGENCY_RESPONSE","REFER_BLACKLIST_REVIEW","RECORD_BLACKLIST_REVIEW","RESOLVE_CONDUCT","REOPEN_CASE","RECLASSIFY_CASE"].includes(action)){
@@ -143,9 +124,7 @@ async function postUntimed(request:Request){
    const outcome=text(row.outcome) as "RECOVERED"|"NOT_RECOVERED";const caseRecord=await actOnGuestCase(id,{type:"COMPLETE_FOLLOW_UP",outcome,note:text(row.note),nextFollowUpDue:text(row.nextFollowUpDue)||undefined},access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   return Response.json({ok:false,error:"Unknown Guest Care action."},{status:400});
- }catch(error){
-  if(checkoutDateRejected(row,error))return Response.json({ok:false,stayRejected:true,error:error.message},{status:422,headers:{'cache-control':'no-store'}});
-  if(error instanceof GuestCaseFollowUpPending)return Response.json({ok:false,persisted:true,followUpPending:true,caseRecord:error.caseRecord,error:error.message},{status:202,headers:{'cache-control':'no-store'}});return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Care action failed."},{status:409});}
+ }catch(error){if(error instanceof GuestCaseFollowUpPending)return Response.json({ok:false,persisted:true,followUpPending:true,caseRecord:error.caseRecord,error:error.message},{status:202,headers:{'cache-control':'no-store'}});return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Care action failed."},{status:409});}
 }
 
 async function postHandler(request:Request){return withActionTiming(()=>postUntimed(request));}

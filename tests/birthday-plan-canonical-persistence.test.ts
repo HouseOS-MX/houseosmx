@@ -28,34 +28,6 @@ async function seed(days=4,mixed=false){await put(`canonical:${property}:guest-d
 const command=(patch:Record<string,unknown>={})=>POST(new Request('http://synthetic.local/api/guest-moments',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'DECIDE',key,fact:'Guest explicitly prefers a quiet birthday',recommendation:'Quiet greeting',plan:'Prepare the agreed small welcome',owner:'Front Desk',readyBy:'2026-11-20T18:00:00-06:00',estimatedSpendMxn:0,work:[],...patch})}));
 beforeEach(async()=>{vi.stubEnv('HOUSEOS_DB_PATH',isolatedDatabase);for(const key of ['SUPABASE_URL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','VERCEL','HOUSEOS_REQUIRE_MANAGED_DB'])vi.stubEnv(key,'');vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(date+'T18:01:00Z');auth.signedIn=true;auth.role='Reception';auth.properties='ALL';auth.id='SYN-RECEPTION';vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Unexpected provider request')}));await put('guest-moments',{});await put(`canonical:${property}:guest-dob-current-v1`,null);await seed();await put('house',{tasks:[],operatingDate:date});});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs()});
-it('lets Reception confirm a quiet birthday without creating a plan or inferring the preference',async()=>{
- await seed(0,true);
- const decline={action:'PREFERS_NO_ATTENTION',recognitionRecorded:true,preference:'NO_ATTENTION'};
- expect((await command({...decline,recognitionRecorded:false})).status).toBe(409);
- expect((await command({...decline,key:'another:guest'})).status).toBe(409);
- expect((await readGuestMoments()).state[key]).toBeUndefined();
- const result=await command(decline);
- expect(result.status,await result.text()).toBe(200);
- const saved=(await readGuestMoments()).state[key];
- expect(saved.status).toBe('PREFERS_NO_ATTENTION');
- expect(saved.completion?.preference).toBe('NO_ATTENTION');
- expect(saved.decision).toBeUndefined();
- expect((await command(decline)).status).toBe(409);
-});
-it('accepts a confirmed preference while spend approval is pending without activating, approving or deleting the plan',async()=>{
- await seed(0,true);
- const proposal=await command({estimatedSpendMxn:301,readyBy:date+'T20:00:00-06:00'});
- const plan=await proposal.json();
- expect(plan.record?.status,JSON.stringify(plan)).toBe('AWAITING_APPROVAL');
- const approvals=await listApprovals(),before=await getSharedDocument("house");
- const result=await command({action:"PREFERS_NO_ATTENTION",recognitionRecorded:true,preference:"NO_ATTENTION"});
- expect(result.status,await result.text()).toBe(200);
- const saved=(await readGuestMoments()).state[key];
- expect(saved.status).toBe('PREFERS_NO_ATTENTION');
- expect(saved.decision?.approvalId).toBe(plan.record.decision.approvalId);
- expect(await listApprovals()).toEqual(approvals);
- expect(await getSharedDocument("house")).toEqual(before);
-});
 it('saves from the same current DOB authority that admits the form when no dated archive exists',async()=>{const saved=snapshot(0,true);await put(`canonical:${property}:guest-dob-current-v1`,saved);await put(`canonical:${property}:guest-dob-birthdays-${date}-v1`,null);const current=await readCloudbedsDobSnapshot(date);expect(current).not.toBeNull();expect(birthdayPlanningCurrent({ok:true,retained:true,...canonicalBirthdayProjection(current!),birthdayHistory:undefined},guest(0))).toBe(true);const r=await command();expect(r.status).toBe(200);expect((await r.json()).record.sourceFacts.capturedAt).toBe(at);expect((await readGuestMoments()).state[key].decision?.plan).toBe('Prepare the agreed small welcome');expect(fetch).not.toHaveBeenCalled()});
 it('saves a seven-day-horizon advance plan through the actual authorized route, then reopens and reads it as a second authorized actor without starting execution',async()=>{const before=await listAllRequirements({propertyId:property}),r=await command();expect(r.status).toBe(200);const body=await r.json();expect(body.record).toMatchObject({key,status:'AUTHORIZED',decision:{plan:'Prepare the agreed small welcome',generatedTaskIds:[]}});expect(body.record.executionRequirementId).toBeUndefined();expect(await listAllRequirements({propertyId:property})).toEqual(before);const reopened=await birthdayPlanningMoment(key);expect(reopened.createdAt).toBe(body.record.createdAt);expect(reopened.decision).toEqual(body.record.decision);auth.id='SYN-SECOND';auth.role='Owner';expect((await(await GET()).json()).state[key]).toEqual(body.record);expect((await readGuestMoments()).state[key]).toEqual(body.record);expect(fetch).not.toHaveBeenCalled();const events=await listOperationalEvents({entityId:'SYN-BDAY-R'});expect(events.some(e=>e.eventType==='GUEST_MOMENT_PLAN_RECORDED')).toBe(true)});
 it.each([0,1])('saves day %i with a fresh verified-current check despite an older booked slice',async days=>{await seed(days,true);const r=await command();expect(r.status).toBe(200);expect((await r.json()).record.sourceFacts.capturedAt).toBe(at);expect(fetch).not.toHaveBeenCalled()});

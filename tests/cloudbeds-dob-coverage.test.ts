@@ -1,4 +1,4 @@
-import {describe,expect,it,vi} from 'vitest';
+import {describe,expect,it} from 'vitest';
 import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {reconcileDobGuests} from '@/server/cloudbeds-dob-snapshot';
 import {calculateGuestDataCoverage,buildGuestDataCompletenessRequirement} from '@/server/guest-data-completeness-control';
@@ -6,28 +6,6 @@ import {evaluateDobThreeS,buildDobCaptureRequirement} from '@/server/dob-three-s
 import {chooseDobCoverage} from '@/lib/overview-guest-intelligence-client';
 import {dobGuest,dobSnapshot,dobToday,date,at} from './fixtures/dob-population';
 import {birthdayDateWithinStay} from '@/server/cloudbeds-guest-intelligence';
-
-it("uses the current profile on an overfull stay only with fresh matching evidence and keeps shared guest gaps",()=>{
- vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(at);
- try{
-  const a=dobGuest('active'),b=dobGuest('other'),old=dobGuest('old',null,{reservationID:a.reservationID,guestName:a.guestName});
-  const snap=dobSnapshot([old,a,b],{complete:false});
-  snap.roster.attemptEvidence={'g:active':'DOB_PRESENT','g:other':'DOB_PRESENT'};
-  snap.roster.observedAtByGuest={'g:active':at,'g:other':at};
-  const today=dobToday([a,b]);
-  for(const stay of today.inHouse)Object.assign(stay,{checkIn:a.checkIn,checkOut:a.checkOut});
-  today.inHouse[1].guestCount=2;today.counts.inHouseGuests=3;
-  const read=(profiles=[a,b],stamp=at)=>projectCurrentDobCoverage(today,snap,profiles,stamp);
-  expect(read().coverage).toMatchObject({expectedGuests:3,dobKnown:2,dobUnresolved:1});
-  expect(read().unresolvedReservations?.reservations[0]).toMatchObject({reservationID:b.reservationID,matchedGuests:1,unresolvedGuests:1});
-  expect(snap.roster.guests).toHaveLength(3);
-  expect(read([a,old,b]).coverage.dobUnresolved).toBe(2);
-  expect(read([{...a,checkOut:'2026-10-04'},b]).coverage.dobUnresolved).toBe(2);
-  expect(read([a,b],'2026-10-03T11:00:00Z').coverage.dobUnresolved).toBe(2);
-  snap.roster.attemptEvidence['g:old']='UNCONFIRMED';
-  expect(read().coverage.dobUnresolved).toBe(2);
- }finally{vi.useRealTimers()}
-});
 
 describe('Saved booked-stay DOB evidence in current capture coverage',()=>{
  const day='2026-11-06',stamp='2026-11-07T00:20:00Z';
