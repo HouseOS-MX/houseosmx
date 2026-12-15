@@ -13,7 +13,6 @@ import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {apapacho} from '@/config/properties/apapacho';
 import type {RuntimeState} from '@/domain/types';
 import {getCloudbedsOperationsContext} from './cloudbeds-operations';
-import {sameBedExtensions} from './cloudbeds-departures';
 import {currentPhysicalBlocks} from './current-physical-blocks';
 import {getSharedDocumentRaw, readSharedDocumentFields, saveSharedDocument} from './house-store';
 
@@ -71,7 +70,6 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
     const work=normalizeCloudbedsWorkRecord(workDoc?.state);
     const eligible=verificationBedList(queue,work,blocked,at,true);
     const occupied=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
-    const extensions=sameBedExtensions(snapshot);
     const trace=snapshot.turnoverDay;
     const yesterday=new Date(Date.parse(date)-86400000).toISOString().slice(0,10);
     const history=snapshot.mapUseHistory;
@@ -93,7 +91,7 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         }
         const wasDue=due.delete(unitId);
         // Current occupancy supersedes all earlier checkout and original-sheet references.
-        if(confirmedUnitCheckIn(unit,occupied?.get(unitId))||extensions.has(unitId))continue;
+        if(confirmedUnitCheckIn(unit,occupied?.get(unitId)))continue;
         const item=queue.turnover.find(t=>t.roomID===unitId);
         const saved=work[item?.id??workId];
         const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;

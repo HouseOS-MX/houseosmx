@@ -1,8 +1,5 @@
 import {describe,expect,it} from "vitest";
 import {buildCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
-import {cloudbedsDepartureSubjects} from "@/server/cloudbeds-departures";
-import {useTag} from "@/server/map-unit-use";
-import {verificationBedList} from "@/domain/turnover-training";
 import {cloudbedsActivity} from "@/domain/cloudbeds-activity";
 import {compareCloudbedsTurnoverRoute,workRisk,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -11,61 +8,6 @@ const stay=(id:string,name:string,status:string,checkIn:string|null,checkOut:str
 const routeItem=(room:number,route:number):CloudbedsWorkItem=>({id:`route-${room}`,kind:"TURNOVER",readinessReason:"DEPARTURE",reservationID:`R-${room}`,guestName:"Guest",roomID:`cb-${room}`,roomName:`${room} - bed 1`,units:1,priority:"STANDARD",ownerFunction:"Cleaning",dueAt:"Today",outcome:"Ready",evidence:"Departure",houseRoomId:`room-${room}`,houseRoomNumber:room,houseRoomName:`Room ${room}`,floor:2,turnoverRouteOrder:route,bedNumber:1,mappingConfidence:"EXACT_LABEL"});
 const baseSnapshot=():CloudbedsTodaySnapshot=>({ok:true,source:"cloudbeds",property:{id:"8335835769864192",name:"Apapacho Hostal"},date:"2026-08-29",asOf:"2026-08-29T18:00:00Z",counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:122,bookedUnits:0,configuredBedCapacity:122,liveRoomUnits:122,occupancyPct:0,occupancyEstimated:false,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},arrivals:[],departures:[],inHouse:[],rooms:[],housekeeping:[]});
 const lateCheckout=(reservationID="DEP-1",checkoutTime="13:30")=>({[reservationID]:{reservationID,guestName:"Departing Guest",checkoutTime,checkoutMinute:13*60+30,approvedBy:"General Manager",approvedAt:"2026-08-29T17:00:00.000Z",note:"Guest requested extra time"}});
-
-describe("same-bed extensions across separate reservations",()=>{
-  function example(){
-    const snapshot=baseSnapshot();
-    snapshot.date="2026-12-15";
-    snapshot.asOf="2026-12-15T21:00:00Z";
-    const prior=stay("before","Alex Morgan","checked_out","2026-12-12",snapshot.date);
-    const next=stay("after","ALEX  Morgan","confirmed",snapshot.date,"2026-12-16");
-    const id=prior.roomID!;
-    const segment=(s:CloudbedsStay,roomStatus:string)=>({...s,rooms:[{roomID:id,roomCheckIn:s.checkIn,roomCheckOut:s.checkOut,
-      roomStatus,reservationRoomID:s.reservationID,adults:1,children:0}]});
-    snapshot.activity=cloudbedsActivity(snapshot.date,[segment(next,"not_checked_in")],[segment(prior,"checked_out")],[],[]);
-    snapshot.completedMapUses={[id]:{date:snapshot.date,stay:useTag(prior.reservationID),segment:"segment"}};
-    snapshot.arrivals=[next];snapshot.departures=[prior];
-    snapshot.housekeeping=[{...prior.assignedRooms[0],roomTypeID:null,roomTypeName:null,roomOccupied:false,
-      occupancyState:"VACANT",roomCondition:"dirty",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}];
-    return {snapshot,prior,next,id};
-  }
-  it("excludes checkout, move and rework without changing history or checking the guest in",()=>{
-    const {snapshot,prior,next,id}=example();
-    const before=structuredClone(snapshot);
-    const other=[{roomID:"another",roomName:"24 - bed 2"}];
-    const options={trainingPolicy:{propertyId:snapshot.property.id,enabled:true,available:true,revision:0},
-      roomMoves:[{id:"old-move",reservationID:"other",guestName:"Other Guest",operatingDate:snapshot.date,
-        fromPhase:"IN_HOUSE" as const,toPhase:"IN_HOUSE" as const,fromUnits:prior.assignedRooms,removedUnits:prior.assignedRooms,
-        addedUnits:other,toUnits:other,detectedAt:snapshot.asOf}]};
-    const read=()=>({...buildCloudbedsOperationsQueue(snapshot,options),sourceFreshness:"LIVE"});
-    const history={["turnover-"+snapshot.date+"-"+id]:{status:"REJECTED" as const,evidence:[],rejectionReason:"Other failure"}};
-    expect(cloudbedsDepartureSubjects(snapshot)).toMatchObject([{state:"EXTENDED",current:next}]);
-    expect(read()).toMatchObject({turnover:[],arrivalReadiness:[],counts:{turnoverItems:0,roomMoveTurnovers:0}});
-    expect(verificationBedList(read(),history,new Set(),new Date(snapshot.asOf))).toEqual([]);
-    expect(snapshot).toEqual(before);
-    next.guestName="New Occupant";
-    expect(read().turnover[0]).toMatchObject({roomID:id,readinessReason:"ROOM_MOVE"});
-    expect(verificationBedList(read(),history,new Set(),new Date(snapshot.asOf))).toHaveLength(1);
-  });
-  it.each(["different guest","different bed","gap","cancelled","no_show","group","ambiguous","missing name","unknown count","competing use","missing proof","moved guest"])(
-    "keeps real work when the evidence is %s",scenario=>{
-      const {snapshot,next,prior,id}=example();
-      switch(scenario){
-        case "different guest": next.guestName="Blair Morgan";break;
-        case "different bed": next.assignedRooms[0].roomID="other";break;
-        case "gap": next.checkIn="2026-12-16";break;
-        case "cancelled": case "no_show": next.status=scenario;break;
-        case "group": prior.guestCount=2;break;
-        case "ambiguous": snapshot.arrivals.push({...next,reservationID:"another"});break;
-        case "missing name": prior.guestName=next.guestName="Guest";break;
-        case "unknown count": next.guestCountEstimated=true;break;
-        case "competing use": snapshot.completedMapUses![id].stay=null;break;
-        case "missing proof": snapshot.activity=undefined;break;
-        case "moved guest": snapshot.inHouse=[{...next,status:"checked_in",assignedRooms:[{roomID:"other",roomName:"other"}]}];break;
-      }
-      expect(buildCloudbedsOperationsQueue(snapshot).turnover).toMatchObject([{roomID:id,readinessReason:"DEPARTURE"}]);
-    });
-});
 
 describe("Cloudbeds canonical operations queue",()=>{
   it("derives same-day turnover from one canonical PMS snapshot",()=>{

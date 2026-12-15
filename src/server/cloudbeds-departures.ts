@@ -43,53 +43,8 @@ function releasedSegments(snapshot:DepartureSnapshot){
  return released;
 }
 
-// A checkout followed by a separate confirmed booking can be a continuation
-// even before reception checks the second booking in. Only change work demand,
-// never the source departure, the occupancy record or inspection evidence.
-export function sameBedExtensions(snapshot:DepartureSnapshot){
- const result=new Map<string,CloudbedsStay>();
- const {date,activity,arrivals,departures,housekeeping}=snapshot;
- const pending=exactUnitCounts(activity?.pendingArrivalUnitIds,activity?.pendingArrivalUnits);
- const occupied=exactUnitCounts(activity?.inHouseUnitIds,activity?.inHouseUnits);
- if(!pending||!occupied||!arrivals||!housekeeping||!snapshot.counts?.housekeepingAvailable||
-    !activity?.checkoutUnitIds||!snapshot.completedMapUses||activity.diagnostics?.departures?.state==='INCOMPLETE'||
-    activity.diagnostics?.arrivals?.state==='INCOMPLETE'||activity.diagnostics?.inHouse?.state==='INCOMPLETE')return result;
- const validDay=(day:string|null)=>!!day&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
- const name=(stay:CloudbedsStay)=>stay.guestName.trim().normalize('NFC').replace(/\s+/g,' ').toLowerCase();
- const single=(stay:CloudbedsStay,id:string)=>stay.reservationID&&stay.reservationID!=='unknown'&&
-  stay.guestCount===1&&stay.guestCountEstimated===false&&stay.occupiedUnits===1&&
-  stay.roomID===id&&stay.assignedRooms.length===1&&stay.assignedRooms[0].roomID===id;
- for(const prior of departures){
-  const id=prior.roomID;
-  if(!id||!single(prior,id)||!authoritativeCheckedOut(prior)||prior.checkOut!==date||
-     !prior.checkIn||!validDay(prior.checkIn)||prior.checkIn>=date||pending.get(id)!==1||occupied.has(id)||
-     activity.lateArrivalUnitIds?.includes(id)||activity.checkoutUnitIds.filter(x=>x===id).length!==1)continue;
-  const use=snapshot.completedMapUses[id];
-  if(use?.date!==date||!use.segment||use.stay!==useTag(prior.reservationID))continue;
-  const inventory=housekeeping.filter(unit=>unit.roomID===id);
-  if(inventory.length!==1||inventory[0].occupancyState!=='VACANT'||inventory[0].roomOccupied)continue;
-  const candidates=arrivals.filter(stay=>stay.assignedRooms.some(unit=>unit.roomID===id));
-  const next=candidates[0];
-  if(candidates.length!==1||!single(next,id)||next.reservationID===prior.reservationID||
-     normalizedStatus(next.status)!=='confirmed'||normalizedStatus(next.sourceStatus??next.status)!=='confirmed'||
-     next.checkIn!==date||!next.checkOut||!validDay(next.checkOut)||next.checkOut<=date)continue;
-  // The saved snapshot has reservation IDs, not a persistent guest ID.
-  // Refuse placeholder names, shared bookings and ambiguous matches.
-  const key=name(prior);
-  if(!/^\p{L}.* \p{L}/u.test(key)||/^(guest|unknown|test|no name|not provided)\b/.test(key)||name(next)!==key||
-     arrivals.some(row=>row!==next&&name(row)===key)||
-     departures.some(row=>row!==prior&&(name(row)===key||row.assignedRooms.some(unit=>unit.roomID===id)))||
-     snapshot.inHouse.some(row=>name(row)===key||row.assignedRooms.some(unit=>unit.roomID===id)))continue;
-  result.set(id,next);
- }
- return result;
-}
-
-export function cloudbedsDepartureSubjects(snapshot:DepartureSnapshot,extensions=sameBedExtensions(snapshot)):CloudbedsDepartureSubject[]{
- return departureSubjects(snapshot,releasedSegments(snapshot)).map(subject=>{
-  const next=subject.stay.roomID&&extensions.get(subject.stay.roomID);
-  return next?{...subject,state:'EXTENDED' as const,current:next}:subject;
- });
+export function cloudbedsDepartureSubjects(snapshot:DepartureSnapshot):CloudbedsDepartureSubject[]{
+ return departureSubjects(snapshot,releasedSegments(snapshot));
 }
 
 function departureSubjects(snapshot:DepartureSnapshot,released:Map<string,CloudbedsStay>):CloudbedsDepartureSubject[]{
