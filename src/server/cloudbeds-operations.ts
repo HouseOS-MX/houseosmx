@@ -1,6 +1,6 @@
 import type {CloudbedsAssignedUnit,CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
-import {cloudbedsDepartureSubjects} from "@/server/cloudbeds-departures";
+import {cloudbedsDepartureSubjects,sameBedExtensions} from "@/server/cloudbeds-departures";
 import {bedEntryHold,confirmedUnitCheckIn,currentBedOccupancy,exactUnitCounts} from "@/domain/room-physical-state";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {compareCloudbedsTurnoverRoute,compareCloudbedsWork,type CloudbedsWorkItem,type CloudbedsWorkQueue,type TurnoverReleaseState} from "@/domain/cloudbeds-work";
@@ -54,7 +54,8 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   for(const move of roomMoves){const prior=latestMoveByReservation.get(move.reservationID);if(!prior||Date.parse(move.detectedAt)>=Date.parse(prior.detectedAt))latestMoveByReservation.set(move.reservationID,move);}
   const housekeepingByRoom=new Map(snapshot.housekeeping.map(unit=>[unit.roomID,unit]));
   const currentUnits=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
-  const pendingArrivals=snapshot.arrivals.filter(pendingArrival);
+  const extensions=sameBedExtensions(snapshot);
+  const pendingArrivals=snapshot.arrivals.filter(stay=>pendingArrival(stay)&&(!stay.roomID||!extensions.has(stay.roomID)));
   const arrivalUnits:ArrivalUnit[]=[];
 
   for(const stay of pendingArrivals){
@@ -70,6 +71,8 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const reconciliationRows:CloudbedsWorkItem[]=[];
 
   const addTurnover=(unit:CloudbedsAssignedUnit,reservationID:string,guestName:string,release:TurnoverRelease={released:true,state:"RELEASED"},reason:"DEPARTURE"|"PRIOR_RELEASE"|"ROOM_MOVE"="DEPARTURE",move?:RoomMoveEvent)=>{
+    // A saved move must not reintroduce a continuing guest's current bed.
+    if(extensions.has(unit.roomID))return;
     const next=arrivalsByRoom.get(unit.roomID)?.[0];
     const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);
     const hk=housekeepingByRoom.get(unit.roomID);
@@ -133,7 +136,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
     if(reason==="ROOM_MOVE"||!turnoverByRoom.has(unit.roomID))turnoverByRoom.set(unit.roomID,item);
   };
 
-  for(const subject of cloudbedsDepartureSubjects(snapshot)){
+  for(const subject of cloudbedsDepartureSubjects(snapshot,extensions)){
     const departure=subject.stay;
     if(subject.state==="EXTENDED")continue;
     const late=lateCheckouts[departure.reservationID]??null;
