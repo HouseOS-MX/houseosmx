@@ -1,8 +1,7 @@
 import {cloudbedsWorkScope, normalizeCloudbedsWorkRecord, workTitle} from '@/domain/cloudbeds-work';
 import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
-import {turnoverTrainingClock, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
-import {TURNOVER_SHEET_MINUTE} from '@/domain/turnover-sheet-time';
+import {turnoverTrainingClock, TURNOVER_TRAINING_START_MINUTE, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
 import {inspectedMoves} from '@/domain/inspected-moves';
 import {bedReviewReason} from '@/domain/house-inventory-map-presentation';
 import {readTurnoverRoomMap} from './turnover-room-map';
@@ -17,7 +16,7 @@ import {currentPhysicalBlocks} from './current-physical-blocks';
 import {getSharedDocumentRaw, readSharedDocumentFields, saveSharedDocument} from './house-store';
 
 type Note={unitId:string;label:string;reason:string};
-type TurnoverSheet = {date:string; scheduledMinute?:number; capturedAt:string; beds:string[]; unitIds?:string[];condition?:Note[];review?:Note[];partial?:boolean};
+type TurnoverSheet = {date:string; capturedAt:string; beds:string[]; unitIds?:string[];condition?:Note[];review?:Note[];partial?:boolean};
 const scope = (date:string) => 'front-desk-turnover-sheet-' + date;
 const numeric=(a:Note,b:Note)=>a.label.localeCompare(b.label,'en',{numeric:true});
 
@@ -162,16 +161,13 @@ export async function readTurnoverReprint(original:TurnoverSheet) {
 // Keep the first successful morning capture immutable.
 export async function captureTurnoverSheet() {
     const clock = turnoverTrainingClock(new Date());
-    if (!clock || clock.minute < TURNOVER_SHEET_MINUTE || clock.minute >= TURNOVER_TRAINING_INSPECTION_MINUTE) return 'NOT_DUE';
+    if (!clock || clock.minute < TURNOVER_TRAINING_START_MINUTE || clock.minute >= TURNOVER_TRAINING_INSPECTION_MINUTE) return 'NOT_DUE';
     const {date} = clock;
     if (await readTurnoverSheet(date)) return 'SAVED';
-    const {items,at,sourceAsOf,condition,review,partial} = await currentTurnoverList(date);
-    // A refresh started before the cutoff can finish after it. Wait for the next sync.
-    const source = turnoverTrainingClock(new Date(sourceAsOf));
-    if (!source || source.date !== date || source.minute < TURNOVER_SHEET_MINUTE) return 'NOT_DUE';
+    const {items,at,condition,review,partial} = await currentTurnoverList(date);
     const completed = turnoverTrainingClock(at);
     if (!completed || completed.date !== date || completed.minute >= TURNOVER_TRAINING_INSPECTION_MINUTE) return 'NOT_DUE';
-    const sheet:TurnoverSheet = {date,scheduledMinute:TURNOVER_SHEET_MINUTE,capturedAt:at.toISOString(),condition,review,partial,beds:items.map(workTitle),unitIds:items.map(item => item.roomID || item.id)};
+    const sheet:TurnoverSheet = {date,capturedAt:at.toISOString(),condition,review,partial,beds:items.map(workTitle),unitIds:items.map(item => item.roomID || item.id)};
     const saved = await saveSharedDocument(scope(date),sheet,0,'SYSTEM · Housekeeping turnover sheet');
     if (!saved.ok && !await readTurnoverSheet(date)) throw Error('Turnover sheet save unconfirmed.');
     return 'SAVED';

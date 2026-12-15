@@ -11,7 +11,7 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
   expect((await page.request.get('/api/front-desk/turnover-report')).status()).toBe(401);
   await signInGuestPanelPreview(page,baseURL,'Owner');
   const db=new DatabaseSync(process.env.HOUSEOS_DB_PATH);
-  const at=date+'T17:30:00Z',scope='front-desk-turnover-sheet-'+date;
+  const at=date+'T17:00:00Z',scope='front-desk-turnover-sheet-'+date;
   const pms='canonical:8335835769864192:pms-today',work='housekeeping-'+date;
   const backups=new Map();
   const read=key=>db.prepare('SELECT * FROM shared_documents WHERE scope=?').get(key);
@@ -33,7 +33,7 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
     // These beds were submitted under the regular handoff. Keep the fixture
     // independent of the temporary 11:00–13:30 training window in Mexico City.
     put('turnover-training-apapacho-v1',{version:1,propertyId:'8335835769864192',enabled:false});
-    put(scope,{date,capturedAt:at,scheduledMinute:690,beds:[...beds].reverse()});
+    put(scope,{date,capturedAt:at,beds:[...beds].reverse()});
     put('house',{...JSON.parse(read('house')?.state_json??'{}'),operatingDate:date,guestCases:[],rooms:{},roomControls:{}});
     for (const [role,width] of [['Owner',1280],['Reception',390]]) {
       publishBeds([4,3]);
@@ -42,8 +42,7 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       const link=page.getByRole('link',{name:'View and print turnover sheet'});
       await expect(link).toBeVisible();
       const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Housekeeping turnover report'})}).last();
-      await expect(card).toContainText('Daily at 11:30 a.m. · Mexico City');
-      await expect(card.getByRole('status')).toHaveText('1 bed added · 1 off the list · 3 condition checks added since 11:30 a.m.');
+      await expect(card.getByRole('status')).toHaveText('1 bed added · 1 off the list · 3 condition checks added since 11 a.m.');
       await expect(link).toHaveCSS('background-color',await link.evaluate(el=>{
         const chip=document.createElement('span');chip.style.color='var(--orange)';
         el.appendChild(chip);const color=getComputedStyle(chip).color;chip.remove();return color;
@@ -58,26 +57,23 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       const condition=sheet.getByRole('list',{name:'Condition checks'}).getByRole('listitem');
       await expect(sheet.getByRole('heading',{name:'Cleaning Required (2)'})).toBeVisible();
       await expect(condition).toHaveText([/05 .*Bed 2 .*Arrival still pending/,/22 .*Vacant overnight/,/23 .*Bed 4 .*Block ended/]);
-      const current=['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4 Added since 11:30'];
+      const current=['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4 Added since 11'];
       await expect(cleaning).toHaveText(current);
       await sheet.reload();await expect(cleaning).toHaveText(current);await expect(condition).toHaveCount(3);
       publishBeds([5,4]);
       await sheet.addInitScript(()=>{window.print=()=>{document.body.dataset.printed='yes'}});
       await sheet.getByRole('button',{name:'Print current sheet'}).click();await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
-      await expect(condition).toHaveCount(3);await expect(cleaning).toHaveText([current[1],'06 · El Popcorn · Bed 5 Added since 11:30']);
-      await sheet.getByRole('link',{name:'View original 11:30 a.m. sheet'}).click();
+      await expect(condition).toHaveCount(3);await expect(cleaning).toHaveText([current[1],'06 · El Popcorn · Bed 5 Added since 11']);
+      await sheet.getByRole('link',{name:'View original 11 a.m. sheet'}).click();
       await expect(sheet.getByRole('listitem')).toHaveText(beds);
       await sheet.getByRole('button',{name:'Print',exact:true}).click();
       await expect(sheet.locator('body')).toHaveAttribute('data-printed','yes');
       await sheet.emulateMedia({media:'print'});await expect(sheet.getByRole('button',{name:'Print'})).toBeHidden();
       await expect(sheet.getByRole('listitem').last()).toBeVisible();await sheet.close();
       await page.reload();
-      await expect(card.getByRole('status')).toHaveText('2 beds added · 2 off the list · 3 condition checks added since 11:30 a.m.');
+      await expect(card.getByRole('status')).toHaveText('2 beds added · 2 off the list · 3 condition checks added since 11 a.m.');
       expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     }
-    put(scope,{date,capturedAt:date+'T17:03:00Z',beds});
-    const legacy=await page.request.get('/api/front-desk/turnover-report?view=original');
-    expect(await legacy.text()).toContain('Original 11 a.m. sheet');
   }finally{
     for (const [key,row] of backups) {
       if(row)db.prepare('INSERT OR REPLACE INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?)').run(key,row.revision,row.state_json,row.updated_at,row.updated_by);

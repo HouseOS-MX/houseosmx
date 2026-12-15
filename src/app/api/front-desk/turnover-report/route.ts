@@ -1,8 +1,7 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {readTurnoverSheet,readTurnoverReprint} from '@/server/turnover-sheet';
 import {HOUSE_TIME_ZONE, operatingDateFor} from '@/domain/operating-day';
-import {turnoverTrainingClock} from '@/domain/turnover-training';
-import {TURNOVER_SHEET_MINUTE,turnoverSheetTime} from '@/domain/turnover-sheet-time';
+import {turnoverTrainingClock, TURNOVER_TRAINING_START_MINUTE} from '@/domain/turnover-training';
 
 export const dynamic='force-dynamic';
 const escapeText=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -16,14 +15,11 @@ export async function GET(request:Request) {
     const original=params.get('view')==='original';
     const summary=params.get('view')==='summary';
     const summaryResponse=(data:object,status=200)=>Response.json({date,...data},{status,headers:{'cache-control':'private, no-store',vary:'Cookie'}});
-    let originalLink='';
+    const originalLink='<a href="?view=original">View original 11 a.m. sheet</a>';
     let status=200, body:string, hasOriginal=false;
     try {
         const sheet=await readTurnoverSheet(date);
         if (sheet) {
-            // Existing sheets predate the separate 11:30 schedule.
-            const originalTime=sheet.scheduledMinute===undefined?'11':turnoverSheetTime(sheet.scheduledMinute);
-            originalLink=`<a href="?view=original">View original ${originalTime} a.m. sheet</a>`;
             hasOriginal=true;
             const report=original
                 ? {sourceAsOf:sheet.capturedAt,review:sheet.review??[],partial:sheet.partial,
@@ -34,14 +30,14 @@ export async function GET(request:Request) {
                 const removed=sheet.beds.length-(report.beds.length-added);
                 const checkAdded=report.condition.filter(row=>row.added).length;
                 const checkRemoved=(sheet.condition?.length??0)-(report.condition.length-checkAdded);
-                return summaryResponse({state:'current',originalTime,added,removed,checkAdded,checkRemoved,review:report.review.length,partial:report.partial,sourceAsOf:report.sourceAsOf});
+                return summaryResponse({state:'current',added,removed,checkAdded,checkRemoved,review:report.review.length,partial:report.partial,sourceAsOf:report.sourceAsOf});
             }
-            const rows=report.beds.map(({label,added})=>`<li><span class="box" aria-hidden="true"></span>${escapeText(label)}${added?` <strong>Added since ${originalTime}</strong>`:''}</li>`).join('');
-            const checks=report.condition.map(({label,reason,added})=>`<li><span class="box" aria-hidden="true"></span><span>${escapeText(label)} <small>· ${escapeText(reason)}</small></span>${added?` <strong>Added since ${originalTime}</strong>`:''}</li>`).join('');
+            const rows=report.beds.map(({label,added})=>`<li><span class="box" aria-hidden="true"></span>${escapeText(label)}${added?' <strong>Added since 11</strong>':''}</li>`).join('');
+            const checks=report.condition.map(({label,reason,added})=>`<li><span class="box" aria-hidden="true"></span><span>${escapeText(label)} <small>· ${escapeText(reason)}</small></span>${added?' <strong>Added since 11</strong>':''}</li>`).join('');
             const notes=report.review.map(({label,reason})=>`<p>${escapeText(label)} · ${escapeText(reason)}</p>`).join('');
             const print=original?'<button type="button" onclick="window.print()">Print</button>':
                 '<form method="get"><input type="hidden" name="print" value="1"><button type="submit">Print current sheet</button></form>';
-            body=`<p>${original?`Original ${originalTime} a.m. sheet`:'Current turnover list'} · ${date} · ${time.format(new Date(report.sourceAsOf))} Mexico City</p>
+            body=`<p>${original?'Original 11 a.m. sheet':'Current turnover list'} · ${date} · ${time.format(new Date(report.sourceAsOf))} Mexico City</p>
                 <nav>${print}${original?'<a href="?">View current sheet</a>':originalLink}</nav>
                 <h2>Cleaning Required (${report.beds.length})</h2>
                 ${rows?`<ul aria-label="Rooms and beds">${rows}</ul>`:'<p>No released beds on this sheet.</p>'}
@@ -52,9 +48,9 @@ export async function GET(request:Request) {
             if(!original && params.get('print')==='1') body+='<script>history.replaceState(null,"",location.pathname);window.addEventListener("load",()=>window.print());</script>';
         } else {
             const clock=turnoverTrainingClock(now)!;
-            const upcoming=clock.date===date && clock.minute<TURNOVER_SHEET_MINUTE;
+            const upcoming=clock.date===date && clock.minute<TURNOVER_TRAINING_START_MINUTE;
             if(summary)return summaryResponse({state:upcoming?'scheduled':'unavailable'},upcoming?200:503);
-            body=upcoming?`<p>The sheet for ${date} is scheduled for ${turnoverSheetTime()} a.m. Mexico City time.</p>`:
+            body=upcoming?`<p>The sheet for ${date} is scheduled for 11:00 a.m. Mexico City time.</p>`:
                 `<p>The turnover sheet for ${date} is unavailable. Check again shortly.</p>`;
             if (!upcoming) status=503;
         }

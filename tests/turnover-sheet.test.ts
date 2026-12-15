@@ -35,9 +35,9 @@ const queue=(time:string):CloudbedsWorkQueue=>({
 });
 const work:Record<string,CloudbedsWorkState>={unit4:{status:'VERIFIED',evidence:[]},unit6:{status:'SUBMITTED',evidence:[]}};
 beforeEach(()=>{
-    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(at('11:30'));vi.clearAllMocks();f.docs.clear();
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(at('11:00'));vi.clearAllMocks();f.docs.clear();
     f.docs.set('housekeeping-'+date,{state:work});f.blocks.mockResolvedValue({status:'CURRENT',unitIds:['bed3']});
-    f.queue.mockResolvedValue(queue('11:30'));f.save.mockImplementation(async(key,state,revision)=>{
+    f.queue.mockResolvedValue(queue('11:00'));f.save.mockImplementation(async(key,state,revision)=>{
         expect(revision).toBe(0);if(f.docs.has(key))return {ok:false};
         f.docs.set(key,{state});return {ok:true};
     });
@@ -56,7 +56,7 @@ it.each(['12:10','13:30'])('uses fresh turnover eligibility on reprint at %s and
 it('compares existing label-only sheets and refuses stale Cloudbeds data',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:['02 · El Backpacker · Bed 6']};
     expect((await readTurnoverReprint(original)).beds.map(b=>b.added)).toEqual([true,false]);
-    vi.setSystemTime(at('11:40'));
+    vi.setSystemTime(at('11:10'));
     await expect(readTurnoverReprint(original)).rejects.toThrow('Current verification list unavailable');
     expect(f.save).not.toHaveBeenCalled();
 });
@@ -66,39 +66,22 @@ it('prints the exact room and bed list that enters verification at handoff with 
     expect(sheet?.beds).toEqual(['02 · El Backpacker · Bed 1','02 · El Backpacker · Bed 6']);
     const verification=verificationBedList(queue('13:30'),work,new Set(['bed3']),at('13:30'));
     expect(verification.map(item=>item.roomName)).toEqual(sheet?.beds.map(label=>label.split(' · ').at(-1)));
-    f.queue.mockResolvedValue({...queue('11:35'),turnover:[]});
-    vi.setSystemTime(at('11:35'));await captureTurnoverSheet();
+    f.queue.mockResolvedValue({...queue('11:05'),turnover:[]});
+    vi.setSystemTime(at('11:05'));await captureTurnoverSheet();
     expect(await readTurnoverSheet(date)).toEqual(sheet);expect(f.save).toHaveBeenCalledTimes(1);
-});
-it('waits for the first Cloudbeds reading from 11:30 onward, then saves only once',async()=>{
-    f.queue.mockResolvedValueOnce(queue('11:29'));
-    expect(await captureTurnoverSheet()).toBe('NOT_DUE');
-    expect(f.save).not.toHaveBeenCalled();
-    expect(await captureTurnoverSheet()).toBe('SAVED');
-    expect(await readTurnoverSheet(date)).toMatchObject({scheduledMinute:690,capturedAt:at('11:30').toISOString()});
-    vi.setSystemTime(at('11:35'));
-    expect(await captureTurnoverSheet()).toBe('SAVED');
-    expect(f.save).toHaveBeenCalledTimes(1);
-});
-it('keeps an existing 11 a.m. original intact after the time change',async()=>{
-    const old={date,capturedAt:at('11:03').toISOString(),beds:['02 · El Backpacker · Bed 1']};
-    f.docs.set('front-desk-turnover-sheet-'+date,{state:old});
-    expect(await captureTurnoverSheet()).toBe('SAVED');
-    expect(await readTurnoverSheet(date)).toEqual(old);
-    expect(f.save).not.toHaveBeenCalled();
 });
 it('never saves a stale source as an empty sheet and retries when the source recovers',async()=>{
     f.queue.mockResolvedValueOnce({...queue('10:45'),turnover:[]});await expect(captureTurnoverSheet()).rejects.toThrow();
     expect(await readTurnoverSheet(date)).toBeNull();expect(await captureTurnoverSheet()).toBe('SAVED');
 });
-it.each(['10:59','11:00','11:15','11:29','13:30'])('does not capture at %s',async(time)=>{
+it.each(['10:59','13:30'])('does not capture at %s',async(time)=>{
     vi.setSystemTime(at(time));expect(await captureTurnoverSheet()).toBe('NOT_DUE');expect(f.queue).not.toHaveBeenCalled();
 });
 
 it('drops an inspected automatic move from the current print while preserving the original and separate holds',async()=>{
  const original={date,capturedAt:at('11:00').toISOString(),beds:[],review:[{unitId:'late',label:'05 · El Dorm · Bed 1',reason:'House OS hold'}]};
  f.blocks.mockResolvedValue({status:'CURRENT',unitIds:['late','pending']});
- f.queue.mockResolvedValue({...daily('11:30'),mapUnits:[
+ f.queue.mockResolvedValue({...daily('11:00'),mapUnits:[
   {unitId:'late',state:'INCOMING',occupancy:'VACANT',cloudbedsBlockKnown:true,cloudbedsBlock:false,houseHold:false,moveInspectionAt:at('10:30').toISOString()}
  ]});
  const report=await readTurnoverReprint(original);
@@ -110,7 +93,7 @@ it('drops an inspected automatic move from the current print while preserving th
 });
 it('places a later checkout in numeric room and bed order for printing and verification',async()=>{
     const upper=bed(11,{houseRoomId:'room-10',houseRoomNumber:10,dueAt:'09:00'}), earlier=bed(10,{dueAt:'10:00'}), added=bed(2,{dueAt:'15:00'});
-    f.queue.mockResolvedValue({...queue('11:30'),turnover:[upper,earlier]});
+    f.queue.mockResolvedValue({...queue('11:00'),turnover:[upper,earlier]});
     await captureTurnoverSheet();
     const sheet=(await readTurnoverSheet(date))!;
     expect(sheet.unitIds).toEqual(['bed10','bed11']);
@@ -132,7 +115,7 @@ const housekeeping=[unit('empty','22 PR Party Forever'),unit('late','05 - bed 1'
 const turnoverDay={due:['hold','pending'],overnight:['empty','bed1','bed3','late'],unblocked:['released','blocked'],blocked:[]};
 const daily=(time:string,changes={})=>({...queue(time),turnover:[bed(1)],fixture:{activity,housekeeping,turnoverDay,...changes}});
 it('separates released beds, pending arrivals, empty private rooms and lifted blocks from desk-only exceptions',async()=>{
-    f.queue.mockResolvedValue(daily('11:30'));
+    f.queue.mockResolvedValue(daily('11:00'));
     await captureTurnoverSheet();
     const sheet=(await readTurnoverSheet(date))!;
     expect(sheet.unitIds).toEqual(['bed1']);
@@ -161,28 +144,28 @@ it('keeps conflicting vacancy and in-house signals for desk review',async()=>{
 it('ignores Apapacho DND while excluding blocked, refused, duplicate and unavailable inventory',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
     const changed=housekeeping.map(u=>u.roomID==='late'?{...u,doNotDisturb:true}:u.roomID==='empty'?{...u,refusedService:true}:u);
-    f.queue.mockResolvedValue({...daily('11:30',{housekeeping:[...changed,unit('dup','10 - bed 3')]}),
+    f.queue.mockResolvedValue({...daily('11:00',{housekeeping:[...changed,unit('dup','10 - bed 3')]}),
         turnover:[bed(3,{roomBlocked:true})]});
     const report=await readTurnoverReprint(original);
     expect(report.beds).toEqual([]);
     expect(report.condition.map(c=>c.unitId)).toEqual(['bed1','late']);
-    f.queue.mockResolvedValue(daily('11:30',{activity:{...activity,inHouseUnitIds:null}}));
+    f.queue.mockResolvedValue(daily('11:00',{activity:{...activity,inHouseUnitIds:null}}));
     expect(await readTurnoverReprint(original)).toMatchObject({beds:[],condition:[],partial:true});
 });
 it('uses covered prior vacancy on a midday start but never assumes missing history means empty',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
     const fixture={turnoverDay:undefined,lastOccupiedAt:{empty:'2026-12-03T15:00:00Z'},completedMapUses:{},
         mapUseHistory:{from:'2026-12-01',through:'2026-12-03',units:{empty:{date:'2026-12-03'}}}};
-    f.queue.mockResolvedValue(daily('11:30',fixture));
+    f.queue.mockResolvedValue(daily('11:00',fixture));
     expect((await readTurnoverReprint(original)).condition.map(r=>r.unitId)).toContain('empty');
-    f.queue.mockResolvedValue(daily('11:30',{...fixture,mapUseHistory:undefined}));
+    f.queue.mockResolvedValue(daily('11:00',{...fixture,mapUseHistory:undefined}));
     expect((await readTurnoverReprint(original)).condition.map(r=>r.unitId)).not.toContain('empty');
 });
 it('moves a pending departure to cleaning when released and flags it once on reprint',async()=>{
-    f.queue.mockResolvedValue(daily('11:30'));await captureTurnoverSheet();
+    f.queue.mockResolvedValue(daily('11:00'));await captureTurnoverSheet();
     const original=(await readTurnoverSheet(date))!;
-    vi.setSystemTime(at('11:40'));
-    f.queue.mockResolvedValue({...daily('11:40'),turnover:[bed(1),bed(2,{roomID:'pending',houseRoomId:'room-23',houseRoomNumber:23,bedNumber:3})]});
+    vi.setSystemTime(at('11:30'));
+    f.queue.mockResolvedValue({...daily('11:30'),turnover:[bed(1),bed(2,{roomID:'pending',houseRoomId:'room-23',houseRoomNumber:23,bedNumber:3})]});
     const report=await readTurnoverReprint(original);
     expect(report.beds.map(r=>r.added)).toEqual([false,true]);
     expect(report.review.map(r=>r.unitId)).toEqual(['hold']);
@@ -191,7 +174,7 @@ it('moves a pending departure to cleaning when released and flags it once on rep
 it('puts unfinished prior releases under Check Condition once and leaves the original alone',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:[],unitIds:[]};
     const item=bed(1,{readinessReason:'PRIOR_RELEASE'});
-    f.queue.mockResolvedValue({...queue('11:30'),turnover:[item]});
+    f.queue.mockResolvedValue({...queue('11:00'),turnover:[item]});
     const result=await readTurnoverReprint(original);
     expect(result.beds).toEqual([]);
     expect(result.review).toEqual([]);
@@ -206,7 +189,7 @@ it.each(['OCCUPIED','INCOMPLETE'])('drops confirmed occupants from all current s
     const original={date,capturedAt:at('11:00').toISOString(),beds:['10 · El Backpacker · Bed 3'],unitIds:['released'],
         review:[{unitId:'hold',label:'04 · El Wonderwall · Bed 2',reason:'Occupied'}]};
     const current=housekeeping.map(u=>ids.includes(u.roomID)?{...u,roomOccupied:true,occupancyState,occupancyBasis:'CONTRADICTORY'}:u);
-    f.queue.mockResolvedValue(daily('11:30',{housekeeping:current,activity:{...activity,inHouseUnits:3,inHouseUnitIds:ids},
+    f.queue.mockResolvedValue(daily('11:00',{housekeeping:current,activity:{...activity,inHouseUnits:3,inHouseUnitIds:ids},
         completedMapUses:{released:{date},empty:{date}}}));
     const report=await readTurnoverReprint(original);
     expect(report.review.map(r=>r.unitId)).toEqual(['pending']);
@@ -219,7 +202,7 @@ it.each(['OCCUPIED','INCOMPLETE'])('drops confirmed occupants from all current s
 it('keeps an Apapacho checkout with DND on the cleaning list without altering the original',async()=>{
  const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
  const units=housekeeping.map(u=>u.roomID==='bed1'?{...u,doNotDisturb:true}:u);
- f.queue.mockResolvedValue({...daily('11:30',{housekeeping:units}),mapUnits:[
+ f.queue.mockResolvedValue({...daily('11:00',{housekeeping:units}),mapUnits:[
   {unitId:'empty',state:'VACANT',occupancy:'VACANT'},
   {unitId:'late',state:'ASSIGNED',occupancy:'VACANT',pendingArrivalCount:1}
  ]});
