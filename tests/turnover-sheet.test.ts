@@ -2,6 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {captureTurnoverSheet,readTurnoverSheet,readTurnoverReprint} from '@/server/turnover-sheet';
 import {createTurnoverAcceptanceRecord,TURNOVER_ACCEPTANCE_CRITERIA} from '@/domain/turnover-acceptance';
 import {verificationBedList} from '@/domain/turnover-training';
+import {useTag} from '@/server/map-unit-use';
 import type {CloudbedsWorkItem,CloudbedsWorkQueue,CloudbedsWorkState} from '@/domain/cloudbeds-work';
 
 const f=vi.hoisted(()=>({docs:new Map<string,any>(),queue:vi.fn(),blocks:vi.fn(),save:vi.fn()}));
@@ -43,6 +44,26 @@ beforeEach(()=>{
     });
 });
 afterEach(()=>vi.useRealTimers());
+it('keeps a continuation off all current sections even if it was on the original sheet',async()=>{
+    f.queue.mockResolvedValue({...queue('11:30'),turnover:[bed(1),bed(6)]});
+    await captureTurnoverSheet();
+    const original=(await readTurnoverSheet(date))!;
+    expect(original.unitIds).toContain('bed1');
+    const stay={guestName:'Alex Morgan',roomID:'bed1',assignedRooms:[{roomID:'bed1'}],occupiedUnits:1,guestCount:1,guestCountEstimated:false};
+    const fixture={counts:{housekeepingAvailable:true},
+        arrivals:[{...stay,reservationID:'after',status:'confirmed',checkIn:date,checkOut:'2026-12-06'}],
+        departures:[{...stay,reservationID:'before',status:'checked_out',checkIn:'2026-12-02',checkOut:date}],inHouse:[],
+        completedMapUses:{bed1:{date,stay:useTag('before'),segment:'segment'}},
+        activity:{inHouseUnitIds:[],inHouseUnits:0,lateArrivalUnitIds:[],checkoutUnitIds:['bed1'],pendingArrivalUnitIds:['bed1'],pendingArrivalUnits:1},
+        housekeeping:[1,6].map(n=>({roomID:'bed'+n,roomName:'2 - Bed '+n,roomBlocked:false,roomOccupied:false,occupancyState:'VACANT'}))};
+    f.queue.mockResolvedValue({...queue('11:30'),turnover:[bed(6)],fixture,mapUnits:[{unitId:'bed1',state:'UNKNOWN'}]});
+    const current=await readTurnoverReprint(original);
+    expect(current.beds).toEqual([{label:'02 · El Backpacker · Bed 6',added:false}]);
+    expect(current.condition).toEqual([]);
+    expect(current.review).toEqual([]);
+    expect(await readTurnoverSheet(date)).toEqual(original);
+    expect(f.save).toHaveBeenCalledTimes(1);
+});
 it.each(['12:10','13:30'])('uses fresh turnover eligibility on reprint at %s and preserves the original',async(time)=>{
     await captureTurnoverSheet();
     const original=(await readTurnoverSheet(date))!;
