@@ -25,3 +25,18 @@ it('a different account cannot inherit the draft or a late saved-case response',
  await fill();let finish!:(r:Response)=>void;fetcher.mockImplementation(async(_u:string,init?:RequestInit)=>init?.method==='POST'?new Promise<Response>(r=>finish=r):Response.json(source));await act(async()=>button('Log guest case').props.onClick());await act(async()=>establishClientSecurity({id:'SYN-B',role:'Reception'},{permissions:'ALL',properties:'ALL'} as any));await act(async()=>finish(Response.json({ok:true,caseRecord:{id:'SYN-CASE',guest:'Old private guest'}})));expect(view.root.findByType('textarea').props.value).toBe('');expect(text(view.toJSON())).not.toContain('SYN-CASE');expect(text(view.toJSON())).not.toContain('Old private guest');
 });
 it('temporary verification pause retains the draft and blocks a new POST',async()=>{await fill();await act(async()=>pauseClientSecurity());await act(async()=>button('Log guest case').props.onClick());expect(posts).toHaveLength(0);expect(view.root.findByType('textarea').props.value).toBe('Synthetic facts retained');expect(text(view.toJSON())).toContain('verification is required');});
+
+it("reopens the previous-stay selector after an explicit first-attempt rejection without losing notes",async()=>{
+ const departures=[{guestName:"Former guest",reservationID:"SYN-OLD",checkIn:"2026-11-07",checkOut:"2026-11-10"}];
+ fetcher.mockImplementation(async(url:string,init?:RequestInit)=>init?.method==="POST"?Response.json({ok:false,stayRejected:true,error:"Recheck this stay."},{status:422}):Response.json(url.includes("checkoutDate=")?{ok:true,departures}:source));
+ await act(async()=>{view=create(<GuestIssueCapture311 initialOpen/>)});
+ await act(async()=>button("Checked out").props.onClick());
+ await act(async()=>view.root.findByType('input').props.onChange({target:{value:"2026-11-10"}}));
+ await act(async()=>view.root.findAllByType('select')[0].props.onChange({target:{value:'SYN-OLD'}}));
+ await act(async()=>view.root.findByType('textarea').props.onChange({target:{value:'Keep these facts'}}));
+ await act(async()=>button('Log guest case').props.onClick());
+ expect(view.root.findByType('fieldset').props.disabled).toBe(false);
+ expect(view.root.findByType('textarea').props.value).toBe('Keep these facts');
+ expect(text(view.root)).toContain('Recheck this stay.');
+ expect(button('Log guest case').props.disabled).toBe(true);
+});
