@@ -76,3 +76,38 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  expect(final).toHaveLength(1);expect(final[0].lifecycleHistory.map(x=>x.action)).toEqual(["RECORD_FINAL_WARNING","RESOLVE_CONDUCT","REOPEN_CASE","RECLASSIFY_CASE"]);
  await managerContext.close();
 });
+
+test("Reception can log a former guest's complaint or conduct incident from a tablet",async({page})=>{
+ await page.setViewportSize({width:820,height:1180});
+ await authenticateOwner(page);
+ await page.route("**/api/integrations/cloudbeds/today",route=>route.fulfill({json:today}));
+ const submissions=[];
+ await page.route("**/api/guest-care**",async route=>{
+  const req=route.request();
+  if(req.method()==="POST"){
+   submissions.push(req.postDataJSON());return route.fulfill({json:{ok:true,caseRecord:{id:"SYN-OLD"}}});
+  }
+  if(new URL(req.url()).searchParams.get("checkoutDate")==="2026-09-10")return route.fulfill({json:{ok:true,departures:[{reservationID:"SYN-PAST",guestName:"Synthetic previous guest",checkIn:"2026-09-07",checkOut:"2026-09-10"}]}});
+  return route.continue();
+ });
+ await page.goto("/operations/guest-care");
+ for(const conduct of [false,true]){
+  await page.getByRole("button",{name:"+ Guest complaint / request"}).click();
+  const dialog=page.getByRole("dialog",{name:"Log guest complaint or request"});
+  await dialog.getByRole("button",{name:"Checked out"}).click();
+  await dialog.getByLabel(/Checkout date/).fill("2026-09-10");
+  await dialog.getByLabel(/Checked-out reservation/).selectOption("SYN-PAST");
+  if(conduct){
+   await dialog.getByLabel("3 \u00b7 Guest issue type").selectOption("Guest Conduct & Safety");
+   await dialog.getByLabel(/When did it happen/).fill("2026-09-09T22:15");
+  }
+  await dialog.locator("textarea").fill("Synthetic case after departure.");
+  await dialog.getByRole("button",{name:"Log guest case"}).click();
+  await expect(dialog.getByText(/Required follow-up confirmed/)).toBeVisible();
+  expect(submissions.at(-1)).toMatchObject({action:conduct?"CREATE_CONDUCT":"CREATE",guest:"Synthetic previous guest",reservationID:"SYN-PAST",checkoutDate:"2026-09-10"});
+  expect(submissions.at(-1).roomId).toBeUndefined();
+  if(conduct)expect(submissions.at(-1).occurredAt).toBe("2026-09-10T04:15:00.000Z");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+ }
+ expect(submissions).toHaveLength(2);
+});

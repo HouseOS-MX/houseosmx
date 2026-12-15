@@ -4,7 +4,7 @@ const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),create:vi.fn(),act:
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
 vi.mock("@/server/house-store",()=>({sessionUser:mocks.session}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile,permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403})}));
-vi.mock("@/server/guest-case-service",async importOriginal=>({GuestCaseFollowUpPending:(await importOriginal<typeof import('@/server/guest-case-service')>()).GuestCaseFollowUpPending,createGuestCase:vi.fn(),actOnGuestCase:vi.fn(),listGuestCases:mocks.list,createGuestConductCase:mocks.create,actOnGuestConductCase:mocks.act}));
+vi.mock("@/server/guest-case-service",async importOriginal=>({PastStayNotConfirmed:(await importOriginal<typeof import('@/server/guest-case-service')>()).PastStayNotConfirmed,GuestCaseFollowUpPending:(await importOriginal<typeof import('@/server/guest-case-service')>()).GuestCaseFollowUpPending,createGuestCase:vi.fn(),actOnGuestCase:vi.fn(),listGuestCases:mocks.list,createGuestConductCase:mocks.create,actOnGuestConductCase:mocks.act}));
 vi.mock("@/server/binding-store",()=>({listAllRequirements:mocks.requirements}));
 vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()}));
 
@@ -16,6 +16,24 @@ const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{m
 const allow=(...permissions:string[])=>mocks.profile.mockResolvedValue({permissions,properties:["8335835769864192"]});
 
 describe("Guest Conduct & Safety route authorization",()=>{
+ it("limits departures to one authorized checkout day without disclosing raw records",async()=>{
+  const request=()=>GET(new Request('http://localhost/api/guest-care?checkoutDate=2026-09-12'));
+  const day={startDate:'2026-09-09',endDate:'2026-09-12',guestName:'Previous guest',status:'checked_out',email:'private',reservationID:'R-1'};
+  const read=vi.fn(async()=>Response.json({success:true,data:[day,{...day,reservationID:'R-2',status:'checked_in'},{...day,reservationID:'R-3',status:'canceled'},{...day,reservationID:'R-4',endDate:'2026-09-13'},{...day,reservationID:'R-5',propertyID:'other'},{...day,reservationID:'R-6'},{...day,reservationID:'R-6',guestName:'Conflict'}]}));
+  vi.stubEnv('CLOUDBEDS_API_KEY','synthetic');vi.stubGlobal('fetch',read);
+  try{
+   expect((await request()).status).toBe(403);
+   expect((await post({...report,checkoutDate:day.endDate})).status).toBe(403);
+   allow('GUEST_CASE_VIEW','RESERVATION_DETAIL_VIEW','DEPARTURES_VIEW','GUEST_CONDUCT_REPORT');
+   expect((await GET(new Request('http://localhost/api/guest-care?checkoutDate=2026-02-31'))).status).toBe(400);
+   expect(read).not.toHaveBeenCalled();
+   const response=await request();
+   expect(response.status,JSON.stringify(await response.clone().json())).toBe(200);
+   expect(response.headers.get('cache-control')).toBe('no-store');
+   expect((await response.json()).departures).toEqual([{guestName:day.guestName,reservationID:'R-1',checkIn:day.startDate,checkOut:day.endDate}]);
+  }finally{vi.unstubAllEnvs();vi.unstubAllGlobals()}
+ });
+
  it('checks view, closure rights, property and version, and attributes a complaint to the signed-in person',async()=>{
   const action={id:'exact-case',action:'CLOSE_GUEST_CASE',outcome:'HANDLED_AT_DESK',note:'Replacement supplied',actorId:'spoofed',actorName:'Unrelated person'};
   allow('GUEST_CASE_CLOSE');expect((await post(action)).status).toBe(403);
