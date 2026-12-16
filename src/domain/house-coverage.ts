@@ -1,3 +1,4 @@
+import {timedOpenings} from './schedule-timed-openings';
 import type {CoverageShift} from './staff-overview';
 import type {ToolsState} from './tools';
 import {operatingWeek,responsibilityForAssignment} from './schedule-responsibilities';
@@ -10,11 +11,14 @@ export function coverageClock(now=new Date()){
 }
 
 /** Read-only presentation of the already-authorized canonical roster. Never ensures or saves a week. */
-export function coverageSchedule(state:Partial<ToolsState>,date:string){
+export function coverageSchedule(state:Partial<ToolsState>,date:string,propertySchedule=false){
  const week=weekStartForDate(date),days=scheduleWeekDates(week),snapshot=operatingWeek(state,week),clock=coverageClock();
  const published=(state.scheduleAssignments||[]).filter(r=>r.status==='PUBLISHED').sort((a,b)=>a.start.localeCompare(b.start));
  const project=(r:typeof published[number]):CoverageShift=>({id:r.id,personId:r.personId||null,person:r.person,function:r.function,position:r.position,date:r.date,start:r.start,end:r.end,...(r.activityId?{activityId:r.activityId}:{}),...(r.endDate?{endDate:r.endDate}:{}),templateSlotId:responsibilityForAssignment(snapshot,r)?.id,support:/\bapoyo\b/i.test(r.notes||''),active:scheduleActiveAt(r,date,clock.minute)});
- return {shifts:published.filter(r=>scheduleTouchesDate(r,date)).map(project),weekShifts:published.filter(r=>days.some(d=>scheduleTouchesDate(r,d))).sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start)).map(project),cleaningPositions:snapshot.slots.filter(s=>s.department==='Cleaning'&&!s.archived).sort((a,b)=>a.order-b.order).map(s=>({id:s.id,name:s.name}))};
+ // Never infer openings from a partial scope, defaults or an unpublished draft.
+ const includeOpenings=propertySchedule&&snapshot.published&&state.schedulePublications?.[week]?.status==='PUBLISHED'
+  &&state.scheduleTemplateWeeks?.includes(snapshot)&&Array.isArray(state.scheduleAssignments);
+ return {...(includeOpenings?{openings:timedOpenings(snapshot,date,published)}:{}),shifts:published.filter(r=>scheduleTouchesDate(r,date)).map(project),weekShifts:published.filter(r=>days.some(d=>scheduleTouchesDate(r,d))).sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start)).map(project),cleaningPositions:snapshot.slots.filter(s=>s.department==='Cleaning'&&!s.archived).sort((a,b)=>a.order-b.order).map(s=>({id:s.id,name:s.name}))};
 }
 
 /** Scheduled time is not an attendance assertion. An unconfirmed date cannot be called current. */
