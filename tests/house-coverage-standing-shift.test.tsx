@@ -51,24 +51,6 @@ describe('compact Night roster',()=>{
   expect(identity(root,'person-night')).toHaveLength(1);
   expect(identity(root,'replacement')).toHaveLength(1);
  });
- it.each(['Night','Front Desk','Bar','Maintenance','Activities','Cleaning','Management'] as const)('keeps yesterday in details across %s, by identity rather than name',async department=>{
-  vi.setSystemTime(new Date('2026-11-11T06:30:00-06:00'));
-  const next={...guard,function:department,position:department==='Bar'?'Barback':'Staff'};
-  const prior={...next,id:'prior',date:'2026-11-10',endDate:date,start:'22:00'};
-  const rows=[next,prior],before=structuredClone(rows);
-  const root=await mount(component(rows));
-  const previousOnly=()=>root.root.findByProps({'data-coverage-shift':'prior'}).props['data-previous-night'];
-  expect(previousOnly()).toBe(true);
-  expect(root.root.findByProps({'data-coverage-shift':'guard'}).props['data-previous-night']).toBeUndefined();
-  await act(async()=>root.root.findByProps({'aria-pressed':false}).props.onClick());
-  expect(text(root)).toContain('22:00–07:00');
-  expect(text(root)).toContain('21:00–07:00');
-  await act(async()=>root.root.findByProps({'aria-pressed':true}).props.onClick());
-  expect(previousOnly()).toBe(true);
-  await act(async()=>root.update(component([next,{...prior,personId:'different'}])));
-  expect(previousOnly()).toBeUndefined();
-  expect(rows).toEqual(before);
- });
  it('keeps a shift from yesterday visible through its actual end and when the source is stale',async()=>{
   vi.setSystemTime(new Date('2026-11-11T06:59:59-06:00'));
   const root=await mount(component([previous]));

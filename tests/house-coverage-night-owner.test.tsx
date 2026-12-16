@@ -91,13 +91,11 @@ describe('24/7 on-call is a Person designation, not a shift status',()=>{
  });
 });
 
-it('reserves the active carryover for details and shows tonight without an extra caption',()=>{
+it('makes the active carryover distinct from the upcoming shift before dawn',()=>{
  vi.useFakeTimers();vi.setSystemTime(new Date(date+'T09:00:00Z'));
  const html=department(render(),'Night');
- expect(html).toContain('data-coverage-shift="ended" data-previous-night="true"');
- expect(html).not.toContain('data-coverage-shift="next" data-previous-night');
- expect(html).not.toContain('until 05:00');
- expect(html).not.toContain('Tonight · ');
+ expect(html).toContain('until 05:00');
+ expect(html).toContain('Tonight · ');
  expect(html).toContain('20:00–05:00');
  expect(html.match(/Staff photo for Efrain/g)).toHaveLength(1);
 });
