@@ -70,3 +70,23 @@ it('House carry-forward count matches only its cards and keeps policy guidance s
  expect(carry.findAllByType('span').map(node=>node.props.children)).toContain('2 RETAINED REQUIREMENTS');expect(text()).not.toContain('3 RETAINED REQUIREMENTS');expect(text()).toContain('Coverage incomplete · available handoff work is shown.');
  expect(renderer!.root.findAllByType('summary').map(node=>node.props.children)).toContain('Coverage and continuity details');expect(renderer!.root.findAllByType('h3').some(node=>node.props.children==='Continuity rule')).toBe(false);
 });
+it('places each handover in one queue and flags only confirmed past deadlines',async()=>{
+ session.profile!.permissions='ALL';
+ window.location.href='https://fixture.test/operations/handover?context=house';
+ const row=(id:string,assignedPersonId:string,nextPersonId?:string)=>({
+  requirement:{id,observation:id,requiredOutcome:'Review',source:'HANDOVER',ownerFunction:'Bar',priority:'HIGH',status:'OPEN',assignedPersonId,policy:id==='team'?{deadlineIssue:'unknown'}:{}},
+  canonicalHref:'/operations/requirements/'+id,ownerName:'Test',control:null,
+  transfer:nextPersonId?{pending:true,nextPersonId,nextPersonName:'Test'}:null,
+  clocks:{currentDeadline:'2001-01-01T10:00:00Z'},canAcceptTransfer:nextPersonId==='a'
+ });
+ const rows=[row('incoming','b','a'),row('pending','a','b'),row('mine','a'),row('team','b')];
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,context:'house',currentPerson:{id:'a'},canManage:false,people:[],operatingMode:'LIVE',readiness:'INCOMPLETE',rows})));
+ await mount(<HandoverPage/>);
+ for(const id of ['incoming','pending','mine','team']){
+  const section=renderer!.root.findByProps({id});
+  expect(section.findAllByType('article')).toHaveLength(1);
+  expect(section.findByType('a').props.href).toBe('/operations/requirements/'+id);
+  expect(section.findAllByType('button')).toHaveLength(id==='incoming'?1:0);
+  expect(section.findAllByType('span').some(n=>n.children.includes('Overdue'))).toBe(id!=='team');
+ }
+});
