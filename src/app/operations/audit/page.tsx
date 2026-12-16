@@ -34,7 +34,6 @@ function RecordRow({item}:{item:Entry}){
         </> : <>
           <div><dt>Action</dt><dd>{row.type}</dd></div>
           {row.occurredAt&&row.time&&<div><dt>Original time label</dt><dd>{row.time}</dd></div>}
-          <div className={s.full}><dt>Record</dt><dd>{row.record}</dd></div>
         </>}
         {item.actor!==row.actor&&row.actor&&<div><dt>Recorded actor</dt><dd>{row.actor}</dd></div>}
       </dl>
@@ -115,7 +114,7 @@ export default function AuditPage(){
       <strong role="status">{busy?"Loading recent records…":filtered.length+" of "+entries.length+" recent entries"}</strong>
       <span>Up to 300 system entries and 100 operations records</span>
     </div>
-    {days.map(([day,items],i)=><Day key={JSON.stringify(filters)+day} day={day} items={items} first={i===0}/>)}
+    {days.map(([day,items],i)=><Day key={JSON.stringify(filters)+day} day={day} items={items} first={i===0||day==="undated"}/>)}
     {!busy&&!filtered.length&&<p className={s.empty}>{failed&&!ledger&&filters.kind==="System log"?"System records unavailable.":active?"No matching entries in the loaded records.":"No recent records available."}</p>}
     <details className={s.about}>
       <summary>About these records</summary>

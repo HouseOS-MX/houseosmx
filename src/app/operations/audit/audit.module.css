@@ -79,3 +79,4 @@
   .sources {gap:4px}
   .entry dl {grid-template-columns:1fr}
 }
+.entry[open] .action small {display:block;white-space:pre-wrap;overflow:visible}
