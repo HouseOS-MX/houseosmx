@@ -7,6 +7,7 @@ import { canAccessProductionPath } from "@/config/access/production-route-permis
 import { sections, observations } from "@/domain/house-manager-checklist";
 import { checkIds, isOperatingDate, type DayView, type FieldChange } from "@/domain/house-manager-day";
 import { useStaffDraft } from "@/lib/use-staff-draft";
+import ui from "../operations-review.module.css";
 import styles from "./day.module.css";
 
 export default function HouseManagerDay({ today }: { today: string }) {
@@ -25,8 +26,8 @@ export default function HouseManagerDay({ today }: { today: string }) {
     window.history.replaceState(window.history.state, "", url);
   }
   if (!canAccessProductionPath(profile, "/operations/house-manager")) return <p>House Manager access required.</p>;
-  return <div className={styles.page}>
-    <header className={styles.header}><h1>House Manager</h1>
+  return <div className={`${ui.page} ${styles.page}`}>
+    <header className={styles.header}><div><div className="eyebrow">Daily operations</div><h1>House Manager</h1></div>
       <label>Operating date <input type="date" value={date} max={today} disabled={saving}
         onChange={event => selectDate(event.target.value)} /></label>
     </header>
@@ -42,6 +43,7 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [remaining, setRemaining] = useState(false);
   const saving = useRef(false);
 
   useEffect(() => {
@@ -67,6 +69,12 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
   }));
   const conflicts = changes.filter(({ id, before, after }) => (saved.fields[id] ?? "") !== before && (saved.fields[id] ?? "") !== after);
   const value = (id: string) => draft.fields[id] ?? saved.fields[id] ?? "";
+  const completed = checkIds.filter(id => value(id) === "yes").length;
+  const persisted = checkIds.filter(id => saved.fields[id] === "yes").length;
+  const notes = observations.filter(note => value(note.id).trim()).length;
+  const savedComplete = (section: typeof sections[number]) => section.checks.every(c => saved.fields[c.id] === "yes");
+  // Move finished sections only after a save, so editing never rearranges the form.
+  const ordered = [...sections].sort((a,b) => Number(savedComplete(a)) - Number(savedComplete(b)));
   function edit(id: string, next: string) {
     setNotice("");
     if (next === (saved.fields[id] ?? "")) draft.forget([id, "base:" + id]);
@@ -86,10 +94,25 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
     finally { saving.current = false; setBusy(false); onSaving(false); }
   }
   return <>
+    <section className={styles.progress} aria-label="Daily progress">
+      <div>
+        <strong>{completed} / {checkIds.length} checks</strong>
+        <span>{checkIds.length - completed} remaining{changes.length > 0 && ` · ${persisted} saved`}</span>
+      </div>
+      <progress aria-label="Checks marked" value={completed} max={checkIds.length} />
+      <a href="#daily-notes">Observations · {notes} / {observations.length} ↓</a>
+    </section>
     <div className={styles.controls}>
-      <strong>{checkIds.filter(id => value(id) === "yes").length} / {checkIds.length} checks</strong>
-      <span>{changes.length ? "Unsaved edits" : saved.updatedAt ? "Saved by " + saved.updatedBy : "No entry saved for this date"}</span>
-      <button className="btn primary" disabled={busy || !changes.length || !!conflicts.length} onClick={save}>{busy ? "Saving…" : "Save daily entry"}</button>
+      <div className={ui.toggle} role="group" aria-label="Show checks">
+        <button aria-pressed={!remaining} onClick={() => setRemaining(false)}>All checks</button>
+        <button aria-pressed={remaining} onClick={() => setRemaining(true)}>Remaining ({checkIds.length - completed})</button>
+      </div>
+      <div className={styles.save}>
+        <span aria-live="polite" className={changes.length ? styles.pending : undefined}>
+          {changes.length ? `Unsaved edits · ${changes.length}` : saved.updatedAt ? "Saved by " + saved.updatedBy : "No entry saved for this date"}
+        </span>
+        <button className="btn primary" disabled={busy || !changes.length || !!conflicts.length} onClick={save}>{busy ? "Saving…" : "Save daily entry"}</button>
+      </div>
     </div>
     <div aria-live="polite">{notice}</div>
     {(error || draft.error) && <p role="alert">{error || draft.error}</p>}
@@ -100,20 +123,29 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
       <button className="btn" onClick={() => { draft.change("base:" + id, saved.fields[id] ?? ""); setError(""); }}>Keep my edit</button>
     </section>)}
     <fieldset disabled={busy} className={styles.form}>
-      {sections.map((section, index) => <details className="card" key={section.title} open={index === 0 || undefined}>
-        <summary><strong>{section.title}</strong><span>{section.checks.filter(c => value(c.id) === "yes").length} / {section.checks.length}</span></summary>
-        {section.team && <p>{section.team}</p>}
-        {section.checks.map(({ id, label }) => <label key={id} className={styles.check}>
-          <input type="checkbox" checked={value(id) === "yes"} onChange={event => edit(id, event.target.checked ? "yes" : "")} />{label}
-        </label>)}
-      </details>)}
-      <section className="card"><h2>Daily observations</h2>
-        <p>Record what guests are doing, discussing and planning, and opportunities to improve their stay or participation.</p>
-        {observations.map(note => <div key={note.id} className={styles.note}>
-          <label htmlFor={note.id}><strong>{note.label}</strong> · {note.time}</label>
-          <details><summary>Observation prompts</summary><ul>{note.prompts.map(prompt => <li key={prompt}>{prompt}</li>)}</ul></details>
-          <textarea id={note.id} rows={4} maxLength={12000} value={value(note.id)} onChange={event => edit(note.id, event.target.value)} />
-        </div>)}
+      {remaining && completed === checkIds.length && <p role="status">All checks are marked. Choose All checks to review them.</p>}
+      {ordered.map((section, index) => {
+        const done = section.checks.filter(c => value(c.id) === "yes").length;
+        if (remaining && done === section.checks.length) return null;
+        return <details className={styles.group} key={section.title} open={remaining || index === 0 || undefined}>
+          <summary><strong>{section.title}</strong><span data-complete={done === section.checks.length}>{done} / {section.checks.length}</span></summary>
+          {section.team && <p className={ui.hint}>{section.team}</p>}
+          {section.checks.map(({ id, label }) => remaining && value(id) === "yes" ? null : <label key={id} className={styles.check}>
+            <input type="checkbox" checked={value(id) === "yes"} onChange={event => edit(id, event.target.checked ? "yes" : "")} />
+            <span>{label}{draft.fields[id] !== undefined && <small aria-hidden="true">Unsaved</small>}</span>
+          </label>)}
+        </details>;
+      })}
+      <section id="daily-notes" className={ui.panel}><h2>Daily observations</h2>
+        <p>What did guests ask about, enjoy or miss? Record opportunities for the next shift.</p>
+        <div className={styles.notes}>
+          {observations.map(note => <div key={note.id} className={styles.note}>
+            <label htmlFor={note.id}><strong>{note.label}</strong><span>{note.time}</span></label>
+            <textarea id={note.id} rows={5} maxLength={12000} value={value(note.id)} onChange={event => edit(note.id, event.target.value)} />
+            {draft.fields[note.id] !== undefined && <small className={styles.pending}>Unsaved</small>}
+            <details><summary>Observation prompts</summary><ul>{note.prompts.map(prompt => <li key={prompt}>{prompt}</li>)}</ul></details>
+          </div>)}
+        </div>
       </section>
     </fieldset>
   </>;

@@ -1,11 +1,42 @@
-.page { display: grid; gap: 12px; max-width: 76rem; margin: 0 auto; }
-.header, .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.header label { display: flex; gap: 8px; align-items: center; }
-.controls { position: sticky; top: 0; z-index: 2; background: var(--paper, #f7f5ef); padding: 12px; border: 1px solid var(--line, #cbc6ba); border-radius: 12px; }
-.form { border: 0; min-width: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
-.form summary { cursor: pointer; }
-.form summary span { float: right; margin-left: 6px; font-variant-numeric: tabular-nums; }
-.check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
-.check input { width: 18px; height: 18px; flex: none; }
-.note { display: grid; gap: 6px; margin-top: 20px; }
-.note textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.page {max-width:84rem;margin:auto}
+.header,.controls,.save,.progress>div {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.header label,.note label {display:grid;gap:4px}
+.header label,.note label span,.save {font-size:14px;color:var(--secondary)}
+.header input,.note textarea {box-sizing:border-box;min-width:0;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--paper)}
+.progress {display:grid;gap:10px;background:#262521;color:#fff;padding:18px 22px;border-radius:12px}
+.progress strong {font-size:24px;letter-spacing:-.03em}
+.progress span,.progress a {color:#efede7;font-size:14px}
+.progress a {justify-self:start;text-decoration:underline;text-underline-offset:3px}
+.progress progress {appearance:none;height:7px;width:100%;border:0;border-radius:6px;overflow:hidden;background:#54534e}
+.progress progress::-webkit-progress-bar {background:#54534e}
+.progress progress::-webkit-progress-value {background:#87d8aa}
+.progress progress::-moz-progress-bar {background:#87d8aa}
+.controls {position:sticky;top:0;z-index:2;background:var(--paper);padding:10px 0;border-bottom:1px solid var(--line)}
+.pending,.check small {color:#9b390b;font-weight:650}
+.form {border:0;min-width:0;margin:0;padding:0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.group {padding:6px 18px;background:var(--paper2);border:1px solid var(--line);border-radius:10px}
+.group>summary {display:flex;align-items:center;gap:10px;list-style:none;padding:7px 0}
+.group>summary::-webkit-details-marker {display:none}
+.group>summary::before {content:"+";font:20px monospace}
+.group[open]>summary::before {content:"−"}
+.group>summary span {margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--secondary)}
+.group>summary span[data-complete=true] {color:#236340}
+.check {display:flex;align-items:center;gap:12px;min-height:44px;padding:7px 0;cursor:pointer;border-top:1px solid var(--line)}
+.check input {width:19px;height:19px;flex:none;accent-color:#286043}
+.check small {display:inline-block;margin-left:10px}
+.notes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px;margin-top:16px}
+.note {display:grid;gap:6px;align-content:start}
+.note textarea {width:100%;resize:vertical;line-height:1.45}
+.note details {font-size:14px}
+.form section,.form label,.form textarea {scroll-margin-top:145px}
+@container(max-width:680px) {
+  .save {width:100%}
+  .group {padding:6px 12px}
+  .progress {padding:15px}
+  .header label {width:100%}
+}
+@media (max-height:540px){.controls{position:static}}
+@container(max-width:680px) {
+  .page .controls [role="group"] {display:grid;grid-template-columns:1fr 1.4fr;width:100%}
+  .page .controls button {min-height:44px;padding-inline:8px}
+}
