@@ -5,11 +5,8 @@
   "importedAt": "2026-11-20T22:18:00Z",
   "sources": {
     "planner": {
-      "itemId": "01JZZZN2ODJNQNYAWYBBGJQEC5TXX6BMTG",
       "version": "eTag 7",
-      "modifiedAt": "2026-10-11T20:19:18Z",
-      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/Q4_2026_Three_Hostels_Planner.xlsx",
-      "eTag": "\"{DC604BC3-D802-4C08-9810-5D9DEFE0B266},7\""
+      "modifiedAt": "2026-10-11T20:19:18Z"
     },
     "bp": {
       "itemId": "01JZZZN2PYHHP5ZJWGCNALG7SBKBH52Q6J",
@@ -33,18 +30,12 @@
       "eTag": "\"{330E9145-2C4D-4CF3-841B-09B9F3FD6BC8},11\""
     },
     "scorecards": {
-      "itemId": "01F3I5V72UPBUB3CZBSNH2PVMOT6TR5TIS",
       "version": "read-only contextual evidence",
-      "url": "https://studiomarsu.sharepoint.com/sites/Operations/Documentos%20compartidos/Q4%20Weekly%20Scorecards%20Apa,%20Kuxan,%20Tonalli.xlsx",
-      "eTag": "\"{1D687854-218B-4F93-A7D5-8E9FA71ECD12},82\"",
       "modifiedAt": "2026-11-06T21:40:36Z"
     },
     "threeWeekly": {
-      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/Q4_2026_Three_Hostels_Weekly_Plan.docx",
-      "itemId": "01JZZZN2KYDJ4SQRVMIBD2C4EY3HDI5IY2",
-      "eTag": "\"{28791A58-AC46-4740-A170-98D9C68EA31A},1\"",
-      "modifiedAt": "2026-10-11T19:07:31Z",
-      "version": "Three-hostel derived checklist · 11 October 2026"
+      "version": "Derived checklist · 11 October 2026",
+      "modifiedAt": "2026-10-11T19:07:31Z"
     }
   },
   "tasks": [
@@ -690,6 +681,6 @@
   ],
   "reconciliation": "The OneDrive planner records every task as Not Started, with owners and verifiers not recorded. The scorecard Execution tab records four combined commitments at 100% (E7, E8, E9 and E11), but underlying acceptance proof was not independently verified. Recent weekly review-history cells are blank. This dated import preserves both readings; actual progress is unconfirmed, not zero.",
   "targetDecision": "Decision required: Business Plan v0.4 calls +15% total-revenue growth a stretch to test; Weekly Execution Control v1.0 states it as a target. FI-01 / FI-02 / FI-03 remain open in the read Master Strategy. +10% room-revenue targets are a separate measure.",
-  "governance": "Master Strategy governs strategic decisions. Apapacho Weekly Execution Control v1.0 supplies the roadmap periods and proof gates. The later three-hostel checklist preserves each property’s original dates and matches all 52 Apapacho tasks. All Tasks remains the task-status/assignment source; the scorecard is contextual evidence, not an automatic override.",
+  "governance": "Master Strategy governs strategic decisions. Apapacho Weekly Execution Control v1.0 supplies the roadmap periods and proof gates. The later checklist matches all 52 Apapacho tasks and their original dates. All Tasks remains the task-status/assignment source; the scorecard is contextual evidence, not an automatic override.",
   "originalPlannerSha256": "d15e5cba69d234410f2011705be336ef488815159e47f67cc9e637caba7587d9"
 }
