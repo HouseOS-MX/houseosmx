@@ -20,10 +20,7 @@ import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
 import {collectMissingPnlDay,refreshOverviewMoney} from './overview-money';
 import type {CanonicalSyncMeta} from './canonical-data';
-import {moneyCalendarDate,priorMoneyDate} from '@/domain/overview-money';
-import {guestDayDomain,guestDaySource} from './overview-closed-day';
-import {getCanonicalData} from './canonical-data';
-import {readClosedGuestCounts} from './cloudbeds';
+import {moneyCalendarDate} from '@/domain/overview-money';
 import {cloudbedsEnrichmentAllowed,cloudbedsBudgetOpen,returningGuestHistoryAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
 // Initialize the pure report projection before a producer's timed budget starts.
 import './dob-reported-population';
@@ -142,56 +139,28 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
   return withLiveSourceRefresh(propertyId,source,async()=>{
    const began=Date.now();let money:Promise<Awaited<ReturnType<typeof refreshOverviewMoney>>|null>|null=null;
    let accommodation:Promise<Awaited<ReturnType<typeof refreshOverviewAccommodationPerformance>>|null>=Promise.resolve(null);
-   const priorGuests:Phase={name:'overview-closed-guests',ok:false,requiredForCore:false};
-   let counts:Promise<void>|undefined;
-   const startAccommodation=()=>{
-    accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance).catch(()=>null);
-    // Share the PMS lease and budget. An unrelated later phase (e.g. birthdays)
-    // must not suppress yesterday's counts. Reconcile late changes hourly.
-    counts=withOptionalCloudbedsReads(async()=>{
-     if(!cloudbedsBudgetOpen())return;
-     const date=priorMoneyDate(moneyCalendarDate());
-     const result=await getCanonicalData({
-      liveSource:'CLOUDBEDS',domain:guestDayDomain(date),source:guestDaySource,propertyId,
-      ttlMs:60*60_000,loader:()=>readClosedGuestCounts(date),serviceDate:value=>value.date
-     });
-     priorGuests.ok=result.sync.freshness==='LIVE'&&result.data.date===date;
-     priorGuests.date=date;
-    }).catch(()=>{priorGuests.ok=false;});
-   };
+   const startAccommodation=()=>{accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance).catch(()=>null);};
    const startMoney=(date:string)=>{if(money)return;const startedAfterMs=Date.now()-began;money=withOptionalCloudbedsReads(()=>refreshOverviewMoney(date)).catch(()=>null).then(result=>{try{console.info(JSON.stringify({event:'overview_money_collection',startedAfterMs,settledAfterMs:Date.now()-began,ok:result?.ok??false,todaySaved:result?.todaySaved??null,yesterdaySaved:result?.yesterdaySaved??null}));}catch{/* Diagnostics cannot change collection. */}return result;});};
    try{
    const history:GuestHistoryPhase={},horizon:DobHorizonPhase={};
    const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon,startAccommodation,startMoney,began):parrotRefresh))();
    const core=await readLiveCoreReadiness(source);
    const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
-   if(!run&&source==='PARROT'&&completed.some(p=>p.name==='current-day-items-and-orders'&&p.ok)){
-    // Collect the full prior calendar day once the day closes. Existing archive
-    // and 24-hour report cache take priority, never an intraday substitute.
-    const now=new Date(),date=priorMoneyDate(moneyCalendarDate());
-    if(now.getUTCHours()>=6&&now.getUTCHours()<=13&&now.getUTCMinutes()>=5&&now.getUTCMinutes()<10){
-     try{
-      const day=await getParrotSoldItemsReport(date);
-      completed.push({name:'overview-closed-bar',date,requiredForCore:false,ok:day.date===date&&!day.coverage.truncated&&day.coverage.itemsComplete&&day.coverage.hourlyComplete});
-     }catch{completed.push({name:'overview-closed-bar',date,requiredForCore:false,ok:false})}
-    }
-   }
    if(run||source!=='CLOUDBEDS')return completed;
    // Required work still gates the remaining financial/history tail. The one
    // accommodation collection already shares this same lease/queue/deadline.
    // The same active lease/queue/deadline remains held for supporting work.
    const financial:Phase={name:'saved-financial-sources',ok:false,requiredForCore:false};
-   if(!completed.every(p=>p.ok)){await counts;return[...completed,financial,priorGuests];}
+   if(!completed.every(p=>p.ok))return[...completed,financial];
    await publish(completed,{completedCore:true});
    await money; // Same completed reads feed the later legacy collectors; never start again.
-   await counts;
    let revenueCommitted=false;
    try{if(cloudbedsEnrichmentAllowed('CURRENT')){const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources(accommodation));revenueCommitted=value.revenueCommitted;financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
    const birthdayHorizon:Phase={name:'birthday-horizon',ok:false,requiredForCore:false};
    try{const value=horizon.run?await withOptionalCloudbedsReads(horizon.run):null;birthdayHorizon.ok=Boolean(value&&value.refreshSucceeded!==false);if(birthdayHorizon.ok&&value?.birthdays.quality.status==='PARTIAL')birthdayHorizon.coverage='PARTIAL';}catch{/* Saved current/DOB checks and retained booked birthdays remain intact. */}
    const guestHistory:Phase={name:'guest-history',ok:false,requiredForCore:false};
    try{const runHistory=history.run;guestHistory.ok=history.attempted?history.ok===true:runHistory?await withOptionalCloudbedsReads(()=>revenueCommitted&&birthdayHorizon.ok?withCommittedRevenueGuestHistory(runHistory):runHistory()):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
-   const result=[...completed,financial,birthdayHorizon,guestHistory,priorGuests];
+   const result=[...completed,financial,birthdayHorizon,guestHistory];
    // Reconcile closed collection days overnight, after the operational work.
    const hour=new Date().getUTCHours();
    if(hour>=7&&hour<12&&cloudbedsBudgetOpen()){
@@ -199,7 +168,7 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
     result.push({name:'pnl-collections',ok,requiredForCore:false});
    }
    return result;
-   }finally{await Promise.all([accommodation,money,counts]);}
+   }finally{await Promise.all([accommodation,money]);}
   });
  });
 }

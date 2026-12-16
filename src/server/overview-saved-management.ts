@@ -39,7 +39,7 @@ export async function getOverviewSavedManagement():Promise<OverviewSavedManageme
   const factValue=record(fact?.data.revenue)?.[key==='totalRevenue'?'cloudbedsReportedTotalRevenue':'roomRevenue'];
   if(factValid&&finite(factValue))candidates.push({value:factValue,snapshotAt:fact!.at,state:'RETAINED',source:'DAILY_FINANCIAL_FACT',partial:fact!.data.completeness!=='COMPLETE'||factSource?.status!=='LIVE',reason:''});
   candidates.sort((a,b)=>Date.parse(b.snapshotAt!)-Date.parse(a.snapshotAt!));
-  const best=candidates.find(c=>c.source==='DAILY_FINANCIAL_REPORT'&&!c.partial&&c.value===candidates[0]?.value)??candidates[0],existing=day?.[key];
+  const best=candidates[0],existing=day?.[key];
   // Never overwrite an existing management value with older, different evidence.
   // A management composite clock alone cannot certify that historical field.
   if(finite(existing)&&(!best||best.value!==existing&&Date.parse(best.snapshotAt!)<Date.parse(validManagement!.at)))return{value:existing,snapshotAt:null,state:'UNQUALIFIED',source:'MANAGEMENT',partial:true,reason:'Original field confirmation unavailable.'};
