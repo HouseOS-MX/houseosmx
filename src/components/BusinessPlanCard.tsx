@@ -9,9 +9,11 @@ import styles from './BusinessPlanCard.module.css';
 const dateLabel=(date:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'America/Mexico_City'}).format(new Date(date.length===10?date+'T12:00:00Z':date));
 const evidenceTime=(value:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City',hourCycle:'h23'}).format(new Date(value));
 
+const planDocuments=[['bp','Business plan'],['weekly','Weekly Execution Control (Apapacho roadmap)'],['strategy','Master Strategy']] as const;
+
 function PlannerProgress({progress}:{progress:PlannerProgressReview}){
  return <div className={styles.plannerProgress} role="region" aria-label="Planner reported progress">
-  <div className={styles.progressHeading}><strong>Planner-reported delivery · Apapacho Q4</strong><a href={progress.url}>Open Planner ↗</a></div>
+  <div className={styles.progressHeading}><strong>Planner-reported delivery · Apapacho Q4</strong></div>
   <dl className={styles.progressCounts}>
    <div data-progress-state="COMPLETED"><dt><i aria-hidden="true"/>Completed</dt><dd><strong>{progress.counts.completed}</strong><span> / {progress.coverage.observed} items</span></dd></div>
    <div data-progress-state="OVERDUE"><dt><i aria-hidden="true"/>Overdue</dt><dd><strong>{progress.counts.overdue}</strong><span> items</span></dd></div>
@@ -24,11 +26,11 @@ function PlannerProgress({progress}:{progress:PlannerProgressReview}){
 
 function PlannerDetails({progress}:{progress:PlannerProgressReview}){
  return <section aria-label="Planner progress details">
-  <h3>Planner-reported delivery</h3><p>{progress.scope}: all {progress.coverage.observed} listed items read <time dateTime={progress.observedAt}>{evidenceTime(progress.observedAt)} CDMX</time>. Task counts use the live board’s reported completion and overdue flags; separate items with the same title remain separate. This is not a weighted progress score or verified business benefit.</p>
+  <h3>Planner-reported delivery</h3><p>The saved review covered {progress.coverage.observed} items on <time dateTime={progress.observedAt}>{evidenceTime(progress.observedAt)} CDMX</time>. Task counts use the live board’s reported completion and overdue flags; separate items with the same title remain separate. This is not a weighted progress score or verified business benefit.</p>
   <h3>Overdue in Planner on {dateLabel(progress.observedAt)} · {progress.counts.overdue}</h3><ul className={styles.plannerItems}>{progress.overdueItems.map((item,index)=><li key={index}>{item.title} <span>· Finish {dateLabel(item.finish)}</span></li>)}</ul>
   <h3>Completed in Planner · {progress.counts.completed}</h3><ul className={styles.plannerItems}>{progress.completedItems.map((item,index)=><li key={index}>{item.title} <span>· {item.finish?`Finish ${dateLabel(item.finish)}`:'Finish unavailable'}</span></li>)}</ul>
   <p>{progress.counts.undated} other open items have no finish date recorded in Planner. Their missing dates do not establish that they are overdue. Completion reports and linked acceptance evidence are separate.</p>
-  <p>Reloading House OS rereads this dated saved review; it does not query or change Planner. Later Planner changes need a new reviewed snapshot. <a href={progress.url}>Check the current board ↗</a></p>
+  <p>Reloading House OS rereads this dated saved review; it does not query or change Planner. Later Planner changes need a new reviewed snapshot.</p>
  </section>;
 }
 
@@ -40,13 +42,13 @@ function OutcomeEvidence({review}:{review:PlanOutcomeReview}){
   <p className={styles.next}><b>Next · {item.responsibility}:</b> {item.nextAction}</p>
   <button className={styles.proofToggle} type="button" aria-label={`${item.label} evidence`} aria-expanded={expanded===item.id} aria-controls={`business-plan-outcome-${item.id}`} onClick={()=>setExpanded(value=>value===item.id?null:item.id)}><span aria-hidden="true">{expanded===item.id?'−':'+'}</span></button>
   <div className={styles.outcomeProof} id={`business-plan-outcome-${item.id}`} hidden={expanded!==item.id}>
-   <ul>{item.proof.map((proof,index)=><li key={index}><p>{proof.text}</p><a href={proof.url}>{proof.source} ↗</a><span className={styles.proofTime}> · Source as of <time dateTime={proof.asOf}>{evidenceTime(proof.asOf)} CDMX</time></span></li>)}</ul>
+   <ul>{item.proof.map((proof,index)=><li key={index}><p>{proof.text}</p>{proof.url?<a href={proof.url}>{proof.source} ↗</a>:<span>{proof.source}</span>}<span className={styles.proofTime}> · Source as of <time dateTime={proof.asOf}>{evidenceTime(proof.asOf)} CDMX</time></span></li>)}</ul>
   </div>
  </li>)}</ul></>;
 }
 
 export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessPlanSnapshot;operatingDate:string|null}){
- const review=businessPlanReview(snapshot,operatingDate),{period,tasks,schedule,plannerProgress}=review,planner=snapshot.sources.planner;
+ const review=businessPlanReview(snapshot,operatingDate),{period,tasks,schedule,plannerProgress}=review;
  return <section className={`card ${styles.card}`} aria-labelledby="business-plan-title">
   <div className={styles.heading}><span className={styles.eyebrow}>Q4 business plan · 2026</span><a href={snapshot.sources.weekly.url}>Roadmap ↗</a></div>
   <h2 id="business-plan-title" className={styles.outcome}>Results &amp; next actions</h2>
@@ -75,9 +77,8 @@ export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessP
    <p>OneDrive retains the original task commitments and acceptance gates. The separately dated Planner reading supplies reported delivery progress. Neither source is changed here. Deployed capability, routine staff use and verified business results remain separate; no weighted completion percentage is inferred.</p>
    <p>This is a reviewed manual import, not an automatically updated plan. Reloading this card rereads the same saved import. A newer OneDrive edit appears here only after a new source review and import is approved.</p>
    {review.outcomes&&<p>Outcome evidence review: <time dateTime={review.outcomes.reviewedAt}>{evidenceTime(review.outcomes.reviewedAt)} CDMX</time>. Each proof keeps its own source clock and period. This review does not renew source confirmation, approve a target or update any operating record.</p>}
-   <ul>{Object.entries(snapshot.sources).map(([key,source])=><li key={key}><a href={source.url}>{key==='bp'?'Business plan':key==='weekly'?'Weekly Execution Control (Apapacho roadmap)':key==='threeWeekly'?'Three-hostel weekly checklist (derived)':key==='strategy'?'Master Strategy':key==='scorecards'?'Scorecard (context only)':'Operational planner'} ↗</a><span> · {source.version} · Source modified {dateLabel(source.modifiedAt)}</span></li>)}</ul>
+   <ul>{planDocuments.map(([key,label])=>{const source=snapshot.sources[key];return <li key={key}><a href={source.url}>{label} ↗</a><span> · {source.version} · Source modified {dateLabel(source.modifiedAt)}</span></li>})}</ul>
    <p className={styles.caption}>Import {snapshot.snapshotId} · Evidence read {dateLabel(snapshot.importedAt)}. Blank owners/verifiers are not recorded in this import; no responsibilities or dates have been changed.</p>
-   <a href={planner.url}>Review original tasks in OneDrive ↗</a>
    </details>
   </details>
  </section>;
