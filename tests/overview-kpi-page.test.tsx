@@ -1,4 +1,3 @@
-import {guestOccupancy} from '@/domain/overview-guest-occupancy';
 import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 import React,{createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
@@ -49,47 +48,14 @@ describe("Overview KPI presentation and unchanged values",()=>{
  it("covers every requested tile and keeps weak-data warnings separate from performance",()=>{
   const html=markup(),cards=section(html,"Today")+section(html,"Yesterday");
   if(isBaseline){expect(cards).not.toContain("data-kpi-status");return}
-  // The guest headline also renders when Yesterday has no PMS picture yet.
-  expect(cards.match(/data-kpi-status=/g)).toHaveLength(46);
+  // Twenty-two tiles; status marker exists on each tile and on its readable assessment.
+  expect(cards.match(/data-kpi-status=/g)).toHaveLength(44);
   expect(section(html,"Today")).toContain('data-kpi-status="RED"'); expect(cards).toContain("Owner approved 2026-10-23");
   expect(section(html,"Yesterday")).toContain("BELOW TARGET");expect(cards).toContain("effective 2026-09-25");
   mocks.weak=true;const weak=markup(),weakCards=section(weak,"Today")+section(weak,"Yesterday");
   expect(weakCards).not.toContain('data-kpi-status="GREEN"');expect(weakCards).not.toContain('data-kpi-status="RED"');expect(weakCards).toContain("LAST CONFIRMED");
  });
- it('uses the same guest inventory as the breakdown and moves the property figure to details',()=>{
-  mocks.occupancy=97.44;
-  const today=section(markup(),'Today');
-  expect(today).toMatch(/data-kpi-status="RED"><span[^>]*>Occupancy<\/span>/);
-  expect(today).toContain('29.41%');expect(today).toContain('20/68 sold');
-  expect(today.indexOf('97.44%')).toBeGreaterThan(today.indexOf('Cloudbeds property comparison'));
-  mocks.estimated=true;expect(section(markup(),'Today')).toContain('29.41%');
- });
- it('weights the actual sold counts and uses the same rate for the assessment on both days',()=>{
-  const models=overviewAccommodationPayload();
-  for(const [model,period,dorm,rooms,expected,status] of [
-   [models.today,'TODAY',87,5,'80.70%','YELLOW'],[models.yesterday,'YESTERDAY',101,6,'93.86%','GREEN']
-  ] as const){
-   Object.assign(model.dorm,{soldAccommodations:dorm,sourceCapacity:108,occupancyPct:dorm/108*100});
-   Object.assign(model.private,{roomsSold:rooms,sourceCapacity:6,occupancyPct:rooms/6*100});
-   const before=JSON.stringify(model),row=guestOccupancy(model,model.startDate,period,'CURRENT');
-   expect(row.value).toBe(expected);expect(row.meta).toContain((dorm+rooms)+'/114 sold');
-   expect(row.assessment.status).toBe(status);
-   expect(guestOccupancy(model,model.startDate,period,'LAST_CONFIRMED').assessment.status).toBe('NEUTRAL');
-   expect(JSON.stringify(model)).toBe(before);
-  }
- });
- it('holds back mixed dates, conflicting rates, missing capacity and invalid source evidence',()=>{
-  const {today,yesterday}=overviewAccommodationPayload();
-  for(const model of [undefined,yesterday,{...today,propertyId:'other'},{...today,asOf:null},
-   {...today,dorm:{...today.dorm,sourceCapacity:null}},{...today,private:{...today.private,roomsSold:null}},
-   {...today,dorm:{...today.dorm,occupancyPct:95}},{...today,private:{...today.private,sourceCapacity:0}}]){
-   expect(guestOccupancy(model,overviewDate,'TODAY','CURRENT')).toMatchObject({value:'Pending',assessment:{status:'NEUTRAL'}});
-  }
-  expect(guestOccupancy(today,overviewDate,'YESTERDAY','CURRENT').value).toBe('Pending');
-  Object.assign(today.dorm,{soldAccommodations:0,occupancyPct:0});
-  Object.assign(today.private,{roomsSold:0,occupancyPct:0});
-  expect(guestOccupancy(today,overviewDate,'TODAY','CURRENT').value).toBe('0.00%');
- });
+ it("colors canonical overall occupancy but withholds an estimated fallback",()=>{mocks.occupancy=97.44;const today=section(markup(),"Today");expect(today).toMatch(/data-kpi-status="GREEN"><span[^>]*>Occupancy<\/span>/);mocks.estimated=true;expect(section(markup(),"Today")).toMatch(/data-kpi-status="NEUTRAL"><span[^>]*>Occupancy<\/span>/)});
  it("keeps all collections, revenue and contextual counts neutral",()=>{const html=markup(),cards=section(html,"Today")+section(html,"Yesterday");const rows=[...cards.matchAll(/<div [^>]*data-kpi-status="([^"]+)"[^>]*><span[^>]*>([^<]+)/g)];for(const label of ["Money collected","Expected revenue","Revenue","Guests in house","Arrivals today","Departures today"]){const matches=rows.filter(row=>row[2]===label);expect(matches.length).toBeGreaterThan(0);expect(matches.every(row=>row[1]==="NEUTRAL")).toBe(true)}});
  it("does not mutate source facts or store calculated assessments",()=>{const before=JSON.stringify({overviewFinance,overviewManagement,overviewParrot});markup();expect(JSON.stringify({overviewFinance,overviewManagement,overviewParrot})).toBe(before)});
  it("can export the real rendered KPI sections for isolated browser evidence",()=>{
