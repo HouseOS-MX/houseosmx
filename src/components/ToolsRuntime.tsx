@@ -19,7 +19,7 @@ import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-se
 import {useSharedState,type SharedCommitOptions,type SharedSyncState,type PreparedSharedWrite} from "@/lib/use-shared-state";
 import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
-import {addDatedShift,assignResponsibility,changeResponsibilityTimes,isOperatingWeek} from "@/domain/schedule-responsibilities";
+import {assignResponsibility,changeResponsibilityTimes,isOperatingWeek} from "@/domain/schedule-responsibilities";
 import {scheduleChanges} from '@/domain/schedule-write';
 import type {ActivityTimeCorrection} from '@/domain/schedule-activities';
 import {scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
@@ -79,7 +79,6 @@ interface ToolsContextValue{
   saveMaintenanceStep:(ticketId:string,command:MaintenanceStepCommand)=>Promise<{ok:boolean;error?:string;uncertain?:boolean;warning?:string}>;
   refreshMaintenanceSteps:()=>Promise<void>;
   closeMaintenanceWithoutVerification:(ticket:MaintenanceTicket)=>Promise<void>;
-  addDatedShift:(weekStart:string,slotId:string,date:string,start:string,end:string,personId:string)=>Promise<void>;
   assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
   changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
@@ -210,7 +209,6 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     },
     saveResponsibilityDefinition:async(input,developmentAmendments=false)=>{const responsibilityId=id("RSP");await scheduleCommit(s=>saveResponsibilityDefinition(s,input,()=>responsibilityId,developmentAmendments));},
     applyRecurringStaffing:async(command)=>{await scheduleRequest({mode:'APPLY_RECURRING',...command});},
-    addDatedShift:async(weekStart,slotId,date,start,end,personId)=>{await scheduleCommit(s=>addDatedShift(s,weekStart,slotId,date,start,end,personId,()=>id("SCH")));},
     assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await scheduleCommit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
     changeResponsibilityTimes:async(weekStart,slotId,date,start,end)=>{await scheduleCommit(s=>changeResponsibilityTimes(s,weekStart,slotId,date,start,end));},
     saveScheduleTemplate:async(template)=>{await scheduleCommit(s=>saveScheduleTemplate(s,template));},
