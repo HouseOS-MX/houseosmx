@@ -72,7 +72,7 @@ describe("inventory canonical save client",()=>{
   it("does not apply a late save response to another property's state",async()=>{
     await mount();let resolve!:(response:Response)=>void;fetchMock.mockImplementationOnce(()=>new Promise<Response>(done=>{resolve=done;}));let saving!:ReturnType<typeof hook.saveThreshold>;
     await act(async()=>{saving=hook.saveThreshold(threshold(8,24));});
-    fetchMock.mockImplementation(async()=>Response.json(envelope(emptyBarInventoryStandardState,0,false)));await act(async()=>renderer!.update(createElement(Probe,{propertyId:"ExampleB"})));
+    fetchMock.mockImplementation(async()=>Response.json(envelope(emptyBarInventoryStandardState,0,false)));await act(async()=>renderer!.update(createElement(Probe,{propertyId:"Tonalli"})));
     await act(async()=>{resolve(Response.json(envelope(state(8,24),2)));expect((await saving).ok).toBe(false);});expect(hook.state).toEqual(emptyBarInventoryStandardState);expect(hook.permissions.edit).toBe(false);
   });
   it("updates the full live ledger as well as the edit panel immediately after Save",async()=>{

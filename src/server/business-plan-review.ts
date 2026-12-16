@@ -23,7 +23,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
    result:'Trivia 16; Karaoke 30 recorded participants.',
    responsibility:'Event leads + FD/Bar',nextAction:'Finish closeouts and handoff proof.',proof:[
     {...tools,text:'19 October Trivia: UNIQUE_EVENT_PARTICIPANTS 16, VERIFIED_MANUAL, recorded 20 October 17:50:14.889 UTC; a substantive debrief is saved. 21 October Karaoke: 30, VERIFIED_MANUAL, recorded 22 October 15:41:14.651 UTC; no debrief saved. Seven sampled 19–25 October plans have no closeoutCompletedAt. Published purposes and success measures exist; this does not establish full acceptance or independent verification.'},
-    {source:'Scorecard v23 · guest evidence and limitations',asOf:snapshot.sources.scorecards.modifiedAt,text:'The older scorecard reports Trivia 10/67 and Karaoke 28/66, with incomplete closeouts and a weak Front Desk/Bar loop. Those older observations are retained, not silently replaced by later saved facts.'},
+    {source:'Scorecard v23 · guest evidence and limitations',url:snapshot.sources.scorecards.url,asOf:snapshot.sources.scorecards.modifiedAt,text:'The older scorecard reports Trivia 10/67 and Karaoke 28/66, with incomplete closeouts and a weak Front Desk/Bar loop. Those older observations are retained, not silently replaced by later saved facts.'},
    ]},
   {id:'reliability',label:'Operational Reliability',period:'5–11 Oct 2026',
    signal:{kind:'RECORDED',value:'7 / 7',label:'Briefs saved; use not verified'},
@@ -38,7 +38,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
    result:'Owner intervention tracking started. Four avoidable interventions were logged for the 7–13 December schedule.',
    responsibility:'Deanna + managers',nextAction:'Review the four scheduling interventions with the team.',proof:[
     {source:'Master Strategy · OM-01 and Owner boundary',url:strategy,asOf:snapshot.sources.strategy.modifiedAt,text:'OM-01 is APPROVED–CLOSED: Deanna leads whole-house operations and delegates operating assignments. Strategy, capital and major envelopes remain with Ownership.'},
-    {source:'Scorecard v23 · original intervention-log limitation',asOf:snapshot.sources.scorecards.modifiedAt,text:'The scorecard records that the October avoidable-intervention baseline and intervention log are not yet operating. This is its dated source claim, not proof that no later work occurred.'},
+    {source:'Scorecard v23 · original intervention-log limitation',url:snapshot.sources.scorecards.url,asOf:snapshot.sources.scorecards.modifiedAt,text:'The scorecard records that the October avoidable-intervention baseline and intervention log are not yet operating. This is its dated source claim, not proof that no later work occurred.'},
     {source:'Saved evidence reconciliation · observation time, 21 November',url:snapshot.sources.weekly.url,asOf:'2026-11-21T23:14:00Z',text:'No complete, comparable classified October baseline and 15–21 November avoidable-intervention set was established in the bounded review. This is the review time; the linked roadmap defines the acceptance gate, not a new result. Actual recommended escalations and verified routine resolutions remain to be evidenced. Do not substitute general audit writes, policy escalation levels or missing records for actual Owner interventions.'},
     {source:'Open owner intervention log',url:'https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/_layouts/15/Doc.aspx?sourcedoc=%7B3ACD1F90-7C71-4D02-A84E-6383E2F62D26%7D&file=Apapacho%20-%20Owner%20interventions.xlsx&action=default&mobileredirect=true',asOf:interventionLogAsOf,text:'The 7 December log records four avoidable interventions for the weekly schedule: carrying forward Cleaning coverage, setting up staff profiles, confirming House Manager coverage and correcting a profile name.'},
    ]},
@@ -47,7 +47,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
    result:'Trivia notes saved; follow-through unverified.',
    responsibility:'Event leads + Deanna',nextAction:'Verify the next occurrence.',proof:[
     {...tools,text:'Trivia’s saved debrief identifies promotion/pricing and payment follow-up. The sampled Lucha Libre, Beer Pong and Mother Funkers plans lack completed Results/debrief evidence. This demonstrates some recorded learning, not verified follow-through, accepted Standard improvement or recurrence reduction.'},
-    {source:'Scorecard v23 · contradictory completion claims',asOf:snapshot.sources.scorecards.modifiedAt,text:'Four grouped commitments show 100%; displayed 30.8% conflicts with the strict-evidence narrative of 7.7%. Different grains and contradictory claims are preserved; no overall completion percentage or capital gain is inferred.'},
+    {source:'Scorecard v23 · contradictory completion claims',url:snapshot.sources.scorecards.url,asOf:snapshot.sources.scorecards.modifiedAt,text:'Four grouped commitments show 100%; displayed 30.8% conflicts with the strict-evidence narrative of 7.7%. Different grains and contradictory claims are preserved; no overall completion percentage or capital gain is inferred.'},
    ]},
  ]};
 }

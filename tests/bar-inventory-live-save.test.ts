@@ -38,7 +38,7 @@ describe("bounded canonical persistence using the real local storage adapter",()
     mocks.profile.mockResolvedValue({...editor,permissions:["BAR_STOCK_VIEW"]});const reader=await (await GET(request())).json();expect(reader.permissions.edit).toBe(false);expect(reader.state.published.thresholds[0].minimum).toBe(12);expect((await save(2,13,30)).status).toBe(403);
     mocks.profile.mockResolvedValue(editor);expect((await save(2,8,24)).status).toBe(200);
     const restored=await (await GET(request())).json();expect(restored.state.published.thresholds[0]).toMatchObject({minimum:8,ideal:24});expect(restored.state.history).toHaveLength(2);expect(restored.state.published.thresholdChange).toMatchObject({previousMinimum:12,previousIdeal:30,minimum:8,ideal:24});
-    expect(await store.getSharedDocument("bar-inventory-standard:ExampleB")).toBeNull();expect(await store.countUsers()).toBe(0);
+    expect(await store.getSharedDocument("bar-inventory-standard:Tonalli")).toBeNull();expect(await store.countUsers()).toBe(0);
   });
 });
 
