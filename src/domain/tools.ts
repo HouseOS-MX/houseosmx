@@ -54,6 +54,7 @@ export interface CalendarEvent extends HumanAttributed{
   briefArchive?:EventBriefArchive;
 }
 export interface ActivityRecurrenceSeries extends HumanAttributed{
+  titleCorrected?:boolean;
   creationIntent?:string;
   id:string;
   activityKey:string;
