@@ -15,6 +15,7 @@
 .coverageGrid{grid-template-columns:minmax(190px,min(22%,220px)) minmax(0,1fr)}
 .departmentRows{--person-columns:4;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;min-width:0}
 .departmentRow{grid-column:1/-1;display:grid;grid-template-columns:82px minmax(0,1fr);align-items:start;gap:4px 8px;padding:4px 10px}
+.departmentRow[data-coverage-department="Bar"]:not(:last-child){border-bottom:1px solid var(--line);margin-bottom:-1px}
 .departmentRow>span{margin:0}
 .maintenanceLayout{grid-template-columns:repeat(2,minmax(0,1fr))}
 .maintenanceLayout>[data-coverage-department="Night"]{grid-column:1}
