@@ -41,8 +41,9 @@
 .page :global(.hk-head311) b {font-size:15px}
 .page :global(.hk-work311) :is(small,:global(.hk-meta311),:global(.hk-item-state311)) {font-size:12px;line-height:1.4}
 .repairs {display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,30%);gap:14px;align-items:start}
-.repairs>section {grid-column:auto;grid-row:auto}
-.repairs>section:only-child {grid-column:1/-1}
+.page > :global(.card) {grid-column:1/-1}
+.page :global(.hk-workbench311) > :global(.card),.repairs > :global(.card) {grid-column:auto !important}
+.repairs > :global(.card):only-child {grid-column:1/-1 !important}
 .index a {display:grid;grid-template-columns:2fr 1fr 1fr 1.2fr;gap:8px;padding:12px 8px;align-items:center;border-top:1px solid var(--line);font-size:14px;color:inherit}
 .index a:hover {background:var(--paper)}
 .index a strong {text-decoration:underline;text-underline-offset:3px}
