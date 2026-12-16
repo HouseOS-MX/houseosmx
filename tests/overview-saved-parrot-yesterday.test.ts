@@ -21,6 +21,8 @@ it('shows only full post-close detail until archive confirmation, then replaces 
   expect((await GET()).status).toBe(502);
  }
  f.document.mockResolvedValue({state:report});
+ f.archive.mockRejectedValueOnce(Error('Archive unavailable'));
+ expect(await(await GET()).json()).toMatchObject({date,provisional:true,freshness:'STALE',summary:{revenue:1200,finishedOrders:10}});
  expect(await(await GET()).json()).toMatchObject({date,provisional:true,freshness:'STALE',summary:{revenue:1200,finishedOrders:10}});
  f.archive.mockResolvedValue(new Map([[date,{lastSyncAt:'2026-10-21T13:15:00Z',revenue:1250,orders:11}]]));
  expect(await(await GET()).json()).toMatchObject({date,freshness:'LIVE',summary:{revenue:1250,finishedOrders:11}});

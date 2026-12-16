@@ -10,7 +10,9 @@ export async function readOverviewParrotYesterday(){
  const now=new Date(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(now),date=new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);
  const saved=await getRetainedParrotDaySnapshot(date);
  if(saved&&Number.isFinite(sourceAge(saved.asOf))&&isClosedParrotSnapshot(date,saved.asOf,now))return saved;
- const archived=(await getArchivedParrotDays(date,date)).get(date);
+ // A missing archive and a failed archive read both leave the result unconfirmed.
+ // Neither invalidates an independently saved, complete post-midnight report.
+ const archived=await getArchivedParrotDays(date,date).then(rows=>rows.get(date)).catch(()=>undefined);
  if(!archived?.lastSyncAt||!Number.isFinite(sourceAge(archived.lastSyncAt))||!isClosedParrotSnapshot(date,archived.lastSyncAt,now)){
   const day=(await getSharedDocument('parrot-report-items-'+date))?.state as ParrotSoldItemsReport|undefined;
   const f=day?.financial;
