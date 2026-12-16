@@ -1,0 +1,59 @@
+.planning-tools :is([tabindex="-1"],.event-brief-section) {scroll-margin-top: 114px}
+.planning-tools :is(.tool-toolbar-left,.tool-toolbar-right,.tool-toolbar label,.buttonrow,.calendar-row>*,.kanban-col,.builder-section,.tool-grid>*,.planning-find) {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.planning-tools :is(.tool-toolbar select, .tool-toolbar input, .planning-find input) {
+  max-width:100%;min-width:0;background:var(--paper2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:12px var(--mono);
+}
+.planning-tools .planning-links,.planning-tools .planning-find {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+.planning-tools .planning-find input {flex:1 1 235px}
+.planning-tools .planning-find .planning-links {margin:0}
+.planning-tools .planning-links .btn {font-size:10px;letter-spacing:.02em;min-height:34px}
+.planning-tools .planning-links .btn:focus-visible {outline:2px solid currentColor}
+.planning-tools :is(.calendar-week-label,.tool-toolbar .policy,.report-kpi span,.kanban-col>h4) {font-size:11px}
+.planning-tools .calendar-week-card-top {flex-wrap:wrap}
+.planning-tools .calendar-week-card-top :is(span,i),.planning-tools .calendar-week-card footer {font-size:9px}
+.planning-tools .calendar-week-card {overflow-wrap:anywhere}
+.planning-tools .calendar-week-card :is(small,p),.planning-tools .calendar-add-day {font-size:10px}
+.planning-tools .calendar-add-day {min-width:42px}
+.planning-tools .calendar-day>header {flex-wrap:wrap}
+.planning-tools .tool-toolbar-left:has(> .tool-status) {display:flex!important}
+.planning-tools .calendar-row>div:has(> .tool-status) {display:block!important}
+.planning-tools .tool-status {font-size:10px}
+.planning-tools .planning-find input,.planning-tools #calendar-board input[type="search"] {width:min(100%,290px)}
+.planning-tools .planning-find + [role="status"] {font-size:13px;line-height:1.55}
+.planning-tools #calendar-board .tool-toolbar-left {flex:1 1 auto}
+.planning-tools .calendar-week-card b,.planning-tools .calendar-row b,.planning-tools .kanban-card b {font-size:13px;line-height:1.35}
+.planning-tools .calendar-row p,.planning-tools .kanban-card p,.planning-tools .kanban-card select,.planning-tools .promise-box {font-size:12px;line-height:1.45}
+.planning-tools .calendar-row {grid-template-columns:104px minmax(0,1fr) 135px minmax(125px,18%)}
+.planning-tools .calendar-row .btn {white-space:normal;max-width:100%}
+.planning-tools .calendar-row .buttonrow {display:flex;flex-wrap:wrap;gap:5px}
+.planning-tools .planning-repeat {display:grid;grid-template-columns:repeat(12,minmax(0,1fr))}
+.planning-tools .planning-note {margin:10px 0;font-size:13px;line-height:1.45}
+.planning-tools .planning-note summary {cursor:pointer}
+.planning-tools .planning-cleanup {border-top:1px solid var(--line);margin-top:22px;padding-top:16px}
+.planning-tools .kanban {grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+.planning-tools .kanban-col {min-height:0}
+.planning-tools .kanban-card .buttonrow {flex-wrap:wrap}
+.planning-tools .kanban-card .btn {white-space:normal}
+.planning-tools .kanban-card select {margin-top:6px}
+@media(max-width:1150px){
+  .planning-tools .kanban {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .planning-tools .calendar-week-grid {min-width:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .planning-tools .calendar-day,.planning-tools .calendar-day-body {min-height:0}
+}
+@media(max-width:780px){
+  .planning-tools .calendar-week-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .planning-tools .calendar-row {grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .planning-tools .calendar-row>:first-child {grid-column:1;grid-row:1}
+  .planning-tools .calendar-row>:nth-child(2) {grid-column:1/-1;grid-row:2}
+  .planning-tools .calendar-row>:nth-child(3) {display:block!important;grid-column:2;grid-row:1;max-width:155px}
+  .planning-tools .calendar-row>:nth-child(4) {display:flex;flex-wrap:wrap;grid-column:1/-1;grid-row:3}
+  .planning-tools :is(.btn,.calendar-add-day,select,input[type="search"]),.planning-tools .planning-links .btn {min-height:42px}
+  .planning-tools .tool-toolbar select {width:100%}
+  .planning-tools .report-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .planning-tools .report-kpi {overflow-wrap:anywhere}
+}
+@media(max-width:600px){
+  .planning-tools .kanban,.planning-tools .calendar-week-grid {grid-template-columns:minmax(0,1fr)}
+  .planning-tools .calendar-week-card {padding:10px}
+  .planning-tools .calendar-day-body {min-height:0}
+}
