@@ -7,7 +7,8 @@ import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {staffOverviewAccess,type CoverageShift,type StaffCoverage} from '@/domain/staff-overview';
 import {coverageActivityOwner,type CoverageActivityOwnerSource} from '@/domain/coverage-activity-owner';
 import {coverageClock,coverageSchedule,coverageShiftStatus} from '@/domain/house-coverage';
-import {scheduleInterval} from '@/domain/schedule-roster';
+import {validStaffIdentifier} from '@/domain/staff-identity';
+import {scheduleInterval,scheduleTouchesDate} from '@/domain/schedule-roster';
 import {compactCoverageSegments} from '@/domain/coverage-compact-segments';
 import {Card} from './Primitives';
 import {StaffIdentity} from './StaffIdentity';
@@ -19,10 +20,11 @@ import styles from './HouseCoverageLayout.module.css';
 // Apapacho’s standing Maintenance contact is independent of dated roster coverage.
 const regularMaintenance = {personId:'PERSON-412a02fb-4de4-47f2-a9e5-99c1a4a2320b',name:'Samuel'};
 
-// Keep a shift carried in from yesterday distinct from tonight's new start.
-function compactHours(row:CoverageShift,date:string,status:string|null){
- if(row.date&&row.date<date&&status?.startsWith('Scheduled now'))return <><strong aria-label="Scheduled now">Now</strong> until {row.end}</>;
- return row.start+'–'+row.end;
+// Only compact confirmed consecutive shifts for the same registered person.
+// The complete roster remains available to Shift details and the status timer.
+function overnightDetails(rows:CoverageShift[],date:string){
+ const starts=new Set(rows.filter(row=>row.date===date&&validStaffIdentifier(row.personId)&&scheduleInterval({...row,date})).map(row=>row.personId));
+ return new Set(rows.filter(row=>row.date&&row.date<date&&starts.has(row.personId)&&scheduleTouchesDate({...row,date:row.date},date)));
 }
 
 function ShiftStatus({status}:{status:string|null}){
@@ -35,18 +37,18 @@ function ShiftStatus({status}:{status:string|null}){
  </>;
 }
 
-function Shift({row,date,showStatus,expanded,photoSurface='COVERAGE',showIdentity=true,standingIdentity=true,showPosition=false,activityTitle}:{row:CoverageShift;date:string;showStatus:boolean;expanded:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean;standingIdentity?:boolean;showPosition?:boolean;activityTitle?:string}){
+function Shift({row,date,showStatus,expanded,previousNight,photoSurface='COVERAGE',showIdentity=true,standingIdentity=true,showPosition=false,activityTitle}:{row:CoverageShift;date:string;showStatus:boolean;expanded:boolean;previousNight:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean;standingIdentity?:boolean;showPosition?:boolean;activityTitle?:string}){
  const status=showStatus?coverageShiftStatus(row,date):null;
  const hours=row.start&&row.end?row.start+'–'+row.end:'Hours not set';
  const full=(row.date?row.date+' · ':'')+hours+(row.endDate&&row.endDate!==row.date?' · ends '+row.endDate:'');
- const earlier=(row.function==='Night'||isBarback(row))&&row.date&&row.date<date&&status==='Ended';
+ const earlier=previousNight||row.date&&row.date<date&&status==='Ended';
  return <div className={styles.shift} data-coverage-shift={row.id} data-previous-night={earlier||undefined} data-shared-standing-identity={!showIdentity&&standingIdentity?true:undefined}>
   {showIdentity&&<StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id} nameSuffix={<ApapachoOnCallIndicator personId={row.personId}/>}/>}
   {showPosition&&<span className={styles.shiftPosition}>{row.position}</span>}
   <small title={row.date!==date||row.endDate&&row.endDate!==date?full:row.date}>
    {activityTitle&&<>{activityTitle} · </>}{row.support&&<strong>Apoyo · </strong>}
-   {expanded||(!showStatus&&row.date!==date)?full:status&&row.start&&row.end?compactHours(row,date,status):hours}
-   {status&&status!==hours&&(expanded||!row.date||row.date>=date||!status.startsWith('Scheduled now'))&&<ShiftStatus status={status}/>}
+   {expanded||(!showStatus&&row.date!==date)?full:hours}
+   {status&&status!==hours&&<ShiftStatus status={status}/>}
   </small>
  </div>;
 }
@@ -104,8 +106,9 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const maintenanceLayout=surface==='house'&&Boolean(full)&&Boolean(projection);
  const departments=full?Array.from(new Set(['Front Desk','Bar','Activities','Night',...(maintenanceLayout?['Maintenance']:[]),...recordedDepartments])):recordedDepartments;
  const clock=coverageClock(),canOpenSchedule=canAccessProductionPath(profile,'/tools/schedule');
+ const previousNights=confirmed&&operatingDate===clock.date?overnightDetails(data.shifts,operatingDate):new Set<CoverageShift>();
  const roster=(rows:CoverageShift[],showIdentity=true,emptyLabel='No published assignment')=>{
-  return <>{rows.map(row=><Shift expanded={expanded} key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} photoSurface={photoSurface} showIdentity={showIdentity}/>)}{!rows.length&&<small>{emptyLabel}</small>}</>;
+  return <>{rows.map(row=><Shift expanded={expanded} previousNight={previousNights.has(row)} key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} photoSurface={photoSurface} showIdentity={showIdentity}/>)}{!rows.length&&<small>{emptyLabel}</small>}</>;
  };
  const compactSegments=(rows:CoverageShift[])=>{
   const compact=compactCoverageSegments(rows,operatingDate,confirmed&&operatingDate===clock.date);
@@ -113,18 +116,18 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
    {compact.sharedRole&&<small className={styles.extra}>{compact.sharedRole}</small>}
    {compact.segments.map(({row,role,label,detailLabel,status})=>
     <div key={row.id} className={styles.shift} data-coverage-shift={row.id}
-      data-previous-night={row.date&&row.date<operatingDate&&status?.startsWith('Ended')||undefined}>
+      data-previous-night={previousNights.has(row)||row.date&&row.date<operatingDate&&status?.startsWith('Ended')||undefined}>
      <small title={[role,detailLabel,status].filter(Boolean).join(' · ')}>
       {row.support&&<strong>Apoyo · </strong>}
       {!compact.sharedRole&&role&&<span className={styles.extra}>{role} · </span>}
-      <span aria-label={detailLabel}>{!expanded&&row.date===operatingDate&&status==='Starts tonight'&&compact.segments.some(segment=>segment.row.date&&segment.row.date<operatingDate&&segment.status?.startsWith('Scheduled now'))&&'Tonight · '}{expanded&&detailLabel?detailLabel:status&&detailLabel?compactHours(row,operatingDate,status):label}</span>
-      {!compact.sharedStatus&&(expanded||!row.date||row.date>=operatingDate||!status?.startsWith('Scheduled now'))&&<ShiftStatus status={status}/>}
+      <span aria-label={detailLabel}>{expanded&&detailLabel?detailLabel:status&&detailLabel?row.start+'–'+row.end:label}</span>
+      {!compact.sharedStatus&&<ShiftStatus status={status}/>}
      </small>
     </div>)}
    {compact.sharedStatus&&<small data-shared-coverage-status><ShiftStatus status={compact.sharedStatus}/></small>}
   </>;
  };
- const groupedRoster=(rows:CoverageShift[],emptyLabel='No published assignment',datedSegments=false)=><><CoverageShiftGroups rows={rows} photoSurface={photoSurface} groupAcrossDates={datedSegments} renderSegments={['Night','Bar','Front Desk'].includes(rows[0]?.function)?compactSegments:undefined} renderShift={(row,showIdentity)=><Shift expanded={expanded} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} photoSurface={photoSurface} showIdentity={showIdentity} showPosition={!showIdentity} standingIdentity={false} activityTitle={linkedActivity(row)?activityOwner?.activity?.title:row.function==='Activities'&&row.activityId&&row.date===operatingDate&&activityOwner?row.position:undefined}/>}/>{!rows.length&&<small>{emptyLabel}</small>}</>;
+ const groupedRoster=(rows:CoverageShift[],emptyLabel='No published assignment',datedSegments=false)=><><CoverageShiftGroups rows={rows} photoSurface={photoSurface} groupAcrossDates={datedSegments} renderSegments={['Night','Bar','Front Desk'].includes(rows[0]?.function)?compactSegments:undefined} renderShift={(row,showIdentity)=><Shift expanded={expanded} previousNight={previousNights.has(row)} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} photoSurface={photoSurface} showIdentity={showIdentity} showPosition={!showIdentity} standingIdentity={false} activityTitle={linkedActivity(row)?activityOwner?.activity?.title:row.function==='Activities'&&row.activityId&&row.date===operatingDate&&activityOwner?row.position:undefined}/>}/>{!rows.length&&<small>{emptyLabel}</small>}</>;
  const maintenanceRoster=(shifts:CoverageShift[])=>{
   const regularHasShift=shifts.some(row=>row.personId===regularMaintenance.personId);
   return <>
