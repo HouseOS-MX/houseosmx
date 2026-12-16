@@ -209,18 +209,3 @@
  .headerMeta { gap: 6px; }
  .toggle { min-height: 36px; }
 }
-.openings {
- display:flex;
- flex-wrap:wrap;
- align-items:baseline;
- gap:6px 16px;
- padding:9px 12px;
- margin-bottom:8px;
- border-left:3px solid #ba7919;
- background:#f6eedc;
- color:#5f400f;
- font-size:12px;
- line-height:1.45;
- overflow-wrap:anywhere;
-}
-.openings span { font: 11px/1.5 var(--mono); }

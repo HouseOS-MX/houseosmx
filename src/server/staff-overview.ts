@@ -81,7 +81,7 @@ function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,t
  })||[]:null;
  const scopedTools=tools?(houseSurface?projectToolsState(tools,profile,user):tools) as Partial<ToolsState>:undefined;
  const actorScope=tools?toolsActorScope(tools,profile,user):null;
- const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',...coverageSchedule(scopedTools,calendarDate,Boolean(actorScope?.propertySchedule))}:null;
+ const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',...coverageSchedule(scopedTools,calendarDate)}:null;
 
  return {programming,coverage};
 }

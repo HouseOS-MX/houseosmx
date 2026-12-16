@@ -1,5 +1,4 @@
 "use client";
-import {timedOpenings} from "@/domain/schedule-timed-openings";
 import {useStaffDraft} from "@/lib/use-staff-draft";
 import {StaffIdentity} from "@/components/StaffIdentity";
 
@@ -51,21 +50,6 @@ function ManagedSchedulePage(){
  const recovery=useStaffDraft("managed-schedule-editor");
  const fields=recovery.fields;
  const [weekStart,setWeekStart]=useState(()=>monday()),[department,setDepartment]=useState<ScheduleDepartment>("ALL");
- const [focusDate,setFocusDate]=useState("");
- function selectDay(date:string){
-  setFocusDate(date);
-  // Keep the link from House Coverage accurate after switching days.
-  if(typeof window==='undefined'||!window.location?.href||!window.history?.replaceState)return;
-  const url=new URL(window.location.href);
-  if(!url.searchParams.has('day'))return;
-  if(date)url.searchParams.set('day',date);else url.searchParams.delete('day');
-  window.history.replaceState(window.history.state,'',url);
- }
- useEffect(()=>{
-  if(typeof window==='undefined'||!window.location?.search)return;
-  const requested=new URLSearchParams(window.location.search).get("day");
-  if(requested&&scheduleWeekDates(monday()).includes(requested))setFocusDate(requested);
- },[]);
  const [view,setView]=useState<"RESPONSIBILITY"|"PEOPLE">("RESPONSIBILITY"),[personEdit,setPersonEdit]=useState<{slotId:string;date:string;rowId?:string}|null>(null);
  const [timeEdit,setTimeEdit]=useState<{slotId:string;date:string;start:string;end:string}|null>(null);
  const [rowEdit,setRowEdit]=useState<ScheduleAssignment|null>(null);
@@ -109,12 +93,6 @@ function ManagedSchedulePage(){
  if(!historical&&(department==='ALL'||department==='Activities')&&(propertyScope||departments.includes('Activities')))columns.push({key:'ACTIVITIES',name:'ACTIVITIES',department:'Activities',slot:null});
  const groups=scheduleFunctions.map(department=>({department,columns:columns.filter(column=>column.department===department)})).filter(group=>group.columns.length);
  const boardColumns=groups.flatMap(group=>group.columns);
- // Reuse the weekly editors and their permission checks in day view.
- const day=!historical&&!peopleView&&dates.includes(focusDate)?focusDate:"";
- const datedRows=assignmentsForDepartment(assignments,department).filter(row=>row.status!=="ARCHIVED");
- const daySlots=day?boardColumns.filter(column=>!column.slot||column.hoursUnset||responsibilityAppliesOnDate(snapshot,column.slot,day)):boardColumns;
- const carried=day?datedRows.filter(row=>row.date<day&&scheduleTouchesDate(row,day)):[];
- const dayOpen=day?timedOpenings({...snapshot,slots},day,datedRows):[];
  const previousWeekRows=assignmentsForDepartment(state.scheduleAssignments.filter(row=>row.date>=addScheduleDays(weekStart,-7)&&row.date<weekStart),department);
  const copyable=copiedScheduleAssignments(previousWeekRows,7).filter(row=>row.date>=propertyToday()&&responsibilityForAssignment(snapshot,row));
  const validation=validateScheduleWeek(state.scheduleAssignments,state.people,weekStart,historical?[]:scheduleCoverageForWeek({scheduleTemplateWeeks:[snapshot]},weekStart));
@@ -132,7 +110,7 @@ function ManagedSchedulePage(){
   finally{runBusy.current=false;setBusy(false);}
  };
  const checkSaved=async()=>{if(runBusy.current)return;runBusy.current=true;setBusy(true);try{await runtime.checkScheduleSave();const ui=pendingUi.current;finishEditor(ui?.success??'Saved schedule confirmed after checking.',ui?.close??false);pendingUi.current=null;}catch(error){setFailureHeading('Save unconfirmed');setFailure(error instanceof Error?error.message:'The saved result is not confirmed.');}finally{runBusy.current=false;setBusy(false)}};
- const changeWeek=(next:string)=>{selectDay("");setWeekStart(next);closeEditors();setClearPreview(null);setPublicationReview(null);setAcceptOpen(false);setShowCoverage(false);setFailure("");setNotice("");};
+ const changeWeek=(next:string)=>{setWeekStart(next);closeEditors();setClearPreview(null);setPublicationReview(null);setAcceptOpen(false);setShowCoverage(false);setFailure("");setNotice("");};
  const assign=(slot:ScheduleTemplateSlot,date:string,personId:string,rowId?:string)=>run(()=>runtime.assignResponsibility(weekStart,slot.id,date,personId,rowId),"Assigned · saved to the shared schedule.");
  const remove=(row:ScheduleAssignment)=>run(()=>runtime.removeScheduleAssignment(row.id),"Assignment removed · shared schedule updated.");
  const saveRow=(row:ScheduleAssignment,patch:Partial<ScheduleAssignment>)=>run(async()=>{
@@ -176,7 +154,7 @@ function ManagedSchedulePage(){
    {propertyScope&&allowed("SCHEDULE_PUBLISH")&&!published&&<button className="btn primary" disabled={!writable} onClick={()=>{setShowCoverage(true);setAcceptOpen(false);if(!validation.blockers.length)void run(()=>runtime.setScheduleWeekStatus(weekStart,"PUBLISHED",user.displayName),"Schedule shared with team.");else if(validation.blockers.every(issue=>issue.kind==='COVERAGE'))setPublicationReview({week:weekStart,expectedWeek:scheduleWeekSnapshot(state,weekStart),openCoverage:{version:1,issues:requiredOpenCoverage(validation.issues)},count:state.scheduleAssignments.filter(row=>weekStartForDate(row.date)===weekStart).length});}}>Share with team</button>}
   </div></section>
    {publicationReview&&<section className="card" aria-label="Publication confirmation"><h2 ref={reviewHeading} tabIndex={-1}>Publish with required Open coverage</h2><p>{dayLabel(publicationReview.week)} – {dayLabel(addScheduleDays(publicationReview.week,6))} · {publicationReview.count} confirmed shifts to share.</p><p>These required intervals remain Open and unassigned. Publishing does not fill them or confirm attendance. Times are Mexico City time.</p><ul>{publicationReview.openCoverage.issues.map(message=><li key={message}><b>Open · required · unassigned</b> — {message}</li>)}</ul><label><input type="checkbox" checked={acceptOpen} disabled={!writable} onChange={event=>setAcceptOpen(event.target.checked)}/>I reviewed the confirmed shifts and will publish with this required coverage still Open.</label><div className="actions"><button className="btn primary" disabled={!writable||!acceptOpen} onClick={()=>void run(()=>runtime.setScheduleWeekStatus(publicationReview.week,'PUBLISHED',user.displayName,publicationReview),'Confirmed shifts shared with team. Required Open coverage remains visible.')}>Publish confirmed shifts with Open coverage</button><button className="btn" disabled={busy||scheduleUnknown} onClick={()=>{setPublicationReview(null);setAcceptOpen(false);}}>Cancel</button></div></section>}
-   {published&&visibleOpenCoverage.length>0&&<section className="card roster-week-open" aria-label="Published Open coverage"><h2>Open coverage · required and unassigned</h2><p>The team can see the published shifts. These required times are still open this week (Mexico City).</p><ul>{visibleOpenCoverage.map(message=><li key={message}><b>Open</b> — {message}</li>)}</ul></section>}
+   {published&&visibleOpenCoverage.length>0&&<section className="card" aria-label="Published Open coverage"><h2>Open coverage · required and unassigned</h2><p>The confirmed shifts are shared. These intervals remain Open; no person or attendance is implied. Mexico City time.</p><ul>{visibleOpenCoverage.map(message=><li key={message}><b>Open</b> — {message}</li>)}</ul></section>}
    {historical?<p>Historical schedules are protected. Weekly reset controls are unavailable.</p>:developmentAmendments?<p>DEVELOPMENT · Authorized editors may amend past planned shifts. Changes retain the actual actor and recording time; planned staffing is not proof of attendance. Archived rows and historical deletion remain protected.</p>:<p>Past dates are read only, including earlier days in this week. Assignments from {today} onward can be edited with existing authority. Earlier-day corrections require an approved amendment process.</p>}
    {clearPreview&&<section className="card" role="dialog" aria-modal="true" aria-label="Clear This Week confirmation"><h2>Clear This Week</h2>
     <p>{clearPreview.preview.property} · {clearPreview.preview.from} – {clearPreview.preview.to}</p>
@@ -196,15 +174,6 @@ function ManagedSchedulePage(){
   <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].filter(value=>propertyScope||value!=='ALL'&&departments.includes(value)).map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} onClick={()=>{setDepartment(value);closeEditors();}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
   {!propertyScope&&!departments.length&&<p role="alert">Canonical department membership is unavailable. Department scope cannot be inferred from your role label.</p>}
   {!historical&&<nav className="schedule-view-tabs" aria-label="Schedule layout"><button aria-pressed={view==="RESPONSIBILITY"} className={view==="RESPONSIBILITY"?"active":""} onClick={()=>setView("RESPONSIBILITY")}>By responsibility</button><button aria-pressed={view==="PEOPLE"} className={view==="PEOPLE"?"active":""} onClick={()=>setView("PEOPLE")}>By person</button></nav>}
-  {!peopleView&&<nav aria-label="Schedule days" className="roster-days">
-   <button type="button" aria-pressed={!day} onClick={()=>selectDay("")}>Full week</button>
-   {dates.map(date=>{
-    const count=datedRows.filter(row=>row.date===date).length;
-    return <button key={date} type="button" aria-pressed={day===date} aria-current={date===today?"date":undefined} onClick={()=>selectDay(date)}>
-     <b>{dayLabel(date)}</b><span>{count} {count===1?"shift":"shifts"}</span>
-    </button>;
-   })}
-  </nav>}
   {failure&&<div className="schedule-blockers" role="alert"><b>{failureHeading}</b><p>{failure}</p><button className="btn" onClick={()=>setFailure("")}>Dismiss</button></div>}
   {notice&&<p className="schedule-notice" role="status">{notice}</p>}
   {runtime.scheduleSave?.message&&<p role="status">{runtime.scheduleSave.message}</p>}
@@ -214,18 +183,12 @@ function ManagedSchedulePage(){
   {!historical&&assignmentsForDepartment(assignments,department).some(row=>row.function!=='Activities'&&responsibilityName(row)===null)&&<section className="card" aria-label="Other saved assignments"><h3>Other saved assignments</h3><p>These saved shifts remain visible while their current responsibility linkage is unresolved.</p>{assignmentsForDepartment(assignments,department).filter(row=>row.function!=='Activities'&&responsibilityName(row)===null).map(row=><div className="row" key={row.id}><div><b>{row.person} · {dayLabel(row.date)} · {row.start}–{row.end}</b><p>{row.position} · {row.function} · {row.location} · {row.status.replaceAll('_',' ')}</p></div></div>)}</section>}
   {!historical&&weekStart>=monday()&&department!=="ALL"&&<ScheduleResponsibilitySetup key={department} department={department} weekStart={weekStart} today={today} canManage={allowed("SCHEDULE_TEMPLATE_MANAGE")} canOneDay={canCreate} canEditOneDay={canEdit} canRemoveOneDay={canRemove} developmentAmendments={developmentAmendments} canApplyRecurring={propertyScope&&canCreate&&canEdit} writable={writable} onSaved={(week,message)=>{setWeekStart(week);setNotice(message);setFailure("");setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}/>}
   {!historical&&department==="ALL"&&allowed("SCHEDULE_TEMPLATE_MANAGE")&&<p className="responsibility-hint">Choose a department to add or edit its responsibilities.</p>}
-  <section className={"card responsibility-board"+(day?" roster-focus":"")} aria-label={historical?"Historical assignments":peopleView?"People schedule":"Responsibility schedule"}>
-   {day&&<div className="roster-day-head">
-    <h2>{dayLabel(day)} · {department==="ALL"?"All House":departmentLabel(department)}</h2>
-    <p>{published?"Published":"Draft"} · Mexico City time · Shifts starting this day · +1 day indicates an overnight shift.</p>
-    {carried.length>0&&<div><b>From the previous night</b>{carried.map(row=><span key={row.id}>{row.person} · {departmentLabel(row.function)} · until {row.end}</span>)}</div>}
-    {dayOpen.length>0&&<div className="roster-open"><b>Unassigned shifts</b>{dayOpen.map(slot=><span key={slot.id}>{slot.name} · {slot.start}–{slot.end}{slot.end<slot.start?' +1 day':''}{slot.remaining>1?' × '+slot.remaining:''}</span>)}</div>}
-   </div>}
-    <p className="responsibility-hint">Apapacho{historical?" · Historical assignments · read only":canEdit?" · Select a name or an open shift to edit. Changes to existing assignments save automatically. For new activity shifts or activity time corrections, choose Save.":" · Your responsibilities, times and location"}</p>
-   {(peopleView||daySlots.length>0)&&<div className="responsibility-scroll"><table className={"responsibility-table "+(peopleView?"by-person":"by-responsibility")}>
+  <section className="card responsibility-board" aria-label={historical?"Historical assignments":peopleView?"People schedule":"Responsibility schedule"}>
+    <p className="responsibility-hint">Apapacho{historical?" · Historical assignments · read only":canEdit?" · Choose a permitted planned-shift cell to edit. Existing person changes save automatically. New Activities shifts use Save staff shift; Activity time corrections also require Save. Archived assignments are read only; past planned shifts can be amended only in DEVELOPMENT.":" · Your responsibilities, times and location"}</p>
+   {(peopleView||boardColumns.length>0)&&<div className="responsibility-scroll"><table className={"responsibility-table "+(peopleView?"by-person":"by-responsibility")}>
     {!peopleView?<>
-     {!day&&<thead><tr className="responsibility-departments"><th scope="col" rowSpan={2}>Date</th>{groups.map(group=><th scope="colgroup" colSpan={group.columns.length} key={group.department}>{departmentLabel(group.department)}</th>)}</tr><tr className="responsibility-headings">{boardColumns.map(column=><th scope="col" key={column.key}><b>{column.name}</b>{column.slot&&<span>{column.hoursUnset?"Hours not set":column.slot.dailyHours?"Daily hours · set each date":column.slot.weekdayHours?"Recurring weekday hours":column.slot.start+"–"+column.slot.end}</span>}</th>)}</tr></thead>}
-     <tbody>{(day?[day]:dates).map(date=><tr key={date}>{!day&&<th scope="row">{dayLabel(date)}</th>}{daySlots.map(column=>{
+     <thead><tr className="responsibility-departments"><th scope="col" rowSpan={2}>Date</th>{groups.map(group=><th scope="colgroup" colSpan={group.columns.length} key={group.department}>{departmentLabel(group.department)}</th>)}</tr><tr className="responsibility-headings">{boardColumns.map(column=><th scope="col" key={column.key}><b>{column.name}</b>{column.slot&&<span>{column.hoursUnset?"Hours not set":column.slot.dailyHours?"Daily hours · set each date":column.slot.weekdayHours?"Recurring weekday hours":column.slot.start+"–"+column.slot.end}</span>}</th>)}</tr></thead>
+     <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>{boardColumns.map(column=>{
       const slot=column.slot;
        if(!slot)return <ScheduleActivitiesCell key={column.key} state={activityState} date={date} contextAvailable={!!contextAvailable} canAssign={canAssign&&!protectedDate(date)} canCreate={canCreate&&!protectedDate(date)} canRemove={canRemove&&!protectedDate(date)} writable={writable&&!protectedDate(date)} revision={activityContext?.week===weekStart?activityContext.revision:undefined} canCorrectTime={date>=today&&canEdit&&canAssign&&allowed('EVENT_EDIT')&&allowed('EVENT_PUBLISH')&&!!activityContext?.revision} onCorrectTime={(event,start,end,personId,expectedRevision,notStartedConfirmed)=>run(async()=>{if(!expectedRevision)throw Error('Refresh the dated Activity before editing.');await runtime.correctActivityTime({eventId:event.id,expectedRevision,start,end,personId,notStartedConfirmed});const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store'}),body=await response.json();if(!response.ok||!body.events?.some((row:CalendarEvent)=>row.id===event.id&&row.start===start&&row.end===end))throw new ScheduleSaveError('Correction saved, but dated Activity display is unavailable. Reopen Schedule before another edit; do not repeat this correction.',true);setActivityContext({week:weekStart,events:body.events,revision:body.revision,developmentAmendments:body.developmentAmendments===true});},`${event.title} · ${event.date} · ${start}–${end} · ${state.people.find(person=>person.id===personId)?.name??'Person'} · Activity time and person saved and confirmed.`,true,"Activity correction needs review")} onRemove={remove} onAssign={(event,row,personId,hours)=>run(async()=>{const person=state.people.find(p=>p.id===personId);if(!person)throw Error('Canonical Person is unavailable.');if(row)await runtime.updateScheduleAssignment(row.id,{personId,person:person.name});else if(event)await runtime.addScheduleAssignment(activityScheduleAssignment(event,personId,state,hours));},'Activity assignment saved to the shared schedule.')}/>;
       if(!responsibilityAppliesOnDate(snapshot,slot,date))return <td key={slot.id} data-department={departmentLabel(slot.department)} data-responsibility={slot.name}><span className="responsibility-unscheduled">{column.hoursUnset?"Hours not set":"—"}</span>{column.hoursUnset&&<small> · Not scheduled</small>}</td>;
@@ -233,7 +196,7 @@ function ManagedSchedulePage(){
        const editing=personEdit?.slotId===slot.id&&personEdit.date===date&&!protectedDate(date),row=rows.find(value=>value.id===personEdit?.rowId);
        const editingTime=timeEdit?.slotId===slot.id&&timeEdit.date===date&&!protectedDate(date);
       const liveUncovered=published&&date===today&&scheduleActiveAt({date,start:time.start,end:time.end},today,minute)&&!rows.length;
-      return <td key={slot.id} data-department={departmentLabel(slot.department)} data-responsibility={slot.name} data-open={day&&hoursReady&&rows.length<slot.headcount?"true":undefined} className={liveUncovered?"live-uncovered":""}>
+      return <td key={slot.id} data-department={departmentLabel(slot.department)} data-responsibility={slot.name} className={liveUncovered?"live-uncovered":""}>
        {liveUncovered&&<small className="live-warning">Uncovered now</small>}
        {rows.map(value=><button key={value.id} className="responsibility-person" disabled={!canAssign&&!canRemove||!writable||protectedRow(value)} aria-label={"Change "+value.person+" "+slot.name+" "+date} onClick={()=>{setPersonEdit({slotId:slot.id,date,rowId:value.id});setTimeEdit(null);setRowEdit(null);}}><b><StaffIdentity personId={value.personId} name={value.person} surface="SCHEDULE"/></b>{canEdit&&<small>{protectedRow(value)?'Read only · '+value.status:typeLabel(value)}</small>}{value.notes&&<small>{value.notes}</small>}{(value.start!==time.start||value.end!==time.end)&&<span>{scheduleTimeLabel(value)}</span>}</button>)}
        {!editing&&hoursReady&&rows.length<slot.headcount&&<button className="responsibility-open" aria-label={"Assign "+slot.name+" "+date} disabled={!canCreate||!writable||protectedDate(date)} onClick={()=>{setPersonEdit({slotId:slot.id,date});setTimeEdit(null);setRowEdit(null);}}>{rows.length&&slot.headcount>1?"+ Person":"OPEN"}</button>}
@@ -246,7 +209,7 @@ function ManagedSchedulePage(){
      <tbody>{state.people.filter(person=>visible.some(row=>row.personId===person.id)).sort((a,b)=>a.name.localeCompare(b.name)).map(person=><tr key={person.id}><th scope="row"><StaffIdentity personId={person.id} name={person.name} surface="SCHEDULE"/></th>{dates.map(date=><td key={date} data-date={dayLabel(date)} className={visible.some(row=>row.personId===person.id&&scheduleTouchesDate(row,date))?"":"empty-person-day"}>{visible.filter(row=>row.personId===person.id&&scheduleTouchesDate(row,date)).map(row=><button key={row.id} className="responsibility-person" onClick={()=>openRow(row)}><b>{responsibilityName(row)}</b><span>{row.date!==date?"Continues · ":""}{scheduleTimeLabel(row)}</span><small>{departmentLabel(row.function)} · {row.location}</small></button>)}</td>)}</tr>)}</tbody>
     </>}
    </table></div>}
-   {!historical&&!peopleView&&!daySlots.length&&<p>{day?"No responsibilities scheduled for this day. Choose Full week to see all positions.":"No operating responsibilities defined for this department."}</p>}
+   {!historical&&!boardColumns.length&&<p>No operating responsibilities defined for this department.</p>}
    {peopleView&&!visible.length&&<p>{historical?"No historical assignments in this week.":"No assignments in the defined responsibilities for this week."}</p>}
   </section>
   {currentRow&&<section className="card responsibility-assignment-editor" aria-label="Assignment details"><header><h2>{responsibilityName(currentRow)} · {dayLabel(currentRow.date)}</h2><button className="btn" onClick={closeEditors}>Close</button></header><p>{currentRow.person} · {departmentLabel(currentRow.function)} · {currentRow.location} · {scheduleTimeLabel(currentRow)}</p>{protectedRow(currentRow)&&<p role="status">{currentRow.status==="ARCHIVED"?"Archived assignment":"Historical assignment"} · read only. Earlier-day corrections require an approved amendment process.</p>}{canEdit&&!protectedRow(currentRow)&&<div className="responsibility-fields">

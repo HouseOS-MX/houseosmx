@@ -90,28 +90,3 @@ describe('24/7 on-call is a Person designation, not a shift status',()=>{
   const rows=[night('active',{person:'Michael',personId:'substitute-michael',function:'Front Desk',date,start:'07:00',end:'14:00',endDate:undefined}),night('maintenance',{person:'Samuel',personId:'PERSON-412a02fb-4de4-47f2-a9e5-99c1a4a2320b',function:'Maintenance',date,start:'07:00',end:'14:00',endDate:undefined})];const html=render(rows);expect(html.match(/aria-label="Scheduled now"/g)).toHaveLength(2);expect(html).not.toContain('role="img" aria-label="Scheduled now"');expect(html).not.toContain('aria-label="On call 24/7"');expect(html).not.toContain('scheduledDot');
  });
 });
-
-it('makes the active carryover distinct from the upcoming shift before dawn',()=>{
- vi.useFakeTimers();vi.setSystemTime(new Date(date+'T09:00:00Z'));
- const html=department(render(),'Night');
- expect(html).toContain('until 05:00');
- expect(html).toContain('Tonight · ');
- expect(html).toContain('20:00–05:00');
- expect(html.match(/Staff photo for Efrain/g)).toHaveLength(1);
-});
-
-it('retains the dated shift when the operating calendar is still yesterday',()=>{
- const s=source();s.date='2026-11-30';
- const html=department(render([night('host',{function:'Activities',date,activityId:'new',position:'Karaoke',start:'19:45',end:'23:00',endDate:date})],s),'Activities');
- expect(html).toContain('Karaoke · 19:45–23:00');
- expect(html).not.toContain('Ellie');
- expect(html).toMatch(/class="[^"]*extra[^"]*"><small[^>]*>Activity owner unavailable/);
-});
-it('shows only confirmed full-scope unassigned times with a direct route to their day',()=>{
- const projection:StaffCoverage={scope:'PROPERTY',shifts:[],openings:[{id:'slot',name:'FD Volunteer AM',department:'Front Desk',start:'10:30',end:'12:00',remaining:1}]};
- const html=render([],source(),{projection});
- expect(html).toContain('FD Volunteer AM · 10:30–12:00');
- expect(html).toContain('/tools/schedule?day='+date);
- expect(render([],source(),{projection,currentSource:false})).not.toContain('FD Volunteer AM');
- expect(render([],source(),{projection:{...projection,scope:'OWN'}})).not.toContain('FD Volunteer AM');
-});
