@@ -20,10 +20,7 @@ import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
 import {collectMissingPnlDay,refreshOverviewMoney} from './overview-money';
 import type {CanonicalSyncMeta} from './canonical-data';
-import {moneyCalendarDate,priorMoneyDate} from '@/domain/overview-money';
-import {guestDayDomain,guestDaySource} from './overview-closed-day';
-import {getCanonicalData} from './canonical-data';
-import {readClosedGuestCounts} from './cloudbeds';
+import {moneyCalendarDate} from '@/domain/overview-money';
 import {cloudbedsEnrichmentAllowed,cloudbedsBudgetOpen,returningGuestHistoryAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
 // Initialize the pure report projection before a producer's timed budget starts.
 import './dob-reported-population';
@@ -38,7 +35,7 @@ function sourceChecks(sync:CanonicalSyncMeta|undefined,domain:string,date:string
  const clock=clockChecks(sync?.syncedAt,LIVE_REFRESH_MS);
  return{ageMs:clock.ageMs,checks:{freshness:sync?.freshness==='LIVE',domain:sync?.domain===domain,source:sync?.source==='CLOUDBEDS_PMS',scope:sync?.scope===`canonical:${LIVE_PROPERTY}:${domain}`,serviceDate:!dated||sync?.serviceDate===date,...clock.checks,clockDate:clock.checks.clockValid&&moneyCalendarDate(Date.parse(sync!.syncedAt))===date}};
 }
-async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase,startAccommodation:(confirmed:boolean)=>void,startMoney:(date:string)=>void,began:number){
+async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase,startAccommodation:()=>void,startMoney:(date:string)=>void,began:number){
  const phases:Phase[]=[];
  const today=await getCanonicalCloudbedsToday(true);phases.push({name:'pms-today',ok:today.sync.freshness==='LIVE'});
  let moneyAttempted=false;
@@ -53,7 +50,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  if(today.sync.freshness!=='LIVE')return phases;
  // Saved category evidence is independent of downstream operational controls.
  // Queue its existing reads before roster/enrichment can consume the lease.
- if(today.data.date===liveCalendarDate())startAccommodation(today.data.property?.id===LIVE_PROPERTY&&Object.values(sourceChecks(today.sync,'pms-today',today.data.date).checks).every(Boolean));
+ if(today.data.date===liveCalendarDate())startAccommodation();
  // Queue backing is established once from this same saved PMS population/date.
  const queue=await getCloudbedsOperationsQueue();
  const turnover=await refreshTurnoverSource(queue);phases.push({name:'turnover-backing',ok:!turnover.turnoverGovernance});
@@ -142,38 +139,13 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
   return withLiveSourceRefresh(propertyId,source,async()=>{
    const began=Date.now();let money:Promise<Awaited<ReturnType<typeof refreshOverviewMoney>>|null>|null=null;
    let accommodation:Promise<Awaited<ReturnType<typeof refreshOverviewAccommodationPerformance>>|null>=Promise.resolve(null);
-   let counts:Promise<void>|undefined;
-   const startAccommodation= (confirmed:boolean)=>{
-    accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance).catch(()=>null);
-    // Share the PMS lease and budget. An unrelated later phase (e.g. birthdays)
-    // must not suppress yesterday's counts. Reconcile late changes hourly.
-    counts=withOptionalCloudbedsReads(async()=>{
-     if(!confirmed||!cloudbedsBudgetOpen()||!liveSourceRefreshAllowed('CLOUDBEDS',propertyId))return;
-     const date=priorMoneyDate(moneyCalendarDate());
-     const result=await getCanonicalData({
-      liveSource:'CLOUDBEDS',domain:guestDayDomain(date),source:guestDaySource,propertyId,
-      ttlMs:60*60_000,loader:()=>readClosedGuestCounts(date),serviceDate:value=>value.date
-     });
-     console.info(JSON.stringify({event:'overview_closed_guests',date,ok:result.sync.freshness==='LIVE'&&result.data.date===date}));
-    }).catch(()=>{console.warn('overview_closed_guests_unavailable');});
-   };
+   const startAccommodation=()=>{accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance).catch(()=>null);};
    const startMoney=(date:string)=>{if(money)return;const startedAfterMs=Date.now()-began;money=withOptionalCloudbedsReads(()=>refreshOverviewMoney(date)).catch(()=>null).then(result=>{try{console.info(JSON.stringify({event:'overview_money_collection',startedAfterMs,settledAfterMs:Date.now()-began,ok:result?.ok??false,todaySaved:result?.todaySaved??null,yesterdaySaved:result?.yesterdaySaved??null}));}catch{/* Diagnostics cannot change collection. */}return result;});};
    try{
    const history:GuestHistoryPhase={},horizon:DobHorizonPhase={};
    const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon,startAccommodation,startMoney,began):parrotRefresh))();
    const core=await readLiveCoreReadiness(source);
    const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
-   if(!run&&source==='PARROT'&&completed.some(p=>p.name==='current-day-items-and-orders'&&p.ok)){
-    // Collect the full prior calendar day once the day closes. Existing archive
-    // and 24-hour report cache take priority, never an intraday substitute.
-    const now=new Date(),date=priorMoneyDate(moneyCalendarDate());
-    if(now.getUTCHours()>=6&&now.getUTCHours()<=13&&now.getUTCMinutes()>=5&&now.getUTCMinutes()<10){
-     try{
-      const day=await getParrotSoldItemsReport(date);
-      console.info(JSON.stringify({event:'overview_closed_bar',date,ok:day.date===date&&!day.coverage.truncated&&day.coverage.itemsComplete&&day.coverage.hourlyComplete}));
-     }catch{console.warn('overview_closed_bar_unavailable')}
-    }
-   }
    if(run||source!=='CLOUDBEDS')return completed;
    // Required work still gates the remaining financial/history tail. The one
    // accommodation collection already shares this same lease/queue/deadline.
@@ -196,7 +168,7 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
     result.push({name:'pnl-collections',ok,requiredForCore:false});
    }
    return result;
-   }finally{await Promise.all([accommodation,money,counts]);}
+   }finally{await Promise.all([accommodation,money]);}
   });
  });
 }

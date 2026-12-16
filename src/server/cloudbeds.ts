@@ -1,6 +1,6 @@
 import {completedUnitUses} from './map-unit-use';
 import {cloudbedsFetch,cloudbedsMalformedResponse} from "@/server/cloudbeds-request";
-import {closedGuestCounts,cloudbedsActivity,type CloudbedsActivity} from "@/domain/cloudbeds-activity";
+import {cloudbedsActivity,type CloudbedsActivity} from "@/domain/cloudbeds-activity";
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const V12_API_BASE="https://api.cloudbeds.com/api/v1.2";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -240,14 +240,6 @@ export async function guestCareDepartures(day:string){
   confirmed.set(reservationID,{reservationID,guestName,checkOut:day,checkIn});
  }
  return [...confirmed.values()].filter(stay=>!uncertain.has(stay.reservationID)).sort((a,b)=>a.guestName.localeCompare(b.guestName));
-}
-
-/** Use room dates, including stays that have already checked out since midnight. */
-export async function readClosedGuestCounts(date:string){
- if(!validGuestCheckoutDay(date)||date>=mexicoCityDate())throw Error('Completed calendar date required.');
- const rows=await pagedRows("getReservations",{propertyID:PROPERTY_ID,includeGuestsDetails:false,includeAllRooms:true,datesQueryMode:"rooms",checkInTo:date,checkOutFrom:date});
- if(rows.some(row=>{const id=str(row,["propertyID","propertyId"]);return id&&id!==PROPERTY_ID}))throw Error("Unexpected property in completed stays.");
- return {date,propertyId:PROPERTY_ID,...closedGuestCounts(date,rows)};
 }
 
 export async function readCompletedMapUses(from:string,to:string){
