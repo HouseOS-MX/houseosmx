@@ -1,3 +1,5 @@
+import {columnSlot,scheduleColumns} from '@/domain/schedule-columns';
+import {scheduleChanges,applyScheduleChanges} from '@/domain/schedule-write';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {ToolsState} from '@/domain/tools';
 import {saveResponsibilityDefinition,type ResponsibilityInput} from '@/domain/schedule-responsibility-definitions';
@@ -13,6 +15,35 @@ const add=(s:ToolsState=ensureOperatingWeek(ensureOperatingWeek(seed(),week),'20
 const profile={id:'synthetic-owner',label:'Owner',mode:'USER' as const,permissions:'ALL' as const,properties:[property]};
 const deny=(a:ToolsState,b:ToolsState,development=true,p=profile)=>sharedToolsDenial(a,b,p,{id:'synthetic-owner',displayName:'Synthetic Owner',userCode:'99'},property,undefined,development);
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime('2026-11-11T16:00:00Z');});afterEach(()=>vi.useRealTimers());
+it('fills a missing one-day cell in one save, preserving other dates and the shared week',()=>{
+ const state=ensureOperatingWeek(ensureOperatingWeek(seed(),week),'2026-11-16');
+ const a=saveResponsibilityDefinition(state,{department:'Management',name:'Duty · Nov 11',start:'09:00',end:'16:00',weekdays:[],effectiveFrom:'2026-11-11',oneDay:true,active:true},()=> 'RSP-ONE');
+ const before=assignResponsibility(a,week,'RSP-ONE','2026-11-11',person.id,()=> 'BASE');
+ const next=addDatedShift(before,week,'RSP-ONE','2026-11-13','21:00','06:00',person.id,()=> 'EXTRA',()=> 'RSP-TWO');
+ const saved=applyScheduleChanges(before,JSON.parse(JSON.stringify(scheduleChanges(before,next))));
+ expect(deny(before,saved,false)).toBeNull();
+ expect(saved.scheduleAssignments[0]).toEqual(before.scheduleAssignments[0]);
+ expect(saved.scheduleAssignments[1]).toMatchObject({position:'Duty · Nov 13',templateSlotId:'RSP-TWO',date:'2026-11-13',endDate:'2026-11-14',status:'PUBLISHED'});
+ expect(saved.schedulePublications).toEqual(before.schedulePublications);
+ expect(operatingWeek(saved,'2026-11-16')).toEqual(operatingWeek(before,'2026-11-16'));
+ const columns=scheduleColumns(operatingWeek(saved,week).slots.map(slot=>({slot,key:slot.id,name:slot.name,department:slot.department})),saved).filter(c=>c.name==='Duty');
+ expect(columns).toHaveLength(1);
+ expect(columnSlot(columns[0],'2026-11-11')?.id).toBe('RSP-ONE');
+ expect(columnSlot(columns[0],'2026-11-13')?.id).toBe('RSP-TWO');
+ expect(()=>addDatedShift(saved,week,'RSP-ONE','2026-11-13','08:00','09:00',person.id,()=> 'DUP',()=> 'RSP-DUP')).toThrow();
+ expect(()=>addDatedShift(saved,week,'RSP-ONE','2026-11-09','08:00','09:00',person.id,()=> 'PAST',()=> 'RSP-PAST')).toThrow();
+ expect(deny(before,{...saved,scheduleAssignments:saved.scheduleAssignments.map((row,i)=>i?row:{...row,start:'08:00'})})).toBeTruthy();
+ expect(deny(before,{...saved,scheduleStatus:'DRAFT'})).toBeTruthy();
+ expect(deny(before,{...saved,calendarEvents:[{} as never]})).toBeTruthy();
+ expect(sharedToolsDenial(before,saved,{...profile,permissions:['SHIFT_CREATE','SHIFT_EDIT','SCHEDULE_PUBLISH']},{id:'synthetic',userCode:'01',displayName:'Synthetic'},property)).toBeTruthy();
+});
+it('allows a single date for a Bar position without recurring hours',()=>{
+ const state=seed();
+ state.people=[{...person,functions:['Bar'],primaryFunction:'Bar'}];
+ const next=addDatedShift(state,week,'RSP-BAR-OPENING-COVERAGE','2026-11-13','13:00','17:00',person.id,()=> 'EXTRA',()=> 'RSP-BAR-SINGLE');
+ expect(deny(state,next)).toBeNull();
+ expect(next.scheduleAssignments[0].position).toBe('Bar opening coverage · Nov 13');
+});
 it.each(['2026-11-10','2026-11-15'])('adds a dated shift on %s and keeps the published pattern and other weeks intact',date=>{
  const before=add(), id='RSP-SYN-HOUSE';
  const next=addDatedShift(before,week,id,date,'21:00','06:00',person.id,()=> 'EXTRA');
