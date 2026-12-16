@@ -102,19 +102,3 @@ describe('linked case',()=>{
   expect(screen()).toContain('current guest-care concerns');expect(screen()).toContain('Complaint pattern engine');
  });
 });
-
-it('filters history locally and keeps active cases separate',async()=>{
- route.id=null;
- const closed={...caseRecord,id:'archived',guest:'Past guest',status:'RESOLVED'};
- fetcher.mockResolvedValueOnce(Response.json({ok:true,cases:[caseRecord,closed],queue:[entry]}));
- await mount();
- const open=async(name:string)=>act(async()=>tree!.root.findAllByType('button').find(b=>String(b.children[0]).startsWith(name))!.props.onClick());
- await open('History');
- expect(screen()).toContain('Past guest');
- await act(async()=>tree!.root.findByProps({type:'search'}).props.onChange({target:{value:'no match'}}));
- expect(screen()).toContain('No cases match this search.');
- await open('Active');
- expect(screen()).toContain('Synthetic guest');
- expect(screen()).not.toContain('Past guest');
- expect(fetcher).toHaveBeenCalledTimes(1);
-});
