@@ -25,3 +25,47 @@ test('Owner and Reception see uniform denials, temporary protection and normal r
   expect(db.prepare('SELECT count(*) AS total FROM login_limits WHERE bucket=?').get('a:01').total).toBe(1);
  }finally{db.close();}
 });
+
+// The synthetic API tests exercise the real credential and session handlers.
+// This browser test keeps mail, storage and all operator data isolated.
+test('invitation is opt-in and returns to email sign-in on phone and desktop',async({page})=>{
+ await page.route('**/api/auth/status',route=>route.fulfill({json:{authenticated:false,user:null,profile:null,needsBootstrap:false,emailLogin:true,emailRecovery:true}}));
+ const attempts=[];
+ await page.route('**/api/auth/login',route=>{
+  const data=route.request().postDataJSON();attempts.push(data.action);
+  if(data.action==='set'&&data.token==='fixture-only')return route.fulfill({json:{saved:true}});
+  if(data.action==='link')return route.fulfill({status:202,json:{accepted:true}});
+  return route.fulfill({status:401,json:{error:'Check your email and password.'}});
+ });
+ for(const width of [390,1280]){
+  await page.setViewportSize({width,height:844});
+  await page.goto('/app');
+  await expect(page.getByRole('heading',{name:'Enter the house.'})).toBeVisible();
+  await page.getByRole('button',{name:'Sign in with email'}).click();
+  await page.getByRole('button',{name:'Forgot password?'}).click();
+  await page.getByLabel('Email',{exact:true}).fill('owner@example.invalid');
+  await page.getByRole('button',{name:'Send link'}).click();
+  await expect(page.getByRole('status')).toContainText('check your inbox');
+  await page.goto('about:blank');
+  await page.goto('/app#owner-setup=fixture-only');
+  await expect(page.getByRole('heading',{name:'Choose your password'})).toBeVisible();
+  expect(page.url()).not.toContain('fixture-only');
+  expect(attempts.at(-1)).toBe('link');
+  await page.getByLabel('New password').fill('Synthetic test password');
+  await page.getByLabel('Confirm password').fill('Different synthetic password');
+  await page.getByRole('button',{name:'Save password'}).click();
+  await expect(page.locator('form').getByRole('alert')).toContainText('same password');
+  await page.getByLabel('Confirm password').fill('Synthetic test password');
+  await page.getByRole('button',{name:'Save password'}).click();
+  await expect(page.getByRole('status')).toContainText('Password saved');
+  expect(attempts.at(-1)).toBe('set');
+  await page.getByLabel('Email',{exact:true}).fill('owner@example.invalid');
+  await page.getByLabel('Password',{exact:true}).fill('Incorrect synthetic');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await expect(page.locator('form').getByRole('alert')).toContainText('Check your email');
+  await page.getByRole('button',{name:'Use code and PIN'}).click();
+  await expect(page.getByRole('heading',{name:'Enter the house.'})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Enter the house.'})).toBeVisible();
+ }
+});
