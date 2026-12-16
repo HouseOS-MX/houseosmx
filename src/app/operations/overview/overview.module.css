@@ -6,10 +6,10 @@
 .financialGroups{display:grid;gap:12px}
 .financialGroup{min-width:0}
 .financialGroup h4{margin:0 2px 7px;font:8px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-.financialGroup .metricGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.metricGrid.guestCounts,.financialGroup .metricGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .financialPair .metricGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .financialGroup .metricValue{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
-@media(max-width:620px){.financialGroup .metricGrid{grid-template-columns:1fr}}
+@media(max-width:620px){.metricGrid.guestCounts,.financialGroup .metricGrid{grid-template-columns:1fr}}
 
 /* Coverage keeps its existing type, palette and borders; only composition changes. */
 .overviewGrid{align-items:stretch}
