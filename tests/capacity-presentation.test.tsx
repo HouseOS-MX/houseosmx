@@ -17,3 +17,16 @@ afterEach(async()=>{if(root)await act(async()=>root.unmount());vi.unstubAllGloba
 it('omits retired conflicts, counts and actions for both current and past controls',async()=>{await act(async()=>{root=create(<CapacityPage/>)});expect(text()).toContain('Physical capacity');expect(text()).not.toContain('2 conflict signals');expect(text()).not.toContain('Retained outcomes awaiting proof');expect(text()).not.toContain('Commissioning history');expect(root.root.findAllByType('button')).toHaveLength(0);expect(fetch).toHaveBeenCalledTimes(1);expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe('/api/operations/capacity');});
 it('failed loading never presents no conflicts or a healthy result',async()=>{vi.stubGlobal('fetch',async()=>Response.json({ok:false,error:'Saved source unavailable'},{status:503}));await act(async()=>{root=create(<CapacityPage/>)});expect(text()).toContain('CAPACITY SOURCE UNAVAILABLE');expect(text()).not.toContain('CAPACITY CONTROL CLEAR');expect(text()).not.toContain('No confirmed overbooking in the scanned horizon');});
 it('stale saved signals remain last-confirmed rather than claiming current capacity is known',async()=>{const p=payload();p.snapshot.freshness='STALE';p.snapshot.status='STALE';vi.stubGlobal('fetch',async()=>Response.json(p));await act(async()=>{root=create(<CapacityPage/>)});expect(text()).toContain('LAST CONFIRMED · CURRENT CAPACITY UNKNOWN');expect(text()).not.toContain('CAPACITY CONTROL CLEAR');});
+
+it('separates fresh but partial evidence from stale data and groups risks by date',async()=>{
+ const p=payload();
+ const risk={state:'CAPACITY_RISK',scope:'PROPERTY',pressureRoomTypes:[],propertyDemandUnits:98,propertyMaxDemandUnits:101,propertyCapacity:100,reason:'Room type missing'};
+ const signals=['2026-12-10','2026-12-05','2026-12-10'].map((date,i)=>({...risk,date,id:String(i)}));
+ vi.stubGlobal('fetch',async()=>Response.json({...p,signals}));
+ await act(async()=>{root=create(<CapacityPage/>)});
+ expect(text()).toContain('PARTIAL COVERAGE');
+ expect(text()).toContain('2 dates need review');
+ expect(root.root.findAllByProps({'data-testid':'capacity-risk'})).toHaveLength(3);
+ expect(text().indexOf('2026-12-05')).toBeLessThan(text().indexOf('2026-12-10'));
+ expect(text()).not.toContain('No uncertain dates reported');
+});
