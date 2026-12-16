@@ -114,7 +114,7 @@ export function recurringPlanFromStandard(eventId:string,standard:StandardTempla
 
 export function recurringEventFromStandard(series:ActivityRecurrenceSeries,date:string,standard:StandardTemplateDefinition,existing?:CalendarEvent):CalendarEvent{
   const definition=standard.activityDefinition!;
-  return{...(existing||{}),id:existing?.id||occurrenceId(series.id,date),title:series.titleCorrected?series.title:definition.title,type:"ACTIVITY",date,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,status:"PUBLISHED",guestFacing:true,expectedAttendance:definition.expectedAttendance,promise:definition.guestPromise,activityStandardId:standard.id,activityStandardVersion:standard.version,recurrenceSeriesId:series.id,recurrenceDate:date,recurrenceOverride:false};
+  return{...(existing||{}),id:existing?.id||occurrenceId(series.id,date),title:definition.title,type:"ACTIVITY",date,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,status:"PUBLISHED",guestFacing:true,expectedAttendance:definition.expectedAttendance,promise:definition.guestPromise,activityStandardId:standard.id,activityStandardVersion:standard.version,recurrenceSeriesId:series.id,recurrenceDate:date,recurrenceOverride:false};
 }
 
 export function generateRecurringActivities(state:ToolsState,seriesId:string,clock=mexicoCityClock()):RecurrenceResult{
@@ -133,7 +133,7 @@ export function generateRecurringActivities(state:ToolsState,seriesId:string,clo
   }
   for(const date of dates){
     const found=events.find(row=>row.recurrenceSeriesId===series.id&&(row.recurrenceDate||row.date)===date);
-    if(found){if(found.status==="ARCHIVED"&&found.recurrenceArchived&&!found.recurrenceOverride&&!eventStarted(found,clock)){events[events.indexOf(found)]={...found,...(series.titleCorrected?{title:series.title}:{}),status:"PUBLISHED",recurrenceArchived:false};updated++;}continue;}
+    if(found){if(found.status==="ARCHIVED"&&found.recurrenceArchived&&!found.recurrenceOverride&&!eventStarted(found,clock)){events[events.indexOf(found)]={...found,status:"PUBLISHED",recurrenceArchived:false};updated++;}continue;}
     const event=recurringEventFromStandard(series,date,standard);
     if(events.some(row=>row.id===event.id))throw new Error("Recurring occurrence identity conflicts with an existing calendar object. Nothing was saved.");
     events.push(event);plans.push(recurringPlanFromStandard(event.id,standard,undefined,recurringPlanDates(series,standard,event.date,state)));created++;
