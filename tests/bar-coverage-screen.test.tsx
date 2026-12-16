@@ -13,15 +13,36 @@ const text=(node:any):string=>typeof node==='string'?node:(node?.children??[]).m
 const click=async(label:string)=>act(async()=>view.root.findAllByType('button').find(node=>text(node)===label)!.props.onClick());
 beforeEach(async()=>{m.definitions=[];m.weeks=[];m.permissions='ALL';m.save.mockReset();m.assign.mockReset();m.publish.mockReset();vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',vi.fn(async()=>Response.json({events:[]})));vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-02T18:00:00Z'));await act(async()=>{view=create(createElement(SchedulePage))});});
 afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals();});
-it('renders both unconfigured Bar columns without staff/time actions and keeps them after reopening',async()=>{
+it('offers a dated shift for each unconfigured Bar cell without inventing hours or editing the recurring pattern',async()=>{
  await click('Bar');expect(text(view.root)).toContain('Bar opening coverage');expect(text(view.root)).toContain('Bar volunteer coverage');
  for(const name of ['Bar opening coverage','Bar volunteer coverage']){
   expect(view.root.findAllByProps({'data-responsibility':name})).toHaveLength(7);
-  for(const cell of view.root.findAllByProps({'data-responsibility':name})){expect(text(cell)).toContain('Hours not set');expect(cell.findAllByType('button')).toHaveLength(0);}
+  for(const [index,cell] of view.root.findAllByProps({'data-responsibility':name}).entries()){
+   const buttons=cell.findAllByType('button');
+   expect(buttons).toHaveLength(1);
+   expect(buttons[0].props['aria-label']).toBe('Add shift '+name+' 2026-11-0'+(index+2));
+   expect(buttons[0].props.disabled).toBe(false);
+  }
  }
+ await click('+ Add shift');
+ const form=view.root.findByType('form');
+ expect(form.props['aria-label']).toBe('Add shift Bar opening coverage 2026-11-02');
+ expect(form.findAllByType('input').map(input=>input.props.value)).toEqual(['','']);
+ expect(form.findByProps({type:'submit'}).props.disabled).toBe(true);
+ await click('Cancel');
  expect(text(view.root)).not.toContain('00:00');expect(m.save).not.toHaveBeenCalled();expect(m.assign).not.toHaveBeenCalled();
  await act(async()=>{view.unmount();view=create(createElement(SchedulePage))});await click('Bar');expect(text(view.root)).toContain('Bar opening coverage');expect(text(view.root)).toContain('Hours not set');
  await click('← Previous');expect(text(view.root)).not.toContain('Bar opening coverage');
+});
+it('keeps all unconfigured Bar cells read-only without scheduling authority',async()=>{
+ m.permissions=['TOOLS_SCHEDULE'];
+ await act(async()=>{view.unmount();view=create(createElement(SchedulePage))});await click('Bar');
+ for(const name of ['Bar opening coverage','Bar volunteer coverage']){
+  const cells=view.root.findAllByProps({'data-responsibility':name});
+  expect(cells).toHaveLength(7);
+  for(const cell of cells){expect(text(cell)).toContain('Hours not set');expect(cell.findAllByType('button')).toHaveLength(0);}
+ }
+ expect(m.save).not.toHaveBeenCalled();expect(m.assign).not.toHaveBeenCalled();
 });
 it('starts configuration with blank hours, no selected days and no automatic November 9 activation',async()=>{
  await click('Bar');await click('Set days and hours · Bar opening coverage');
