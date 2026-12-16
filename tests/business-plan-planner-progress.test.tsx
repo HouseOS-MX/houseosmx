@@ -49,3 +49,23 @@ it('isolates returned review objects without mutating the original private Plann
  const first=source();first.review!.plannerProgress!.counts.completed=0;first.review!.plannerProgress!.completedItems.splice(0);
  const next=source();expect(reviewedPlannerProgress(next)?.counts.completed).toBe(31);expect(next.review!.plannerProgress!.completedItems).toHaveLength(31);
 });
+
+it('keeps reference-only documents and board links out of the Owner response and rendered plan',()=>{
+ const snapshot=source(),progress=snapshot.review!.plannerProgress!;
+ for(const key of ['planner','scorecards','threeWeekly'] as const){
+  expect(Object.keys(snapshot.sources[key]).sort()).toEqual(['modifiedAt','version']);
+ }
+ expect(progress).not.toHaveProperty('url');
+ expect(progress).not.toHaveProperty('scope');
+ const evidence=snapshot.review!.outcomes!.items.flatMap(item=>item.proof).filter(p=>p.source.startsWith('Scorecard'));
+ expect(evidence).toHaveLength(3);
+ const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate="2026-12-16"/>);
+ for(const proof of evidence){
+  expect(proof).not.toHaveProperty('url');
+  expect(html).toContain(proof.source);
+ }
+ for(const key of ['bp','weekly','strategy'] as const)expect(html).toContain(snapshot.sources[key].url);
+ expect(html).toContain('Open owner intervention log');
+ expect(html).toContain('The saved review covered 57 items');
+ expect(html).not.toMatch(/Open Planner|Check the current board|Review original tasks in OneDrive/);
+});

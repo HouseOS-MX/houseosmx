@@ -65,10 +65,10 @@ describe("canonical per-supply MIN/PAR save",()=>{
   it("requires edit authority; publisher alone cannot edit",async()=>{expect((await save(edit,0)).status).toBe(200);expect((await save(publisher,1)).status).toBe(403);});
   it.each(["BEGIN","CLEAR","DISCARD","PUBLISH"])("rejects retired %s commands without changing retained history",async action=>{await save(edit,0);const before=await readBarInventoryStandard(propertyId);expect((await changeBarInventoryStandard(propertyId,editorA,"A",{action,expectedRevision:1})).status).toBe(400);expect(await readBarInventoryStandard(propertyId)).toEqual(before);});
   it("denies users without read access and editors without this property's access",async()=>{
-    for(const unauthorized of [profile("none",[]),profile("other","ALL",["Tonalli"])])expect((await save(unauthorized,0)).status).toBe(403);expect(mocks.get).not.toHaveBeenCalled();
+    for(const unauthorized of [profile("none",[]),profile("other","ALL",["ExampleB"])])expect((await save(unauthorized,0)).status).toBe(403);expect(mocks.get).not.toHaveBeenCalled();
   });
-  it("isolates properties and does not reuse Apapacho's source for Tonalli or Kuxan",async()=>{
-    await save(editorA,0);for(const other of ["Tonalli","Kuxan"]){expect((await readBarInventoryStandard(other)).state.published).toBeNull();expect((await changeBarInventoryStandard(other,profile("other","ALL",[other]),"other",{action:"SAVE",expectedRevision:0,supplyUuid:item.uuid,minimum:4,ideal:12},owner)).status).toBe(400);}expect(documents.size).toBe(1);
+  it("isolates properties and does not reuse Apapacho's source for ExampleB or ExampleC",async()=>{
+    await save(editorA,0);for(const other of ["ExampleB","ExampleC"]){expect((await readBarInventoryStandard(other)).state.published).toBeNull();expect((await changeBarInventoryStandard(other,profile("other","ALL",[other]),"other",{action:"SAVE",expectedRevision:0,supplyUuid:item.uuid,minimum:4,ideal:12},owner)).status).toBe(400);}expect(documents.size).toBe(1);
   });
   it("rejects stale saves without losing another user's canonical values",async()=>{
     await save(editorA,0);await save(editorB,1,5,14);expect((await save(editorA,1,9,99)).status).toBe(409);expect((await readBarInventoryStandard(propertyId)).state.published?.thresholds[0].ideal).toBe(14);
@@ -84,7 +84,7 @@ describe("canonical per-supply MIN/PAR save",()=>{
   });
   it("does not silently hide or merge the legacy standard before the property migration",async()=>{
     documents.set("bar-inventory-standard",{scope:"bar-inventory-standard",revision:7,state:emptyBarInventoryStandardState,updatedAt:"old",updatedBy:"creator"});
-    await expect(readBarInventoryStandard(propertyId)).rejects.toThrow("migration");expect((await readBarInventoryStandard("Tonalli")).state).toEqual(emptyBarInventoryStandardState);expect(mocks.save).not.toHaveBeenCalled();
+    await expect(readBarInventoryStandard(propertyId)).rejects.toThrow("migration");expect((await readBarInventoryStandard("ExampleB")).state).toEqual(emptyBarInventoryStandardState);expect(mocks.save).not.toHaveBeenCalled();
   });
 });
 
