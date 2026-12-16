@@ -113,7 +113,7 @@ function OwnerReview(){
    {error&&<p role="status">Couldn’t refresh the owner review. <button onClick={retry}>Retry</button></p>}
    {item?<><small>Business Plan · {item.period}</small><p><b>{item.result}</b></p>
     <p>{item.responsibility} · {item.nextAction}</p>
-    {log?.url&&/^https:\/\/studiomarsu-my\.sharepoint\.com\//.test(log.url)&&<a className={styles.moreLink} href={log.url} target="_blank" rel="noopener noreferrer">Open owner intervention log ↗</a>}
+    {log&&/^https:\/\/studiomarsu-my\.sharepoint\.com\//.test(log.url)&&<a className={styles.moreLink} href={log.url} target="_blank" rel="noopener noreferrer">Open owner intervention log ↗</a>}
    </>:!error&&<p>{saved?'No owner review in the saved plan.':'Reading the owner review…'}</p>}
   </div>
  </section>;

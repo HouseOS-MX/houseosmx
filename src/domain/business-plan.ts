@@ -2,17 +2,15 @@ import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/acces
 
 export const BUSINESS_PLAN_PROPERTY='8335835769864192';
 export type PlanTask={id:string;task:string;start:string;due:string;owner:string|null;verifier:string|null;status:string};
-type SourceRecord={version:string;modifiedAt:string};
-export type PlanSource=SourceRecord&{itemId:string;url:string;eTag?:string};
-type PlanSources=Record<'bp'|'strategy'|'weekly',PlanSource>&Record<'planner'|'scorecards'|'threeWeekly',SourceRecord>;
+export type PlanSource={itemId:string;version:string;url:string;modifiedAt:string;eTag?:string};
 export type PlanPeriod={number:number;start:string;end:string;title:string;acceptance:string;taskIds:string[]};
 export type PlanReviewGuidance={evidence:string;nextStep:string};
-export type PlanOutcome={id:string;label:string;period:string;result:string;responsibility:string;nextAction:string;signal?:{kind:'MEASURED'|'RECORDED'|'MILESTONE';value:string;label:string};proof:{text:string;source:string;url?:string;asOf:string}[]};
+export type PlanOutcome={id:string;label:string;period:string;result:string;responsibility:string;nextAction:string;signal?:{kind:'MEASURED'|'RECORDED'|'MILESTONE';value:string;label:string};proof:{text:string;source:string;url:string;asOf:string}[]};
 export type PlanOutcomeReview={reviewedAt:string;items:PlanOutcome[]};
-export type PlannerProgressReview={observedAt:string;coverage:{expected:number;observed:number;complete:boolean};counts:{completed:number;overdue:number;undated:number;otherOpen:number};completedItems:{title:string;finish:string|null}[];overdueItems:{title:string;finish:string}[];currentTasks:{title:string;percentComplete:number;finish:string|null}[]};
+export type PlannerProgressReview={observedAt:string;url:string;scope:string;coverage:{expected:number;observed:number;complete:boolean};counts:{completed:number;overdue:number;undated:number;otherOpen:number};completedItems:{title:string;finish:string|null}[];overdueItems:{title:string;finish:string}[];currentTasks:{title:string;percentComplete:number;finish:string|null}[]};
 export type PlanScheduleAssessment={state:'ON_TRACK'|'AT_RISK'|'BEHIND';periodStart:string;periodEnd:string;asOf:string;reason:string;proof:PlanOutcome['proof']};
 export type PlanPeriodReview={outcome:string;managementAction:string;schedule?:PlanScheduleAssessment;comparison:{label:string;title:string;note:string}[];impact:{label:string;text:string;target?:string;remainingEvidence?:string}[]};
-export type BusinessPlanSnapshot={schemaVersion:1;snapshotId:string;propertyId:string;importedAt:string;sources:PlanSources;tasks:PlanTask[];periods:PlanPeriod[];reconciliation:string;targetDecision:string;governance:string;review?:{periods:Record<string,PlanPeriodReview>;tasks:Record<string,PlanReviewGuidance>;outcomes?:PlanOutcomeReview;plannerProgress?:PlannerProgressReview}};
+export type BusinessPlanSnapshot={schemaVersion:1;snapshotId:string;propertyId:string;importedAt:string;sources:Record<string,PlanSource>;tasks:PlanTask[];periods:PlanPeriod[];reconciliation:string;targetDecision:string;governance:string;review?:{periods:Record<string,PlanPeriodReview>;tasks:Record<string,PlanReviewGuidance>;outcomes?:PlanOutcomeReview;plannerProgress?:PlannerProgressReview}};
 
 /** Confidential plan access is narrower than general Overview access. No new grants. */
 export function canReadBusinessPlan(user:{role:string;active:boolean}|null,profile:AccessProfile|null){
@@ -23,7 +21,7 @@ const validPlanDate=(date:string|null):date is string=>Boolean(date&&/^\d{4}-\d{
 export function reviewedPlannerProgress(snapshot:BusinessPlanSnapshot){
  const progress=snapshot.review?.plannerProgress;if(!progress)return null;
  const {coverage,counts}=progress;
- if(!coverage?.complete||!Number.isSafeInteger(coverage.expected)||coverage.expected<=0||coverage.observed!==coverage.expected||!counts||Object.values(counts).some(value=>!Number.isSafeInteger(value)||value<0)||Object.values(counts).reduce((sum,value)=>sum+value,0)!==coverage.observed||!Number.isFinite(Date.parse(progress.observedAt)))return null;
+ if(!coverage?.complete||!Number.isSafeInteger(coverage.expected)||coverage.expected<=0||coverage.observed!==coverage.expected||!counts||Object.values(counts).some(value=>!Number.isSafeInteger(value)||value<0)||Object.values(counts).reduce((sum,value)=>sum+value,0)!==coverage.observed||!Number.isFinite(Date.parse(progress.observedAt))||!progress.url||!progress.scope)return null;
  if(!Array.isArray(progress.completedItems)||progress.completedItems.length!==counts.completed||!Array.isArray(progress.overdueItems)||progress.overdueItems.length!==counts.overdue||progress.overdueItems.some(item=>!item.title||!validPlanDate(item.finish))||progress.completedItems.some(item=>!item.title||item.finish!==null&&!validPlanDate(item.finish))||!Array.isArray(progress.currentTasks)||progress.currentTasks.some(item=>!item.title||!Number.isFinite(item.percentComplete)||item.percentComplete<0||item.percentComplete>100||item.finish!==null&&!validPlanDate(item.finish)))return null;
  return progress;
 }
@@ -54,5 +52,5 @@ export function businessPlanReview(snapshot:BusinessPlanSnapshot,date:string|nul
 export function isBusinessPlanSnapshot(value:unknown):value is BusinessPlanSnapshot{
  if(!value||typeof value!=='object')return false;
  const item=value as BusinessPlanSnapshot;
- return item.schemaVersion===1&&item.propertyId===BUSINESS_PLAN_PROPERTY&&typeof item.snapshotId==='string'&&typeof item.importedAt==='string'&&Boolean(item.sources?.planner?.version&&item.sources.planner.modifiedAt&&item.sources.scorecards?.modifiedAt&&item.sources.threeWeekly?.modifiedAt&&item.sources.weekly?.url&&item.sources.strategy?.url&&item.sources.bp?.url)&&Array.isArray(item.periods)&&typeof item.reconciliation==='string'&&typeof item.targetDecision==='string'&&typeof item.governance==='string'&&Array.isArray(item.tasks)&&item.tasks.every(task=>typeof task.id==='string'&&typeof task.task==='string'&&typeof task.start==='string'&&typeof task.due==='string'&&typeof task.status==='string');
+ return item.schemaVersion===1&&item.propertyId===BUSINESS_PLAN_PROPERTY&&typeof item.snapshotId==='string'&&typeof item.importedAt==='string'&&Boolean(item.sources?.planner?.url)&&Array.isArray(item.periods)&&typeof item.reconciliation==='string'&&typeof item.targetDecision==='string'&&typeof item.governance==='string'&&Array.isArray(item.tasks)&&item.tasks.every(task=>typeof task.id==='string'&&typeof task.task==='string'&&typeof task.start==='string'&&typeof task.due==='string'&&typeof task.status==='string');
 }
