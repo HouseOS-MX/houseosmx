@@ -27,4 +27,27 @@ test('a failed proposal preserves every field through refresh and retry creates 
   const canonical=(await (await page.request.get('/api/physics/registry')).json()).data.filter(r=>r.propositionKey===values.key);
   expect(canonical).toHaveLength(1);expect(canonical[0].versions).toHaveLength(1);
   expect(canonical[0].current).toMatchObject({statement:values.statement,openQuestion:values.openQuestion,intendedState:values.intendedState});
+  await expect(page.getByRole('button',{name:'Publish version 1',exact:true})).toBeVisible();
+
+  // Read-only review of two versions, one corrected interpretation and a newer draft.
+  const first={...canonical[0].current,governanceState:'PUBLISHED'};
+  const current={...first,id:'v2',version:2,confidence:'EMERGING'};
+  const draft={...first,id:'v3',version:3,governanceState:'DRAFT',statement:'Pending review'};
+  const review={sourceTruth:{kind:'UNKNOWN'},relation:'SUPPORTS',propositionVersion:2,evidenceId:'fact'};
+  const classifications=[
+    {...review,id:'old',propositionVersion:1,rationale:'Previous version only'},
+    {...review,id:'initial',rationale:'Original review'},
+    {...review,id:'correction',supersedesClassificationId:'initial',rationale:'Corrected review',relation:'CONTRADICTS'},
+  ];
+  await page.route(route,r=>r.fulfill({json:{ok:true,authority:{canView:true},
+    data:[{...canonical[0],current,versions:[first,current,draft],classifications}]}}));
+  await page.reload();
+  await expect(page.getByText('Corrected review').filter({visible:true})).toBeVisible();
+  await expect(page.getByText('Original review')).toBeHidden();
+  await expect(page.getByText('Previous version only')).toBeHidden();
+  await expect(page.getByText('Pending review').filter({visible:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Publish version|Create draft|Retire with reason/})).toHaveCount(0);
+  await page.getByText('History · 3 versions · 3 evidence records').click();
+  await expect(page.getByText('Original review')).toBeVisible();
+  await expect(page.getByText('Previous version only')).toBeVisible();
 });
