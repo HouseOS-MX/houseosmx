@@ -33,26 +33,9 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
  const relevant=moves.filter(move=>physicalInHouseRoomMove(move)&&[...move.addedUnits,...move.removedUnits].some(unit=>unit.roomID===id));
  if(relevant.some(move=>!(Date.parse(move.detectedAt)<=at)))return false;
  const last=uses[id];
- if(last&&last.date>day)return false;
- const differentCheckout=last?.date===day&&last.stay!==useTag(proof.reservationId);
- if(proof.roomMoveId){
-   if(proof.sourceRef!==proof.workId+':move:'+proof.roomMoveId)return false;
-   const move=relevant.find(row=>row.id===proof.roomMoveId&&row.reservationID===proof.reservationId&&
-     row.removedUnits.some(unit=>unit.roomID===id));
-   if(!move)return false;
-   if(!differentCheckout)return true;
-   // Checkout history only records completed stays. A later guest can use the
-   // same bed and move out without checking out of the property. Require the
-   // exact move to be the final observed release before this inspection.
-   const movedAt=Date.parse(move.detectedAt);
-   const occupiedAt=Date.parse(today.lastOccupiedAt?.[id]??'');
-   return Boolean(last.stay&&last.segment&&day<=history.through&&move.operatingDate===day&&
-     !proof.workId.endsWith('_prior')&&occupiedAt<=movedAt&&movedAt<at&&
-     Array.isArray(move.toUnits)&&!move.toUnits.some(unit=>unit.roomID===id)&&
-     Array.isArray(move.fromUnits)&&move.fromUnits.some(unit=>unit.roomID===id)&&
-     relevant.every(row=>row===move||Date.parse(row.detectedAt)<movedAt));
- }
- if(differentCheckout)return false;
+ if(last&&(last.date>day||last.date===day&&last.stay!==useTag(proof.reservationId)))return false;
+ if(proof.roomMoveId)return proof.sourceRef===proof.workId+':move:'+proof.roomMoveId && relevant.some(move=>
+   move.id===proof.roomMoveId&&move.reservationID===proof.reservationId&&move.removedUnits.some(unit=>unit.roomID===id));
  if(proof.sourceRef!==proof.workId)return false;
  if(proof.workId.endsWith('_prior')){
   const release=priorReleases(today,moves).releases[id];

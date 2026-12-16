@@ -2,7 +2,7 @@ import {beforeEach,expect,it,vi} from 'vitest';
 import {caseRow} from './helpers/commissioning-room-move-fixture';
 import {inspectedMoves,inspectedMoveCase} from '@/domain/inspected-moves';
 import {carryPriorMapInspections,priorInspectionCoversUse} from '@/server/map-prior-inspections';
-import {completedUnitUses,mergeUnitUses,useTag,type UnitUse} from '@/server/map-unit-use';
+import {completedUnitUses,mergeUnitUses,useTag} from '@/server/map-unit-use';
 import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
 import {INVENTORY_MAP_PROPERTY,type InventoryMap,type InventoryMapUnit,type MapInspectionProof} from '@/domain/house-inventory-map-presentation';
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
@@ -119,53 +119,6 @@ it('retires only automatic move holds covered by a later full pass for the same 
  expect(states(await check([old],source,original,[],[{roomID:id} as never]))).toEqual(['BLOCKED']);
  save('Other');expect(states(await check())).toEqual(['BLOCKED']);
  save(verifier);db.requirements.mockResolvedValue([]);expect(states(await check())).toEqual(['BLOCKED']);
-});
-it('uses the inspected move out after a different checkout on the same day without changing either record',async()=>{
- const id='123-4',day='2026-12-04',reservationId='NEXT',verifier='Reception fixture';
- const bed={roomID:id,roomName:'23 - bed 5'},other={roomID:'123-5',roomName:'23 - bed 6'};
- const move:RoomMoveEvent={id:'move-out',operatingDate:day,reservationID:reservationId,guestName:'Fixture',
-   fromPhase:'IN_HOUSE',toPhase:'IN_HOUSE',fromUnits:[bed],toUnits:[other],removedUnits:[bed],addedUnits:[other],detectedAt:day+'T14:55:27Z'};
- const arrival:RoomMoveEvent={...move,id:'move-in',fromUnits:[other],toUnits:[bed],removedUnits:[other],addedUnits:[bed],detectedAt:day+'T14:45:28Z'};
- const receipt={...proof(id),reservationId,roomMoveId:move.id,sourceRef:proof(id).workId+':move:'+move.id};
- const hold=caseRow({id:'FD-AUTO-MOVE-NEXT-'+id+'-'+day,roomId:'room-23',reservationID:reservationId,time:day+'T14:55:43Z',
-   detail:'Cloudbeds assignment moved from 23 - bed 5 to 23 - bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.'});
- const last={date:day,stay:useTag('EARLIER'),segment:'earlier-checkout'};
- const pms={...today,lastOccupiedAt:{[id]:day+'T14:50:28Z'},mapUseHistory:{...today.mapUseHistory!,units:{[id]:last}},
-   housekeeping:[{...bed,roomOccupied:false,roomBlocked:false,roomCondition:'dirty',occupancyState:'VACANT',
-     roomTypeID:null,roomTypeName:null,doNotDisturb:false,refusedService:false,vacantPickup:false}]} as CloudbedsTodaySnapshot;
- const held:InventoryMapUnit={...unit(id,5),state:'BLOCKED',houseHold:true};
- const view:InventoryMap={...map,rooms:[{roomId:'room-23',mappingUnknown:false,units:[held]}]};
- const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),verifier,verifiedAt);
- const moves=[arrival,move];
- db.moves.mockResolvedValue({state:{version:1,moves}});
- db.latest.mockResolvedValue([receipt]);
- db.documents.mockResolvedValue(new Map([['housekeeping-'+day,{state:{[receipt.workId]:{status:'VERIFIED',acceptance,verifier}}}]]));
- db.requirements.mockResolvedValue([{id:receipt.requirementId,sourceRef:receipt.sourceRef,status:'VERIFIED',policy:{standardId:'std-cloudbeds-turnover',standardVersion:1}}]);
- const before=JSON.stringify([pms,hold,view,moves,receipt]);
- const project=(source=pms,cases=[hold])=>carryPriorMapInspections(view,source,[],new Set([id]),[],new Map([[id,'2026-09-02']]),cases);
- const result=await project();
- expect(result.rooms[0].units[0]).toMatchObject({state:'VACANT',houseHold:false,moveInspectionAt:verifiedAt});
- expect(inspectedMoveCase(hold,inspectedMoves(result,asOf,Date.parse(asOf)))).toBe(true);
- expect(JSON.stringify([pms,hold,view,moves,receipt])).toBe(before);
- expect(states(await project({...pms,activity:{...pms.activity!,lateArrivalUnitIds:[id]}}))).toEqual(['INCOMING']);
- expect(states(await project(pms,[hold,{...hold,id:'manual'}]))).toEqual(['BLOCKED']);
- expect(states(await project({...pms,housekeeping:[{...pms.housekeeping[0],roomBlocked:true}]}))).toEqual(['BLOCKED']);
- const covers=(changes:Partial<MapInspectionProof>={},ledger=moves,source=pms,use:UnitUse=last)=>
-   priorInspectionCoversUse({...receipt,...changes},source,{[id]:use},ledger);
- expect(covers({roomMoveId:null,sourceRef:receipt.workId})).toBe(false);
- expect(covers({sourceRef:'other'})).toBe(false);
- expect(covers({reservationId:'unrelated'})).toBe(false);
- expect(covers({verifiedAt:move.detectedAt})).toBe(false);
- expect(covers({},[arrival])).toBe(false);
- expect(covers({},[{...move,toUnits:[bed]}])).toBe(false);
- expect(covers({},[{...move,fromUnits:[other]}])).toBe(false);
- expect(covers({},[{...move,removedUnits:[other]}])).toBe(false);
- expect(covers({},[{...move,operatingDate:'2026-12-03'}])).toBe(false);
- expect(covers({},[move,{...arrival,detectedAt:day+'T15:15:00Z'}])).toBe(false);
- expect(covers({},moves,{...pms,lastOccupiedAt:{[id]:day+'T15:10:00Z'}})).toBe(false);
- expect(covers({},moves,{...pms,lastOccupiedAt:{}})).toBe(false);
- expect(covers({},moves,pms,{...last,stay:null,segment:null})).toBe(false);
- expect(covers({},moves,pms,{...last,date:'2026-12-05'})).toBe(false);
 });
 it('preserves active turnover, blocks and missing or stale evidence',async()=>{
  expect(states(await carryPriorMapInspections(map,today,[{roomID:'private'} as never],new Set(['bed1']),[]))).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);
