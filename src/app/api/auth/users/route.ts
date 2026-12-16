@@ -1,8 +1,9 @@
+import {ownerSettings,mailReady} from '@/server/owner-email';
 import {availableUserCodes} from '@/domain/user-code-policy';
 import {createPersonAccess,releaseUserCode,assignReturningUserCode,UserCodeLifecycleError} from '@/server/user-code-lifecycle';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
-import {createUser,nextUserCode,getSharedDocument,listAllUsers,resetUserPin,sessionUser,updateUserProfile} from "@/server/house-store";
+import {stageOwnerInvitation,finishOwnerInvitation,createUser,nextUserCode,getSharedDocument,listAllUsers,resetUserPin,sessionUser,updateUserProfile} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved,resolvedAccessProfileForUser} from "@/server/access-control";
 import {setUserAccessAssignment,listUserAccessAssignments,getUserAccessAssignment} from "@/server/access-assignments";
 import {userGrantDenial,effectiveGrantPermissions} from "@/server/user-grant-policy";
@@ -18,10 +19,13 @@ async function requirePermission(actor:NonNullable<Awaited<ReturnType<typeof cur
 const validPermissions=(value:unknown):value is "ROLE_DEFAULT"|"ALL"|Permission[]=>value==="ROLE_DEFAULT"||value==="ALL"||(Array.isArray(value)&&value.every(p=>allPermissions.includes(p as Permission)));
 const validProperties=(value:unknown):value is PropertyScope=>value==="ALL"||(Array.isArray(value)&&value.every(p=>typeof p==="string"&&Boolean(p.trim())));
 const nextIdentityCode=async()=>{try{return await nextUserCode();}catch(error){if(error instanceof Error&&error.message.includes("No eligible House OS access codes remain"))return "";throw error;}};
-export async function GET(){const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_VIEW");if(denied)return denied;const users=await listAllUsers(),people=await listCanonicalPeople(users);const profiles=await Promise.all(users.map(async user=>({user,profile:await resolvedAccessProfileForUser(user),person:canonicalPersonInPopulation(user.id,people)})));return Response.json({users:profiles,assignments:await listUserAccessAssignments(),nextUserCode:await nextIdentityCode()},{headers:{"cache-control":"no-store"}});}
+export async function GET(){const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_VIEW");if(denied)return denied;const users=await listAllUsers(),people=await listCanonicalPeople(users);const profiles=await Promise.all(users.map(async user=>({user,profile:await resolvedAccessProfileForUser(user),person:canonicalPersonInPopulation(user.id,people)})));const config=ownerSettings();const invite=config&&mailReady()&&actor.role==="Owner"&&!users.some(user=>user.id===config.id)&&await userHasPermissionResolved(actor,"USER_CREATE")&&await userHasPermissionResolved(actor,"USER_PROPERTY_CHANGE")&&!userGrantDenial(await resolvedAccessProfileForUser(actor),{role:"Owner",permissions:"ROLE_DEFAULT",properties:"ALL"});return Response.json({...(invite?{inviteOwnerEmail:config!.email}:{}),users:profiles,assignments:await listUserAccessAssignments(),nextUserCode:await nextIdentityCode()},{headers:{"cache-control":"no-store"}});}
 async function postHandler(request:Request){
  const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_CREATE");if(denied)return denied;
- const body=await request.json() as {personId?:string;displayName?:string;role?:Position;pin?:string;userCode?:string;permissions?:"ROLE_DEFAULT"|"ALL"|Permission[];properties?:PropertyScope};if(!positions.includes(body.role as Position))return Response.json({error:"Invalid position."},{status:400});if(body.permissions!==undefined&&!validPermissions(body.permissions))return Response.json({error:"Invalid permission selection."},{status:400});if(body.properties!==undefined&&!validProperties(body.properties))return Response.json({error:"Invalid property scope."},{status:400});
+ const body=await request.json() as {inviteOwner?:boolean;expectedRecipient?:string;personId?:string;displayName?:string;role?:Position;pin?:string;userCode?:string;permissions?:"ROLE_DEFAULT"|"ALL"|Permission[];properties?:PropertyScope};if(!positions.includes(body.role as Position))return Response.json({error:"Invalid position."},{status:400});if(body.permissions!==undefined&&!validPermissions(body.permissions))return Response.json({error:"Invalid permission selection."},{status:400});if(body.properties!==undefined&&!validProperties(body.properties))return Response.json({error:"Invalid property scope."},{status:400});
+ const invite=body.inviteOwner===true;
+ if(invite&&(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('content-type')?.split(';')[0]!=='application/json'||body.expectedRecipient!==ownerSettings()?.email||actor.role!=='Owner'||!ownerSettings()||!mailReady()||body.displayName!=='Owner 1'||body.role!=='Owner'||Object.keys(body).some(key=>!['inviteOwner','expectedRecipient','displayName','role'].includes(key))))
+  return Response.json({error:'Owner invitation unavailable.'},{status:403});
  if(body.permissions==="ALL"){const no=await requirePermission(actor,"USER_FULL_ACCESS_GRANT");if(no)return no;}else if(Array.isArray(body.permissions)){const no=await requirePermission(actor,"USER_PERMISSION_CHANGE");if(no)return no;}
  const grant={role:body.role!,permissions:body.permissions??"ROLE_DEFAULT" as const,properties:body.properties??(body.role==="Owner"?"ALL" as const:[])};
  if(body.properties!==undefined||grant.properties==="ALL"){const no=await requirePermission(actor,"USER_PROPERTY_CHANGE");if(no)return no;}
@@ -46,10 +50,15 @@ async function postHandler(request:Request){
  if(!requestedCode&&!eligible.some(code=>!(raw?.recyclableUserCodes||[]).includes(code)))return Response.json({error:'Enable access through an explicit Person to assign a released code.'},{status:409});
  const identity=await identityAuditFields(actor);let created:Awaited<ReturnType<typeof createUser>>|undefined;
  try{
-  const user=await createUser(displayName,body.role||"Reception",body.pin||"",requestedCode||eligible.find(code=>!(raw?.recyclableUserCodes||[]).includes(code))||'');created=user;
+  const code=requestedCode||eligible.find(code=>!(raw?.recyclableUserCodes||[]).includes(code))||'';
+  const user=invite?await stageOwnerInvitation(code):await createUser(displayName,body.role||'Reception',body.pin||'',code);created=user;
   await setUserAccessAssignment(user.id,{permissions:body.permissions??"ROLE_DEFAULT",properties:body.properties??(body.role==="Owner"?"ALL":[])},actor.displayName,identity);
   const person=null;
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:actor.displayName,...identity,targetUserId:user.id,action:"CREATE_USER",scope:"users",target:user.id,changedKeys:["userCode","displayName","role","permissions","properties",...(person?["person"]:[])],source:"HOUSE_OS",beforeRevision:null,afterRevision:null,note:`Created ${user.userCode} · ${user.displayName} as ${user.role}. UNBOUND.`});}catch{auditWarning="Login was created, but its audit record could not be saved.";}
+  if(invite){
+   if(auditWarning)return Response.json({error:'Setup paused before mailing. Check the inactive account and audit log.'},{status:503});
+   try{await finishOwnerInvitation();}catch{return Response.json({error:'Owner 1 is inactive. Delivery could not be confirmed. Check email settings and request a new link from sign-in.'},{status:503});}
+  }
   return Response.json({user,profile:await resolvedAccessProfileForUser(user),person,auditWarning});
  }catch(error){
   if(created){try{await updateUserProfile(created.id,{active:false});}catch{return Response.json({error:"Login was created, but setup and suspension could not be confirmed. Stop and reconcile this login.",userId:created.id},{status:409});}return Response.json({error:`Login was created and suspended because setup was incomplete: ${error instanceof Error?error.message:"binding failed"}`,userId:created.id},{status:409});}
