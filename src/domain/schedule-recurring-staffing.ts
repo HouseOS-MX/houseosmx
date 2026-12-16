@@ -2,7 +2,7 @@ import type {ToolsState} from './tools';
 import {responsibilityHistory,type ScheduleResponsibilityDefinition} from './schedule-responsibility-definitions';
 import {assignResponsibility,ensureOperatingWeek,isOperatingWeek,responsibilityAppliesOnDate,responsibilityAssignments} from './schedule-responsibilities';
 import {scheduleWeekDates,validateScheduleCandidate,weekStartForDate} from './schedule-roster';
-import {regularSlotDay,personEligibleForSlot,templateEqual,templateWeekFor} from './schedule-templates';
+import {personEligibleForSlot,templateEqual,templateWeekFor} from './schedule-templates';
 import {scheduleWeekSnapshot} from './schedule-week-reset';
 export type RecurringStaffingCommand={week:string;responsibilityId:string;expectedDefinition:ScheduleResponsibilityDefinition;expectedWeek:ReturnType<typeof scheduleWeekSnapshot>};
 export function recurringStaffingDefinition(state:ToolsState,week:string,id:string){
@@ -20,7 +20,7 @@ export function applyRecurringStaffing(state:ToolsState,week:string,id:string,ne
  if(!slot||!templateEqual(slot,definition.slot)||slot.headcount!==1)throw Error('The selected week no longer matches the saved Management position.');
  const people=state.people.filter(p=>p.id===definition.recurringPersonId);
  if(people.length!==1||!personEligibleForSlot(people[0],slot))throw Error('Repeating Person is no longer active and eligible.');
- for(const date of scheduleWeekDates(week).filter(date=>regularSlotDay(slot,date)&&responsibilityAppliesOnDate(snapshot,slot,date))){
+ for(const date of scheduleWeekDates(week).filter(date=>responsibilityAppliesOnDate(snapshot,slot,date))){
   const existing=responsibilityAssignments(next,snapshot,slot,date);
   if(existing.length){if(existing.length!==1||existing[0].personId!==people[0].id||existing[0].status==='ARCHIVED')throw Error(`Existing staffing conflicts on ${date}. Nothing was overwritten.`);const issues=validateScheduleCandidate(next.scheduleAssignments,next.people,week,existing[0]);if(issues.length)throw Error(issues[0].message);continue;}
   next=assignResponsibility(next,week,id,date,people[0].id,nextId);

@@ -1,7 +1,7 @@
 import type {RosterPerson, ScheduleAssignment, ToolsState} from "./tools";
 import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId} from "@/config/operations/schedule-responsibilities";
 import {canonicalScheduleAssignment, scheduleDuration, scheduleEditedState, scheduleWeekDates, validateScheduleCandidate, weekStartForDate} from "./schedule-roster";
-import {scheduledSlotDay, slotDayKey, slotOnDate, templateEqual, templateSlotAssignment, templateWeekFor, type ScheduleTemplateSlot, type ScheduleTemplateWeek} from "./schedule-templates";
+import {slotDayKey, slotOnDate, templateEqual, templateSlotAssignment, templateWeekFor, type ScheduleTemplateSlot, type ScheduleTemplateWeek} from "./schedule-templates";
 import {responsibilitySlotsForWeek, type DefinitionState} from "./schedule-responsibility-definitions";
 
 export function operatingWeek(state: DefinitionState, weekStart: string, propertyId = "8335835769864192"): ScheduleTemplateWeek {
@@ -36,7 +36,7 @@ export function ensureOperatingWeek(state: ToolsState, weekStart: string): Tools
 
 export function responsibilityAppliesOnDate(snapshot: ScheduleTemplateWeek, slot: ScheduleTemplateSlot, date: string): boolean {
   return !slot.archived && scheduleWeekDates(snapshot.weekStart).includes(date) &&
-    scheduledSlotDay(snapshot,slot,date);
+    slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay());
 }
 
 /** Match defined operating truth only; an assignment cannot introduce a responsibility. */
@@ -95,20 +95,6 @@ export function assignResponsibility(state: ToolsState, weekStart: string, slotI
   return draftOperatingWeek({...next, scheduleAssignments: previous
     ? next.scheduleAssignments.map(row => row.id === previous.id ? canonical : row)
     : [...next.scheduleAssignments, canonical]}, weekStart,state.scheduleAssignments);
-}
-
-export function addDatedShift(state: ToolsState, weekStart: string, slotId: string, date: string, start: string, end: string, personId: string, nextId: () => string): ToolsState {
-  const snapshot = operatingWeek(state, weekStart);
-  const slot = snapshot.slots.find(row => row.id === slotId && !row.archived);
-  if (!slot || slot.department === "Activities" || !scheduleWeekDates(weekStart).includes(date) ||
-      state.scheduleResponsibilityDefinitions?.some(row => row.responsibilityId === slotId && row.oneDay))
-    throw new Error("Choose an existing recurring position in this week.");
-  if (responsibilityAppliesOnDate(snapshot,slot,date))
-    throw new Error("This shift is already scheduled. Reopen the day to assign it.");
-  const dated = changeResponsibilityTimes(state,weekStart,slotId,date,start,end);
-  if (responsibilityAssignments(dated,operatingWeek(dated,weekStart),slot,date).length)
-    throw new Error("A saved shift matches these hours. Review existing assignments first.");
-  return assignResponsibility(dated,weekStart,slotId,date,personId,nextId);
 }
 
 export function changeResponsibilityTimes(state: ToolsState, weekStart: string, slotId: string, date: string, start: string, end: string): ToolsState {

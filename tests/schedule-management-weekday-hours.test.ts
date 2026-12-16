@@ -1,7 +1,7 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {ToolsState} from '@/domain/tools';
 import {saveResponsibilityDefinition,type ResponsibilityInput} from '@/domain/schedule-responsibility-definitions';
-import {addDatedShift,changeResponsibilityTimes,responsibilityAssignments,assignResponsibility,ensureOperatingWeek,operatingWeek} from '@/domain/schedule-responsibilities';
+import {assignResponsibility,ensureOperatingWeek,operatingWeek} from '@/domain/schedule-responsibilities';
 import {scheduleDuration,scheduleWeekDates} from '@/domain/schedule-roster';
 import {slotOnDate,templateSlotError} from '@/domain/schedule-templates';
 import {sharedToolsDenial} from '@/server/shared-tools-authorization';
@@ -13,31 +13,6 @@ const add=(s:ToolsState=ensureOperatingWeek(ensureOperatingWeek(seed(),week),'20
 const profile={id:'synthetic-owner',label:'Owner',mode:'USER' as const,permissions:'ALL' as const,properties:[property]};
 const deny=(a:ToolsState,b:ToolsState,development=true,p=profile)=>sharedToolsDenial(a,b,p,{id:'synthetic-owner',displayName:'Synthetic Owner',userCode:'99'},property,undefined,development);
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime('2026-11-11T16:00:00Z');});afterEach(()=>vi.useRealTimers());
-it.each(['2026-11-10','2026-11-15'])('adds a dated shift on %s and keeps the published pattern and other weeks intact',date=>{
- const before=add(), id='RSP-SYN-HOUSE';
- const next=addDatedShift(before,week,id,date,'21:00','06:00',person.id,()=> 'EXTRA');
- expect(deny(before,next)).toBeNull();
- if(date==='2026-11-10')expect(deny(before,next,false)).toBeTruthy();
- const saved=JSON.parse(JSON.stringify(next)) as ToolsState;
- const snap=operatingWeek(saved,week),slot=snap.slots.find(row=>row.id===id)!;
- expect(responsibilityAssignments(saved,snap,slot,date)).toMatchObject([{id:'EXTRA',personId:person.id,start:'21:00',end:'06:00',status:'PUBLISHED'}]);
- expect(snap.slots).toEqual(operatingWeek(before,week).slots);
- expect(saved.schedulePublications).toEqual(before.schedulePublications);
- expect(operatingWeek(saved,'2026-11-16')).toEqual(operatingWeek(before,'2026-11-16'));
- expect(saved.scheduleResponsibilityDefinitions).toEqual(before.scheduleResponsibilityDefinitions);
- expect(()=>addDatedShift(saved,week,id,date,'09:00','17:00',person.id,()=> 'DUPLICATE')).toThrow();
- expect(deny(before,{...next,scheduleAssignments:[]})).toBeTruthy();
-});
-it('does not save partial hours, an ineligible person, overlaps or a different week',()=>{
- const state=add(), id='RSP-SYN-HOUSE',date='2026-11-15';
- for(const [d,start,end,p] of [[date,'09:00','09:00',person.id],[date,'','17:00',person.id],[date,'09:00','17:00','unknown'],['2026-11-22','09:00','17:00',person.id]])
-  expect(()=>addDatedShift(state,week,id,d,start,end,p,()=> 'EXTRA')).toThrow();
- const overnight=assignResponsibility(state,week,id,'2026-11-14',person.id,()=> 'EXISTING');
- const late=changeResponsibilityTimes(overnight,week,id,'2026-11-14','21:00','05:00');
- expect(()=>addDatedShift(late,week,id,date,'04:00','12:00',person.id,()=> 'CONFLICT')).toThrow();
- expect(late.scheduleAssignments).toHaveLength(1);
- expect(operatingWeek(late,week).overrides[id+':'+date]).toBeUndefined();
-});
 it('adds one new current-week Management position only with canonical DEVELOPMENT capability and preserves every existing week field',()=>{
  const before=ensureOperatingWeek(ensureOperatingWeek(seed(),week),'2026-11-16');expect(()=>add(before,{},false)).toThrow(/Monday/);const out=add(before);expect(deny(before,out)).toBeNull();expect(deny(before,out,false)).toMatch(/Monday/);
  expect(out.scheduleAssignments).toEqual(before.scheduleAssignments);expect(out.schedulePublications).toEqual(before.schedulePublications);expect(out.people).toEqual(before.people);

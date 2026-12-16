@@ -1,7 +1,7 @@
 import type {ToolFunction, ToolsState} from "./tools";
 import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId, unconfiguredBarResponsibilities} from "@/config/operations/schedule-responsibilities";
 import {addScheduleDays, monday, scheduleFunctions, scheduleWeekDates, weekStartForDate} from "./schedule-roster";
-import {scheduledSlotDay, personEligibleForSlot, schedulePropertyId, templateEqual, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
+import {personEligibleForSlot, schedulePropertyId, templateEqual, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
 
 /** Append-only configuration history; revisions are internal, never a manager workflow. */
 export interface ScheduleResponsibilityDefinition {
@@ -134,7 +134,7 @@ export function saveResponsibilityDefinition(state: ToolsState, input: Responsib
     if (snapshot.templateId !== operatingScheduleId || snapshot.weekStart < week || input.oneDay && snapshot.weekStart !== week) return snapshot;
     const slots = responsibilitySlotsForWeek(next, snapshot.weekStart);
     if ((newDailyPosition || newManagementPosition) && !templateEqual(snapshot.slots, responsibilitySlotsForWeek(state, snapshot.weekStart))) throw new Error("Saved week definitions differ from the current setup. Review the existing week before adding a position; nothing was changed.");
-    const validKeys = new Set(slots.flatMap(slot => scheduleWeekDates(snapshot.weekStart).filter(date => scheduledSlotDay(snapshot,slot,date)).map(date => `${slot.id}:${date}`)));
+    const validKeys = new Set(slots.flatMap(slot => scheduleWeekDates(snapshot.weekStart).filter(date => slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())).map(date => `${slot.id}:${date}`)));
     return {...snapshot, slots, overrides: Object.fromEntries(Object.entries(snapshot.overrides).filter(([key]) => validKeys.has(key)))};
   })};
 }
