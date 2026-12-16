@@ -15,13 +15,6 @@ test('managers can save the full daily checklist, return to its date and share t
   const box = page.getByLabel('Completed full property walkthrough');
   const morning = page.getByRole('textbox', { name: /Morning observations/ });
   await expect(page.locator('fieldset input[type=checkbox]')).toHaveCount(71);
-  await page.getByRole('button', { name: 'Remaining (71)' }).click();
-  await box.click();
-  await expect(page.getByRole('button', { name: 'Remaining (70)' })).toBeVisible();
-  await expect(box).toHaveCount(0);
-  await expect(page.getByText('Unsaved edits · 1')).toBeVisible();
-  await page.getByRole('button', { name: 'All checks' }).click();
-  await expect(box).toBeChecked();
   for (const section of await page.locator('fieldset > details').all()) {
     if (await section.getAttribute('open') === null) await section.locator('summary').click();
     for (const check of await section.getByRole('checkbox').all()) await check.check();

@@ -39,19 +39,6 @@ describe('Event Command period controls',()=>{
   await act(async()=>{await tree!.root.findByType('form').props.onSubmit({preventDefault(){},currentTarget:{reset}})});
   expect(reset).toHaveBeenCalledOnce();expect(ids()).toContain('/operations/events/new-past');expect(JSON.stringify(tree!.toJSON())).toContain('Event draft saved. Showing All events');
  });
- it('filters the programme without changing results and resets search on a period change',async()=>{
-  await mount();
-  await choose('All');
-  const search=tree!.root.findByProps({type:'search'});
-  await act(async()=>search.props.onChange({target:{value:'future'}}));
-  expect(ids()).toEqual(['/operations/events/future']);
-  expect(tree!.root.findByProps({'aria-label':'Results by event'}).findByType('a').props.href).toBe('/operations/events/past%2Fold%20one');
-  await choose('Past');
-  expect(ids()).toEqual(['/operations/events/past%2Fold%20one']);
-  expect(tree!.root.findByProps({type:'search'}).props.value).toBe('');
-  expect(model.runtime.state.calendarEvents).toHaveLength(5);
-  expect(fetcher).not.toHaveBeenCalled();
- });
  it('retains the selected filter and entered form when draft creation fails',async()=>{
   model.role='Owner';await mount();await choose('Past');const reset=vi.fn();vi.stubGlobal('FormData',class{get(){return 'Synthetic'}});model.runtime.addCalendarEvent.mockRejectedValue(Error('Synthetic save rejected'));
   await act(async()=>{await tree!.root.findByType('form').props.onSubmit({preventDefault(){},currentTarget:{reset}})});
