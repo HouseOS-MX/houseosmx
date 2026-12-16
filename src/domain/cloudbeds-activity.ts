@@ -16,7 +16,7 @@ export type CloudbedsActivity={
  diagnostics:{arrivals:CloudbedsActivityDiagnostics;departures:CloudbedsActivityDiagnostics;inHouse:CloudbedsActivityDiagnostics};
 };
 type Row=Record<string,unknown>;
-type Kind="arrival"|"departure"|"inHouse"|"lateArrival";
+type Kind="arrival"|"departure"|"inHouse"|"lateArrival"|"closedDay";
 type Segment={key:string;reservationID:string;roomID:string|null;start:string;end:string;status:string;guests:number|null};
 type Population={segments:Segment[];units:number|null;guests:number|null;pendingUnits:number|null;pendingGuests:number|null;diagnostics:CloudbedsActivityDiagnostics};
 const row=(value:unknown):Row|null=>value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -41,7 +41,7 @@ function population(reservations:unknown[],today:string,kind:Kind):Population{
    if(cancelled(room.roomStatus))continue;
    const start=date(room.roomCheckIn),end=date(room.roomCheckOut),roomStatus=status(room.roomStatus);
    if(!start||!end||end<start||!["in_house","checked_out","not_checked_in"].includes(roomStatus)){unitComplete=false;guestComplete=false;unresolvedRecords++;continue;}
-   const matches=kind==="lateArrival"?roomStatus==="not_checked_in"&&start<today&&end>today:
+   const matches=kind==="closedDay"?start<=today&&end>=today:kind==="lateArrival"?roomStatus==="not_checked_in"&&start<today&&end>today:
     kind==="arrival"?start===today:kind==="departure"?end===today:roomStatus==="in_house"&&start<=today&&end>=today;
    const id=room.reservationRoomID??room.subReservationID, reservationID=String(reservation.reservationID??"").trim();
    if(id===undefined||id===null||id===""||!reservationID){unitComplete=false;guestComplete=false;unresolvedRecords++;continue;}
@@ -60,6 +60,19 @@ function population(reservations:unknown[],today:string,kind:Kind):Population{
  const sumGuests=(values:Segment[])=>values.reduce((sum,segment)=>sum+(segment.guests??0),0);
  const diagnostics:CloudbedsActivityDiagnostics={state:unitComplete&&guestComplete?"COMPLETE":"INCOMPLETE",unresolvedRecords,unassignedUnits,excludedReservations};
  return{segments,units:unitComplete?segments.length:null,guests:unitComplete&&guestComplete?sumGuests(segments):null,pendingUnits:unitComplete?pendingSegments.length:null,pendingGuests:unitComplete&&guestComplete?sumGuests(pendingSegments):null,diagnostics};
+}
+
+/** Completed room stays only. Count adults and children, excluding unused allocations. */
+export function closedGuestCounts(day:string,reservations:unknown[]){
+ const result=population(reservations,day,"closedDay");
+ if(result.diagnostics.state!=="COMPLETE")throw Error("Incomplete historical Cloudbeds room population.");
+ const used=result.segments.filter(s=>s.status==="in_house"||s.status==="checked_out");
+ const sum=(segments:Segment[])=>segments.reduce((n,s)=>n+s.guests!,0);
+ return {
+  guests:sum(used.filter(s=>s.end>day)),
+  arrivals:sum(used.filter(s=>s.start===day)),
+  departures:sum(used.filter(s=>s.end===day&&s.status==="checked_out"))
+ };
 }
 
 function continuationFor(departure:Segment,current:Segment[],today:string){
