@@ -731,6 +731,13 @@ export async function commitEventSaveDocument(state:ToolsState,expectedRevision:
 /** Reuse the existing Tools + operational audit transaction; no new schema or RPC. */
 export async function commitScheduleActivityTime(state:ToolsState,expectedRevision:number,audit:OperationalEvent){
  if(audit.eventType!=='SCHEDULE_ACTIVITY_TIME_CORRECTED'||audit.entityType!=='ACTIVITY'||audit.propertyId!=='8335835769864192')throw Error('Invalid Activity correction audit scope.');
+ return commitCalendarCorrection(state,expectedRevision,audit);
+}
+export async function commitCalendarTitle(state:ToolsState,expectedRevision:number,audit:OperationalEvent){
+ if(audit.eventType!=='CALENDAR_TITLE_CORRECTED'||!['EVENT','ACTIVITY'].includes(audit.entityType)||audit.propertyId!=='8335835769864192')throw Error('Invalid Calendar title audit scope.');
+ return commitCalendarCorrection(state,expectedRevision,audit);
+}
+async function commitCalendarCorrection(state:ToolsState,expectedRevision:number,audit:OperationalEvent){
  if(remoteConfig())return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope:'tools',state,expectedRevision}],p_events:[audit],p_updated_by:audit.actor})});
  await (await import('./binding-store')).listOperationalEvents({entityId:audit.entityId,limit:1});
  // This existing local adapter commits arbitrary Tools state and its audit atomically.
