@@ -2,7 +2,6 @@ import {readSharedDocumentFields,readSharedDocumentFieldsMany,type SharedDocumen
 import {buildNationalityHistoryDay,NATIONALITY_HISTORY_FIELDS} from '@/server/nationality-history';
 import {BAR_REPORT_PROPERTY,type BarReportDay,type BarRosterRow,type BarReportEvent} from '@/domain/bar-performance-report';
 import type {CalendarEvent,EventPlan,ScheduleAssignment} from '@/domain/tools';
-import {eventPerformanceRows} from '@/domain/event-performance';
 import {shiftServiceDate} from '@/domain/reporting-period';
 
 const fields=[...NATIONALITY_HISTORY_FIELDS,'data.today.date','data.today.counts'];
@@ -34,9 +33,7 @@ export function withSavedToolsContext(day:BarReportDay,document:SharedDocument|n
  const plans=state.eventPlans as EventPlan[],events:BarReportEvent[]=(state.calendarEvents as CalendarEvent[]).filter(e=>e.date===day.date&&e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)).map(e=>{
   const p=plans.find(p=>p.eventId===e.id),facts=p?.performance?.facts??{},invites=(p?.departmentWork??[]).filter(w=>/invit|promot|check.?in|announce/i.test(w.task));
   const leads=assignments.filter(r=>r.date===e.date&&r.activityId===e.id&&r.person).map(r=>r.person);
-  const [outcome]=eventPerformanceRows([e],p?[p]:[]);
-  const result={participants:outcome.participants,barRevenue:outcome.eventBarRevenue,basis:facts.EVENT_ATTRIBUTED_BAR_REVENUE?.revenueSalesBasis};
-  return{result,lead:[...new Set(leads)].join(', ')||undefined,id:e.id,title:e.title,type:e.type,start:e.start,end:e.end,status:e.status,unique:facts.UNIQUE_EVENT_PARTICIPANTS?.value??null,peak:facts.PEAK_ATTENDANCE?.value??null,average:facts.AVERAGE_ATTENDANCE?.value??null,notes:Object.entries(p?.debrief??{}).filter(([,v])=>typeof v==='string'&&v).map(([k,v])=>k+': '+v).join('\n'),facts:Object.entries(facts).map(([metric,f])=>({metric,value:f?.value,source:f?.source,verification:f?.verification,at:f?.recordedAt,salesBasis:f?.revenueSalesBasis})),invitationTasks:invites.map(w=>({task:w.task,status:w.status,department:w.department,scheduledAt:w.scheduledAt})),doneInvites:invites.filter(w=>w.status==='DONE').length,allInvites:invites.length};
+  return{lead:[...new Set(leads)].join(', ')||undefined,id:e.id,title:e.title,type:e.type,start:e.start,end:e.end,status:e.status,unique:facts.UNIQUE_EVENT_PARTICIPANTS?.value??null,peak:facts.PEAK_ATTENDANCE?.value??null,average:facts.AVERAGE_ATTENDANCE?.value??null,notes:Object.entries(p?.debrief??{}).filter(([,v])=>typeof v==='string'&&v).map(([k,v])=>k+': '+v).join('\n'),facts:Object.entries(facts).map(([metric,f])=>({metric,value:f?.value,source:f?.source,verification:f?.verification,at:f?.recordedAt,salesBasis:f?.revenueSalesBasis})),invitationTasks:invites.map(w=>({task:w.task,status:w.status,department:w.department,scheduledAt:w.scheduledAt})),doneInvites:invites.filter(w=>w.status==='DONE').length,allInvites:invites.length};
  });
  const hours=day.hours.map(h=>{
   const start=Date.parse(h.calendarDate+'T00:00:00-06:00')+h.hour*3600000,end=start+3600000;

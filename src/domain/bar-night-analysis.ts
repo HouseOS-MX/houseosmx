@@ -173,10 +173,7 @@ function compareDays(a:BarReportDay[],b:BarReportDay[]){
  const mixEffect=basketA&&basketB&&unitEffect!==null?barRound(basketB.net-basketA.net-unitEffect):null;
  const windowProduct=windowComplete?changes(windowA,windowB,'name',left.scale,right.scale)
   .find(item=>item.delta*strongest.delta>0):undefined;
- const hourlySales=left.byHour.map((rows,i)=>({
-  hour:rows[0].hour,before:barRound(hourly(rows)/left.scale),after:barRound(hourly(right.byHour[i])/right.scale)
- }));
- return {hourlySales,basketA,basketB,unitEffect,mixEffect,daily,windowProduct,delta,perNight,timeBands,bigDay:bigDay?.delta?bigDay:null,salesA:left.sales,salesB:right.sales,
+ return {basketA,basketB,unitEffect,mixEffect,daily,windowProduct,delta,perNight,timeBands,bigDay:bigDay?.delta?bigDay:null,salesA:left.sales,salesB:right.sales,
   finishedA:left.checks,finishedB:right.checks,checksA,checksB,volume,ticketImpact:volume===null?null:barRound(delta-volume),
   strongest:strongest.delta===0?null:strongest,up,down,categories,missing,unmatchedA,unmatchedB,
   gapA:residual(left.sales,itemsA,unmatchedA,left.scale),gapB:residual(right.sales,itemsB,unmatchedB,right.scale)};

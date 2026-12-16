@@ -1,4 +1,3 @@
-import {ActivityResults,Teams} from './BarActivityResults';
 import {barTotal,barWeekday,type BarPerformancePeriod as Period,type BarReportDay as Day} from '@/domain/bar-performance-report';
 import {barPeriodSummary} from '@/domain/bar-performance-comparison';
 
@@ -28,62 +27,24 @@ function activities(a:Day[],b:Day[]){
   'The same set of activities was listed. The dates or frequency may differ.';
 }
 
-const eveningHours=(days:Day[])=>days.flatMap(day=>day.hours.filter(h=>h.hour>=18&&h.hour<24));
-type Hour=Day['hours'][number];
-const wet=(h:Hour)=>/(?:RA|DZ)/.test(h.weather?.codes??'');
-const observed=(h:Hour)=>!!h.weather&&h.weather.reports>0;
-const clock=(hour:number)=>String(hour%24).padStart(2,'0')+':00';
-
 function evening(days:Day[]){
- const hours=eveningHours(days);
- const full=days.length>0&&days.every(d=>new Set(eveningHours([d]).map(h=>h.hour)).size===6)&&hours.length===6*days.length;
- const mean=(get:(h:Hour)=>number|null|undefined)=>{
-  const readings=hours.map(get);
-  return full&&hours.every(observed)&&readings.every(n=>n!=null&&Number.isFinite(n))?
-   (readings as number[]).reduce((a,b)=>a+b,0)/hours.length:null;
- };
- const rain=hours.filter(h=>observed(h)&&wet(h));
- const net=full?barTotal(hours,h=>h.net):null;
- return {temp:mean(h=>h.weather?.tempC),wind:mean(h=>h.weather?.windKmh),rain,hours:hours.length,
-  complete:full&&hours.every(observed),sales:net===null?null:net/days.length};
+ const hours=days.flatMap(d=>d.hours.filter(h=>h.hour>=18&&h.hour<24));
+ if(hours.length!==days.length*6||hours.some(h=>h.weather?.tempC==null))return null;
+ const temp=hours.reduce((n,h)=>n+h.weather!.tempC!,0)/hours.length;
+ const rain=hours.filter(h=>/(?:RA|DZ)/.test(h.weather?.codes??'')).length;
+ const net=barTotal(hours,h=>h.net);
+ return {temp,rain,hours:hours.length,sales:net===null?null:net/days.length};
 }
 
-function rainTiming(days:Day[]){
- return days.flatMap(d=>eveningHours([d]).filter(h=>observed(h)&&wet(h)).map(h=>short(d)+' '+clock(h.hour))).join(', ');
-}
-
-export function rainSignal(a:Day[],b:Day[]){
+function weather(a:Day[],b:Day[]){
  const x=evening(a),y=evening(b);
- if(!x.complete||!y.complete)return 'Some airport readings are missing. Rain cannot be assessed across both evenings.';
- if(!x.rain.length&&!y.rain.length)return 'No rain or drizzle was reported at the airport from 18:00 to midnight. There is no regional rain signal to explain a sales difference.';
- if(a.length!==b.length||a.length>1&&a.some((d,i)=>barWeekday(d.date)!==barWeekday(b[i].date)))
-  return 'Rain was reported, but the dates do not align for an hour-by-hour weekday comparison.';
- const pairs=a.flatMap((d,i)=>eveningHours([d]).map(left=>({left,right:b[i].hours.find(h=>h.hour===left.hour)!})));
- const different=pairs.filter(p=>wet(p.left)!==wet(p.right));
- if(!different.length)return 'Rain was reported in the same evening hours on both sides. The timing does not distinguish these nights.';
- const wetSales=barTotal(different,p=>wet(p.left)?p.left.net:p.right.net);
- const other=barTotal(different,p=>wet(p.left)?p.right.net:p.left.net);
- if(wetSales==null||other==null)return 'Sales are incomplete for the hours when rain reports differed.';
- const difference=(wetSales-other)/different.length;
- return 'Across '+different.length+' matched '+(different.length===1?'hour':'hours')+' with rain reported on just one side, sales averaged MX$'+cash.format(wetSales/different.length)+' with rain and MX$'+cash.format(other/different.length)+' without a rain report. '+
-  (difference<0?'Lower sales coincided with rain. Check whether the terrace closed or guests moved inside.':'Sales were no lower during those rainy hours.');
-}
-
-function weather(a:Day[],b:Day[],summarized:boolean){
- const x=evening(a),y=evening(b);
- const delta=x.temp!=null&&y.temp!=null?y.temp-x.temp:null;
- const change=delta===null?'Some airport readings are missing for 18:00–midnight.': 'From 18:00 to midnight the airport was '+
-  (Math.abs(delta)<0.1?'nearly unchanged':fmt.format(Math.abs(delta))+'°C '+(delta>0?'warmer':'cooler'))+
-  ' ('+fmt.format(x.temp!)+' → '+fmt.format(y.temp!)+'°C).';
- const wind=x.wind!=null&&y.wind!=null?' Mean wind speed went from '+fmt.format(x.wind)+' to '+fmt.format(y.wind)+' km/h.':' Wind coverage is incomplete.';
- const rain=x.complete&&y.complete&&(x.rain.length||y.rain.length)?' Rain or drizzle was reported in '+x.rain.length+'/'+x.hours+' → '+y.rain.length+'/'+y.hours+' hours.':'';
+ if(!x||!y)return 'Some airport readings are missing for 18:00–midnight. There is no reliable full-evening comparison yet.';
+ const delta=y.temp-x.temp;
+ const change=Math.abs(delta)<0.1?'nearly unchanged':fmt.format(Math.abs(delta))+'°C '+(delta>0?'warmer':'cooler');
+ const rain=x.rain||y.rain?' Rain or drizzle was reported in '+x.rain+'/'+x.hours+' → '+y.rain+'/'+y.hours+' hours.':'';
  const sales=x.sales!==null&&y.sales!==null?' Bar sales during those hours averaged MX$'+cash.format(x.sales)+' → MX$'+cash.format(y.sales)+' per night.':'';
- const times=[rainTiming(a),rainTiming(b)].filter(Boolean).join(' · ');
- return <>{change}{wind}{rain}{sales}
-  {times&&(x.rain.length+y.rain.length>4?<details><summary>Hours with rain or drizzle</summary>{times}</details>:<p>{times}</p>)}
-  {!summarized&&<p>{rainSignal(a,b)}</p>}
-  <p className="bar-analysis-note">Airport readings cannot tell us whether weather affected terrace sales. Confirm conditions on site.</p>
- </>;
+ return 'From 18:00 to midnight the airport was '+change+' ('+fmt.format(x.temp)+' → '+fmt.format(y.temp)+'°C).'+rain+sales+
+  ' Airport readings cannot tell us whether weather affected terrace sales.';
 }
 
 type Summary=ReturnType<typeof barPeriodSummary>;
@@ -111,20 +72,18 @@ function guestMix(a:Summary,b:Summary,first:Period,second:Period){
   <p className="bar-analysis-note">{sample} The overall change adds up the increases in country shares. House guest counts cannot identify buyers.</p></>;
 }
 
-export function BarOperatingStory({first,second,summarized=false}:{first:Period;second:Period;summarized?:boolean}){
+export function BarOperatingStory({first,second}:{first:Period;second:Period}){
  const a=barPeriodSummary(first),b=barPeriodSummary(second);
  const x=a.occupancy.value,y=b.occupancy.value;
  return <div className="bar-stories bar-operating-story">
-  {!summarized&&<><Teams days={first.days} label={first.startDate+' – '+first.endDate}/>
-   <Teams days={second.days} label={second.startDate+' – '+second.endDate}/></>}
-  <div><h4>Activity performance</h4>{activities(first.days,second.days)}<ActivityResults a={first.days} b={second.days} summarized={summarized}/></div>
+  <div><h4>Published activities</h4>{activities(first.days,second.days)}</div>
   <div><h4>House occupancy</h4>
    {x==null||y==null||a.occupancy.covered!==a.nights||b.occupancy.covered!==b.nights?
     'Missing house snapshots prevent a full occupancy comparison.':
     <>{a.nights+b.nights>2?'Average occupancy':'Occupancy'} {Math.abs(y-x)<.05?'held near '+fmt.format(x)+'%':
      'went from '+fmt.format(x)+'% to '+fmt.format(y)+'% ('+signed(y-x)+' percentage points)'}. These are house snapshots. Bar sales may also include visitors.</>}
   </div>
-  <div><h4>Weather and evening sales</h4>{weather(first.days,second.days,summarized)}</div>
+  <div><h4>Weather and evening sales</h4>{weather(first.days,second.days)}</div>
   <div><h4>Guest country mix</h4>{guestMix(a,b,first,second)}</div>
  </div>;
 }

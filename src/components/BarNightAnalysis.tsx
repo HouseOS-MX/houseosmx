@@ -1,6 +1,4 @@
-import {BarSalesLines} from './BarSalesLines';
-import {compareActivity,Teams} from './BarActivityResults';
-import {BarOperatingStory,rainSignal} from './BarOperatingStory';
+import {BarOperatingStory} from './BarOperatingStory';
 import {CounterHeadline} from './BarCounterAnalysis';
 import {analyzePeriods,incompleteBarDates} from '@/domain/bar-night-analysis';
 import {barPeriodSummary,barPeriodsOverlap} from '@/domain/bar-performance-comparison';
@@ -64,40 +62,6 @@ function salesDriver(data:Analysis){
 
 function movement(a:number,b:number,format:(n:number)=>string=fmt.format){
  return format(a)===format(b)?'held at '+format(a):'went from '+format(a)+' to '+format(b);
-}
-
-function ManagementRead({data,first,second}:{data:Analysis;first:Period;second:Period}){
- const {delta,volume,ticketImpact,perNight,strongest:w,windowProduct,checksA,checksB}=data;
- const unit=perNight?' per night':'';
- const a=barPeriodSummary(first),b=barPeriodSummary(second);
- const normalized=a.salesPerGuest!=null&&b.salesPerGuest!=null?barRound(b.salesPerGuest-a.salesPerGuest):null;
- const aligned=w&&w.delta*delta>0;
- const share=w&&aligned?Math.abs(w.delta/delta)*100:0;
- const item=data.categories.find(c=>c.delta*delta>0);
- const activity=compareActivity(first.days,second.days);
- const spend=volume!=null&&ticketImpact!=null&&Math.abs(ticketImpact)>Math.abs(volume);
- return <div className="bar-management">
-  {volume!=null&&ticketImpact!=null&&checksA&&checksB&&<p>
-   {delta!==0&&volume!==0&&ticketImpact!==0&&Math.sign(volume)===Math.sign(ticketImpact)?
-    <>Of the {money(Math.abs(delta))} {delta>0?'gain':'decline'}{unit}, <b>{money(Math.abs(spend?ticketImpact:volume))} ({fmt.format(Math.abs((spend?ticketImpact:volume)/delta)*100)}%)</b> came from {spend?'spend per paying check':'the number of paying checks'}. The other {money(Math.abs(spend?volume:ticketImpact))} came from {spend?'the number of paying checks':'spend per paying check'}. </>:
-    <>The change in paying orders contributed {change(volume)}{unit} and the change in spending per order contributed {change(ticketImpact)}{unit}. </>}
-   {normalized!=null&&delta!==0&&<> Sales per {first.days.length+second.days.length>2?'guest-night':'in-house guest'} changed by <b>{change(normalized)}</b>.
-    {normalized*delta>0?' The difference persists after allowing for house size.':' The overall trend does not hold per guest.'}</>}
-  </p>}
-  {w&&<p><b>{clock(w.hour)}–{clock(w.hour+2)}</b> had the biggest swing. Sales went from {money(w.before)} to {money(w.after)}{unit} ({change(w.delta)}{unit}).
-   {aligned&&share<=100&&<> That accounts for {fmt.format(share)}% of the net change.</>}
-   {(!aligned||share>100)&&<> The other hours combined contributed {change(barRound(delta-w.delta))}{unit}.</>}
-   {windowProduct&&<> In that window, {windowProduct.name} changed by {change(windowProduct.delta)}{unit}.</>}
-   {item&&<> Across hours with matched product detail, <b>{item.name}</b> led the {delta>0?'increase':'decline'} ({change(item.delta)}{unit}).</>}
-  </p>}
-  {activity&&<p>{activity}</p>}
-  <p>{rainSignal(first.days,second.days)}</p>
-  {delta!==0&&<p><b>Where to start</b> · {spend?
-   'Check what guests ordered per paying check. Compare rounds, substitutions and discounts'+(item?' for '+item.name:'')+'.':
-   volume==null?'Review the paid and zero-peso receipts before comparing average spend.':
-   'Start with the change in paying orders. Compare activity attendance and when guests started ordering.'}
-   {' '}Ask Front Desk how they introduced the evening and ask Bar what guests requested{w?' between '+clock(w.hour)+' and '+clock(w.hour+2):''}. The roster shows scheduled coverage only.</p>}
- </div>;
 }
 
 function CheckStory({data,base}:{data:Analysis;base:string}){
@@ -209,12 +173,6 @@ export function BarNightAnalysis({first,second,automatic=false}:{first:Period;se
    <p className="bar-lead"><strong>{delta===0?'Sales were equal'+unit:<>{headings[1]} · We sold {money(Math.abs(delta))} {delta>0?'more':'less'}{unit}{salesA>0 && <> ({(Math.abs(delta)/salesA*100).toFixed(1)}%)</>}</>}.</strong> {salesDriver(data)}</p>
    {range && <p className="bar-analysis-note">{x.nights} vs {y.nights} service nights. {perNight?'Sales, checks, units and operating counts are nightly averages. The weekday mix can differ.':'Sales and check counts cover both full selections.'}</p>}
    {barPeriodsOverlap(first,second)&&<p className="bar-performance-warning">The periods overlap. Shared nights are included in both.</p>}
-   <ManagementRead data={data} first={first} second={second}/>
-   <BarSalesLines points={data.hourlySales} labels={headings} perNight={perNight}/>
-   <div className="bar-brief bar-coverage">
-    <Teams days={first.days} label={headings[0]}/>
-    <Teams days={second.days} label={headings[1]}/>
-   </div>
    <div className="bar-brief">
     <div className="bar-highlights">
      <div><span>Bar sales{unit}</span><b>{pair(salesA,salesB,money)}</b></div>
@@ -257,7 +215,7 @@ export function BarNightAnalysis({first,second,automatic=false}:{first:Period;se
    {shiftsA!==null && shiftsB!==null && tapsA!==null && tapsB!==null &&
     <div><h4>Staffing and counter use</h4><p>Scheduled bar shifts{unit} {movement(shiftsA,shiftsB)}, and Drink Counter entries{unit} {movement(tapsA,tapsB)}. These figures alone cannot tell us why sales {delta?'changed':'held steady'}.</p></div>}
    </div>
-   <BarOperatingStory first={first} second={second} summarized/>
+   <BarOperatingStory first={first} second={second}/>
    <p className="bar-analysis-next"><b>What to check next</b>
     {w && <>Review orders from {clock(w.hour)} to {clock(w.hour+2)} on the selected dates. </>}
     {focus ? <>{focus.after.units===focus.before.units ? <>Paid units of {focus.name} held steady. Compare prices and discounts.</> :

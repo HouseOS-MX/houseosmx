@@ -24,10 +24,3 @@ describe('saved-only additional Bar Performance context',()=>{
   f.many.mockRejectedValue(Error('synthetic unavailable'));f.one.mockResolvedValue(document('tools',{scheduleAssignments:[],calendarEvents:[],eventPlans:[]}));const result=await additionalBarContext([day()]);expect(result[0].guests).toBeNull();expect(result[0].roster).toEqual([]);expect(f.many).toHaveBeenCalledWith(['daily-house-brief:'+date],expect.arrayContaining(['data.today.counts']));expect(f.one).toHaveBeenCalledExactlyOnceWith('tools',['scheduleAssignments','calendarEvents','eventPlans']);
  });
 });
-it('uses the same debrief rules as Event Performance and never substitutes total night revenue',()=>{
- const fact={value:250,source:'Receipts',verification:'VERIFIED_SOURCE',recordedAt:'2026-12-03T08:30:00Z'};
- const result=(facts:unknown)=>withSavedToolsContext(day(),document('tools',{scheduleAssignments:[],calendarEvents:[{id:'one',date,title:'Quiz',type:'ACTIVITY',status:'PUBLISHED'}],eventPlans:[{eventId:'one',performance:{participants:12,facts}}]})).events![0].result;
- expect(result({FULL_NIGHT_BAR_REVENUE:fact})).toMatchObject({participants:12,barRevenue:null});
- expect(result({UNIQUE_EVENT_PARTICIPANTS:{...fact,verification:'DRAFT'},EVENT_ATTRIBUTED_BAR_REVENUE:{...fact,verification:'DRAFT'}})).toMatchObject({participants:null,barRevenue:null});
- expect(result({UNIQUE_EVENT_PARTICIPANTS:{...fact,value:0},EVENT_ATTRIBUTED_BAR_REVENUE:fact})).toMatchObject({participants:0,barRevenue:250});
-});
