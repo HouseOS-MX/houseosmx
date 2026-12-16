@@ -1,6 +1,4 @@
 "use client";
-import view from "@/app/operations/room-work.module.css";
-import review from "@/app/operations/operations-review.module.css";
 import {commissioningUnconfirmedUnitIds} from "@/domain/commissioning-room-move";
 import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 
@@ -124,62 +122,72 @@ export default function RoomsPage(){
     {name:"Cloudbeds mapping needs reconciliation",value:pms?.counts.housekeepingAvailable?unmappedUnits:null,detail:"House OS will not guess physical room location."},
   ];
 
- const exceptions=workQueue?pendingTurnovers.filter(item=>["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))||workStatus(item)==="SUBMITTED"||item.mappingConfidence==="UNMAPPED"||(item.roomID&&blockedUnitIDs.has(item.roomID))):[];
- const blocksKnown=workQueue&&workQueue.physicalBlocks?.status!=='UNAVAILABLE';
- return <div className={`page ${view.page}`}>
-  <PageHeader eyebrow="Rooms and beds" title="The living house" right={<>{pms?.date||workQueue?.date||"Connecting"} · {formatClock(nowMinute)} CDMX<br/>Every 60s · {workSync.status}</>}/>
-      {(pmsFailed||workFailed)&&<section className="card" style={{marginBottom:12}}><div className="cardhead"><h3>Live source warning</h3><span>NO FALLBACK DATA</span></div><p className="policy">{pmsFailed?"Cloudbeds PMS could not be read. ":""}{workFailed?"The turnover queue could not be read. ":""}Affected figures show N/A.</p></section>}
-  <div className={review.summary} aria-label="Room status">
-    <div><b>{pms?`${pms.counts.occupancyPct}%`:"N/A"}</b><span>Occupancy</span></div>
-    <div><b>{pms?`${pms.counts.bookedUnits} / ${pms.counts.availableUnits}`:"N/A"}</b><span>Booked units</span></div>
-    <div><b>{readyRooms===null?"N/A":`${readyRooms} / ${apapacho.rooms.length}`}</b><span>Rooms ready</span></div>
-    <div><b>{pms?.counts.housekeepingAvailable?pms.counts.vacantDirtyUnits:"N/A"}</b><span>Vacant and dirty</span></div>
-    <div><b>{workQueue?inspectionDue:"N/A"}</b><span>Inspections due</span></div>
-    <div><b>{blocksKnown?blockedUnitIDs.size:"N/A"}</b><span>Physical bed holds</span></div>
-  </div>
-  <div className={view.actions}>
-    <strong>{workQueue?`${pendingTurnovers.length} open turnovers · ${atRiskTurnovers} at risk`:workFailed?"Turnover queue unavailable":"Connecting to Cloudbeds"}</strong>
-    <div className="l35-actions"><Link className="btn primary" href="/operations/housekeeping">Open Housekeeping</Link><Link className="btn" href="/app">Open Front Desk</Link><Link className="btn" href="/operations/cloudbeds">Cloudbeds</Link><Link className="btn" href="/tools/schedule">Schedule</Link></div>
-  </div>
-  <Card title="Room and bed status" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blocksKnown?blockedUnitIDs.size:"N/A"} physical holds`:`N/A · Cloudbeds housekeeping required`}><HouseInventoryMap map={workQueue?.inventoryMap} refreshUnavailable={mapReadGap} now={trainingNow}/></Card>
-  <Card title="Needs attention" meta={workQueue?`${exceptions.length} items · showing up to 6`:"Queue unavailable"}>
-   {workQueue&&!exceptions.length?<p className={view.note}>No turnover exceptions in the current queue.</p>:
-   <div className={view.scroll}><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div>{workQueue?exceptions.slice(0,6).map(item=><Fragment key={item.id}><div className="strong atrisk">{item.roomID&&blockedUnitIDs.has(item.roomID)?"BLOCKED":workRisk(item,workStatus(item)).replaceAll("_"," ")}</div><div>{item.outcome||workTitle(item)}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"Front Desk reconciliation":item.ownerFunction}{workStatus(item)==="SUBMITTED"?" + verifier":""}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"NOW":item.dueAt||"N/A"}</div><div className={workStatus(item)==="VERIFIED"?"":"atrisk"}>{item.roomID&&blockedUnitIDs.has(item.roomID)?"WRONG BED":workStatus(item).replaceAll("_"," ")}</div></Fragment>):<><div>N/A</div><div>Cloudbeds work queue unavailable</div><div>N/A</div><div>N/A</div><div>N/A</div></>}</div></div>}
-  </Card>
-  <Card title="Turnover priority" meta={workQueue?`${workQueue.counts.turnoverItems} turnovers · ${cleaningNow} cleaning · ${verifiedTurnovers} verified · ${arrivalItems.length} arrivals`:"N/A"}>
-    <div className="plan-groups"><div className="plan-group">{workQueue?liveWork.length?liveWork.map(item=>{const status=workStatus(item),risk=workRisk(item,status);const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));return <div className="plan-item" key={item.id}><span className="ptime">{item.dueAt||"N/A"}</span><div><b>{workTitle(item)}</b><p>{workLocation(item)} · {item.nextGuest?`next ${item.nextGuest}`:"next guest N/A"}</p></div><span className="source">{blocked?"BLOCKED · BED DISCREPANCY":`${status.replaceAll("_"," ")} · ${risk.replaceAll("_"," ")}`}</span></div>}):<div className="plan-item"><span className="ptime">—</span><div><b>No open turnover work</b><p>All generated turnover outcomes are currently verified or no turnover demand exists.</p></div><span className="source">LIVE</span></div>:<div className="plan-item"><span className="ptime">N/A</span><div><b>Live turnover queue unavailable</b><p>Check the connection before planning work.</p></div><span className="source">N/A</span></div>}</div></div>
-  </Card>
-  <details className={view.reference}><summary>Staffing and shifts · {state.publishedRoster?`${todayRoster.length} published`:"No roster"}</summary>
-    <div className={view.pair}>
-      <Card title="Staff capacity" meta="Scheduled coverage" className="capacity-card">
-        <div className="capacity-top"><div className="stat"><b>N/A</b><span>cleaning hours required</span></div><div className="stat"><b>{state.publishedRoster?`${scheduledHours("Cleaning").toFixed(1)}h`:"N/A"}</b><span>cleaning roster hours</span></div><div className="stat"><b>{state.publishedRoster?todayRoster.length:"N/A"}</b><span>published assignments</span></div></div>
-        <div className="capacity-list">{[["Cleaning",activeBy("Cleaning")],["Reception",activeBy("Front Desk")],["Bar",activeBy("Bar")],["Night",activeBy("Night")],["Maintenance",activeBy("Maintenance")]].map(([name,count])=><div className="capacity-row" key={String(name)}><div><b>{name}</b><p>{state.publishedRoster?`${count} published shift${count===1?"":"s"} active now`:`N/A · no published roster for ${rosterDate}`}</p></div><span className={`capstate ${state.publishedRoster&&Number(count)===0?"risk":""}`}>{state.publishedRoster?(Number(count)>0?"ACTIVE":"NO ACTIVE SHIFT"):"N/A"}</span></div>)}</div>
-        <p className="policy">Required hours and staffing gaps are unknown until cleaning times are measured.</p>
+  return <div className="page">
+    <PageHeader eyebrow="Living house · live operating truth" title="The living house" right={<>Cloudbeds PMS + shared House OS work<br/>no simulated PMS values · auto-refresh 60s · {workSync.status}</>}/>
+
+    <div className="l35-hero">
+      <section className="card dark l35-state">
+        <div className="eyebrow">Current house state / {pms?.date||workQueue?.date||"N/A"}</div>
+        <h2>{pms?"The house is reading live Cloudbeds state.":pmsFailed?"Cloudbeds live state is unavailable.":"Connecting to Cloudbeds."}</h2>
+        <p>{pms?`${pms.counts.bookedUnits} booked accommodation units across ${pms.counts.availableUnits} available Cloudbeds units. House OS overlays cleaning, verification and physical-bed discrepancy state without replacing missing fields with estimates.`:"House OS will show N/A anywhere authoritative live data is not available."}</p>
+        <div className="l35-state-line">
+          <span className="state-chip live">{formatClock(nowMinute)} · CDMX LIVE</span>
+          <span className="state-chip">{pms?`${pms.counts.availableUnits} CLOUDBEDS UNITS`:"N/A UNITS"}</span>
+          <span className="state-chip">{workQueue?`${workQueue.counts.turnoverItems} TURNOVERS`:"N/A TURNOVERS"}</span>
+          <span className="state-chip">{blockedUnitIDs.size?`${blockedUnitIDs.size} BED BLOCK${blockedUnitIDs.size===1?"":"S"}`:"BED ASSIGNMENTS CLEAR"}</span>
+          <span className="state-chip">{state.publishedRoster?"ROSTER PUBLISHED":"ROSTER N/A"}</span>
+          <span className="state-chip">{missingTruth.length} DATA GAP{missingTruth.length===1?"":"S"}</span>
+        </div>
+        <div className="l35-actions"><Link className="btn primary" href="/operations/housekeeping">Open Housekeeping</Link><Link className="btn" href="/app">Open Front Desk</Link><Link className="btn" href="/operations/cloudbeds">Cloudbeds live</Link><Link className="btn" href="/tools/schedule">Open roster</Link></div>
+      </section>
+
+      <section className="card"><div className="cardhead"><h3>Operating demand</h3><span>LIVE / N/A only</span></div><div className="l35-summary">
+        <div className="stat"><b>{pms?`${pms.counts.occupancyPct}%`:"N/A"}</b><span>occupancy</span></div>
+        <div className="stat"><b>{workQueue?workQueue.counts.turnoverItems:"N/A"}</b><span>turnover units</span></div>
+        <div className="stat"><b>{pms?.counts.housekeepingAvailable?pms.counts.vacantDirtyUnits:"N/A"}</b><span>vacant dirty</span></div>
+        <div className="stat"><b>{blockedUnitIDs.size}</b><span>bed blocks</span></div>
+        <div className="stat wide"><b>{readyRooms===null?"N/A":`${readyRooms} / ${apapacho.rooms.length}`}</b><span>logical rooms ready</span></div>
+      </div></section>
+    </div>
+
+    {(pmsFailed||workFailed)&&<section className="card" style={{marginBottom:12}}><div className="cardhead"><h3>Live source warning</h3><span>NO FALLBACK DATA</span></div><p className="policy">{pmsFailed?"Cloudbeds PMS could not be read. ":""}{workFailed?"The live work-generation endpoint could not be read. ":""}Affected fields remain N/A instead of falling back to the old simulation.</p></section>}
+
+    <div className="living-grid">
+      <Card title="Live work spine" meta={workQueue?`${pendingTurnovers.length} turnover outcomes still open · ${arrivalItems.length} active arrival-readiness outcomes`:"N/A · Cloudbeds work feed required"} className="plan-card">
+        <div className="plan-toolbar"><div className="plan-status">{workQueue?`${cleaningNow} cleaning · ${inspectionDue} inspection · ${verifiedTurnovers} verified · ${atRiskTurnovers} at risk · ${blockedUnitIDs.size} bed blocked`:"N/A"}</div><Link className="btn" href="/operations/housekeeping">Open route</Link></div>
+        <div className="plan-groups"><div className="plan-group"><div className="plan-group-head"><b>Turnover priority</b><span>Cloudbeds demand → House OS state</span></div>{workQueue?liveWork.length?liveWork.map(item=>{const status=workStatus(item),risk=workRisk(item,status);const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));return <div className="plan-item" key={item.id}><span className="ptime">{item.dueAt||"N/A"}</span><div><b>{workTitle(item)}</b><p>{workLocation(item)} · {item.nextGuest?`next ${item.nextGuest}`:"next guest N/A"}</p></div><span className="source">{blocked?"BLOCKED · BED DISCREPANCY":`${status.replaceAll("_"," ")} · ${risk.replaceAll("_"," ")}`}</span></div>}):<div className="plan-item"><span className="ptime">—</span><div><b>No open turnover work</b><p>All generated turnover outcomes are currently verified or no turnover demand exists.</p></div><span className="source">LIVE</span></div>:<div className="plan-item"><span className="ptime">N/A</span><div><b>Live turnover queue unavailable</b><p>House OS is not substituting a base or simulated work plan.</p></div><span className="source">N/A</span></div>}</div></div>
       </Card>
 
-      <Card title="Published shifts" meta={state.publishedRoster?`published ${new Date(state.publishedRoster.publishedAt).toLocaleString()}`:"N/A · not published"} className="staffing-reference-card">
-        {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{scheduleTimeLabel(a)}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">Roster values are House OS published data for {rosterDate}; they are not Cloudbeds data.</p></>:<p className="policy"><b>N/A — no published assignments for {rosterDate}.</b> </p>}
+      <Card title="Conditional work engine" meta="only conditions backed by current live sources" className="rules-card"><div className="rule-stack">{conditions.map(condition=><div className={`rule ${condition.value!==null&&condition.value>0?"active":""}`} key={condition.name}><div className="if">If</div><div className="rule-head"><b>{condition.name}</b><span>{condition.value===null?"N/A":condition.value>0?`ACTIVE · ${condition.value}`:"CLEAR"}</span></div><p>{condition.detail}</p></div>)}</div></Card>
+
+      <Card title="Staff capacity" meta="published roster truth; no simulated productivity model" className="capacity-card">
+        <div className="capacity-top"><div className="stat"><b>N/A</b><span>cleaning hours required</span></div><div className="stat"><b>{state.publishedRoster?`${scheduledHours("Cleaning").toFixed(1)}h`:"N/A"}</b><span>cleaning roster hours</span></div><div className="stat"><b>{state.publishedRoster?todayRoster.length:"N/A"}</b><span>published assignments</span></div></div>
+        <div className="capacity-list">{[["Cleaning",activeBy("Cleaning")],["Reception",activeBy("Front Desk")],["Bar",activeBy("Bar")],["Night",activeBy("Night")],["Maintenance",activeBy("Maintenance")]].map(([name,count])=><div className="capacity-row" key={String(name)}><div><b>{name}</b><p>{state.publishedRoster?`${count} published shift${count===1?"":"s"} active now`:`N/A · no published roster for ${rosterDate}`}</p></div><div className="progress"><i style={{width:state.publishedRoster&&Number(count)>0?"78%":"0%"}}/></div><span className={`capstate ${state.publishedRoster&&Number(count)===0?"risk":""}`}>{state.publishedRoster?(Number(count)>0?"ACTIVE":"NO ACTIVE SHIFT"):"N/A"}</span></div>)}</div>
+        <p className="policy"><b>Cleaning capacity gap is N/A.</b> We have real scheduled roster hours, but House OS does not yet have measured cleaning minutes per turnover / room type, so it cannot truthfully calculate required labor hours or a capacity surplus.</p>
       </Card>
-    </div>
-  </details>
-  <details className={view.reference}><summary>House briefing and source details · {missingTruth.length} data gaps</summary>
-   <div className={view.pair}>
-   <Card title="Work conditions" meta="Current sources" className="rules-card"><div className="rule-stack">{conditions.map(condition=><div className={`rule ${condition.value!==null&&condition.value>0?"active":""}`} key={condition.name}><div className="rule-head"><b>{condition.name}</b><span>{condition.value===null?"N/A":condition.value>0?`ACTIVE · ${condition.value}`:"CLEAR"}</span></div><p>{condition.detail}</p></div>)}</div></Card>
-      <Card title="House briefing" meta="Movement and readiness" className="ownership-live"><div className="brief-list">
-        <div className="brief-item"><div className="label">People</div><b>{state.publishedRoster?`${activeBy("Front Desk")} Front Desk · ${activeBy("Cleaning")} Cleaning · ${activeBy("Bar")} Bar active now.`:"N/A — no authoritative roster published."}</b><p>{state.publishedRoster?`${todayRoster.length} assignments published for ${rosterDate}.`:""}</p></div>
-        <div className="brief-item"><div className="label">House movement</div><b>{pms?`${pms.counts.departures} departures → ${pms.counts.arrivals} arrivals today.`:"N/A — Cloudbeds PMS unavailable."}</b><p>{pms?`${pms.counts.pendingDepartureUnits} departure units and ${pms.counts.pendingArrivalUnits} arrival units remain pending.`:""}</p></div>
+
+      <Card title="Published roster / operating truth" meta={state.publishedRoster?`published ${new Date(state.publishedRoster.publishedAt).toLocaleString()}`:"N/A · not published"} className="staffing-reference-card">
+        {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{scheduleTimeLabel(a)}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">Roster values are House OS published data for {rosterDate}; they are not Cloudbeds data.</p></>:<p className="policy"><b>N/A — no published assignments for {rosterDate}.</b> House OS will not display a hard-coded staffing schedule.</p>}
+      </Card>
+
+      <Card title="Room + bed truth" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blockedUnitIDs.size} physically blocked`:`N/A · Cloudbeds housekeeping required`} className="rooms-card"><HouseInventoryMap map={workQueue?.inventoryMap} refreshUnavailable={mapReadGap} now={trainingNow}/></Card>
+
+      <Card title="Ownership + escalation" meta="live exceptions only" className="ownership-live"><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div>{workQueue?pendingTurnovers.filter(item=>["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))||workStatus(item)==="SUBMITTED"||item.mappingConfidence==="UNMAPPED"||(item.roomID&&blockedUnitIDs.has(item.roomID))).slice(0,6).map(item=><Fragment key={item.id}><div className="strong atrisk">{item.roomID&&blockedUnitIDs.has(item.roomID)?"BLOCKED":workRisk(item,workStatus(item)).replaceAll("_"," ")}</div><div>{item.outcome||workTitle(item)}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"Front Desk reconciliation":item.ownerFunction}{workStatus(item)==="SUBMITTED"?" + verifier":""}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"NOW":item.dueAt||"N/A"}</div><div className={workStatus(item)==="VERIFIED"?"":"atrisk"}>{item.roomID&&blockedUnitIDs.has(item.roomID)?"WRONG BED":workStatus(item).replaceAll("_"," ")}</div></Fragment>):<><div>N/A</div><div>Cloudbeds work queue unavailable</div><div>N/A</div><div>N/A</div><div>N/A</div></>}</div></Card>
+
+      <Card title="House briefing" meta="people + movement + readiness + missing truth" className="ownership-live"><div className="brief-list">
+        <div className="brief-item"><div className="label">People</div><b>{state.publishedRoster?`${activeBy("Front Desk")} Front Desk · ${activeBy("Cleaning")} Cleaning · ${activeBy("Bar")} Bar active now.`:"N/A — no authoritative roster published."}</b><p>{state.publishedRoster?`${todayRoster.length} assignments published for ${rosterDate}.`:"Staffing is intentionally not inferred from a default schedule."}</p></div>
+        <div className="brief-item"><div className="label">House movement</div><b>{pms?`${pms.counts.departures} departures → ${pms.counts.arrivals} arrivals today.`:"N/A — Cloudbeds PMS unavailable."}</b><p>{pms?`${pms.counts.pendingDepartureUnits} departure units and ${pms.counts.pendingArrivalUnits} arrival units remain pending.`:"No simulated guest movement is shown."}</p></div>
         <div className="brief-item"><div className="label">Readiness</div><b>{workQueue?`${cleaningNow} cleaning · ${inspectionDue} inspection · ${atRiskTurnovers} at risk · ${blockedUnitIDs.size} physical bed${blockedUnitIDs.size===1?"":"s"} blocked.`:"N/A — live work queue unavailable."}</b><p>Reception release remains dependent on exact-unit VERIFIED READY and no unresolved physical-bed discrepancy.</p></div>
-        <div className="brief-item"><div className="label">Missing data</div><b>{missingTruth.length?`${missingTruth.length} known data gaps remain.`:"No known gaps in this view."}</b><p>{missingTruth.length?missingTruth.join(" · "):"All fields displayed here have an authoritative current source."}</p></div>
+        <div className="brief-item"><div className="label">Missing truth</div><b>{missingTruth.length?`${missingTruth.length} known data gaps remain.`:"No known gaps in this view."}</b><p>{missingTruth.length?missingTruth.join(" · "):"All fields displayed here have an authoritative current source."}</p></div>
       </div></Card>
 
-      <Card title="Source audit" meta="Availability" className="generated-card"><div className="rows">
+      <Card title="Source audit" meta="what is real, and what is still N/A" className="generated-card"><div className="rows">
         <div className="row"><div><b>Occupancy / arrivals / departures</b><p>{pms?`Cloudbeds PMS · LIVE as of ${new Date(pms.asOf).toLocaleTimeString()}`:"N/A · Cloudbeds PMS not readable"}</p></div><Status state={pms?"READY":"WATCH"}/></div>
         <div className="row"><div><b>Room occupancy / dirty / blocked</b><p>{pms?.counts.housekeepingAvailable?`Cloudbeds housekeeping · ${pms.housekeeping.length} physical units returned · ${blockedUnitIDs.size} House OS bed blocks`:"N/A · housekeeping feed unavailable"}</p></div><Status state={pms?.counts.housekeepingAvailable?"READY":"WATCH"}/></div>
         <div className="row"><div><b>Cleaning / inspection / verification</b><p>{workQueue?`House OS shared work · ${workSync.status}`:"N/A · live work queue unavailable"}</p></div><Status state={workQueue?"READY":"WATCH"}/></div>
         <div className="row"><div><b>Cleaning labor required</b><p>N/A · measured task duration / productivity input is not connected yet.</p></div><Status state="WATCH"/></div>
         <div className="row"><div><b>Published staffing</b><p>{state.publishedRoster?`House OS roster · ${todayRoster.length} assignments on ${rosterDate}`:"N/A · roster not published"}</p></div><Status state={state.publishedRoster?"READY":"WATCH"}/></div>
       </div></Card>
-   </div>
-  </details>
- </div>;
+    </div>
+  </div>;
 }
