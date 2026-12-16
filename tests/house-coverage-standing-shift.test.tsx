@@ -28,41 +28,6 @@ beforeEach(()=>{
 });
 afterEach(async()=>{for(const root of roots)await act(async()=>root.unmount());vi.useRealTimers();vi.unstubAllGlobals();});
 
-describe('compact Night roster',()=>{
- const guard=assignment({id:'guard',personId:'person-night',person:'Night contact',function:'Night',position:'Night coverage',start:'21:00',end:'07:00',endDate:'2026-11-12'});
- const previous={...guard,id:'previous',personId:'other',person:'Earlier guard',date:'2026-11-10',endDate:date};
- it.each(['house','staff'] as const)('shows the linked contact once, keeps both shifts and expands in place on %s',async surface=>{
-  const rows=[guard,previous],before=structuredClone(rows);
-  const root=await mount(component(rows,surface));
-  const details=()=>root.root.findByProps({'data-house-coverage-layout':true}).props['data-shift-details'];
-  expect(details()).toBe(false);
-  expect(identity(root,'person-night')).toHaveLength(1);
-  expect(root.root.findByProps({'data-coverage-shift':'previous'}).props['data-previous-night']).toBe(true);
-  expect(root.root.findByProps({'data-coverage-shift':'guard'}).props['data-previous-night']).toBeUndefined();
-  await act(async()=>root.root.findByProps({'aria-pressed':false}).props.onClick());
-  expect(details()).toBe(true);
-  expect(identity(root,'person-night')).toHaveLength(1);
-  expect(text(root)).toContain('2026-11-11 · 21:00–07:00 · ends 2026-11-12');
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(rows).toEqual(before);
- });
- it('keeps a different assigned person separate even if their display label matches',async()=>{
-  const root=await mount(component([{...guard,person:'Not assigned',personId:'replacement'}]));
-  expect(identity(root,'person-night')).toHaveLength(1);
-  expect(identity(root,'replacement')).toHaveLength(1);
- });
- it('keeps a shift from yesterday visible through its actual end and when the source is stale',async()=>{
-  vi.setSystemTime(new Date('2026-11-11T06:59:59-06:00'));
-  const root=await mount(component([previous]));
-  const past=()=>root.root.findByProps({'data-coverage-shift':'previous'}).props['data-previous-night'];
-  expect(past()).toBeUndefined();
-  await act(async()=>{vi.advanceTimersByTime(1000)});
-  expect(past()).toBe(true);
-  await act(async()=>{root.update(component([previous],'house',false,false))});
-  expect(past()).toBeUndefined();
- });
-});
-
 describe('one canonical standing identity with published Management hours',()=>{
  it.each([['House','house',false],['Staff','staff',false],['Front Desk','house',true]] as const)('shows one photo/name and the existing shift status in %s',async(_,surface,legacy)=>{
   const rows=[assignment()],before=structuredClone(rows),root=await mount(component(rows,surface,legacy));

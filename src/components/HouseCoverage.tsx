@@ -19,35 +19,17 @@ import styles from './HouseCoverageLayout.module.css';
 // Apapacho’s standing Maintenance contact is independent of dated roster coverage.
 const regularMaintenance = {personId:'PERSON-412a02fb-4de4-47f2-a9e5-99c1a4a2320b',name:'Samuel'};
 
-function ShiftStatus({status}:{status:string|null}){
- if(!status)return null;
- const current=status.startsWith('Scheduled now');
- if(status==='Hours not set'||status.includes('date not established'))return <span> · {status}</span>;
- return <>
-  {current&&<span className={styles.now} aria-label="Scheduled now">Now</span>}
-  <span className={styles.extra}> · {status}</span>
- </>;
-}
-
-function Shift({row,date,showStatus,expanded,photoSurface='COVERAGE',showIdentity=true,standingIdentity=true,showPosition=false,activityTitle}:{row:CoverageShift;date:string;showStatus:boolean;expanded:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean;standingIdentity?:boolean;showPosition?:boolean;activityTitle?:string}){
+function Shift({row,date,showStatus,photoSurface='COVERAGE',showIdentity=true,standingIdentity=true,showPosition=false,showDate=false,activityTitle}:{row:CoverageShift;date:string;showStatus:boolean;currentSource:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean;standingIdentity?:boolean;showPosition?:boolean;showDate?:boolean;activityTitle?:string}){
  const status=showStatus?coverageShiftStatus(row,date):null;
- const hours=row.start&&row.end?row.start+'–'+row.end:'Hours not set';
- const full=(row.date?row.date+' · ':'')+hours+(row.endDate&&row.endDate!==row.date?' · ends '+row.endDate:'');
- const earlier=(row.function==='Night'||isBarback(row))&&row.date&&row.date<date&&status==='Ended';
- return <div className={styles.shift} data-coverage-shift={row.id} data-previous-night={earlier||undefined} data-shared-standing-identity={!showIdentity&&standingIdentity?true:undefined}>
+ return <div className={styles.shift} data-coverage-shift={row.id} data-shared-standing-identity={!showIdentity&&standingIdentity?true:undefined}>
   {showIdentity&&<StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id} nameSuffix={<ApapachoOnCallIndicator personId={row.personId}/>}/>}
   {showPosition&&<span className={styles.shiftPosition}>{row.position}</span>}
-  <small title={row.date!==date||row.endDate&&row.endDate!==date?full:row.date}>
-   {activityTitle&&<>{activityTitle} · </>}{row.support&&<strong>Apoyo · </strong>}
-   {expanded||(!showStatus&&row.date!==date)?full:hours}
-   {status&&status!==hours&&<ShiftStatus status={status}/>}
-  </small>
+  <small>{activityTitle&&<>{activityTitle} · </>}{row.support&&<strong>Apoyo · </strong>}{row.date&&(showDate||row.date!==date)?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}{showStatus&&<><br/><span aria-label={status==='Scheduled now'?'Scheduled now':undefined}>{status}</span></>}</small>
  </div>;
 }
 
 export function HouseCoverage({operatingDate,assignments,scheduleStatus,projection,definitionState,activitySource,children,surface='house',currentSource=false}:{operatingDate:string;assignments:ScheduleAssignment[];scheduleStatus:ToolsState['scheduleStatus'];projection?:StaffCoverage;definitionState?:Partial<ToolsState>;activitySource?:CoverageActivityOwnerSource;children?:ReactNode;surface?:'house'|'staff';currentSource?:boolean}){
  const {profile,verification}=useAccessSession();
- const [expanded,setExpanded]=useState(false);
  const [clockTick,setClockTick]=useState(0);
  const staffView=surface==='staff'&&profile&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
  const canSchedule=profile&&hasPropertyAccess(profile,'8335835769864192')&&(staffView||(projection?['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS')):hasPermission(profile,'HOUSE_COVERAGE_VIEW')));
@@ -97,26 +79,13 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const departments=full?Array.from(new Set(['Front Desk','Bar','Activities','Night',...(maintenanceLayout?['Maintenance']:[]),...recordedDepartments])):recordedDepartments;
  const clock=coverageClock(),canOpenSchedule=canAccessProductionPath(profile,'/tools/schedule');
  const roster=(rows:CoverageShift[],showIdentity=true,emptyLabel='No published assignment')=>{
-  return <>{rows.map(row=><Shift expanded={expanded} key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} photoSurface={photoSurface} showIdentity={showIdentity}/>)}{!rows.length&&<small>{emptyLabel}</small>}</>;
+  return <>{rows.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface} showIdentity={showIdentity}/>)}{!rows.length&&<small>{emptyLabel}</small>}</>;
  };
  const compactSegments=(rows:CoverageShift[])=>{
   const compact=compactCoverageSegments(rows,operatingDate,confirmed&&operatingDate===clock.date);
-  return <>
-   {compact.sharedRole&&<small className={styles.extra}>{compact.sharedRole}</small>}
-   {compact.segments.map(({row,role,label,detailLabel,status})=>
-    <div key={row.id} className={styles.shift} data-coverage-shift={row.id}
-      data-previous-night={row.date&&row.date<operatingDate&&status?.startsWith('Ended')||undefined}>
-     <small title={[role,detailLabel,status].filter(Boolean).join(' · ')}>
-      {row.support&&<strong>Apoyo · </strong>}
-      {!compact.sharedRole&&role&&<span className={styles.extra}>{role} · </span>}
-      <span aria-label={detailLabel}>{expanded&&detailLabel?detailLabel:status&&detailLabel?row.start+'–'+row.end:label}</span>
-      {!compact.sharedStatus&&<ShiftStatus status={status}/>}
-     </small>
-    </div>)}
-   {compact.sharedStatus&&<small data-shared-coverage-status><ShiftStatus status={compact.sharedStatus}/></small>}
-  </>;
+  return <>{compact.sharedRole&&<small>{compact.sharedRole}</small>}{compact.segments.map(({row,role,label,detailLabel,status})=><div key={row.id} className={styles.shift} data-coverage-shift={row.id}><small>{row.support&&<strong>Apoyo · </strong>}{!compact.sharedRole&&role?role+' · ':''}<span aria-label={detailLabel}>{label}</span>{status&&!compact.sharedStatus&&<> · <span aria-label={status.startsWith('Scheduled now')?'Scheduled now':undefined}>{status}</span></>}</small></div>)}{compact.sharedStatus&&<small data-shared-coverage-status><span aria-label={compact.sharedStatus==='Scheduled now'?'Scheduled now':undefined}>{compact.sharedStatus}</span></small>}</>;
  };
- const groupedRoster=(rows:CoverageShift[],emptyLabel='No published assignment',datedSegments=false)=><><CoverageShiftGroups rows={rows} photoSurface={photoSurface} groupAcrossDates={datedSegments} renderSegments={['Night','Bar','Front Desk'].includes(rows[0]?.function)?compactSegments:undefined} renderShift={(row,showIdentity)=><Shift expanded={expanded} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} photoSurface={photoSurface} showIdentity={showIdentity} showPosition={!showIdentity} standingIdentity={false} activityTitle={linkedActivity(row)?activityOwner?.activity?.title:undefined}/>}/>{!rows.length&&<small>{emptyLabel}</small>}</>;
+ const groupedRoster=(rows:CoverageShift[],emptyLabel='No published assignment',datedSegments=false)=><><CoverageShiftGroups rows={rows} photoSurface={photoSurface} groupAcrossDates={datedSegments} renderSegments={['Night','Bar'].includes(rows[0]?.function)?compactSegments:undefined} renderShift={(row,showIdentity)=><Shift row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface} showIdentity={showIdentity} showPosition={!showIdentity} showDate={datedSegments} standingIdentity={false} activityTitle={linkedActivity(row)?activityOwner?.activity?.title:undefined}/>}/>{!rows.length&&<small>{emptyLabel}</small>}</>;
  const maintenanceRoster=(shifts:CoverageShift[])=>{
   const regularHasShift=shifts.some(row=>row.personId===regularMaintenance.personId);
   return <>
@@ -128,11 +97,11 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
   </>;
  };
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
- const compose=({oversight,house,night,feedback,nightPersonId,housePersonId=null,housePersonName=null}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode;nightPersonId?:string|null;housePersonId?:string|null;housePersonName?:string|null})=>{
+ const compose=({oversight,house,night,feedback,housePersonId=null,housePersonName=null}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode;housePersonId?:string|null;housePersonName?:string|null})=>{
  const sharedManagement=datedHouse.length?datedHouse:management.filter(row=>housePersonId&&row.personId===housePersonId),otherManagement=management.filter(row=>!sharedManagement.includes(row));
  const houseIdentity=datedHouse.length?<div data-standing-responsibility="house" data-dated-house-responsibility><span>Responsible for house</span>{datedHouse.filter((row,index,rows)=>!rows.slice(0,index).some(prior=>row.personId?prior.personId===row.personId:prior.id===row.id)).map(row=><b key={row.personId||row.id}><StaffIdentity personId={row.personId} name={row.personId&&row.personId===housePersonId&&housePersonName?housePersonName:row.person} surface={photoSurface} context={row.id} nameSuffix={<ApapachoOnCallIndicator personId={row.personId}/>}/></b>)}<small>Published responsibility · {operatingDate}</small></div>:house;
- return <div className={styles.sections} data-house-coverage-layout data-shift-details={expanded}>
-  <Card title="House coverage" meta={<span className={styles.headerMeta}><span>{operatingDate} · CDMX calendar</span>{data.shifts.length>0&&<button type="button" className={styles.toggle} aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>Shift details</button>}{canOpenSchedule&&<a href="/tools/schedule">Open Schedule →</a>}</span>}>
+ return <div className={styles.sections} data-house-coverage-layout>
+  <Card title="House coverage" meta={<span className={styles.headerMeta}><span>{operatingDate} · CDMX calendar</span>{canOpenSchedule&&<a href="/tools/schedule">Open Schedule →</a>}</span>}>
    {canStanding&&<div className={styles.group} data-coverage-group="oversight"><div className={styles.groupHeading}><h4>Operational oversight</h4><small>standing responsibilities · not shift attendance · green dot: On call 24/7</small></div><div className={styles.standingGrid}>{oversight}</div></div>}
    <div className={styles.group} data-coverage-group="house"><div className={styles.groupHeading}><h4>House team</h4></div>
    {scopeNote}{operatingDate!==clock.date?<p className="policy">Roster date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>:!confirmed&&<p className="policy">Last confirmed roster · current shift status unavailable.</p>}
@@ -147,17 +116,9 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
       </div>;
      }
      if(fn==='Night'&&canStanding&&shifts.length){
-      // Only a confirmed standing Person link can share a tile with a published shift.
-      const contactRows=shifts.filter(row=>nightPersonId&&row.personId===nightPersonId);
-      const others=shifts.filter(row=>!contactRows.includes(row));
-      // In compact view retain the contact even if their only hours ended this morning.
-      const showContactShift=contactRows.some(row=>expanded||!confirmed||!row.date||row.date>=operatingDate||coverageShiftStatus(row,operatingDate)!=='Ended');
       return <div key={fn} className={`${styles.cell} ${styles.departmentRow} ${styles.pairedNight}`} data-coverage-department={fn}>
-       {others.length>0&&<div className={styles.nightColumn}><span>Published Night coverage</span><div className={styles.departmentPeople}>{groupedRoster(others,'',true)}</div></div>}
-       <div className={styles.nightColumn}><span>Night contact</span>
-        {showContactShift?<div data-standing-responsibility="night" className={styles.departmentPeople}>{groupedRoster(contactRows,'',true)}</div>
-         :<div className={`${styles.singleStanding} ${styles.nightStanding}`}>{night}</div>}
-       </div>
+       <div className={styles.nightColumn}><span>Published Night coverage</span><div className={styles.departmentPeople}>{groupedRoster(shifts,'No published assignment',true)}</div></div>
+       <div className={styles.nightColumn}><span>Night</span><div className={`${styles.singleStanding} ${styles.nightStanding}`}>{night}</div></div>
       </div>;
      }
      return <div className={`${styles.cell} ${styles.departmentRow}`} key={fn} data-coverage-department={fn}><span>{fn==='Activities'&&!activityLead&&!genericActivityCovered?'Activities staffing':fn}</span><div className={styles.departmentPeople}>{fn==='Activities'&&activityOwnership}{fn==='Night'&&canStanding?<><div className={`${styles.singleStanding} ${styles.nightStanding}`}>{night}<small className={styles.nightNote}>Schedule not set</small></div></>:fn==='Maintenance'&&maintenanceLayout&&canStanding?maintenanceRoster(shifts):fn==='Activities'&&activityLead&&!shifts.length?null:groupedRoster(shifts,fn==='Activities'?'No published Activities shift':'No published assignment',fn==='Night')}</div></div>})}</div>

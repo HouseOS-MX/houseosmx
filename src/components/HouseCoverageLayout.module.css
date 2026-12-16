@@ -184,27 +184,3 @@
 @media (max-width: 360px) {
  .departmentRows > .pairedNight[data-coverage-department="Night"] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
-.toggle {
- border: 1px solid var(--line);
- border-radius: 6px;
- background: transparent;
- color: var(--ink);
- padding: 6px 9px;
- font: 10px var(--mono);
- cursor: pointer;
-}
-.toggle[aria-pressed=true] { background: var(--dark2); color: var(--white); }
-.sections .shift small { font-size: 10px; }
-.now { margin-left: 5px; font-weight: 700; color: var(--ink); }
-.lead .now { color: var(--white); }
-.sections[data-shift-details=true] .now,
-.sections[data-shift-details=false] :is(.extra,.shiftPosition,[data-shared-coverage-status]:not(:has(.now)),[data-previous-night]),
-.sections[data-shift-details=false] .shiftGroup:has([data-previous-night]):not(:has([data-coverage-shift]:not([data-previous-night]))),
-.sections[data-shift-details=false] .nightColumn:has([data-previous-night]):not(:has([data-coverage-shift]:not([data-previous-night]))) {
- display: none;
-}
-.sections[data-shift-details=false] .shiftSegments { gap: 1px; }
-@media (max-width: 720px) {
- .headerMeta { gap: 6px; }
- .toggle { min-height: 36px; }
-}
