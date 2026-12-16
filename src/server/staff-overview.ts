@@ -1,3 +1,4 @@
+import {closedDayPicture,guestDayDomain} from './overview-closed-day';
 import {isActiveUrgentRepair} from '@/domain/maintenance-archive';
 import {overnightBedRead} from '@/domain/housekeeping-day-view';
 import {readBirthdayDeskVerification} from '@/server/birthday-desk-verification';
@@ -127,7 +128,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Standalone House JSON and Staff retain their existing occupancy sources.
  const embeddedCategory=categoryAllowed&&!(houseSurface&&options.externalCategoryOccupancy);
  const journeysAllowed=access.condition&&(houseSurface||options.conditionOnly);
- const domains=[...(journeysAllowed?[GUEST_JOURNEYS_DOMAIN]:[]),...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
+ const domains=[...(houseSurface&&access.picture?[`reporting-${categoryYesterday}`,guestDayDomain(categoryYesterday)]:[]),...(journeysAllowed?[GUEST_JOURNEYS_DOMAIN]:[]),...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
@@ -149,7 +150,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const canonicalRead=supportingRead(()=>domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|CloudbedsGuestIntelligence|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map()));
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
  const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
- const previousRead=supportingRead(()=>access.picture?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>measureActionPhase('overview_previous',()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10))))}):Promise.resolve(null));
+ const previousRead=supportingRead(()=>access.picture&&!houseSurface?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>measureActionPhase('overview_previous',()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10))))}):Promise.resolve(null));
  // House's visible Guest Experience already has its own authorized reader; do not read the full Three S model twice.
  const experience=access.experience&&!options.externalExperience;
  const reputationRead=experience?settled(()=>measureActionPhase('overview_reputation',()=>readHostelworldReputation())):Promise.resolve(null);
@@ -348,7 +349,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   inspections,
   categoryOccupancy:{today:categoryOccupancy(categoryDate,'TODAY'),yesterday:categoryOccupancy(categoryYesterday,'YESTERDAY')},
   today:section(access.picture,today?picture(today,sourceCurrent):null,sourceTime,'Canonical Cloudbeds PMS',sourceCurrent),
-  yesterday:section(access.picture,yesterday?.data.today?.property.id===STAFF_OVERVIEW_PROPERTY&&yesterday.data.today.date===previousDate?picture(yesterday.data.today,false,'YESTERDAY'):null,yesterday?.data.today?.asOf||null,'Retained Daily Brief source snapshot · not a full-day total',false),
+  yesterday:houseSurface&&access.picture?closedDayPicture(categoryYesterday,STAFF_OVERVIEW_PROPERTY,canonical):section(access.picture,yesterday?.data.today?.property.id===STAFF_OVERVIEW_PROPERTY&&yesterday.data.today.date===previousDate?picture(yesterday.data.today,false,'YESTERDAY'):null,yesterday?.data.today?.asOf||null,'Retained Daily Brief source snapshot · not a full-day total',false),
   experience:section(access.experience,guestExperience,asOf,'Canonical reputation + redacted Guest Signals'),
   priorities:prioritiesSection,
  };
