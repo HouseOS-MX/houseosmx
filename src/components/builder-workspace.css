@@ -1,0 +1,70 @@
+.builder-workspace .tool-grid {align-items:start}
+.builder-workspace :is(.tool-main,.tool-side,.tool-full,.training-panel) {min-width:0;overflow-wrap:anywhere}
+.builder-workspace :is(.tool-main,.tool-side,.tool-full,.training-panel) :is(input:not([type=checkbox]),select,textarea) {
+  font-size:13px;line-height:1.45;min-width:0;max-width:100%;width:100%;color:var(--ink);border:1px solid var(--line);border-radius:7px;background:var(--paper2);padding:9px;min-height:40px
+}
+.builder-workspace .builder-section input[type=checkbox] {width:18px;height:18px;flex-shrink:0}
+.builder-workspace :is(.tool-main,.tool-side,.tool-full,.training-panel) .btn {min-height:38px;white-space:normal;font-size:10px}
+.builder-workspace :is(.tool-main,.tool-full) :is(.builder-section h4,.eyebrow,.field label,.cardhead h3) {font-size:11px;line-height:1.45}
+.builder-workspace :is(.tool-main,.tool-full) :is(label,.policy,.rule,.criteria-item p,.criteria-item b,.item-meta span,.mini-tag),
+.builder-workspace :is(.version-note,.version-library p,.tool-main p,.tool-full p,.training-panel p) {font-size:13px;line-height:1.5}
+.builder-workspace :is(.formgrid,.builder-section,.version-head,.training-selection)>* {min-width:0}
+.builder-workspace :is(.formgrid,.builder-section,.training-selection) label {display:grid;gap:5px;font-weight:600}
+.builder-workspace :is(.builder-section,.training-selection) label :is(input,textarea,select) {font-weight:400}
+.builder-workspace :is(.version-head,.version-library header,.training-heading,.version-actions,.training-filters) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.builder-workspace :is(.version-head,.version-library header,.training-heading) {justify-content:space-between}
+.builder-workspace :is(.version-head,.training-heading) h2 {margin:3px 0;font-size:clamp(18px,2vw,24px);line-height:1.15;letter-spacing:-.03em}
+.builder-workspace :is(.version-head,.version-library,.training-panel) small,.builder-workspace .version-library header span {font:11px/1.5 var(--mono);color:var(--muted)}
+.builder-workspace .version-library h3 {margin:0;font-size:16px}
+.builder-workspace :is(.version-head,.version-library,.training-panel) .tool-status {font-size:10px}
+.builder-workspace :is(.version-actions,.version-filters,.training-filters) {margin:12px 0}
+.builder-workspace .version-filters {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.builder-workspace .version-filters input {grid-column:1/-1}
+.builder-workspace .template-list {max-height:65vh;overflow:auto;align-content:start;padding:2px}
+.builder-workspace .template-row {background:transparent;color:var(--ink);text-align:left;cursor:pointer;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;overflow-wrap:anywhere}
+.builder-workspace .template-row b {font-size:14px;line-height:1.35}
+.builder-workspace .template-row small {display:block;margin-top:3px}
+.builder-workspace .template-row:hover,.builder-workspace .template-row.active {background:var(--paper)}
+.builder-workspace .revision-preview {grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+.builder-workspace .criteria-item {padding:12px}
+.builder-workspace .criteria-item b {font-size:14px}
+.builder-workspace .builder-section {padding:16px 0}
+.builder-workspace .version-note {border-left:3px solid var(--orange);padding-left:10px}
+.builder-workspace .version-note ul {margin:4px 0;padding-left:17px}
+.builder-workspace .builder-help summary {font-weight:600;font-size:13px;cursor:pointer}
+.builder-workspace .training-panel {margin-bottom:10px}
+.builder-workspace textarea[rows="2"] {min-height:60px}
+.builder-workspace .builder-help li {font-size:13px;line-height:1.55}
+.builder-workspace .training-content span {white-space:normal;overflow-wrap:anywhere}
+.builder-workspace .training-heading>div {min-width:0}
+.builder-workspace .tool-grid .template-list {grid-template-columns:minmax(0,1fr)}
+.builder-workspace :is(.tool-grid,.training-panel) :is(input,textarea,button,select) {scroll-margin-block:125px}
+@media (max-width:720px){
+  .builder-workspace {padding-bottom:160px!important}
+  .builder-workspace #new-item {scroll-margin-top:14px}
+  .builder-workspace .template-row small {line-height:1.4}
+  .builder-workspace .training-panel .training-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.builder-workspace .training-selection {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.builder-workspace .training-filters .btn[aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.builder-workspace .training-module {grid-template-columns:minmax(0,1fr) minmax(150px,22%);gap:18px;padding:18px 0}
+.builder-workspace .training-module b {font-size:15px}
+.builder-workspace .training-module :is(.training-content span,p) {font-size:13px;line-height:1.5}
+.builder-workspace .training-state {display:grid;gap:8px;justify-items:start;min-width:0}
+.builder-workspace .training-state [data-phase=finished]:before {background:var(--green)}
+.builder-workspace .training-state [data-phase=unassigned]:before {background:var(--muted)}
+.builder-workspace .training-progress {width:100%;accent-color:var(--green);height:10px}
+@media (max-width:1100px){
+  .builder-workspace .tool-grid :is(.tool-side,.tool-main){grid-column:1/-1!important}
+  .builder-workspace .template-list {max-height:35vh}
+}
+@media (max-width:720px){
+  .builder-workspace :is(.training-selection,.training-module,.formgrid) {grid-template-columns:minmax(0,1fr)!important}
+  .builder-workspace .training-module select {grid-column:auto}
+  .builder-workspace :is(.tool-main,.tool-side,.tool-full,.training-panel) :is(input:not([type=checkbox]),select,textarea){font-size:16px}
+  .builder-workspace :is(.tool-main,.tool-side,.tool-full,.training-panel,.planning-links) .btn {min-height:44px}
+  .builder-workspace .template-list {max-height:32vh}
+  .builder-workspace .training-module {gap:10px}
+  .builder-workspace .tool-grid .template-row {display:flex;flex-wrap:wrap;justify-content:space-between}
+  .builder-workspace .revision-preview {width:100%}
+}
