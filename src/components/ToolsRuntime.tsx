@@ -210,7 +210,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     },
     saveResponsibilityDefinition:async(input,developmentAmendments=false)=>{const responsibilityId=id("RSP");await scheduleCommit(s=>saveResponsibilityDefinition(s,input,()=>responsibilityId,developmentAmendments));},
     applyRecurringStaffing:async(command)=>{await scheduleRequest({mode:'APPLY_RECURRING',...command});},
-    addDatedShift:async(weekStart,slotId,date,start,end,personId)=>{await scheduleCommit(s=>addDatedShift(s,weekStart,slotId,date,start,end,personId,()=>id("SCH"),()=>id("RSP")));},
+    addDatedShift:async(weekStart,slotId,date,start,end,personId)=>{await scheduleCommit(s=>addDatedShift(s,weekStart,slotId,date,start,end,personId,()=>id("SCH")));},
     assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await scheduleCommit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
     changeResponsibilityTimes:async(weekStart,slotId,date,start,end)=>{await scheduleCommit(s=>changeResponsibilityTimes(s,weekStart,slotId,date,start,end));},
     saveScheduleTemplate:async(template)=>{await scheduleCommit(s=>saveScheduleTemplate(s,template));},

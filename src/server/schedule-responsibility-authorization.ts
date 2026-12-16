@@ -1,5 +1,3 @@
-import {assignResponsibility,isOperatingWeek,operatingWeek} from '@/domain/schedule-responsibilities';
-import {weekStartForDate} from '@/domain/schedule-roster';
 import {hasPermission, hasPropertyAccess, type AccessProfile, type Permission} from "@/config/access/permissions";
 import {latestResponsibilities, saveResponsibilityDefinition, type ScheduleResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
 import {schedulePropertyId, templateEqual} from "@/domain/schedule-templates";
@@ -26,20 +24,6 @@ export function scheduleResponsibilityDenial(old: Record<string,unknown>, next: 
       weekdayHours: definition.slot.weekdayHours,
       recurringPersonId: definition.recurringPersonId,
       weekdays: definition.slot.weekdays, effectiveFrom: definition.effectiveFrom, oneDay: definition.oneDay, active: definition.active}, () => definition.responsibilityId, developmentAmendments);
-    // A blank cell can create one dated position and its first shift in the same commit.
-    // Rebuild BOTH from the prior state. The outer gate also checks publication and department access.
-    if (!prior && definition.oneDay && definition.active && definition.slot.department!=='Activities'
-      && after.scheduleAssignments?.length===before.scheduleAssignments?.length+1) {
-      const row=after.scheduleAssignments.at(-1)!;
-      if (!hasPermission(profile,'SHIFT_ASSIGN') || !row.personId || !row.id || before.scheduleAssignments.some(item=>item.id===row.id)
-        || row.date!==definition.effectiveFrom || row.templateSlotId!==definition.responsibilityId)
-        return 'Choose one eligible person for this date.';
-      const week=weekStartForDate(row.date);
-      if(!isOperatingWeek(operatingWeek(before,week),before))return 'Review the current week before adding a position.';
-      const assigned=assignResponsibility(expected,week,definition.responsibilityId,row.date,row.personId,()=>row.id);
-      if(!templateEqual(assigned,after))return 'The dated shift cannot change other assignments or responsibilities.';
-      return null;
-    }
     if (!templateEqual(expected.scheduleResponsibilityDefinitions, submitted) || !templateEqual(expected.scheduleTemplateWeeks, after.scheduleTemplateWeeks)) return "Responsibility Save must match the canonical definition and preserve scheduled weeks.";
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
       if (!["scheduleResponsibilityDefinitions", "scheduleTemplateWeeks"].includes(key) && !templateEqual(old[key], next[key])) return "Responsibility setup cannot change assignments, publication or unrelated data.";
