@@ -1,3 +1,4 @@
+import {ownerSettings,mailReady,pendingCredential,sendPasswordLink,matchesIdentity,validSetupLink,newCredential,validPassword,checkPassword,emailOnly,emailSessionAllowed} from './owner-email';
 import {scheduleWriteKeys} from '@/domain/schedule-write';
 import {staffPatch,exactPatchReceipt,staffPatchInstalled} from './staff-save-patch';
 import {rememberSaveSource,takeSaveSource} from './save-source';
@@ -219,6 +220,74 @@ export async function createUser(displayName:string,role:string,pin:string,userC
  if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode,active);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
  try{const rows=await remoteRequest<RemoteUserRow[]>("houseos_users",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)});return publicUser(rows[0]);}catch(error){if((error as Error&{status?:number}).status===409)throw new Error("That user name or two-digit user code is already assigned.");throw error;}
 }
+// An invitation reserves one ordinary internal identity for auditing and the
+// existing distributed limiter. No PIN is generated and no password is returned.
+export async function stageOwnerInvitation(code:string){
+ const config=ownerSettings();
+ if(!config||!mailReady()||!remoteConfig()||!validUserCode(code))throw Error('Owner email setup is unavailable.');
+ const row={id:config.id,user_code:code,display_name:'Owner 1',role:'Owner',active:false,
+  pin_salt:randomBytes(32).toString('hex'),pin_hash:pendingCredential(config)+':staged',created_at:new Date().toISOString()};
+ const saved=await remoteRequest<RemoteUserRow[]>('houseos_users',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(row)});
+ if(saved[0]?.id!==config.id)throw Error('Owner invitation was not saved.');
+ return publicUser(saved[0]);
+}
+async function ownerRecord(){
+ const config=ownerSettings();
+ if(!config||!remoteConfig())return null;
+ const [row]=await remoteRequest<RemoteUserRow[]>('houseos_users?select=*&id=eq.'+config.id+'&limit=1');
+ return row&&validUserCode(row.user_code||'')?{row,config}:null;
+}
+async function rotateOwner(row:RemoteUserRow,changes:Partial<RemoteUserRow>){
+ // A single conditional update wins even when two tabs redeem the same link.
+ const filters=new URLSearchParams({id:'eq.'+row.id,role:'eq.Owner',active:'eq.'+row.active,
+  user_code:'eq.'+row.user_code,pin_salt:'eq.'+row.pin_salt});
+ const [saved]=await remoteRequest<RemoteUserRow[]>('houseos_users?'+filters,{
+  method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(changes)});
+ return saved;
+}
+export async function finishOwnerInvitation(){
+ const account=await ownerRecord();
+ if(!account)throw Error('Owner invitation unavailable.');
+ const {row,config}=account;
+ if(row.active||row.pin_hash!==pendingCredential(config)+':staged')throw Error('Owner invitation changed.');
+ const ready=await rotateOwner(row,{pin_hash:pendingCredential(config),pin_salt:randomBytes(32).toString('hex')});
+ if(!ready)throw Error('Owner invitation changed.');
+ await sendPasswordLink(ready,config);
+}
+export async function requestOwnerLink(email:string){
+ if(!email||email.trim().toLowerCase()!==ownerSettings()?.email)return;
+ const account=await ownerRecord();
+ if(!account||email.trim().toLowerCase()!==account.config.email||!matchesIdentity(account.row,account.config))return;
+ await sendPasswordLink(account.row,account.config);
+}
+export async function setOwnerPassword(token:string,password:string){
+ const account=await ownerRecord();
+ if(!account)return false;
+ const {row,config}=account;
+ if(!validSetupLink(row,config,token)||!validPassword(password,config))return false;
+ const credential=await newCredential(password,config);
+ if(!validSetupLink(row,config,token))return false;
+ // Existing s1 cookies immediately fail their signature check on salt/hash rotation.
+ const saved=await rotateOwner(row,{...credential,active:true});
+ return !!saved&&saved.active&&saved.pin_hash===credential.pin_hash;
+}
+export async function authenticateOwnerEmail(email:string,password:string,source:string){
+ const account=await ownerRecord();
+ if(!account)return null;
+ const {row,config}=account;
+ const attemptId=randomUUID();
+ const limit=async(success:boolean|null)=>{
+  const result=await remoteRequest<{allowed:boolean}>('rpc/houseos_login_attempt',{method:'POST',
+   body:JSON.stringify({p_user_code:row.user_code,p_source_key:source,p_attempt_id:attemptId,p_success:success})});
+  if(typeof result?.allowed!=='boolean')throw loginStorageUnavailable(attemptId);
+  return result.allowed;
+ };
+ if(!await limit(null)){loginSecurityEvent('limited','email',source,attemptId);return null;}
+ const matches=await checkPassword(row,config,email,password);
+ if(!await limit(matches))throw loginStorageUnavailable(attemptId);
+ loginSecurityEvent(matches?'verified':'invalid','email',source,attemptId);
+ return matches?recordVerifiedCredential(publicUser(row),row.pin_hash):null;
+}
 export async function authenticateUser(userCode:string,pin:string,source=UNKNOWN_LOGIN_SOURCE){
  const code=userCode.trim(),account=loginAccount(code),attemptId=randomUUID();
  try{
@@ -230,7 +299,7 @@ export async function authenticateUser(userCode:string,pin:string,source=UNKNOWN
   };
   if(!await limit(null)){loginSecurityEvent('limited',account,source,attemptId);return null;}
   const rows=account==='invalid'?[]:await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(account)}&active=eq.true&limit=1`);
-  const row=rows[0],matches=loginPinMatches(pin,row);
+  const row=rows[0],matches=loginPinMatches(pin,row&&!emailOnly(row)?row:undefined);
   // Finalize only this reservation: a successful login cannot erase concurrent failures.
   if(!await limit(matches))throw loginStorageUnavailable(attemptId);
   loginSecurityEvent(matches?'verified':'invalid',account,source,attemptId);
@@ -251,10 +320,12 @@ export async function revokeUserSessions(userId:string){
 export async function updateUserProfile(userId:string,input:{displayName?:string;role?:string;active?:boolean}){
  if(!remoteConfig())return sqlite.updateUserProfile(userId,input);
  const current=(await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&id=eq.${encodeURIComponent(userId)}&limit=1`))[0];if(!current)throw new Error("User not found.");
+ if(emailOnly(current)&&(input.active===true&&!current.active||input.role!==undefined&&input.role!==current.role))throw Error('Use email setup for this account. Suspended email access requires owner review.');
  const body:Record<string,unknown>={};
  if(input.displayName!==undefined){const clean=input.displayName.trim();if(clean.length<2)throw new Error("Display name is required.");body.display_name=clean;}
  if(input.role!==undefined)body.role=input.role;
  if(input.active!==undefined)body.active=input.active;
+ if(emailOnly(current)&&input.active===false&&!current.active){body.pin_salt=randomBytes(32).toString('hex');body.pin_hash='owner-email-v1:revoked';}
  if(!Object.keys(body).length)return publicUser(current);
  // Reactivation must never make surviving historical tokens usable again.
  if(input.active===true&&!current.user_code)throw new Error('Assign a current access code before reactivating this login.');
@@ -267,6 +338,8 @@ export async function updateUserProfile(userId:string,input:{displayName?:string
 export async function resetUserPin(userId:string,pin:string){
  if(!remoteConfig()){sqlite.resetUserPin(userId,pin);return;}
  if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");
+ const target=(await remoteRequest<RemoteUserRow[]>(`houseos_users?select=id,pin_hash&id=eq.${encodeURIComponent(userId)}&limit=1`))[0];
+ if(target&&emailOnly(target))throw Error('Email accounts cannot use PINs.');
  // A failed DELETE leaves the credential unchanged; never report a successful reset.
  await revokeUserSessions(userId);
  const salt=randomBytes(16).toString("hex");
@@ -276,6 +349,8 @@ export async function resetUserPin(userId:string,pin:string){
 export async function changeInactiveUserCode(userId:string,expectedCode:string|null,code:string|null){
  if(code!==null&&!validUserCode(code))throw new Error('Access code must be 01–99.');
  if(!remoteConfig())return sqlite.changeInactiveUserCode(userId,expectedCode,code);
+ const target=(await remoteRequest<RemoteUserRow[]>(`houseos_users?select=id,pin_hash&id=eq.${encodeURIComponent(userId)}&limit=1`))[0];
+ if(target&&emailOnly(target))throw Error('Email accounts cannot change access codes.');
  const filter=expectedCode===null?'is.null':`eq.${encodeURIComponent(expectedCode)}`;
  const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?id=eq.${encodeURIComponent(userId)}&active=eq.false&user_code=${filter}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({user_code:code})});
  if(!rows[0])throw new Error('Current access changed. Refresh and retry.');return publicUser(rows[0]);
@@ -284,6 +359,7 @@ export async function createSession(userId:string,verifiedUser?:StoredUser){
  if(!remoteConfig())return sqlite.createSession(userId,verifiedUser);
  const active=()=>remoteRequest<Array<{id:string;pin_hash:string;user_code:string|null}>>(`houseos_users?select=id,pin_hash,user_code&id=eq.${encodeURIComponent(userId)}&active=eq.true&limit=1`);
  const initial=(await active())[0];if(!initial?.user_code)throw new SessionIssuanceError("Active login access is required to issue a session.");
+ if(emailOnly(initial)&&!verifiedUser)throw new SessionIssuanceError('Email verification required.');
  if(verifiedUser&&(verifiedUser.id!==userId||!matchesVerifiedCredential(verifiedUser,initial.pin_hash)))throw new SessionIssuanceError('Credentials changed after authentication. Sign in again.');
  await remoteRequest("houseos_sessions?expires_at=lte."+encodeURIComponent(new Date().toISOString()),{method:"DELETE"});const token=createSessionToken(userId,initial.pin_hash),createdAt=new Date(),expiresAt=new Date(createdAt.getTime()+7*24*60*60*1000);
  await remoteRequest("houseos_sessions",{method:"POST",body:JSON.stringify({id:randomUUID(),token_hash:sha256(token),user_id:userId,expires_at:expiresAt.toISOString(),created_at:createdAt.toISOString()})});
@@ -291,7 +367,7 @@ export async function createSession(userId:string,verifiedUser?:StoredUser){
  return{token,expiresAt};
 }
 export async function destroySession(token:string|undefined){if(!remoteConfig()){sqlite.destroySession(token);return;}if(!token)return;await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(sha256(token))}`,{method:"DELETE"});}
-async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const select="expires_at,user:houseos_users!houseos_sessions_user_id_fkey(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at)";const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=${encodeURIComponent(select)}&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}return session.user?.active&&session.user.user_code&&sessionTokenMatchesCredential(token,session.user.id,session.user.pin_hash)?publicUser(session.user):null;}
+async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const select="expires_at,user:houseos_users!houseos_sessions_user_id_fkey(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at)";const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=${encodeURIComponent(select)}&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}return session.user?.active&&session.user.user_code&&emailSessionAllowed(session.user,token)&&sessionTokenMatchesCredential(token,session.user.id,session.user.pin_hash)?publicUser(session.user):null;}
 const inFlightDocumentReads=new Map<string,Promise<SharedDocument|null>>();
 async function readPhysicalDocument(scope:string):Promise<SharedDocument|null>{
  if(!remoteConfig())return sqlite.getSharedDocument(scope);
