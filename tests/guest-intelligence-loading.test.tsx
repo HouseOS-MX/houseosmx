@@ -14,7 +14,7 @@ async function mount(){const Page=(await import('@/app/operations/guest-intellig
 beforeEach(()=>{vi.resetModules();vi.useFakeTimers();vi.setSystemTime(new Date(late));vi.stubGlobal('window',globalThis);(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;access.profile={permissions:'ALL',properties:'ALL'};access.user={id:'isolated-actor'};access.verification='AUTHENTICATED';});
 afterEach(()=>{act(()=>root?.unmount());vi.useRealTimers();vi.unstubAllGlobals();});
 it('shows timestamped retained countries before full completion without using retained guest identity, history or balance',async()=>{const pending=deferred();vi.stubGlobal('fetch',vi.fn((url:string)=>url.includes('retained')?Promise.resolve(Response.json(retained())):pending.promise));await mount();expect(text()).toContain('Mexico');expect(text()).toContain(early);expect(text()).toContain('retained');expect(text()).not.toContain('Must not appear');expect(text()).not.toContain('9999');expect(text()).toContain('await the full source');});
-it('populates confirmed full facts and retains exact financial and country values',async()=>{vi.stubGlobal('fetch',vi.fn((url:string)=>Promise.resolve(Response.json(url.includes('retained')?retained():full()))));await mount();expect(text()).toContain('125');expect(text()).toContain(late);expect(text()).toContain('1 COUNTRIES');expect(text()).toContain('1 UNRESOLVED');});
+it('populates confirmed full facts and retains exact financial and country values',async()=>{vi.stubGlobal('fetch',vi.fn((url:string)=>Promise.resolve(Response.json(url.includes('retained')?retained():full()))));await mount();expect(text()).toContain('125');expect(text()).toContain(late);expect(text()).toContain('1 COUNTRY');expect(text()).toContain('1 UNRESOLVED');});
 it('coalesces same-session full reads without inheriting the unscoped Overview payload cache',async()=>{
  const pending=deferred(),fetch=vi.fn((url:string)=>url.includes('retained')?Promise.resolve(Response.json(retained())):pending.promise);vi.stubGlobal('fetch',fetch);
  const {loadOverviewGuestIntelligence}=await import('@/lib/overview-guest-intelligence-client');
@@ -118,3 +118,19 @@ it('preserves independent country and birthday clocks when only one source advan
  const next=newerGuestSummary(current,incoming);expect(next.country?.confirmedAt).toBe(late);expect(next.birthday?.confirmedAt).toBe('2026-10-23T17:00:00Z');expect(next.birthday?.count).toBeNull();expect(next.birthday?.phase).toBe('INCOMPLETE');expect(next.birthday?.status).toBe('PARTIAL');
 });
 
+
+it("finds authorized guest records beyond the first sixteen without requesting more data",async()=>{
+ const guests=Array.from({length:20},(_,i)=>({guestID:'guest-'+i,reservationID:'BOOK-'+i,guestName:'Example '+i,status:'checked_in'}));
+ const read=vi.fn((url:string)=>Promise.resolve(Response.json(url.includes("retained")?retained():{...full(),guests})));
+ vi.stubGlobal("fetch",read);
+ await mount();
+ const before=read.mock.calls.length;
+ const find=async(value:string)=>act(async()=>root.root.findByProps({type:"search"}).props.onChange({target:{value}}));
+ await find('book-19');
+ expect(text()).toContain("Example 19");
+ await find('unmatched');
+ expect(text()).toContain("No guest matches this search.");
+ await find('');
+ expect(text()).toContain("Example 0");
+ expect(read).toHaveBeenCalledTimes(before);
+});

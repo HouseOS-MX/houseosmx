@@ -3,21 +3,88 @@
 import {useEffect,useState} from "react";
 import type {CapacitySignal} from "@/domain/capacity-exception";
 import type {CloudbedsCapacitySnapshot} from "@/server/cloudbeds-capacity";
-import styles from "./capacity.module.css";
+import ui from "../operations-review.module.css";
 
 type CapacityPayload={ok:true;snapshot:CloudbedsCapacitySnapshot;signals:CapacitySignal[]};
-const stamp=(value:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",month:"short",day:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(value));
+const stamp=(value:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",year:"numeric",month:"short",day:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(value));
 const scopeLabel=(signal:CapacitySignal)=>signal.scope==="PROPERTY"?"Property capacity":signal.scope==="ROOM_TYPE"?(signal.roomTypeName||signal.roomTypeID||"Room type"):"Category verification";
 export default function CapacityPage(){
  const [payload,setPayload]=useState<CapacityPayload|null>(null),[error,setError]=useState("");
  const load=async()=>{try{const response=await fetch("/api/operations/capacity",{cache:"no-store"}),body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Capacity control unavailable.");setPayload(body as CapacityPayload);setError("")}catch(e){setError(e instanceof Error?e.message:"Capacity control unavailable.")}};
  useEffect(()=>{let active=true;const run=async()=>{if(active)await load()};void run();const timer=window.setInterval(()=>{if(document.visibilityState!=="hidden")void run()},60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
  const snapshot=payload?.snapshot,risks=payload?.signals.length||0,sourceCurrent=Boolean(snapshot&&snapshot.freshness==="LIVE"&&!error);
- return <div className={`page ${styles.page}`}><div className="pagehead"><div><div className="eyebrow">Cloudbeds reservation demand · physical inventory proof</div><h1>Capacity control</h1></div><div className="right">{snapshot?`${snapshot.status} · ${snapshot.freshness}`:error?"SOURCE UNAVAILABLE":"READING CLOUDBEDS"}<br/>{snapshot?`${snapshot.date} → ${snapshot.horizonEnd}`:"365-day forward proof window"}</div></div><div className={styles.layout}>
-  <section className={`card ${!snapshot||!sourceCurrent?styles.retained:risks?styles.risk:styles.healthy}`}><div className={styles.status}><div><span className={styles.eyebrow}>{!snapshot?"CAPACITY SOURCE UNAVAILABLE":!sourceCurrent?"LAST CONFIRMED · CURRENT CAPACITY UNKNOWN":risks?"CAPACITY PROOF INCOMPLETE":"CAPACITY SOURCE"}</span><h2>{!snapshot?"Capacity evidence unavailable":risks?`${risks} capacity risk${risks===1?"":"s"}`:"Cloudbeds inventory"}</h2><p>{snapshot?.sourceRule||"Saved capacity evidence has not loaded."}</p></div><div className={styles.sourceMeta}><span>Source as of</span><b>{snapshot?stamp(snapshot.asOf):"—"}</b><small>{snapshot?.mutationBoundary||"READ ONLY"}</small></div></div></section>
-  {error&&<section className="card"><div className="cardhead"><h3>Capacity source unavailable</h3><span>NO SUBSTITUTE DATA</span></div><p className="policy">{error}</p></section>}
-  <section className={`card ${styles.metrics}`}><div className={styles.metric}><span>Physical capacity</span><b>{snapshot?.coverage.physicalCapacity??"—"}</b><small>Cloudbeds physical room catalog</small></div><div className={styles.metric}><span>Forward reservations</span><b>{snapshot?.coverage.reservations??"—"}</b><small>{snapshot?.coverage.daysScanned??"—"} dates scanned</small></div><div className={styles.metric}><span>Uncertain source rows</span><b>{snapshot?`${snapshot.coverage.unknownUnitCountReservations + snapshot.coverage.unknownReservationCategoryUnits}`:"—"}</b><small>never promoted to confirmed overbooking without proof</small></div></section>
-  {payload?.signals.length?<details className="card"><summary>Uncertain capacity evidence · {risks} signals · not confirmed overbooking</summary><section className={styles.stack}>{payload.signals.map(signal=><section className={`card ${styles.risk}`} key={signal.id} data-testid="capacity-risk"><div className={styles.controlHead}><div><span className={styles.tag}>CAPACITY RISK · NOT CONFIRMED OVERBOOKING</span><h3>{signal.date} · {scopeLabel(signal)}</h3><p className="policy">{signal.reason}</p></div><div className={styles.sourceMeta}><span>Minimum / possible demand</span><b>{signal.propertyDemandUnits} / {signal.propertyMaxDemandUnits}</b><small>physical capacity {signal.propertyCapacity}</small></div></div>{signal.pressureRoomTypes.length>0&&<div className={styles.facts}>{signal.pressureRoomTypes.map(type=><div className={styles.fact} key={type.roomTypeID}><span>{type.roomTypeName}</span><b>{type.knownDemand}/{type.capacity}</b></div>)}</div>}<p className="policy">House OS will not open an overbooking Requirement from this risk alone. The source must become exact enough to prove a conflict.</p></section>)}</section></details>:null}
-  {snapshot?.warning&&<section className="card"><div className="cardhead"><h3>Stale fallback</h3><span>DO NOT VERIFY</span></div><p className="policy">{snapshot.warning}</p></section>}
- </div></div>;
+
+ const days=new Map<string,CapacitySignal[]>();
+ for(const signal of payload?.signals??[]){
+   const list=days.get(signal.date)??[];
+   list.push(signal);
+   days.set(signal.date,list);
+ }
+ const dates=[...days.keys()].sort();
+ const partial=snapshot?.status==="PARTIAL";
+ const coverage=snapshot?.coverage;
+ return <div className={ui.page}>
+   <header className={ui.header}>
+     <div><div className="eyebrow">Inventory · Cloudbeds</div><h1>Capacity control</h1></div>
+     <p>{snapshot?snapshot.date+" → "+snapshot.horizonEnd:"Forward reservations"} · Read only</p>
+   </header>
+   {error&&<div className={ui.notice} role="alert"><b>Capacity source unavailable</b><p>{error}</p></div>}
+   {!snapshot ? <p className={ui.panel} role="status">{error?"CAPACITY SOURCE UNAVAILABLE":"Checking Cloudbeds reservations…"}</p> : <>
+     <section className={ui.summary} aria-label="Capacity summary">
+       <div><b>{coverage?.physicalCapacity??"—"}</b><span>Physical capacity</span></div>
+       <div><b>{coverage?.reservations??"—"}</b><span>Forward reservations</span></div>
+       <div><b>{coverage?.daysScanned??"—"}</b><span>Dates scanned</span></div>
+       <div><b>{dates.length}</b><span>{sourceCurrent?"Dates to review":"Dates in saved review"}</span></div>
+     </section>
+     <section className={sourceCurrent&&!partial&&!risks?ui.panel:ui.notice} role="status">
+       <div className={ui.eyebrow}>{!sourceCurrent?"LAST CONFIRMED · CURRENT CAPACITY UNKNOWN":partial?"PARTIAL COVERAGE":"LIVE · CLOUDBEDS"}</div>
+       <h2>{!sourceCurrent?"Showing the last saved check":risks?
+         dates.length+(dates.length===1?" date needs review":" dates need review"):
+         partial?"Some reservation or inventory details are missing":"No uncertain dates reported"}</h2>
+       <p>{!sourceCurrent?"Check current availability in Cloudbeds before acting on these figures.":
+         risks?"Check room types and the number of units booked in Cloudbeds. Uncertain demand alone does not confirm overbooking.":
+         partial?"Confirm room types and unit counts in Cloudbeds before relying on availability.":"Check Cloudbeds for current availability before changing a booking."}</p>
+       {snapshot.warning&&<p><b>Source warning</b> · {snapshot.warning}</p>}
+       <p className={ui.hint}>Last check · {stamp(snapshot.asOf)} Mexico City · {snapshot.status}</p>
+     </section>
+     {dates.length>0&&<section className={ui.panel}>
+       <div className="cardhead"><h3>{sourceCurrent?"Dates to review":"Saved dates"}</h3><span>{risks} {risks===1?"signal":"signals"} · earliest first</span></div>
+       {dates.map(date=>{
+         const entries=days.get(date)!;
+         return <details key={date} className={ui.date}>
+           <summary>{date} · {entries.length===1?scopeLabel(entries[0]):entries.length+" checks"}</summary>
+           {entries.map(signal=><div key={signal.id} data-testid="capacity-risk" className={ui.signal}>
+             <b>{scopeLabel(signal)}</b>
+             <p>{signal.reason}</p>
+             <dl className={ui.facts}>
+               <div><dt>Minimum demand</dt><dd>{signal.propertyDemandUnits}</dd></div>
+               <div><dt>Possible demand</dt><dd>{signal.propertyMaxDemandUnits}</dd></div>
+               <div><dt>Property capacity</dt><dd>{signal.propertyCapacity}</dd></div>
+             </dl>
+             {signal.pressureRoomTypes.length>0&&<>
+               <p>Room type · known demand / capacity</p>
+               {signal.pressureRoomTypes.map(type=><div key={type.roomTypeID} className={ui.toolbar}>
+                 <span>{type.roomTypeName}</span><b>{type.knownDemand} / {type.capacity}</b>
+               </div>)}
+             </>}
+           </div>)}
+         </details>
+       })}
+     </section>}
+     {coverage&&<section className={ui.panel}>
+       <div className="cardhead"><h3>Coverage gaps</h3><span>Counts may overlap</span></div>
+       <dl className={ui.facts}>
+         <div><dt>Reservations missing a unit count</dt><dd>{coverage.unknownUnitCountReservations??"—"}</dd></div>
+         <div><dt>Booked units missing a room type</dt><dd>{coverage.unknownReservationCategoryUnits??"—"}</dd></div>
+         <div><dt>Physical units missing a room type</dt><dd>{coverage.unknownPhysicalCategoryUnits??"—"}</dd></div>
+       </dl>
+     </section>}
+     <details className={ui.reference}>
+       <summary>How House OS checks capacity</summary>
+       <p>{snapshot.sourceRule}</p>
+       <p>Uncertain demand alone never opens an overbooking requirement.</p>
+       <p>{snapshot.mutationBoundary}</p>
+     </details>
+   </>}
+ </div>;
 }
