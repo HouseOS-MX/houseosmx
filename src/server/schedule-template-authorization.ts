@@ -1,5 +1,5 @@
 import {hasPermission,hasPropertyAccess,type AccessProfile} from "@/config/access/permissions";
-import {nextTemplateSeat,personEligibleForSlot,schedulePropertyId,scheduleTemplateError,snapshotMatchesTemplate,templateEqual,templateSlotAssignment,templateWeekError,type ScheduleTemplate,type ScheduleTemplateWeek} from "@/domain/schedule-templates";
+import {regularSlotDay,nextTemplateSeat,personEligibleForSlot,schedulePropertyId,scheduleTemplateError,snapshotMatchesTemplate,templateEqual,templateSlotAssignment,templateWeekError,type ScheduleTemplate,type ScheduleTemplateWeek} from "@/domain/schedule-templates";
 import type {ToolsState} from "@/domain/tools";
 import {isOperatingWeek} from "@/domain/schedule-responsibilities";
 import {monday} from "@/domain/schedule-roster";
@@ -39,6 +39,17 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   const {overrides:_overrides,published:_published,...definition}=snapshot;
   const sameDefinition=!!prior&&equal(oldDefinition,definition);
   const operating=isOperatingWeek(snapshot,next as unknown as ToolsState);
+  for(const key of Object.keys(snapshot.overrides)){
+   const date=key.slice(-10),slot=snapshot.slots.find(s=>s.id===key.slice(0,-11));
+   if(!slot||regularSlotDay(slot,date)||prior?.overrides?.[key])continue;
+   const state=next as unknown as ToolsState;
+   if(!operating||slot.department==="Activities"||state.scheduleResponsibilityDefinitions?.some(row=>row.responsibilityId===slot.id&&row.oneDay))
+    return "An extra shift needs an existing recurring position.";
+   if(!hasPermission(profile,"SHIFT_CREATE")||!hasPermission(profile,"SHIFT_ASSIGN")||!hasPermission(profile,"SHIFT_EDIT")||(!developmentAmendments&&date<propertyToday()))
+    return "Permission required to add this dated shift.";
+   if(!state.scheduleAssignments.some(row=>row.templateWeekId===snapshot.id&&row.templateSlotId===slot.id&&row.date===date&&row.status!=="ARCHIVED"))
+    return "Add an eligible person with the extra shift.";
+  }
   // The shared Tools gate has already reconstructed and authorized this exact setup Save.
   if(configurationSave&&operating&&prior&&snapshot.published===prior.published)continue;
   const liveOccurrenceEdit=!!prior?.published&&operating&&isOperatingWeek(prior,old as unknown as ToolsState)&&sameDefinition&&snapshot.published&&(snapshot.weekStart>=monday()||developmentAmendments)&&hasPermission(profile,"SHIFT_EDIT");

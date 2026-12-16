@@ -11,10 +11,11 @@ import {previewRecurringStaffing} from '@/domain/schedule-recurring-staffing';
 import {ScheduleSaveError} from '@/lib/schedule-save-recovery';
 
 const days = [[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[0,"Sun"]] as const;
-export function ScheduleResponsibilitySetup({department, weekStart, today, canManage, canOneDay, canEditOneDay, canRemoveOneDay, writable, onSaved, developmentAmendments=false, canApplyRecurring=false}: {
+export function ScheduleResponsibilitySetup({selectedDate,department, weekStart, today, canManage, canOneDay, canEditOneDay, canRemoveOneDay, writable, onSaved, developmentAmendments=false, canApplyRecurring=false}: {
   department: ToolFunction; weekStart: string; today: string; canManage: boolean; canOneDay: boolean;
   canEditOneDay: boolean; canRemoveOneDay: boolean; writable: boolean; onSaved: (week: string, message: string) => void;
   developmentAmendments?: boolean;
+  selectedDate?: string;
   canApplyRecurring?: boolean;
 }) {
   const runtime = useToolsRuntime();
@@ -33,7 +34,7 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
   const minimum = form && !form.responsibilityId && (form.dailyHours || developmentAmendments && department === "Management") ? monday() : earliestResponsibilityWeek(runtime.state, form?.responsibilityId);
   const edit = (prior?: ScheduleResponsibilityDefinition, oneDay = false, deactivate = false) => {
     const dailyHours = prior?.slot.dailyHours ?? (!prior && !oneDay && department === "Cleaning" ? true : undefined);
-    const effective = oneDay ? prior?.effectiveFrom ?? (weekStart > today ? weekStart : today) : [weekStart, !prior && (dailyHours || developmentAmendments && department === "Management") ? monday() : earliestResponsibilityWeek(runtime.state, prior?.responsibilityId)].sort().at(-1)!;
+    const effective = oneDay ? prior?.effectiveFrom ?? (selectedDate && selectedDate>=today ? selectedDate : weekStart > today ? weekStart : today) : [weekStart, !prior && (dailyHours || developmentAmendments && department === "Management") ? monday() : earliestResponsibilityWeek(runtime.state, prior?.responsibilityId)].sort().at(-1)!;
     setError(""); setOpen(true); setForm({responsibilityId: prior?.responsibilityId, expectedRevision: prior?.revision,
       department, name: prior?.slot.name ?? "", start: prior?.slot.start ?? "", end: prior?.slot.end ?? "", headcount:prior?.slot.headcount ?? 1,
       weekdays: prior?.slot.weekdays ?? [0,1,2,3,4,5,6], effectiveFrom: prior && isUnconfiguredBarResponsibility(prior) ? "" : effective, oneDay, active: !deactivate, ...(dailyHours ? {dailyHours:true} : {}), ...(prior?.slot.weekdayHours ? {weekdayHours:structuredClone(prior.slot.weekdayHours)} : {}), ...(prior?.recurringPersonId ? {recurringPersonId:prior.recurringPersonId} : {})});
@@ -56,7 +57,8 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
   return <section className="responsibility-setup" aria-label="Responsibility setup">
     <div className="responsibility-setup-actions">
       {canManage && <button className="btn" disabled={!ready} onClick={() => recurring.length ? (setOpen(!open),setForm(null),setError("")) : edit()}>{recurring.length ? "Edit responsibilities" : "+ Add responsibility"}</button>}
-      {canOneDay && <button className="btn" disabled={!ready} onClick={() => edit(undefined,true)}>+ One-day responsibility</button>}
+      {canOneDay && <button className="btn" disabled={!ready} onClick={() => edit(undefined,true)} title="Add a shift for one date only">+ One-day responsibility</button>}
+      {canOneDay && department!=="Activities" && <small>For a new position, save the hours first. Then select OPEN to assign a person.</small>}
       {!open && oneDays.filter(row => row.active).map(row => <button className="btn" disabled={!canEditOneDay || !ready} key={row.id} onClick={() => edit(row,true)}>Edit {row.slot.name} · {row.effectiveFrom}</button>)}
     </div>
     {canApplyRecurring&&definitions.filter(row=>row.active&&!row.oneDay&&row.recurringPersonId).map(row=><div key={'repeat-'+row.id}><p><b>{row.slot.name}</b> · Repeating person: {runtime.state.people.find(p=>p.id===row.recurringPersonId)?.name??'Unavailable'}. Saved pattern; people are assigned only when you apply a selected week.</p><button className="btn" disabled={!ready} onClick={()=>reviewStaffing(row.responsibilityId)}>Review repeating staffing · {row.slot.name}</button></div>)}
