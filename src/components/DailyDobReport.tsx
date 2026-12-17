@@ -2,7 +2,7 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
-import {captureRate,dobDates,dobTotals,type DobDay,type HouseDob} from '@/domain/daily-dob';
+import {captureRate,dobDates,dobTotals,type DobDay} from '@/domain/daily-dob';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {HOUSE_TIME_ZONE} from '@/domain/operating-day';
 import styles from './DailyDobReport.module.css';
@@ -49,7 +49,8 @@ function Selection({today,selector}:{today:string;selector:ReactNode}){
     void read(applied);
     return ()=>controller.abort();
   },[applied,today]);
-  const house=days?.flatMap(day=>day.inHouse?[day.inHouse]:[])??[];
+  const total=dobTotals(days??[]);
+  const covered=days?.filter(day=>day.guests>0).length??0;
   const yesterday=shiftServiceDate(today,-1);
   return <>
     <section className="card tool-full no-print">
@@ -64,48 +65,32 @@ function Selection({today,selector}:{today:string;selector:ReactNode}){
     </section>
     <section className={'card tool-full '+styles.report} aria-label="Daily DOB Capture">
       <div className="cardhead"><h3>Daily DOB Capture</h3><span>Mexico City · Up to 31 days</span></div>
-      <p>Guests with a date of birth on file, shown by check-in day and by who was in the house at the time shown.</p>
-      {error?<p role="alert">{error}</p>:!applied?<p role="status">Select Load report to view these dates.</p>:!days?<p role="status">Checking saved guest records…</p>:<>
+      <p>Of the guests who checked in each day, how many had a date of birth on file in that day’s saved records?</p>
+      {error?<p role="alert">{error}</p>:!applied?<p role="status">Select Load report to view these dates.</p>:!days?<p role="status">Checking saved arrivals…</p>:<>
         <div className={styles.summary} role="status">
-          <Summary title="Check-ins" rows={days} count={days.length}/>
-          <Summary title="In-house" rows={house} count={days.length}/>
+          <div><small>Capture rate</small><strong>{captureRate(total.captured,total.guests)}</strong></div>
+          <div><small>With DOB / matched guests</small><strong>{covered?total.captured+' / '+total.guests:'—'}</strong></div>
+          <div><small>Missing DOB</small><strong>{covered?total.missing:'—'}</strong></div>
+          <div><small>Unconfirmed</small><strong>{covered?total.unknown:'—'}</strong></div>
         </div>
-        <p>{applied.from} – {applied.to} · Check-ins include matched guests only. In-house includes stayovers and counts each day separately.</p>
-        <table aria-label="Daily results">
-          <thead><tr><th scope="col">Date</th><th scope="col">Check-ins</th><th scope="col">In-house</th></tr></thead>
+        <p>{applied.from} – {applied.to} · {covered} of {days.length} days with matched guests.
+          {days.some(d=>d.partial)&&' Partial coverage. Rates use matched guests only. Some guests may be absent from the saved roster.'}</p>
+        <div className={styles.scroll} tabIndex={0} role="region" aria-label="Daily results">
+          <table><thead><tr>{['Date','Capture','Matched guests','With DOB','Missing','Unconfirmed','Saved records'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
           <tbody>{days.map(d=><tr key={d.date}>
-            <th scope="row"><time dateTime={d.date}>{label.format(new Date(d.date+'T12:00Z'))}</time>
-              {d.date===today&&<small>In progress</small>}</th>
-            <Result row={d.observedAt?d:null} empty={d.auditUnavailable?'Check-ins unavailable':!d.bookings?'No check-in records':'Roster unavailable'}/>
-            <Result row={d.inHouse} empty="No saved count"/>
-          </tr>)}</tbody>
-        </table>
-        <details><summary>How the percentages work</summary>
-          <p><b>Check-ins.</b> We match Cloudbeds check-ins to the guest list saved that day. Each identified guest counts once, including guests on shared bookings. The time is the roster update. A DOB may have been collected before or after check-in.</p>
-          <p><b>In-house.</b> Today uses the latest confirmed Front Desk count when available. Daily Brief counts show who was in the house at the recorded time. Later arrivals and departures can change the total.</p>
-          <p><b>Partial</b> means some records are incomplete. Missing means a confirmed blank. Unconfirmed guests count in the total but their DOB status is unknown. A dash means no rate is available. Each period rate divides the combined DOB count by the combined guest count for the days with data.</p>
+            <th scope="row"><time dateTime={d.date}>{label.format(new Date(d.date+'T12:00Z'))}</time></th>
+            <td><b>{captureRate(d.captured,d.guests)}</b></td>
+            {[d.guests,d.captured,d.missing,d.unknown].map((n,i)=><td key={i}>{d.guests?n:'—'}</td>)}
+            <td>{!d.bookings?'No check-in records':!d.observedAt?'Roster unavailable':
+              [d.date===today?'In progress':'',d.partial?'Partial':'Recorded',clock.format(new Date(d.observedAt)),
+              d.unmatched?d.unmatched+' unmatched booking'+(d.unmatched===1?'':'s'):''].filter(Boolean).join(' · ')}</td>
+          </tr>)}</tbody></table>
+        </div>
+        <details><summary>How the percentage works</summary>
+          <p>We match Cloudbeds reservation check-ins to the same day’s saved guest list. Each identified guest counts once per day, including each person on a shared booking. The time shown is the roster update. A DOB may have been collected earlier or added later that day.</p>
+          <p>With DOB divided by matched guests gives the capture rate. Missing means a confirmed blank. Unconfirmed means the lookup was inconclusive and counts in the denominator. The period uses the combined counts across days. A dash means there is no usable count.</p>
         </details>
       </>}
     </section>
   </>;
-}
-
-function Summary({title,rows,count}:{title:string;rows:(DobDay|HouseDob)[];count:number}){
-  const total=dobTotals(rows);
-  const covered=rows.filter(r=>r.guests>0).length;
-  return <div><small>{title}</small><strong>{captureRate(total.captured,total.guests)}</strong>
-    {covered>0&&<span>{total.captured} / {total.guests} with DOB</span>}
-    <small>{covered} of {count} days with guests{rows.some(r=>r.guests&&r.partial)&&' · Partial'}</small>
-    {covered>0&&<small>{total.missing} missing · {total.unknown} unconfirmed</small>}
-  </div>;
-}
-
-function Result({row,empty}:{row:DobDay|HouseDob|null;empty:string}){
-  if(!row)return <td>—<small>{empty}</small></td>;
-  return <td><b>{captureRate(row.captured,row.guests)}</b>
-    <span>{row.guests?row.captured+' / '+row.guests:'source' in row?'No guests':'No matches'}</span>
-    <small>{'source' in row?(row.source==='BRIEF'?'Daily Brief':'Front Desk'):'Roster'} · {clock.format(new Date(row.observedAt!))}{row.partial&&' · Partial'}</small>
-    {row.guests>0&&<small>{row.missing} missing · {row.unknown} unconfirmed</small>}
-    {'unmatched' in row&&!!row.unmatched&&<small>{row.unmatched} unmatched booking{row.unmatched===1?'':'s'}</small>}
-  </td>;
 }

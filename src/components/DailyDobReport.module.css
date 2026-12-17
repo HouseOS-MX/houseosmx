@@ -4,22 +4,15 @@
 .report{min-width:0;font-variant-numeric:tabular-nums}
 .report p,.report details{font-size:14px;line-height:1.55;margin:14px 0}
 .report summary{cursor:pointer;font-weight:650}
-.summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#262621;color:#faf8f3;border-radius:10px;padding:18px;gap:16px}
-.summary div+div{border-left:1px solid #625f56;padding-left:16px}
-.summary small,.report table small{display:block;font-size:13px;line-height:1.45;margin:3px 0}
-.summary small{color:#dddcd5}
-.summary strong{display:block;font-size:clamp(22px,2.3vw,34px);color:#a7dfbd}
-.summary span{font-size:15px}
-.report table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
-.report th,.report td{padding:12px 10px;text-align:left;white-space:normal;vertical-align:top;border-bottom:1px solid #ccc9c0;overflow-wrap:anywhere}
-.report th:first-child{width:22%}
-.report thead th{background:#ebe9e1;font-weight:650}
-.report td b{font-size:17px;color:#176345;margin-right:10px}
-.report table small{color:#57564d;font-weight:400}
-@media(max-width:720px){
-  .controls select{width:100%}.controls label{min-width:0;flex:1 1 125px}.controls input{min-width:0;width:100%}
-  .summary{padding:10px;gap:8px}.summary div+div{padding-left:8px}
-  .summary small,.report table small,.summary span{font-size:12px}
-  .report th,.report td{padding:10px 3px;font-size:13px}
-  .report td b{display:block;margin-right:0}
-}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);background:#262621;color:#faf8f3;border-radius:10px;padding:18px;gap:16px}
+.summary small{color:#dddcd5;font-size:13px}
+.summary strong{display:block;font-size:clamp(22px,2.3vw,34px);margin-top:5px}
+.summary div:first-child strong{color:#a7dfbd}
+.scroll{overflow-x:auto}
+.report table{width:100%;border-collapse:collapse;font-size:14px}
+.report th,.report td{padding:12px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid #ccc9c0}
+.report th:first-child,.report tr>:last-child{text-align:left}
+.report tr>:first-child{position:sticky;left:0;background:#f8f6ef}
+.report thead th,.report thead tr>:first-child{background:#ebe9e1;font-weight:600}
+.report tbody td:nth-child(2){color:#176345}
+@media(max-width:720px){.summary{grid-template-columns:repeat(2,1fr)}.controls select{width:100%}.controls label{min-width:0;flex:1 1 125px}.controls input{min-width:0;width:100%}.report th,.report td{padding:10px 6px}}
