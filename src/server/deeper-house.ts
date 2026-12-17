@@ -1,4 +1,7 @@
-import {reviewRow,repeatedRejections,type ReviewRow} from '@/domain/deeper-house-review';
+import {eventStartAt} from '@/domain/event-readiness-three-s';
+import {readGuestMoments} from '@/server/guest-moment-store';
+import type {GuestMomentState} from '@/domain/guest-moments';
+import {pastCelebrationDate,reviewRow,repeatedRejections,type ReviewRow} from '@/domain/deeper-house-review';
 import {retiredDeskRecord,retiredDeskCase} from '@/domain/automatic-desk-alerts';
 import {operatingDateFor} from "@/domain/operating-day";
 import {assignmentHistoryScope,roomMoveClearedFromPanel,type BedOccupancyHistory} from '@/domain/reoccupied-room-moves';
@@ -39,7 +42,7 @@ export type DeeperHouseReadModel={
   doing:DeeperHouseInsight[];
   changes:DeeperHouseChange[];
   patterns:DeeperHousePattern[];
-  review:{rows:ReviewRow[];repeats:ReturnType<typeof repeatedRejections>;sampleSize:number};
+  review:{rows:ReviewRow[];pastWork:{row:ReviewRow;reason:string}[];repeats:ReturnType<typeof repeatedRejections>;sampleSize:number};
   requirementPopulation:{status:"COMPLETE";total:number;visible:number};
   requirements:ControlQueueItem[];
   guestConsequenceVerification:{counts:{verificationRequired:number;genuinelyOpen:number;ambiguous:number;unassigned:number};items:Array<GuestConsequenceQueueItem&{ownerName:string}>};
@@ -102,25 +105,54 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 
 const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
 
-function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied:BedOccupancyHistory){
+function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied:BedOccupancyHistory,tools:Partial<ToolsState>,moments:GuestMomentState){
   const requirementMap=new Map(rows.map(row=>[row.id,row]));
   const retiredIds=new Set(rows.filter(retiredDeskRecord).map(row=>row.id));
   const operatingDate=operatingDateFor(new Date(queue.asOf));
+  // Match exact saved identities. Missing evidence, separate inspections and
+  // general follow-ups must never disappear because of an old timestamp.
+  const closed=new Set(tools.maintenanceTickets?.filter(t=>t.ownerClosure).map(t=>t.id));
+  const occurrences=new Map(tools.calendarEvents?.map(e=>[e.id,e]));
+  const birthdays=new Map<string,string>();
+  for(const moment of Object.values(moments)){
+    const date=pastCelebrationDate(moment,operatingDate);
+    if(date&&moment.kind==='BIRTHDAY'){
+      for(const id of [moment.executionRequirementId,moment.requirementId])if(id)birthdays.set(id,date);
+    }
+  }
+  const pastWork:{item:ControlQueueItem;reason:string}[]=[];
   const panelItems=queue.items.filter(item=>{
     if(retiredIds.has(item.requirementId))return false;
     const requirement=requirementMap.get(item.requirementId);
     if(requirement&&roomMoveClearedFromPanel(requirement,occupied,queue.asOf))return false;
+    if(requirement){
+      const ref=requirement.sourceRef;
+      let reason='';
+      if(requirement.source==='MAINTENANCE'&&requirement.maintenanceId&&closed.has(requirement.maintenanceId)){
+        reason='Repair closed by Owner';
+      }else if(requirement.source==='GUEST'&&ref.startsWith('guest-moment-execution:')&&birthdays.has(requirement.id)){
+        reason='Celebration date passed · '+birthdays.get(requirement.id);
+      }else if(requirement.source==='EVENT'&&ref.startsWith('event-readiness:')){
+        const event=occurrences.get(ref.slice('event-readiness:'.length));
+        if(event){
+          const start=eventStartAt(event);
+          if(event.status==='ARCHIVED'||event.briefArchive)reason='Event archived';
+          else if(start&&start.getTime()<=Date.parse(queue.asOf))reason='Event preparation ended · '+event.date;
+        }
+      }
+      if(reason){pastWork.push({item,reason});return false;}
+    }
     if(item.requirementSource!=="CLOUDBEDS"||item.standardId!=="std-capacity-exception")return true;
     const capacityDate=/^capacity:(\d{4}-\d{2}-\d{2}):(?:PROPERTY|ROOM_TYPE:[^:]+):cycle:\d+$/.exec(item.sourceRef)?.[1];
     return !capacityDate||capacityDate>=operatingDate;
   });
   const alertItems=panelItems.filter(item=>!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
   const attentionSummary={needsAttention:alertItems.filter(item=>item.actionableNow!==false).length,atRisk:alertItems.filter(isAtRisk).length};
-  return {panelItems,alertItems,attentionSummary,requirementMap,retiredIds};
+  return {panelItems,alertItems,attentionSummary,requirementMap,retiredIds,pastWork};
 }
 
-export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[],occupied:BedOccupancyHistory={}):DeeperHouseReadModel{
-  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements],occupied);
+export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[],occupied:BedOccupancyHistory={},moments:GuestMomentState={}):DeeperHouseReadModel{
+  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds,pastWork}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements],occupied,tools,moments);
   const requirements=panelItems.filter(item=>item.actionableNow!==false).slice(0,40);
   if(requirements.length<40)requirements.push(...panelItems.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
   const currentIds=new Set(panelItems.map(item=>item.requirementId));
@@ -131,6 +163,7 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
   const alertIds=new Set(alertItems.map(item=>item.requirementId));
   const recent=history.filter(row=>!retiredDeskRecord(row));
   const review={
+    pastWork:pastWork.map(({item,reason})=>({reason,row:reviewRow(item,false,false,queue.asOf,names.get(item.owner))})),
     rows:panelItems.map(item=>reviewRow(item,alertIds.has(item.requirementId),isAtRisk(item),queue.asOf,names.get(item.owner))),
     repeats:repeatedRejections(recent),sampleSize:recent.length,
   };
@@ -157,14 +190,21 @@ async function readDeeperHouseQueue(){
   const population=await getCurrentRequirementPopulation({documents});
   const queue=await getRetainedControlQueue({population,documents});
   const needsOccupancy=population.current.some(row=>row.sourceRef.startsWith('FD-AUTO-MOVE-')||row.sourceRef.includes(':move:room-move:'));
-  const saved=needsOccupancy?await readSharedDocumentFields(assignmentHistoryScope,['lastOccupiedAt']):null;
+  const needsEvents=population.current.some(r=>r.sourceRef.startsWith('event-readiness:'));
+  const needsBirthdays=population.current.some(r=>r.sourceRef.startsWith('guest-moment-execution:'));
+  const [saved,calendar,birthdays,document]=await Promise.all([
+    needsOccupancy?readSharedDocumentFields(assignmentHistoryScope,['lastOccupiedAt']):null,
+    needsEvents?readSharedDocumentFields('tools',['calendarEvents']):null,
+    needsBirthdays?readGuestMoments():null,documents.tools,
+  ]);
+  const tools={...(document?.state as Partial<ToolsState>),...(calendar?.state as Partial<ToolsState>)};
   const occupied=(saved?.state as {lastOccupiedAt?:BedOccupancyHistory}|undefined)?.lastOccupiedAt||{};
-  return {queue,population,tools:await documents.tools,occupied};
+  return {queue,population,tools,occupied,moments:birthdays?.state||{}};
 }
 
 export async function getDeeperHouseRiskCount(){
-  const {queue,population,occupied}=await readDeeperHouseQueue();
-  const {attentionSummary}=selectDeeperHouseAlerts(queue,population.current,occupied);
+  const {queue,population,occupied,tools,moments}=await readDeeperHouseQueue();
+  const {attentionSummary}=selectDeeperHouseAlerts(queue,population.current,occupied,tools,moments);
   const complete=population.sourceEstablished&&population.uncertain.length===0;
   return {atRisk:attentionSummary.atRisk||complete?attentionSummary.atRisk:null,asOf:queue.asOf};
 }
@@ -174,11 +214,10 @@ export async function getDeeperHouseReadModel(){
   // state even when a live source or reconciliation pass is temporarily down.
   // Reconciliation remains the job of the Requirement engine; this page reads
   // the Requirements and Operational Events already committed to history.
-  const [{queue,population,tools,occupied},history,events]=await Promise.all([
+  const [{queue,population,tools,occupied,moments},history,events]=await Promise.all([
     readDeeperHouseQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200}),listOperationalEvents({limit:40}),
   ]);
   const runtime={guestCases:population.context.guestCases,tasks:population.context.tasks};
-  const model=buildDeeperHouseReadModel(queue,history,events,runtime,(tools?.state||{}) as Partial<ToolsState>,population.current,occupied);
+  const model=buildDeeperHouseReadModel(queue,history,events,runtime,tools,population.current,occupied,moments);
   return {...model,currentRelevance:{status:population.sourceEstablished?'ESTABLISHED' as const:'INCOMPLETE' as const,uncertain:population.uncertain.length},patterns:model.patterns.map(row=>({...row,title:`Recent retained history · ${row.title}`,detail:`Recent retained history sample (up to 200 records). ${row.detail}`})),historyCoverage:{scope:"RECENT" as const,limit:200}};
 }
-
