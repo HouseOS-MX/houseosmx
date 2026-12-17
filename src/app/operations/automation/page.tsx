@@ -207,15 +207,22 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
       {repeats&&<p className={styles.note}>Based on {model.review.sampleSize} recent records. Routine tasks don’t count as failures.</p>}
      </div>
     </section>
-    {owner&&<OwnerReview/>}
    </div>
   </div>
+  {!!model.review?.pastWork?.length&&<details className={styles.panel}>
+   <summary>Past work &amp; closed repairs ({model.review.pastWork.length})</summary>
+   <p className={styles.body}>These records are outside current attention counts. Passing a date does not confirm delivery or completion.</p>
+   {model.review.pastWork.map(({row,reason})=><div key={row.requirementId}>
+    <b className={styles.counts}>{reason}</b><Outcome archive row={row}/>
+   </div>)}
+  </details>}
   <details className={styles.panel}><summary>Department work &amp; history</summary>
    <div className={styles.body}>
     <p>Alerts · {metric(model.attentionSummary?.needsAttention)} need attention · {metric(model.attentionSummary?.atRisk)} at risk</p>
     {model.metrics.awaitingVerification>0&&<p>{model.metrics.awaitingVerification} awaiting verification</p>}
     <p>{model.requirementPopulation.total} records across departments. Original counts include past targets where still open.</p>
    </div>
+   {owner&&<OwnerReview/>}
    {retiredTargets.length>0&&<details className={styles.more}><summary>Past bar targets ({retiredTargets.length})</summary><Outcomes archive rows={retiredTargets}/></details>}
    {other.length>0&&<details className={styles.more}><summary>Routine and other work ({other.length})</summary><Outcomes archive rows={other}/></details>}
    <h2>Recent changes</h2>
