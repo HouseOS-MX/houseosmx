@@ -39,6 +39,23 @@ test('Activity Standard publication is durable and Event Command exposes its pin
  await expect(page.getByRole('region',{name:'Event Day Sheet'})).toBeVisible();await expect(page.getByRole('region',{name:'Event results'})).toBeVisible();
  await page.goto('/tools/events');await page.locator('.tool-toolbar-left select').selectOption(eventId);await page.getByRole('button',{name:'Create v2 revision'}).click();await expect(page.getByRole('button',{name:'Publish standard v2'})).toBeVisible();await page.getByLabel('Intention',{exact:true}).fill('Revised v2 intention');await page.getByRole('button',{name:'Publish standard v2'}).click();await expect.poll(async()=>((await read()).state.standards.some(row=>row.version===2&&row.status==='PUBLISHED'))).toBe(true);
  await page.goto(`/operations/events/${eventId}`);await expect(page.getByRole('region',{name:'Event overview'})).toContainText('Create a hosted weekly welcome');await expect(page.getByRole('region',{name:'Event overview'})).not.toContainText('Revised v2 intention');
+ // The replacement date must use v1 even though v2 has since been published.
+ const latest=await read(),pinned=latest.state.calendarEvents.find(row=>row.id===eventId);
+ const oldPlan=latest.state.eventPlans.find(row=>row.eventId===eventId);
+ const moved={...pinned,id:eventId+'-MOVED',title:'Rescheduled welcome',date:'2026-10-01',status:'DRAFT'};
+ const create=await page.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:{...latest.state,calendarEvents:[...latest.state.calendarEvents,moved]}}});
+ expect(create.ok(),await create.text()).toBe(true);
+ await page.goto('/tools/calendar?date='+moved.date);
+ await page.locator('.calendar-week-card').filter({hasText:moved.title}).click();
+ await page.locator('#calendar-selected').getByRole('button',{name:'Publish',exact:true}).click();
+ await page.getByRole('link',{name:'Open checklist in Event Command'}).click();
+ await expect(page).toHaveURL(new RegExp('/operations/events/'+moved.id));
+ await expect(brief).toContainText('Prepare and host the welcome circle');
+ await page.reload();
+ await expect(brief).toContainText('Prepare and host the welcome circle');
+ const final=(await read()).state;
+ expect(final.eventPlans.filter(row=>row.eventId===moved.id)).toMatchObject([{activityStandardVersion:1,status:'PUBLISHED'}]);
+ expect(final.eventPlans.find(row=>row.eventId===eventId)).toEqual(oldPlan);
  const user=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic Activity Reader',userCode:'84',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});expect(user.ok(),await user.text()).toBe(true);
  const readerContext=await browser.newContext({baseURL});try{const reader=await readerContext.newPage(),signed=await reader.request.post('/api/auth/login',{data:{userCode:'84',pin:'7755'}});expect(signed.ok()).toBe(true);await readerContext.addCookies([{name:'houseos_session',value:cookie(signed),url:baseURL,httpOnly:true,sameSite:'Lax'}]);await reader.goto(`/operations/events/${eventId}`);await expect(reader.getByRole('region',{name:'Approved execution brief'})).toContainText('Prepare and host the welcome circle');await expect(reader.getByRole('region',{name:'Approved execution brief'}).locator('textarea,button,input:not([type=checkbox])')).toHaveCount(0);const current=await read(),denied=await reader.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:current.state}});expect(denied.status()).toBe(403);}finally{await readerContext.close()}
  const anonymous=await browser.newContext({baseURL});try{expect((await anonymous.request.get(`/api/events/${eventId}/command`)).status()).toBe(401);expect((await anonymous.request.put('/api/shared/tools',{data:{expectedRevision:0,state:{}}})).status()).toBe(401);}finally{await anonymous.close()}
