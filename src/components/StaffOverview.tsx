@@ -5,7 +5,7 @@ import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useDobDetails} from '@/lib/use-dob-details';
 import {DobDetailDialog} from './BirthdayCoverageBridge';
-import ContextualHandover from './ContextualHandover';
+
 import {PageHeader} from './Primitives';
 import {HouseGuestExperienceSnapshotProvider} from './HouseGuestExperiencePulse';
 import {OverviewOperationalSurface,useOperationalOverview} from './OverviewOperationalSurface';
@@ -38,6 +38,6 @@ export function StaffOverviewPage(){
   return()=>{window.removeEventListener('keydown',key);if(previous?.isConnected)previous.focus()};
  },[open]);
  const timing=teamExperienceShiftState(allowed,data,source.latestAttempt);useTeamExperienceScreen('SHIFT',timing.usable,timing.unavailable);
- if(!allowed)return <div className="page"><section className="card"><h1>Staff overview</h1><p role="status">Protected information cleared. Current property authorization must be verified.</p></section></div>;
- return <HouseGuestExperienceSnapshotProvider section={data?.pendingSections?.includes('experience')?undefined:data?.experience}><div className="page overview311"><PageHeader eyebrow="House command · live context + closed comparison" title="Staff overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {data?.operatingDateConfirmed?data.operatingDate:source.latestAttempt===null?'Loading operating date…':'Operating date unavailable'}</>}/><ContextualHandover context="personal"/><OverviewOperationalSurface surface="staff" data={data} source={source} weather={weather} onOpenDobDetails={detailAllowed?()=>setOpenScope(detailScope):undefined}/>{open&&<DobDetailDialog detail={details.detail} loading={details.loading} error={details.error} refreshDisabled={details.denied} onClose={()=>setOpenScope(null)} onRefresh={details.refresh}/>}</div></HouseGuestExperienceSnapshotProvider>;
+ if(!allowed)return <div className="page"><section className="card"><h1>Shift details</h1><p role="status">Protected information cleared. Current property authorization must be verified.</p></section></div>;
+ return <HouseGuestExperienceSnapshotProvider section={data?.pendingSections?.includes('experience')?undefined:data?.experience}><div className="page overview311"><PageHeader eyebrow="House command · live context + closed comparison" title="Shift details" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {data?.operatingDateConfirmed?data.operatingDate:source.latestAttempt===null?'Loading operating date…':'Operating date unavailable'}</>}/><OverviewOperationalSurface surface="staff" data={data} source={source} weather={weather} onOpenDobDetails={detailAllowed?()=>setOpenScope(detailScope):undefined}/>{open&&<DobDetailDialog detail={details.detail} loading={details.loading} error={details.error} refreshDisabled={details.denied} onClose={()=>setOpenScope(null)} onRefresh={details.refresh}/>}</div></HouseGuestExperienceSnapshotProvider>;
 }

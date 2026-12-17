@@ -13,7 +13,7 @@ export function personalHandoverAccess(profile:AccessProfile|null){return Boolea
 export function contextualHandoverAccess(profile:AccessProfile|null,context:HandoverContext){return context==='personal'?personalHandoverAccess(profile):existingHandoverAccess(profile);}
 /** Keep a fallback for custom accounts with full queue access but no contextual landing page. */
 export function standaloneHandoverNeeded(profile:AccessProfile|null){return existingHandoverAccess(profile)&&!(['HOUSE_OVERVIEW_VIEW','FRONT_DESK_VIEW'] as const).some(p=>profile&&hasPermission(profile,p));}
-export const handoverReturn={house:{href:'/operations/overview',label:'House overview',permission:'HOUSE_OVERVIEW_VIEW'},'front-desk':{href:'/app',label:'Front Desk',permission:'FRONT_DESK_VIEW'},personal:{href:'/operations/staff-overview',label:'Staff overview',permission:'STAFF_OVERVIEW_VIEW'}} as const;
+export const handoverReturn={house:{href:'/operations/overview',label:'House overview',permission:'HOUSE_OVERVIEW_VIEW'},'front-desk':{href:'/app',label:'Front Desk',permission:'FRONT_DESK_VIEW'},personal:{href:'/operations/staff-overview/handover',label:'Your handover',permission:'STAFF_OVERVIEW_VIEW'}} as const;
 export function handoverHref(context:HandoverContext){return context==='personal'?'/operations/staff-overview/handover':`/operations/handover?context=${context}&from=${context}`;}
 export function parseHandoverContext(value:string|null):HandoverContext|null{return value===null?'house':['house','front-desk','personal'].includes(value)?value as HandoverContext:null;}
 export type ContextRow={requirement:Requirement;transfer:{pending:boolean;nextPersonId:string}|null};

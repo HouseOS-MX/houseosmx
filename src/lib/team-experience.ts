@@ -87,7 +87,7 @@ export function finishTeamExperienceVisible(token:ExperienceToken|null,outcome:E
 }
 let pendingNavigation:{flow:ExperienceFlow;token:ExperienceToken|null}|null=null,softNavigation=false,claimedNavigation=false,restoredNavigation=false;
 export function restoreTeamExperienceNavigation(enabled:boolean){pendingNavigation=null;softNavigation=false;claimedNavigation=false;restoredNavigation=enabled;}
-export function experienceFlowForPath(path:string):ExperienceFlow|null{return path==='/operations/staff-overview'?'SHIFT':path==='/operations/housekeeping'?'CLEANING':/^\/operations\/events\/[^/]+$/.test(path)?'BRIEF':null;}
+export function experienceFlowForPath(path:string):ExperienceFlow|null{return path==='/operations/staff-overview/handover'?'SHIFT':path==='/operations/housekeeping'?'CLEANING':/^\/operations\/events\/[^/]+$/.test(path)?'BRIEF':null;}
 export function captureTeamExperienceNavigation(flow:ExperienceFlow){softNavigation=true;pendingNavigation={flow,token:beginTeamExperience(flow,'OPEN',{basis:'TAP'})};}
 export function beginTeamExperienceScreen(flow:ExperienceFlow){
  if(!teamExperience.snapshot().enabled)return null;
