@@ -1,6 +1,6 @@
 import type {CalendarEvent,EventPlan,ToolsState} from '@/domain/tools';
 import {activityDraftFromDefinition,planningDefinitionFromBrief} from '@/domain/event-to-activity';
-import {mexicoCityClock} from '@/domain/activity-clock';
+import {mexicoCityClock} from '@/domain/activity-recurrence';
 
 export type RecreationInput={sourceId:string;targetType:'EVENT'|'ACTIVITY';date:string;title:string;start:string;end:string;location:string;owner:string;targetId?:string;standardId?:string;createdId:string;planningReviewed?:boolean;reviewedConflictIds?:string[]};
 export const recreationDirections=(type:CalendarEvent['type']):RecreationInput['targetType'][]=>type==='EVENT'?['ACTIVITY']:type==='ACTIVITY'?['EVENT']:type==='SPECIAL_DATE'?['EVENT','ACTIVITY']:[];

@@ -18,7 +18,6 @@ import {houseReadFields} from '@/server/shared-state-policy';
 import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
-import {linkPublishedActivities} from '@/domain/activity-publication';
 import {sharedToolsDenial} from "@/server/shared-tools-authorization";
 import {sharedMoneyDenial} from "@/server/shared-money-authorization";
 import {cookies} from "next/headers";
@@ -144,10 +143,6 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   body.state=preserveHumanAttribution(current?.state,body.state,scope==='house'||scope==='tools');
   if(isProgrammingScope(scope)){const tools=await getSharedDocument("tools");const error=programmingWriteError(scope,current?.state,body.state,record(tools?.state)?.calendarEvents);if(error)return Response.json({error},{status:400});}
   if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
-  if(scope==="tools" && current && !command){
-    try{body.state=linkPublishedActivities(current.state as ToolsState,body.state as ToolsState);}
-    catch(error){return Response.json({error:error instanceof Error?error.message:"Could not link the activity checklist. Nothing was saved."},{status:400});}
-  }
   if(scope==="tools"){const denied=sharedToolsDenial(current?.state,body.state,access.profile,access.user,PROPERTY_ID);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="house"){const denied=sharedVerificationDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   let nextState:unknown=body.state;if(scope==="tools"){const authCodes=(await listAllUsers()).map(user=>user.userCode);nextState=preserveCanonicalPeopleIdentity(current?.state,body.state,{reservedUserCodes:authCodes});}
