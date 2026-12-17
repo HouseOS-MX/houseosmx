@@ -6,6 +6,7 @@ test('managers can save the full daily checklist, return to its date and share t
   expect((await page.request.get(api)).status()).toBe(401);
   await signInGuestPanelPreview(page, baseURL);
   await page.goto('/operations/staff-overview');
+  await expect(page).toHaveURL(/\/operations\/overview$/);
   await page.getByRole('link', { name: /House Manager/i }).first().click();
   await expect(page.getByRole('heading', { name: 'House Manager', exact: true })).toBeVisible();
   const date = page.getByLabel('Operating date');
