@@ -4,6 +4,7 @@ import {useStaffDraft} from "@/lib/use-staff-draft";
 import type {DailyFinancialFact} from "@/domain/financial";
 import type {FinancialTargetConfig} from "@/domain/financial-targets";
 import {accommodationMoney,accommodationStatus} from "@/components/AccommodationPerformance";
+import {RevenueCheck} from "@/components/FinanceWorkspace";
 
 type Row={key:string;label:string;actual:number|null;lastYear:number|null;changePct:number|null;target:number|null;targetRule:string;kind:"money"|"percent"};
 type Payload={ok:true;date:string;lastYearDate:string;actual:DailyFinancialFact;lastYear:DailyFinancialFact;config:FinancialTargetConfig;rows:Row[];pace:{daily:number|null;weekly:number|null;monthly:number|null;dailyDerived:boolean;weeklyDerived:boolean;investmentMonthlyContribution:number|null};revision:number};
@@ -20,10 +21,19 @@ export default function FinancialTargetsPanel({date}:{date:string}){
  useEffect(()=>{if(editing||saving)return;const timer=window.setInterval(()=>void load(),60000);return()=>window.clearInterval(timer)},[load,editing,saving]);
  const set=(key:keyof FinancialTargetConfig,value:string)=>recovery.update({[key]:value,revision:recovery.fields.revision||String(data?.revision||0)});
  const save=async()=>{if(!draft)return;setSaving(true);setError("");try{const response=await fetch("/api/reports/financial-targets",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({config:draft,expectedRevision:Number(recovery.fields.revision??data?.revision??0)})});const body=await response.json() as {ok?:boolean;error?:string};if(!response.ok||!body.ok)throw new Error(body.error||"Could not save targets.");recovery.clear();setEditing(false);await load();}catch(e){setError(e instanceof Error?e.message:"Could not save targets.")}finally{setSaving(false)}};
- return <section className="card tool-full"><div className="cardhead"><h3>Financial targets</h3><span>{loading?"LOADING":`ACTUAL · LAST YEAR · TARGET`}</span></div>
-  <p className="policy">Dorm and Private use the same filtered Cloudbeds category report as Overview and Financial Reports. Category last year and targets require exact comparable facts; otherwise they remain N/A. Configured uplift policy and revenue targets remain editable.</p>
+ return <section className="card tool-full fw-targets" id="targets">
   {recovery.error&&<p role="alert">{recovery.error}</p>}{error&&<p className="policy"><b>TARGETS:</b> {error}</p>}
-  {data&&<><div className="pl-table311">{data.rows.map(row=><div className="pl-row311" key={row.key}><span>{row.label}</span><b>{metric(row,row.actual,data.actual.currency)}</b><em>LY {metric(row,row.lastYear,data.actual.currency)} · {row.changePct==null?"change —":`${row.changePct>=0?"+":""}${row.changePct.toFixed(1)}%`} · target {metric(row,row.target,data.actual.currency)} ({row.targetRule})</em></div>)}</div>
+  {data&&<RevenueCheck key={date+":"+data.revision} date={date} monthly/>}
+  <div className="cardhead"><h3>Financial targets</h3><span>{loading?"Loading…":"Daily · "+date}</span></div>
+  <p className="fw-note">Today compared with the same date last year. Dorm and private targets require matching category data. House revenue combines room and bar sales.</p>
+  {data&&<><div className="fw-target-table">
+   <div className="fw-labels" aria-hidden="true"><span>Measure</span><span>Today</span><span>Last year</span><span>Change</span><span>Target</span></div>
+   {data.rows.map(row=><div className="pl-row311" key={row.key}>
+     <span>{row.label}</span><b>{metric(row,row.actual,data.actual.currency)}</b>
+     <em><span className="fw-for-mobile">LY </span>{metric(row,row.lastYear,data.actual.currency)}</em>
+     <em><span className="fw-for-mobile">Change </span>{row.changePct==null?"—":(row.changePct>=0?"+":"")+row.changePct.toFixed(1)+"%"}</em>
+     <em><span className="fw-for-mobile">target </span>{metric(row,row.target,data.actual.currency)}<small>{row.targetRule}</small></em>
+   </div>)}</div>
    {data.actual.accommodation&&<p className="policy">Cloudbeds category source: {accommodationStatus(data.actual.accommodation)} · source as of {data.actual.accommodation.asOf??"unconfirmed"}. {data.actual.accommodation.freshness==="UNAVAILABLE"?"N/A · source unavailable.":"Today remains provisional while the service day is open."}</p>}
    <div className="forecast-big311" style={{marginTop:12}}><div><span>Daily House revenue target</span><b>{money(data.pace.daily,data.actual.currency)}</b><small>{data.pace.dailyDerived?"derived from monthly target":"configured target"}</small></div><div><span>Weekly House revenue target</span><b>{money(data.pace.weekly,data.actual.currency)}</b><small>{data.pace.weeklyDerived?"derived from monthly target":"configured target"}</small></div><div><span>Monthly House revenue target</span><b>{money(data.pace.monthly,data.actual.currency)}</b><small>management target</small></div><div><span>Investment recovery contribution</span><b>{money(data.pace.investmentMonthlyContribution,data.actual.currency)}</b><small>investment ÷ recovery months; not presented as profit</small></div></div>
    <div className="actions" style={{marginTop:12}}><button className="btn" type="button" onClick={()=>setEditing(value=>!value)}>{editing?"Close target settings":"Edit targets"}</button></div>
