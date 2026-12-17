@@ -14,10 +14,3 @@
 .drink-counter-controls{padding-top:calc(4px + env(safe-area-inset-top));}
 .drink-counter-exit{min-height:44px;}
 .drink-counter-page{padding-bottom:calc(36px + env(safe-area-inset-bottom));}
-
-.counter-tv-panel{width:min(420px,92vw);margin:auto;border:1px solid #bbb9ae;border-radius:14px;padding:22px;background:#f7f5ef;color:#191914;font:15px/1.5 Arial,sans-serif}
-.counter-tv-panel::backdrop{background:#16161288}
-.counter-tv-panel h2{margin:8px 0;font-size:26px}
-.counter-tv-panel .tv-code{display:block;font:700 29px/1.8 monospace;letter-spacing:.07em}
-.counter-tv-panel .tv-actions{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
-.counter-tv-panel .btn{min-height:44px}
