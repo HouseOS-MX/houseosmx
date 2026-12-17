@@ -11,15 +11,13 @@ export type Channel=typeof channels[number];
 export const names={desk:'Front Desk',bar:'Bar',owner:'Owner'};
 type Board=Record<Channel,Announcement>;
 
-const scrollPixelsPerSecond=22.4;
-
 function Ticker({text,channel}:{text:string;channel:Channel}){
-  const lane=useRef<HTMLSpanElement>(null);
+  const button=useRef<HTMLButtonElement>(null);
   const part=useRef<HTMLSpanElement>(null);
   const [loop,setLoop]=useState({copies:2,width:0});
   const [paused,setPaused]=useState(false);
   useEffect(()=>{
-    const element=part.current,viewport=lane.current;
+    const element=part.current,viewport=button.current;
     if(!element||!viewport)return;
     // Travel exactly one padded copy. The extra copy covers the last animation frame.
     function measure(){
@@ -33,14 +31,11 @@ function Ticker({text,channel}:{text:string;channel:Channel}){
     measure();
     return ()=>observer.disconnect();
   },[]);
-  return <button className={styles.ticker+' '+styles[channel]} type="button"
+  return <button ref={button} className={styles.ticker+' '+styles[channel]} type="button"
     aria-label={names[channel]+' — '+text+' — '+(paused?'Resume scrolling':'Pause scrolling')}
     aria-pressed={paused} onClick={()=>setPaused(!paused)}>
-    <span className={styles.label} aria-hidden="true">{names[channel]}</span>
-    <span className={styles.lane} ref={lane} aria-hidden="true">
-      <span className={styles.track} style={{'--advance':-loop.width+'px',animationDuration:loop.width/scrollPixelsPerSecond+'s',animationPlayState:paused?'paused':'running'} as React.CSSProperties}>
-        {Array.from({length:loop.copies},(_,i)=><span className={styles.copy} key={i} ref={i===0?part:undefined}>{text}</span>)}
-      </span>
+    <span className={styles.track} style={{'--advance':-loop.width+'px',animationDuration:loop.width/32+'s',animationPlayState:paused?'paused':'running'} as React.CSSProperties} aria-hidden="true">
+      {Array.from({length:loop.copies},(_,i)=><span className={styles.copy} key={i} ref={i===0?part:undefined}>{text}</span>)}
     </span>
   </button>;
 }
