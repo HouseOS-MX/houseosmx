@@ -1,3 +1,4 @@
+import type {Approval} from './approval';
 import type {ControlQueueItem} from '@/server/control-engine';
 import type {Requirement} from './requirement';
 import {operatingDateFor} from './operating-day';
@@ -49,4 +50,17 @@ export function repeatedRejections(history:Requirement[]) {
 export function inspectionWeek(days:{date:string;missing?:string[]|null}[],dates:string[]) {
  const rows=dates.map(date=>days.find(d=>d.date===date)?.missing).filter((v):v is string[]=>Array.isArray(v));
  return {covered:rows.length,total:rows.length===7?rows.reduce((n,list)=>n+list.length,0):null};
+}
+
+/** Never infer the occasion from the request timestamp. A later agreed
+ * celebration has its own date and may be in a different operating week. */
+export function pastCelebrationDate(data:{birthdayDate?:unknown;celebrationDate?:unknown;celebrationForKey?:unknown}|undefined,day:string){
+ const date=data?.celebrationDate??(data?.celebrationForKey?null:data?.birthdayDate);
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>=day)return null;
+ const parsed=new Date(date+'T00:00:00Z');
+ return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===date?date:null;
+}
+
+export function pastBirthdayRequest(row:Approval,day:string){
+ return row.subjectType==='GUEST_MOMENT'?pastCelebrationDate(row.metadata,day):null;
 }
