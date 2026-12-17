@@ -31,8 +31,8 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
  await page.route('**/api/integrations/cloudbeds/today*',r=>r.fulfill({json:pms}));
  await page.route('**/api/housekeeping/room-map',r=>r.fulfill({json:{ok:true,propertyId:map.propertyId,date,asOf:stamp,current:true,rooms:[],units:[],inventory:map}}));
  const section=page.getByRole('region',{name:'House inventory map',exact:true});let original;
- for(const [name,url]of[['overview','/operations/overview'],['shift-details','/operations/staff-overview/handover'],['front-desk','/app'],['living-house','/operations/rooms'],['dedicated-map','/operations/rooms/map']]){
-  operationsReads=0;await page.goto(url);if(name==='shift-details')await page.locator('summary').filter({hasText:/^Shift details$/}).click();await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
+ for(const [name,url]of[['overview','/operations/overview'],['staff-overview','/operations/staff-overview'],['front-desk','/app'],['living-house','/operations/rooms'],['dedicated-map','/operations/rooms/map']]){
+  operationsReads=0;await page.goto(url);await expect(section).toBeVisible();await expect(section.locator('[data-unit-id]')).toHaveCount(114);
   if(name==='front-desk')expect(operationsReads,'Map, inspection and existing exception controls share the original queue read').toBe(1);
   const rows=await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})));if(!original)original=rows;else expect(rows).toEqual(original);
   await expect(section.locator('[data-room-id="room-7"] [data-unit-id]').nth(2)).toHaveAttribute('data-state','OCCUPIED');
@@ -79,7 +79,7 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   if(name==='front-desk')await section.locator('[data-room-id="room-2"]').screenshot({path:testInfo.outputPath('six-beds-'+width+'.png')});
   const crowded=await section.locator('[data-room-id]').evaluateAll(rooms=>rooms.flatMap(room=>{const figures=Array.from(room.querySelectorAll('[data-unit-id] svg use')).map(e=>e.getBoundingClientRect());return figures.some((a,i)=>figures.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2))?[room.getAttribute('data-room-id')]:[]}));
   expect(crowded,'Individual dotted figures must remain distinguishable within the actual page container').toEqual([]);
-  await page.reload();if(name==='shift-details')await page.locator('summary').filter({hasText:/^Shift details$/}).click();await expect(volunteers.locator('svg')).toHaveCount(8);await expect(section.locator('[data-room-id="room-1"] [data-unit-id] svg')).toHaveCount(2);await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
+  await page.reload();await expect(volunteers.locator('svg')).toHaveCount(8);await expect(section.locator('[data-room-id="room-1"] [data-unit-id] svg')).toHaveCount(2);await expect(section.locator('[data-unit-id]')).toHaveCount(114);expect(await section.locator('[data-unit-id]').evaluateAll(es=>es.map(e=>({id:e.getAttribute('data-unit-id'),state:e.getAttribute('data-state')})))).toEqual(original);
  }
  await page.clock.setFixedTime(new Date(Date.parse(stamp)+300001));await page.reload();await expect(section.locator('[data-state="VACANT"]')).toHaveCount(0);await expect(section.locator('[data-state="INCOMING"]')).toHaveCount(0);await expect(section).toContainText('Current unit evidence is unconfirmed');await expect(section).toContainText('Last confirmed');await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.locator('[data-unit-id]')).toHaveCount(114);
 });
