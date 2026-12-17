@@ -8,7 +8,7 @@ export type Announcement={text:string;revision:number};
 
 export const channels=['desk','bar','owner'] as const;
 export type Channel=typeof channels[number];
-export const names={desk:'Front Desk',bar:'Bar',owner:'MGMT'};
+export const names={desk:'Front Desk',bar:'Bar',owner:'Owner'};
 type Board=Record<Channel,Announcement>;
 
 const scrollPixelsPerSecond=22.4;

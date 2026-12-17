@@ -12,7 +12,7 @@ export function FrontDeskAnnouncementEditor(){
     <div className={styles.legend} aria-label="Announcement colors">
       <span className={styles.desk}>Black · Front Desk</span>
       <span className={styles.bar}>Blue · Bar</span>
-      <span className={styles.owner}>Red · {names.owner}</span>
+      <span className={styles.owner}>Red · Owner</span>
     </div>
   </section>;
 }
