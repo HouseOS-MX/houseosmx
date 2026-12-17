@@ -13,9 +13,19 @@ const criteria=TURNOVER_ACCEPTANCE_CRITERIA.map(row=>row.id);
 
 describe('scheduled property-scoped turnover training',()=>{
  it.each([['10:59',null],['11:00','TURNOVER'],['13:29','TURNOVER'],['13:30','INSPECTION'],['23:59','INSPECTION']] as const)('uses the exact CDMX %s boundary', (clock,phase)=>expect(turnoverTrainingPhase(context(clock),at(clock))).toBe(phase));
+ it.each(['08:00','10:59','11:00','13:29','13:30'])('shows only released, available beds as awaiting inspection at %s',clock=>{
+  const c=context(clock),now=at(clock);
+  expect(trainingTurnoverLabel(item,open,c,now)).toBe('AWAITING_INSPECTION');
+  for(const override of [{roomOccupied:true},{confirmedCheckIn:true},{roomBlocked:true},{entryHold:'Service refused'},{workReleased:false}]){
+   expect(trainingTurnoverLabel({...item,...override},open,c,now)).toBeNull();
+  }
+  expect(trainingTurnoverLabel(item,open,{...c,enabled:false},now)).toBeNull();
+  expect(trainingTurnoverLabel(item,open,c,now,true)).toBeNull();
+  expect(trainingTurnoverLabel(item,{...open,status:'REJECTED'},c,now)).toBeNull();
+ });
  it('does not re-stamp source time or manufacture a submission at the cutoff',()=>{
   const c=context('13:29'),before=structuredClone(open);
-  expect(trainingTurnoverLabel(item,open,c,at('13:29'))).toBe('TURNOVER');
+  expect(trainingTurnoverLabel(item,open,c,at('13:29'))).toBe('AWAITING_INSPECTION');
   expect(trainingTurnoverLabel(item,open,c,at('13:30'))).toBe('AWAITING_INSPECTION');
   expect(open).toEqual(before);expect(c.asOf).toBe(at('13:29').toISOString());
  });
@@ -54,6 +64,7 @@ describe('scheduled property-scoped turnover training',()=>{
  });
  it('lists fresh overnight releases immediately without enabling early sign-off',()=>{
   const now=at('03:00'),source=context('03:00');
+  expect(trainingTurnoverLabel(item,open,source,now)).toBe('AWAITING_INSPECTION');
   expect(bedAwaitsInspection(item,open,source,now,false,true)).toBe(true);
   expect(bedAwaitsInspection(item,open,source,now,false)).toBe(false);
   expect(trainingInspectionAllowed(item,open,source,now,false)).toBe(false);
@@ -82,10 +93,10 @@ describe('shared room map training handoff',()=>{
  const mapped={...item,roomID:'syn-2',roomName:'2 - bed 1',houseRoomId:'room-2',houseRoomNumber:2};
  const unit={roomID:'syn-2',roomName:'2 - bed 1',roomOccupied:false,roomBlocked:false,roomCondition:'dirty'};
  const rows=(clock='13:29',state:CloudbedsWorkState=open,units=[unit],blocked=new Set<string>(),controls={})=>overviewRoomMap({housekeeping:units},[mapped],{[mapped.id]:state},controls,blocked,{verifiedOnly:true,training:context(clock),now:at(clock).getTime()});
- it.each(['OPEN','IN_PROGRESS','SUBMITTED'] as const)('all nonfailed pending%s map displays follow the training window while saved state stays real',status=>{const state={...open,status};expect(rows('13:29',state).find(row=>row.room.id==='room-2')?.readiness).toBe('TURNOVER_DUE');expect(rows('13:30',state).find(row=>row.room.id==='room-2')?.readiness).toBe('INSPECTION_DUE');expect(state.status).toBe(status)});
- it('updates the same aggregate at13:30 without a new read, fake submission or clock change',()=>{
+ it.each(['OPEN','IN_PROGRESS','SUBMITTED'] as const)('all nonfailed pending%s map displays follow the training window while saved state stays real',status=>{const state={...open,status};expect(rows('13:29',state).find(row=>row.room.id==='room-2')?.readiness).toBe('INSPECTION_DUE');expect(rows('13:30',state).find(row=>row.room.id==='room-2')?.readiness).toBe('INSPECTION_DUE');expect(state.status).toBe(status)});
+ it('keeps the same inspection count across the sign-off boundary without a submission',()=>{
   const before=rows(),section={state:'CURRENT',asOf:context('13:29').asOf,data:before};
-  expect(before.find(row=>row.room.id==='room-2')?.readiness).toBe('TURNOVER_DUE');
+  expect(before.find(row=>row.room.id==='room-2')?.readiness).toBe('INSPECTION_DUE');
   const after=displayRoomMap(section,at('13:30').getTime()).find(row=>row.room.id==='room-2')!;
   expect(after.readiness).toBe('INSPECTION_DUE');expect(after.readinessLabel).toMatch(/1 awaiting inspection/);expect(after.trainingHandoff?.context.asOf).toBe(context('13:29').asOf);
   expect(open.status).toBe('OPEN');expect(rows('13:30').find(row=>row.room.id==='room-2')?.readiness).toBe(after.readiness);
@@ -116,4 +127,4 @@ describe('shared room map training handoff',()=>{
  });
 });
 
-it('a real earlier submission still follows the training display window without changing its stored status',()=>{const submitted={status:'SUBMITTED' as const,evidence:[],updatedBy:'Actual cleaner'};expect(trainingTurnoverLabel(item,submitted,context('13:29'),at('13:29'))).toBe('TURNOVER');expect(trainingTurnoverLabel(item,submitted,context(),at('13:30'))).toBe('AWAITING_INSPECTION');expect(submitted.status).toBe('SUBMITTED')});
+it('a real earlier submission still follows the training display window without changing its stored status',()=>{const submitted={status:'SUBMITTED' as const,evidence:[],updatedBy:'Actual cleaner'};expect(trainingTurnoverLabel(item,submitted,context('13:29'),at('13:29'))).toBe('AWAITING_INSPECTION');expect(trainingTurnoverLabel(item,submitted,context(),at('13:30'))).toBe('AWAITING_INSPECTION');expect(submitted.status).toBe('SUBMITTED')});

@@ -76,10 +76,9 @@ export function trainingInspectionAllowed(item: CloudbedsWorkItem, state: Cloudb
 }
 /** Display only: no submitted state, actor or acceptance record is manufactured. */
 export function trainingTurnoverLabel(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at = new Date(), blocked = false) {
-    if (!trainingCheckoutBed(item, context, at, blocked) || !['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status))
+    if (!releasedTrainingBed(item, context, at, blocked, true) || !['OPEN', 'IN_PROGRESS', 'SUBMITTED'].includes(state.status))
         return null;
-    const phase = turnoverTrainingPhase(context, at);
-    return phase === 'INSPECTION' ? 'AWAITING_INSPECTION' as const : phase === 'TURNOVER' ? 'TURNOVER' as const : null;
+    return 'AWAITING_INSPECTION' as const;
 }
 /** The same public schedule is used by clients; server authorization uses its own clock. */
 export function nextTurnoverTrainingBoundary(at = new Date()) {
@@ -95,11 +94,10 @@ export function nextTurnoverTrainingBoundary(at = new Date()) {
 export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean, includeMorningHandoff = false) {
     if (item.entryHold || item.confirmedCheckIn || item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
     if (item.conditionCheck) state = effectiveCloudbedsWorkState(item, state, blocked);
-    // Both lists include released beds immediately. Sign-off and the map's
-    // inspection state still follow the authorized handoff time.
+    // Maps and lists show releases immediately. Sign-off has its own time gate.
     // Keep an already submitted checklist in place if a hold arrives mid-edit.
     // Front Desk disables its controls. New releases still require a clear bed.
-    if (state.status === 'SUBMITTED') return includeMorningHandoff || trainingTurnoverLabel(item, state, context, at, blocked) !== 'TURNOVER';
+    if (state.status === 'SUBMITTED') return includeMorningHandoff || turnoverTrainingPhase(context, at) !== 'TURNOVER' || !trainingCheckoutBed(item, context, at, blocked);
     if (includeMorningHandoff && turnoverTrainingPhase(context, at) !== 'INSPECTION')
         return ['OPEN', 'IN_PROGRESS', 'REJECTED'].includes(state.status) && releasedTrainingBed(item, context, at, blocked, true);
     return trainingInspectionAllowed(item, state, context, at, blocked);

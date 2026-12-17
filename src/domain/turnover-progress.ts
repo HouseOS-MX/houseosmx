@@ -23,7 +23,6 @@ export function turnoverProgressStats(queue:CloudbedsWorkQueue|null,work:Record<
     const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
     const state=effectiveCloudbedsWorkState(item,work[item.id]??{status:"OPEN",evidence:[]},blocked),status=state.status;
     if(status==="VERIFIED")ready+=1;
-    else if(trainingTurnoverLabel(item,state,trainingContextForQueue(queue),at,blocked)==='TURNOVER')waiting+=1;
     else if(status==="SUBMITTED"||trainingTurnoverLabel(item,state,trainingContextForQueue(queue),at,blocked)==="AWAITING_INSPECTION")inspection+=1;
     else if(status==="IN_PROGRESS"||status==="REJECTED")cleaning+=1;
     else waiting+=1;
