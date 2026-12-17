@@ -22,12 +22,12 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
  const db=new DatabaseSync(file);
  await page.request.get('/api/handover?context=house');
  const state=JSON.parse(db.prepare("SELECT state_json FROM shared_documents WHERE scope='tools'").get().state_json);
- const prior=state.scheduleAssignments,publications=state.schedulePublications;
+ const prior=state.scheduleAssignments,publications=state.schedulePublications,standing=state.standingResponsibilityLinks;
  const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
  const save=()=>db.prepare("UPDATE shared_documents SET state_json=?,revision=revision+1 WHERE scope='tools'").run(JSON.stringify(state));
  const receiver=await browser.newContext({baseURL,viewport:{width:390,height:844}});
  try{
-  state.schedulePublications={};
+  state.schedulePublications={};state.standingResponsibilityLinks=[];
   state.scheduleAssignments=[{id:randomUUID(),date,start:hour<12?'00:00':'12:00',end:hour<12?'18:00':'04:00',function:'Front Desk',position:'Desk',personId:to.person.id,person:to.user.displayName,status:'PUBLISHED',location:'Desk'}];
   save();
   const insert=db.prepare("INSERT INTO houseos_requirements(id,requirement_key,property_id,source,source_ref,subject_type,subject_id,observation,required_outcome,priority,status,owner_function,assigned_person_id,policy_json,evidence_ids,created_at,updated_at) VALUES(?,?,?,'HANDOVER',?,'HANDOVER',?,?,'Confirm follow-up','HIGH','ASSIGNED',?,?,?,'[]',?,?)");
@@ -70,8 +70,16 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
   await staff.reload();await expect(staff.getByText('Incoming to you',{exact:true})).toBeVisible();await expect(accept).toHaveCount(0);
   await page.reload();
   for(const row of [mg,fd]){await expect(row).toContainText(to.user.displayName);await expect(row).not.toContainText('must explicitly accept');}
+  // On the same Front Desk item, dated House Manager coverage must enable
+  // manual cover only for the published manager. The ordinary shift returns after.
+  state.scheduleAssignments.push({...shifts[0],id:randomUUID(),function:'Management',position:'House responsible'});
+  save();await page.reload();await fd.getByText('Choose Operations cover').click();
+  await expect(fd.locator('select')).toHaveValue('');
+  await expect(fd.locator('select option[value="'+from.person.id+'"]')).toHaveCount(1);
+  state.scheduleAssignments.at(-1).personId=from.person.id;save();await page.reload();
+  await expect(fd.getByText('Transfer ownership')).toBeVisible();
  }finally{
-  await receiver.close();state.scheduleAssignments=prior;state.schedulePublications=publications;save();
+  await receiver.close();state.scheduleAssignments=prior;state.schedulePublications=publications;state.standingResponsibilityLinks=standing;save();
   db.prepare('DELETE FROM houseos_requirements WHERE id IN (?,?)').run(desk,ops);db.close();
  }
 });

@@ -19,7 +19,7 @@ const departments=new Map<string,ToolFunction>([
  ['night','Night'],['night staff','Night'],['night guard','Night'],['maintenance','Maintenance'],
  ['activities','Activities'],['activity','Activities'],['events','Activities']
 ]);
-const ops=new Set(['management','house manager','general manager','operations manager','operations','ops','owner','operational oversight','bar manager','reception manager']);
+const ops=new Set(['management','house manager','responsible for house','house responsible','manager on duty','duty manager','house lead','general manager','operations manager','operations','ops','owner','operational oversight','bar manager','reception manager']);
 const dayLabel=(date:string)=>new Date(date+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const timeLabel=(r:ScheduleAssignment)=>dayLabel(r.date)+' · '+r.start+'–'+r.end+(scheduleEndDate(r)!==r.date?' (+1 day)':'');
 const byName=(a:RecipientOption,b:RecipientOption)=>a.name.localeCompare(b.name);
@@ -30,8 +30,15 @@ export function handoverPlan(work:Work,state:Partial<ToolsState>,people:Handover
  const key=work.ownerFunction.trim().toLowerCase().replace(/[_-]+/g,' ');
  const owner=work.assignedPersonId;
  const oversight=owner&&(['overall','front-desk','bar','operations'] as const).some(role=>standingLink(state.standingResponsibilityLinks,HANDOVER_PROPERTY,role)?.personId===owner);
+ // Match House Coverage. A dated House Manager assignment replaces the standing
+ // responsible person for that calendar date, even before the shift starts.
+ const datedHouse=(state.scheduleAssignments??[]).filter(row=>
+  row.status==='PUBLISHED'&&row.date===clock.date&&row.function==='Management'&&
+  /^(house responsible|responsible for house|house manager)$/i.test(row.position.trim())&&scheduleInterval(row));
+ const houseManager=owner&&(datedHouse.length?datedHouse.some(row=>row.personId===owner):
+  standingLink(state.standingResponsibilityLinks,HANDOVER_PROPERTY,'house')?.personId===owner);
  const linked=people.filter(p=>p.active&&p.operational&&p.auth?.active&&!p.bindingIssue&&p.id!==owner);
- if(ops.has(key)||oversight){
+ if(ops.has(key)||oversight||houseManager){
   const options=linked.map(p=>({id:p.id,name:p.displayName,shift:p.primaryFunction||''})).sort(byName);
   return options.length?{kind:'OPS',message:'Choose who will cover this item during the absence. The standing role stays the same.',options}:blockedPlan('No other active staff account can receive this work.');
  }

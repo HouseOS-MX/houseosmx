@@ -43,14 +43,23 @@ describe('Published handover recipients',()=>{
    expect(handoverPlan(work,state,people.map(p=>({...p,...override})),clock).options).toEqual([]);
   }
  });
- it('keeps management work and the four standing oversight roles manual',()=>{
+ it('keeps management work and the four oversight roles plus the House Manager manual',()=>{
   for(const key of ['overall','front-desk','bar','operations','night','house']){
    const state={scheduleAssignments:[am,pm],standingResponsibilityLinks:[{propertyId:HANDOVER_PROPERTY,key,personId:'a'}]} as Partial<ToolsState>;
    const result=handoverPlan(work,state,people,clock);
-   expect(result.kind).toBe(['house','night'].includes(key)?'NEXT':'OPS');
+   expect(result.kind).toBe(key==='night'?'NEXT':'OPS');
    expect(result.options.some(p=>p.id==='a')).toBe(false);
   }
   expect(handoverPlan({...work,ownerFunction:'Management'},{},people,clock).kind).toBe('OPS');
   expect(handoverPlan({...work,ownerFunction:'Other'},{},people,clock).kind).toBe('BLOCKED');
+ });
+ it('uses the date’s House Manager instead of a fixed name and ignores drafts',()=>{
+  const links=[{propertyId:HANDOVER_PROPERTY,key:'house',personId:'a'}] as ToolsState['standingResponsibilityLinks'];
+  const cover=shift('b','15:00','23:00',{function:'Management',position:'House responsible'});
+  const state={standingResponsibilityLinks:links,scheduleAssignments:[am,pm,cover]};
+  expect(handoverPlan(work,state,people,clock).kind).toBe('NEXT');
+  expect(handoverPlan({...work,assignedPersonId:'b'},state,people,clock).kind).toBe('OPS');
+  expect(handoverPlan(work,{...state,scheduleAssignments:[am,pm,{...cover,status:'DRAFT'}]},people,clock).kind).toBe('OPS');
+  expect(handoverPlan({...work,ownerFunction:'Responsible for house'},{},people,clock).kind).toBe('OPS');
  });
 });
