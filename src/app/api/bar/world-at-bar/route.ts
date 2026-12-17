@@ -1,7 +1,5 @@
 import {authorizeWorldBar,worldBarResponseError,worldBarSameOrigin} from '@/server/world-at-bar-access';
 import {changeWorldBar,readWorldBar,worldBarProperty} from '@/server/world-at-bar';
-import {after} from 'next/server';
-import {notifyBarDisplay} from '@/server/backend-revision-bus';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const headers={'cache-control':'no-store'};
@@ -12,7 +10,5 @@ export async function POST(request:Request){try{
  let body:unknown;try{body=JSON.parse(raw);}catch{return Response.json({ok:false,error:'A valid game action is required.'},{status:400,headers});}
  // changeWorldBar verifies the canonical session/property on every CAS attempt.
  const result=await changeWorldBar(worldBarProperty(),body,async()=>{const fresh=await authorizeWorldBar(request);return fresh.actor;});
- // Delivery is optional. A failed TV wake-up can never invalidate a committed tap.
- try{after(()=>notifyBarDisplay(result.revision));}catch{console.warn('bar_tv_fallback_refresh');}
  return Response.json({ok:true,...result},{headers});
 }catch(e){return worldBarResponseError(e);}}
