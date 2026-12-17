@@ -73,16 +73,20 @@ export class RecurringActionTimingError extends Error{}
 /** An explicitly phased DURING action identifies the legacy Standard's event
  * day, unlike an unrelated old occurrence. Agree on one day; never assume the
  * earliest action is event day, since it may be preparation days beforehand. */
-function legacyDuringDate(standard:StandardTemplateDefinition):string|undefined{
+function duringDates(standard:StandardTemplateDefinition){
  const definition=standard.activityDefinition!,during=definition.departmentWork.filter(row=>row.phase==='DURING'&&row.executionRequired!==false&&row.scheduledAt);
- if(!during.length)return;
+ if(!during.length)return new Set<string>();
  const time=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
  const overnight=time.test(definition.start)&&time.test(definition.end)&&definition.end<=definition.start;
- const dates=new Set(during.map(row=>{
+ return new Set(during.map(row=>{
   const value=row.scheduledAt!,date=value.slice(0,10),at=value.slice(11);
   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date||!time.test(at))throw new RecurringActionTimingError('Recurring action dates require valid DURING timing in the pinned Standard. Nothing was saved.');
   return overnight&&at<=definition.end?addDays(date,-1):date;
  }));
+}
+function legacyDuringDate(standard:StandardTemplateDefinition):string|undefined{
+ const dates=duringDates(standard);
+ if(!dates.size)return;
  if(dates.size!==1)throw new RecurringActionTimingError('Recurring action dates have conflicting DURING days. Review the pinned Standard timing; nothing was saved.');
  return [...dates][0];
 }
@@ -100,6 +104,32 @@ function occurrenceDeadline(value:string|undefined,dates?:OccurrenceDates){
  const offset=Math.round((dateAtNoon(value.slice(0,10)).getTime()-dateAtNoon(dates.referenceDate).getTime())/86400000);
  return `${addDays(dates.occurrenceDate,offset)}${value.slice(10)}`;
 }
+// A rescheduled single night may use a legacy checklist assembled from multiple
+// weekly copies. Only collapse clearly dated event days and next-day follow-up.
+// Keep the stricter series generator unchanged for ambiguous recurring edits.
+export function standaloneActivityTiming(standard:StandardTemplateDefinition, date:string){
+ const definition=standard.activityDefinition!;
+ if(!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date)throw Error('Choose a valid activity date.');
+ const source=definition.sourceEvent?.date;
+ const anchors=source?[source]:[...duringDates(standard)].sort();
+ if(anchors.length<2){
+  if(!anchors.length && definition.departmentWork.some(row=>row.scheduledAt))
+   throw new RecurringActionTimingError('Check the activity date in the Standard before publishing. No dated event action was found.');
+  return {definition,dates:{occurrenceDate:date,referenceDate:anchors[0]||date}};
+ }
+ const ambiguous=()=>new RecurringActionTimingError('Check the conflicting action dates in the Activity Standard before publishing.');
+ if(anchors.some(day=>dateAtNoon(day).getUTCDay()!==dateAtNoon(anchors[0]).getUTCDay()))throw ambiguous();
+ const departmentWork=definition.departmentWork.map(row=>{
+  if(!row.scheduledAt)return row;
+  const day=row.scheduledAt.slice(0,10);
+  const referenceDate=anchors.find(anchor=>day===anchor ||
+   (day===addDays(anchor,1) && (row.phase==='AFTER'||(row.phase==='DURING'&&definition.end<=definition.start&&row.scheduledAt!.slice(11)<=definition.end))));
+  if(!referenceDate)throw ambiguous();
+  return {...row,scheduledAt:occurrenceDeadline(row.scheduledAt,{occurrenceDate:date,referenceDate})};
+ });
+ return {definition:{...definition,departmentWork},dates:undefined};
+}
+
 export function recurringPlanFromStandard(eventId:string,standard:StandardTemplateDefinition,existing?:EventPlan,dates?:OccurrenceDates):EventPlan{
   const definition=standard.activityDefinition!;
   const oldWork=existing?.departmentWork||[];
