@@ -12,13 +12,24 @@ test('managers can save the full daily checklist, return to its date and share t
   const date = page.getByLabel('Operating date');
   const today = await date.inputValue();
   const prior = new Date(Date.parse(today + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
+  // Simulate an entry saved by the previous version before opening it in the new one.
+  const legacy = await page.request.put(api, { data: { date: prior, changes: [
+    { id: 'bar-activity-1', before: '', after: 'yes' },
+    { id: 'closing', before: '', after: 'Existing closing note' },
+  ] } });
+  expect(legacy.ok()).toBe(true);
   await date.fill(prior);
+  await expect(page.getByRole('textbox', { name: /Closing observations/ })).toHaveValue('Existing closing note');
+  await expect(page.getByText('Confirmed Event Lead arrived on time')).toHaveCount(0);
+  await expect(page.getByText('How was participation in activities?')).toHaveCount(0);
+  await expect(page.getByText('Verified activity setup and materials are ready')).toHaveCount(1);
+  await expect(page.getByText('Were upcoming activities actively promoted?')).toHaveCount(1);
   const box = page.getByLabel('Completed full property walkthrough');
   const morning = page.getByRole('textbox', { name: /Morning observations/ });
-  await expect(page.locator('fieldset input[type=checkbox]')).toHaveCount(71);
-  await page.getByRole('button', { name: 'Remaining (71)' }).click();
+  await expect(page.locator('fieldset input[type=checkbox]')).toHaveCount(70);
+  await page.getByRole('button', { name: 'Remaining (70)' }).click();
   await box.click();
-  await expect(page.getByRole('button', { name: 'Remaining (70)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remaining (69)' })).toBeVisible();
   await expect(box).toHaveCount(0);
   await expect(page.getByText('Unsaved edits · 1')).toBeVisible();
   await page.getByRole('button', { name: 'All checks' }).click();
@@ -27,7 +38,7 @@ test('managers can save the full daily checklist, return to its date and share t
     if (await section.getAttribute('open') === null) await section.locator('summary').click();
     for (const check of await section.getByRole('checkbox').all()) await check.check();
   }
-  await expect(page.getByText('71 / 71 checks')).toBeVisible();
+  await expect(page.getByText('70 / 70 checks')).toBeVisible();
   await page.getByRole('textbox', { name: /Afternoon observations/ }).fill('Beds were ready at check-in.');
   await page.getByRole('textbox', { name: /Closing observations/ }).fill('Guests joined trivia.');
   await morning.fill('Guests asked about buses to Puebla.');
@@ -53,12 +64,15 @@ test('managers can save the full daily checklist, return to its date and share t
     const mobile = await other.newPage();
     const login = await mobile.request.post('/api/auth/login', { data: { userCode, pin: '7755' } });
     expect(login.ok()).toBe(true);
+    const token = login.headers()['set-cookie']?.match(/houseos_session=([^;]+)/)?.[1];
+    if (!token) throw Error('Synthetic manager session missing');
+    await other.addCookies([{ name: 'houseos_session', value: token, url: baseURL, httpOnly: true, sameSite: 'Lax' }]);
     await mobile.goto('/operations/house-manager');
     await mobile.getByLabel('Operating date').fill(prior);
     await expect(mobile.getByLabel('Completed full property walkthrough')).toBeChecked();
     const note = mobile.getByRole('textbox', { name: /Morning observations/ });
     await expect(note).toHaveValue('Guests asked about buses to Puebla.');
-    await expect(mobile.getByText('71 / 71 checks')).toBeVisible();
+    await expect(mobile.getByText('70 / 70 checks')).toBeVisible();
     await expect(mobile.getByRole('textbox', { name: /Afternoon observations/ })).toHaveValue('Beds were ready at check-in.');
     await expect(mobile.getByRole('textbox', { name: /Closing observations/ })).toHaveValue('Guests joined trivia.');
     await note.fill('Reception shared the bus schedule.');
@@ -73,11 +87,14 @@ test('managers can save the full daily checklist, return to its date and share t
     await page.getByRole('button', { name: 'Use saved value' }).click();
     await expect(morning).toHaveValue('Reception shared the bus schedule.');
     const previous = await mobile.request.get(api + '?date=' + prior);
+    expect(previous.status()).toBe(200);
     const latest = await previous.json();
+    expect(latest.fields['bar-activity-1']).toBe('yes');
     const repeat = await mobile.request.put(api, { data: { date: prior, changes: [
       { id: 'morning', before: 'Guests asked about buses to Puebla.', after: 'Reception shared the bus schedule.' },
     ] } });
-    expect(await repeat.json()).toEqual(latest);
+    expect(repeat.status()).toBe(200);
+    expect(await repeat.json()).toEqual({ fields: latest.fields, updatedBy: latest.updatedBy, updatedAt: latest.updatedAt });
     await signInGuestPanelPreview(mobile, baseURL, 'Reception');
     expect((await mobile.request.get(api + '?date=' + prior)).status()).toBe(403);
     expect((await mobile.request.put(api, { data: { date: prior, changes: [] } })).status()).toBe(403);
