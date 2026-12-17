@@ -6,7 +6,7 @@ async function fixture(page,action,seed){const response=await page.request.post(
 async function reset(page){await fixture(page,"RESET",`reset-${Date.now()}`)}
 async function expectNoCapacityAlerts(page){
  await page.goto("/operations/capacity");
- await expect(page.getByText("Physical capacity",{exact:true})).toBeVisible();
+ await expect(page).toHaveURL(/\/app\/?$/);await expect(page.getByRole('heading',{name:'Front Desk',exact:true}).first()).toBeVisible();await expect(page.getByText("Physical capacity",{exact:true})).toHaveCount(0);
  for(const label of ["Confirmed conflict signals","Verified capacity history","Retained outcomes awaiting proof"]){
   await expect(page.getByText(label,{exact:false})).toHaveCount(0);
  }
@@ -18,7 +18,7 @@ test("current and past capacity alerts stay out of staff lists after refresh; sa
  const seed=`retained-${Date.now()}`,fixtureRow=await fixture(page,"SEED_CONFLICT",seed);
  expect(fixtureRow.signal.excessUnits).toBe(1);
  await expectNoCapacityAlerts(page);await page.reload();
- await expect(page.getByText("Physical capacity",{exact:true})).toBeVisible();
+ await expect(page).toHaveURL(/\/app\/?$/);await expect(page.getByRole('heading',{name:'Front Desk',exact:true}).first()).toBeVisible();await expect(page.getByText("Physical capacity",{exact:true})).toHaveCount(0);
  await expect(page.locator('[data-testid="capacity-control"]')).toHaveCount(0);
  const data=await (await page.request.get("/api/operations/capacity")).json();
  expect(data.snapshot.signals.some(row=>row.id===fixtureRow.signal.id)).toBe(true);
