@@ -68,3 +68,50 @@ it.each([401,403])('a known compact-frame %s reaches access-loss handling before
 it('cancellation stops optional delivery and handles the later supporting completion without another terminal frame',async()=>{let release!:()=>void;f.supportGate=new Promise(resolve=>release=resolve);const s=await start();const before=s.frames.length,auth=f.authCalls;await s.cancel();await s.done;release();await vi.runAllTimersAsync();expect(s.frames).toHaveLength(before);expect(s.frames.some(r=>['error','complete'].includes(r.type))).toBe(false);expect(f.authCalls).toBe(auth);const logs=vi.mocked(console.info).mock.calls.map(([line])=>JSON.parse(String(line)));expect(logs.filter(r=>r.event==='overview_read_timing')).toEqual([expect.objectContaining({status:499})])});
 
 it('delivers the authorized House score before delayed supporting data and retains the same final controls',async()=>{f.slow='previous';const s=await start('?surface=house&sections=condition');await vi.runAllTimersAsync();await s.done;const parts=compactFrames(s.frames);expect(parts.map(key)).toEqual(['condition']);const final=s.frames.at(-1)!;expect(final.type).toBe('complete');expect(parts[0].at).toBeLessThan(final.at);expect(parts[0].value.section.data).toEqual(final.value.condition.data);expect(parts[0].value.section.state).toBe(final.value.condition.state);await decode(s.frames)});
+
+it('starts the authorized House map before House Condition and never gates the score on slow inspection history',async()=>{
+ const maps=await import('@/server/turnover-room-map');
+ let release!:()=>void;
+ const gate=new Promise<void>(resolve=>{release=resolve});
+ let mapStart=-1;
+ const mapRead=vi.spyOn(maps,'readTurnoverRoomMap').mockImplementationOnce(async()=>{
+  mapStart=Date.now()-Date.parse(staffInstant);
+  await gate;
+  throw Error(PRIVATE_MARKER);
+ });
+ try{
+  const s=await start('?surface=house&sections=condition');
+  const score=compactFrames(s.frames).find(frame=>key(frame)==='condition');
+  release();
+  await vi.runAllTimersAsync();await s.done;
+  expect(mapRead).toHaveBeenCalledTimes(1);
+  expect(mapStart).toBeGreaterThanOrEqual(0);
+  expect(score).toBeDefined();
+  expect(mapStart).toBeLessThan(score!.at);
+  const last=s.frames.at(-1)!;
+  expect(last.type).toBe('complete');
+  expect(last.value.map.readinessUnavailable).toBe(true);
+  expect(last.value.condition.data).toEqual((score!.value as unknown as {section:{data:unknown}}).section.data);
+  expect(JSON.stringify(s.frames)).not.toContain(PRIVATE_MARKER);
+ }finally{release();mapRead.mockRestore()}
+});
+
+it('rechecks the map if its current inspection window expires during the score read',async()=>{
+ const maps=await import('@/server/turnover-room-map');
+ const snapshot={ok:true as const,propertyId:staffProperty,date:staffDate,asOf:staffInstant,current:true,rooms:[],units:[]};
+ const read=vi.spyOn(maps,'readTurnoverRoomMap')
+  .mockResolvedValueOnce(snapshot)
+  .mockResolvedValueOnce({...snapshot,current:false});
+ try{
+  const result=loadStaffOverview({permissions:'ALL',properties:[staffProperty]} as AccessProfile,
+   {id:'SYN-OWNER',role:'Owner'} as Parameters<typeof loadStaffOverview>[1],{
+    surface:'house',earlyCondition:true,onSection:async part=>{
+     if(part.key==='condition')vi.setSystemTime(new Date(Date.parse(staffInstant)+301_000));
+    }
+   });
+  await vi.runAllTimersAsync();
+  const final=await result;
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(final.map.readinessUnavailable).toBe(true);
+ }finally{read.mockRestore()}
+});
