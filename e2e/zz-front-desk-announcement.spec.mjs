@@ -49,7 +49,7 @@ test('Messages independently manages three continuous announcements for Front De
       await expect(banner.getByRole('button')).toHaveAccessibleName('Front Desk — '+message+' — Pause scrolling');
       await desk.evaluate(()=>document.fonts.ready);
       const style=await banner.evaluate(el=>{
-        const button=el.querySelector('button'),track=button.firstElementChild,css=getComputedStyle(button);
+        const button=el.querySelector('button'),track=button.lastElementChild.firstElementChild,css=getComputedStyle(button);
         return {size:css.fontSize,font:document.fonts.check('600 24px "House Bitcount"'),animated:getComputedStyle(track).animationName!=='none',
           withinWidth:el.getBoundingClientRect().right<=innerWidth+1};
       });
@@ -58,7 +58,12 @@ test('Messages independently manages three continuous announcements for Front De
       await banner.screenshot({path:testInfo.outputPath('announcement-'+width+'.png')});
     }
     await desk.emulateMedia({reducedMotion:'reduce'});
-    expect(await banner.locator('button > span').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+    expect(await banner.locator('button > span:last-child > span').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+    const reduced=await banner.getByRole('button').evaluate(button=>{
+      const lane=button.lastElementChild,copy=lane.firstElementChild.firstElementChild;
+      return lane.scrollWidth<=lane.clientWidth+1&&getComputedStyle(copy,'::after').display==='none';
+    });
+    expect(reduced).toBe(true);
     await input.fill('Updated announcement');await publish.click();
     await expect(input).toHaveValue('Updated announcement');await expect(publish).toBeDisabled();
     await desk.reload();await expect(banner.getByRole('button')).toHaveAccessibleName(/Updated announcement/);
@@ -86,13 +91,19 @@ test('Messages independently manages three continuous announcements for Front De
       await expect(rows.nth(1)).toHaveCSS('color','rgb(0, 113, 187)');
       await expect(rows.nth(2)).toHaveCSS('color','rgb(192, 38, 44)');
       await view.evaluate(()=>document.fonts.ready);
-      for(const width of [390,1024,1440]){
+      expect(await rows.evaluateAll(buttons=>buttons.map(button=>button.firstElementChild.textContent))).toEqual(['Front Desk','Bar','Owner']);
+      for(const width of [320,390,1024,1440]){
         await view.setViewportSize({width,height:844});
         await expect.poll(()=>rows.evaluateAll(buttons=>buttons.every(button=>{
-          const track=button.firstElementChild,part=track.firstElementChild;
+          const tag=button.firstElementChild,lane=button.lastElementChild,track=lane.firstElementChild,part=track.firstElementChild;
+          const dot=getComputedStyle(part,'::after');
           const advance=part.getBoundingClientRect().width;
-          return advance>0&&track.getBoundingClientRect().width>=button.clientWidth+advance-1&&
-            Math.abs(parseFloat(getComputedStyle(track).animationDuration)*32-advance)<0.1&&
+          return tag.scrollWidth<=tag.clientWidth+1&&tag.getBoundingClientRect().right<=lane.getBoundingClientRect().left+1&&
+            getComputedStyle(tag).transform==='none'&&getComputedStyle(lane).overflow==='hidden'&&
+            dot.width==='5px'&&dot.height==='5px'&&dot.backgroundColor===getComputedStyle(button).color&&
+            getComputedStyle(button).paddingTop==='9px'&&lane.clientWidth>0&&
+            advance>0&&track.getBoundingClientRect().width>=lane.clientWidth+advance-1&&
+            Math.abs(parseFloat(getComputedStyle(track).animationDuration)*22.4-advance)<0.1&&
             button.getBoundingClientRect().right<=innerWidth+1;
         }))).toBe(true);
         await board.screenshot({path:testInfo.outputPath(label+'-rows-'+width+'.png')});
