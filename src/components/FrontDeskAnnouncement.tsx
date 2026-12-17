@@ -6,43 +6,29 @@ import styles from './FrontDeskAnnouncement.module.css';
 export const announcementUrl='/api/front-desk/announcement';
 export type Announcement={text:string;revision:number};
 
-export const channels=['desk','bar','owner'] as const;
-export type Channel=typeof channels[number];
-export const names={desk:'Front Desk',bar:'Bar',owner:'Owner'};
-type Board=Record<Channel,Announcement>;
-
-function Ticker({text,channel}:{text:string;channel:Channel}){
-  const button=useRef<HTMLButtonElement>(null);
+function Ticker({text}:{text:string}){
   const part=useRef<HTMLSpanElement>(null);
-  const [loop,setLoop]=useState({copies:2,width:0});
+  const [duration,setDuration]=useState(30);
   const [paused,setPaused]=useState(false);
   useEffect(()=>{
-    const element=part.current,viewport=button.current;
-    if(!element||!viewport)return;
-    // Travel exactly one padded copy. The extra copy covers the last animation frame.
-    function measure(){
-      if(!element||!viewport)return;
-      const width=element.getBoundingClientRect().width;
-      if(width>0)setLoop({copies:Math.ceil(viewport.clientWidth/width)+1,width});
-    }
-    const observer=new ResizeObserver(measure);
+    const element=part.current;
+    if(!element)return;
+    const observer=new ResizeObserver(()=>setDuration(Math.max(8,element.getBoundingClientRect().width/32)));
     observer.observe(element);
-    observer.observe(viewport);
-    measure();
     return ()=>observer.disconnect();
   },[]);
-  return <button ref={button} className={styles.ticker+' '+styles[channel]} type="button"
-    aria-label={names[channel]+' — '+text+' — '+(paused?'Resume scrolling':'Pause scrolling')}
-    aria-pressed={paused} onClick={()=>setPaused(!paused)}>
-    <span className={styles.track} style={{'--advance':-loop.width+'px',animationDuration:loop.width/32+'s',animationPlayState:paused?'paused':'running'} as React.CSSProperties} aria-hidden="true">
-      {Array.from({length:loop.copies},(_,i)=><span className={styles.copy} key={i} ref={i===0?part:undefined}>{text}</span>)}
-    </span>
-  </button>;
+  return <aside className={styles.banner} aria-label="Special announcement">
+    <button className={styles.ticker} type="button" aria-label={text+' — Pause scrolling'} aria-pressed={paused} onClick={()=>setPaused(!paused)}>
+      <span className={styles.track} style={{animationDuration:duration+'s',animationPlayState:paused?'paused':'running'}} aria-hidden="true">
+        <span className={styles.copy} ref={part}>{text}</span><span className={styles.copy}>{text}</span>
+      </span>
+    </button>
+  </aside>;
 }
 
 export function FrontDeskAnnouncement(){
   const waiting=useDeferInitialDashboardRead();
-  const [board,setBoard]=useState<Board|null>(null);
+  const [text,setText]=useState('');
   useEffect(()=>{
     if(waiting||typeof document==='undefined'||typeof document.addEventListener!=='function')return;
     let active=true,controller:AbortController|undefined;
@@ -51,12 +37,12 @@ export function FrontDeskAnnouncement(){
       controller?.abort();
       const request=new AbortController();controller=request;
       try{
-        const res=await fetch(announcementUrl+'?channel=all',{cache:'no-store',signal:request.signal});
+        const res=await fetch(announcementUrl,{cache:'no-store',signal:request.signal});
         if(!active||request.signal.aborted)return;
-        if(res.status===401||res.status===403){setBoard(null);return;}
+        if(res.status===401||res.status===403){setText('');return;}
         if(!res.ok)return;
-        const saved:Board=await res.json();
-        if(active&&!request.signal.aborted)setBoard(saved);
+        const saved:Announcement=await res.json();
+        if(active&&!request.signal.aborted)setText(saved.text);
       }catch{/* Keep the last confirmed banner through a transient refresh. */}
     }
     void read();
@@ -64,8 +50,5 @@ export function FrontDeskAnnouncement(){
     document.addEventListener('visibilitychange',read);
     return ()=>{active=false;controller?.abort();window.clearInterval(timer);document.removeEventListener('visibilitychange',read);};
   },[waiting]);
-  if(!board||!channels.some(channel=>board[channel].text))return null;
-  return <aside className={styles.banner} aria-label="Special announcements">
-    {channels.map(channel=>board[channel].text?<Ticker key={channel+':'+board[channel].text} channel={channel} text={board[channel].text}/>:null)}
-  </aside>;
+  return text?<Ticker key={text} text={text}/>:null;
 }

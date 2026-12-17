@@ -1,20 +1,13 @@
 import {test,expect} from '@playwright/test';
 import {signInGuestPanelPreview} from './helpers/front-desk-guest-panels.mjs';
 
-test('Messages independently manages three continuous announcements for Front Desk and House Overview',async({browser,page,baseURL},testInfo)=>{
-  test.setTimeout(120_000);
+test('Messages publishes, updates and removes a shared Front Desk announcement',async({browser,page,baseURL},testInfo)=>{
   const message='Birthday tomorrow · 4 returning guests';
   const endpoint='/api/front-desk/announcement';
   expect((await page.request.get(endpoint)).status()).toBe(401);
   await signInGuestPanelPreview(page,baseURL,'Owner');
   await page.goto('/tools/messages');
-  const area=page.getByRole('region',{name:'House announcements'});
-  const editor=area.getByRole('group',{name:'Front Desk'});
-  const bar=area.getByRole('group',{name:'Bar'});
-  const owner=area.getByRole('group',{name:'Owner'});
-  await expect(area).toContainText('Black · Front Desk');
-  await expect(area).toContainText('Blue · Bar');
-  await expect(area).toContainText('Red · Owner');
+  const editor=page.getByRole('region',{name:'House announcement'});
   const input=editor.getByRole('textbox');
   const publish=editor.getByRole('button',{name:'Publish announcement'});
   await input.fill(message);await page.reload();await expect(input).toHaveValue(message);
@@ -25,15 +18,13 @@ test('Messages independently manages three continuous announcements for Front De
   for(const width of [1280,390]){
     await overview.setViewportSize({width,height:844});
     await overview.reload();
-    await expect(houseBanner.getByRole('button')).toHaveAccessibleName('Front Desk — '+message+' — Pause scrolling');
+    await expect(houseBanner.getByRole('button')).toHaveAccessibleName(message+' — Pause scrolling');
     await expect(houseBanner).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
     const between=await houseBanner.evaluate(el=>
       el.previousElementSibling?.getAttribute('data-overview-slot')==='programming'&&
       el.nextElementSibling?.getAttribute('data-overview-slot')==='signals');
     expect(between).toBe(true);
   }
-  expect((await page.request.put(endpoint+'?channel=all',{data:{text:'invalid',revision:0}})).status()).toBe(400);
-  expect((await page.request.get(endpoint+'?channel=unknown')).status()).toBe(400);
   const first=await (await page.request.get(endpoint)).json();
   const duplicate=await page.request.put(endpoint,{data:{text:message,revision:first.revision-1}});
   expect(await duplicate.json()).toEqual(first);
@@ -46,7 +37,7 @@ test('Messages independently manages three continuous announcements for Front De
     await desk.goto('/app');
     for (const width of [1280,390]){
       await desk.setViewportSize({width,height:844});await desk.reload();
-      await expect(banner.getByRole('button')).toHaveAccessibleName('Front Desk — '+message+' — Pause scrolling');
+      await expect(banner.getByRole('button')).toHaveAccessibleName(message+' — Pause scrolling');
       await desk.evaluate(()=>document.fonts.ready);
       const style=await banner.evaluate(el=>{
         const button=el.querySelector('button'),track=button.firstElementChild,css=getComputedStyle(button);
@@ -63,52 +54,6 @@ test('Messages independently manages three continuous announcements for Front De
     await expect(input).toHaveValue('Updated announcement');await expect(publish).toBeDisabled();
     await desk.reload();await expect(banner.getByRole('button')).toHaveAccessibleName(/Updated announcement/);
     await overview.reload();await expect(houseBanner.getByRole('button')).toHaveAccessibleName(/Updated announcement/);
-    await bar.getByRole('textbox').fill('Go!');
-    await owner.getByRole('textbox').fill('Welcome');
-    await page.reload();
-    for(const [row,text] of [[bar,'Go!'],[owner,'Welcome']]){
-      await expect(row.getByRole('textbox')).toHaveValue(text);
-      await row.getByRole('button',{name:'Publish announcement'}).click();
-      await expect(row.getByRole('status')).toContainText('Published on Front Desk and House Overview.');
-    }
-    await page.reload();
-    await expect(input).toHaveValue('Updated announcement');
-    await expect(bar.getByRole('textbox')).toHaveValue('Go!');
-    await expect(owner.getByRole('textbox')).toHaveValue('Welcome');
-    await desk.emulateMedia({reducedMotion:'no-preference'});
-    for(const [view,board,label] of [[overview,houseBanner,'overview'],[desk,banner,'desk']]){
-      await view.reload();
-      const rows=board.getByRole('button');
-      await expect(rows).toHaveCount(3);
-      await expect(rows.nth(0)).toHaveAccessibleName(/Front Desk — Updated announcement/);
-      await expect(rows.nth(1)).toHaveAccessibleName(/Bar — Go!/);
-      await expect(rows.nth(2)).toHaveAccessibleName(/Owner — Welcome/);
-      await expect(rows.nth(1)).toHaveCSS('color','rgb(0, 113, 187)');
-      await expect(rows.nth(2)).toHaveCSS('color','rgb(192, 38, 44)');
-      await view.evaluate(()=>document.fonts.ready);
-      for(const width of [390,1024,1440]){
-        await view.setViewportSize({width,height:844});
-        await expect.poll(()=>rows.evaluateAll(buttons=>buttons.every(button=>{
-          const track=button.firstElementChild,part=track.firstElementChild;
-          const advance=part.getBoundingClientRect().width;
-          return advance>0&&track.getBoundingClientRect().width>=button.clientWidth+advance-1&&
-            Math.abs(parseFloat(getComputedStyle(track).animationDuration)*32-advance)<0.1&&
-            button.getBoundingClientRect().right<=innerWidth+1;
-        }))).toBe(true);
-        await board.screenshot({path:testInfo.outputPath(label+'-rows-'+width+'.png')});
-      }
-      await rows.nth(1).click();
-      await expect(rows.nth(1)).toHaveAttribute('aria-pressed','true');
-      await expect(rows.nth(0)).toHaveAttribute('aria-pressed','false');
-      await expect(rows.nth(2)).toHaveAttribute('aria-pressed','false');
-    }
-    for(const row of [bar,owner]){
-      await row.getByRole('button',{name:'Remove announcement'}).click();
-      await expect(row.getByRole('status')).toContainText('Removed from Front Desk and House Overview.');
-      await overview.reload();
-      await expect(houseBanner.getByRole('button')).toHaveCount(row===bar?2:1);
-      await expect(houseBanner.getByRole('button').first()).toHaveAccessibleName(/Updated announcement/);
-    }
     await editor.getByRole('button',{name:'Remove announcement'}).click();await expect(editor.getByRole('status')).toHaveText('Removed from Front Desk and House Overview.');
     await desk.reload();await expect(desk.getByRole('link',{name:'View and print turnover sheet'})).toBeVisible();
     await expect(banner).toHaveCount(0);
