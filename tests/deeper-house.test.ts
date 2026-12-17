@@ -1,7 +1,3 @@
-import {pastBirthdayRequest} from '@/domain/deeper-house-review';
-import type {Approval} from '@/domain/approval';
-import type {GuestMomentState} from '@/domain/guest-moments';
-import type {ToolsState} from '@/domain/tools';
 import {describe,expect,it} from "vitest";
 import type {Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
@@ -119,45 +115,3 @@ describe("Deeper House read model",()=>{
   });
 });
 
-describe("Current work and retained evidence",()=>{
-  const day="2026-12-16",at="2026-12-17T03:01:00Z"; // 21:01 CDMX
-  const visit=(metadata:Approval['metadata'],subjectType="GUEST_MOMENT")=>
-    pastBirthdayRequest({subjectType,metadata} as Approval,day);
-  it("uses the occasion date, preserves later celebrations and never expires unknown or unrelated requests",()=>{
-    expect(visit({birthdayDate:'2026-12-05'})).toBe('2026-12-05');
-    expect(visit({birthdayDate:'2026-12-14',celebrationDate:day})).toBeNull();
-    expect(visit({birthdayDate:'2026-12-14',celebrationForKey:'prior'})).toBeNull();
-    expect(visit({birthdayDate:'2026-02-31'})).toBeNull();
-    expect(visit({birthdayDate:'2026-12-14'},'PAYMENT')).toBeNull();
-    expect(visit(undefined)).toBeNull();
-  });
-  const fixtures=[
-    {...requirement('repair','ASSIGNED'),source:'MAINTENANCE' as const,maintenanceId:'ticket'},
-    {...requirement('inspection','OPEN'),sourceRef:'bathroom-condition:inspection'},
-    {...requirement('birthday','OPEN'),sourceRef:'guest-moment-execution:abc:old'},
-    {...requirement('prep','OPEN'),source:'EVENT' as const,sourceRef:'event-readiness:evt',deadline:'2026-12-16T22:00:00Z'},
-    {...requirement('debrief','OPEN'),source:'EVENT' as const,sourceRef:'event-debrief:evt'},
-    {...requirement('mapping','OPEN'),source:'CLOUDBEDS' as const,sourceRef:'turnover-2026-12-16-unmapped'},
-  ];
-  const queue={...fixtureQueue(),asOf:at,items:fixtures.map(r=>queueItem({requirementId:r.id,status:'OPEN',requirementStatus:r.status,sourceRef:r.sourceRef,requirementSource:r.source}))};
-  const tools={maintenanceTickets:[{id:'ticket',status:'ASSIGNED',ownerClosure:{at}}],calendarEvents:[{id:'evt',status:'PUBLISHED',date:day,start:'20:00'}]} as unknown as Partial<ToolsState>;
-  const moments={abc:{kind:'BIRTHDAY',requirementId:'birthday',birthdayDate:'2026-12-05'}} as unknown as GuestMomentState;
-  it("excludes only exact matches from metrics, keeps source records and distinct follow-ups",()=>{
-    const before=JSON.stringify({fixtures,queue,tools,moments});
-    const result=buildDeeperHouseReadModel(queue,fixtures,[],{},tools,fixtures,{},moments);
-    expect(result.review.pastWork.map(x=>x.row.requirementId)).toEqual(['repair','birthday','prep']);
-    expect(result.review.rows.map(x=>x.requirementId)).toEqual(['inspection','debrief','mapping']);
-    expect(result.attentionSummary.needsAttention).toBe(3);
-    expect(result.metrics.needsAttention).toBe(3);
-    expect(result.requirementPopulation.total).toBe(3);
-    expect(JSON.stringify({fixtures,queue,tools,moments})).toBe(before);
-  });
-  it("does not suppress missing, rescheduled or still upcoming work",()=>{
-    expect(buildDeeperHouseReadModel(queue,fixtures,[]).review.pastWork).toEqual([]);
-    const later={abc:{...moments.abc,celebrationDate:'2026-12-17'}};
-    const early={...queue,asOf:'2026-12-17T01:59:59Z'};
-    const check=buildDeeperHouseReadModel(early,fixtures,[],{},tools,fixtures,{},later);
-    expect(check.review.pastWork.map(x=>x.row.requirementId)).toEqual(['repair']);
-    expect(buildDeeperHouseReadModel({...early,asOf:'2026-12-17T02:00:00Z'},fixtures,[],{},tools).review.pastWork.map(x=>x.row.requirementId)).toContain('prep');
-  });
-});

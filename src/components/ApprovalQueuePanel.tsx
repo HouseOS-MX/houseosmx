@@ -1,8 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {approvalIsOpen,type Approval, type ApprovalAuthorityStep} from "@/domain/approval";
-import {pastBirthdayRequest} from "@/domain/deeper-house-review";
-import {operatingDateFor} from "@/domain/operating-day";
 import {pollVisibleSource} from "@/lib/poll-visible-source";
 import {useStaffNotePrompt} from "./StaffNotePrompt";
 import styles from "./ManagementActions.module.css";
@@ -32,10 +30,7 @@ export function ApprovalQueuePanel(){
   }
  },[]);
  useEffect(()=>pollVisibleSource(30000,load),[load]);
- const day=operatingDateFor();
- const openRequests=rows?.filter(approvalIsOpen).sort(order)??[];
- const pending=openRequests.filter(row=>!pastBirthdayRequest(row,day));
- const earlier=openRequests.filter(row=>pastBirthdayRequest(row,day));
+ const pending=rows?.filter(approvalIsOpen).sort(order)??[];
  const history=rows?.filter(row=>!approvalIsOpen(row)).sort((a,b)=>Date.parse(b.decidedAt||b.requestedAt)-Date.parse(a.decidedAt||a.requestedAt))??[];
  const act=async(row:ApprovalView,action:"APPROVE"|"DECLINE")=>{
   const group=row.id+":"+action;
@@ -77,10 +72,6 @@ export function ApprovalQueuePanel(){
   {error&&<p role="alert">{rows?"Last confirmed. ":""}{error} <button className="btn" onClick={()=>void load()}>Retry</button></p>}
   {feedback&&<p role="status">{feedback}</p>}
   {pending.map(render)}
-  {!!earlier.length&&<details><summary>Past birthday requests · {earlier.length} undecided</summary>
-   <p>The celebration date has passed. Check what happened before recording a decision. No spending was approved by moving these requests here.</p>
-   {earlier.map(render)}
-  </details>}
   {!!history.length&&<details><summary>Decision history ({history.length})</summary>{history.map(render)}</details>}
  </section>;
 }
