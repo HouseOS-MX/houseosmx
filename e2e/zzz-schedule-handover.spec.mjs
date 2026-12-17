@@ -28,7 +28,7 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
  const receiver=await browser.newContext({baseURL,viewport:{width:390,height:844}});
  try{
   state.schedulePublications={};state.standingResponsibilityLinks=[];
-  state.scheduleAssignments=[{id:randomUUID(),date,start:hour<12?'00:00':'12:00',end:hour<12?'18:00':'04:00',function:'Front Desk',position:'Desk',personId:to.person.id,person:to.user.displayName,status:'PUBLISHED',location:'Desk'}];
+  state.scheduleAssignments=[{id:randomUUID(),date,start:hour<12?'00:00':'12:00',end:hour<12?'18:00':'04:00',function:'Night',position:'Night reception · '+date,personId:to.person.id,person:to.user.displayName,status:'PUBLISHED',location:'Desk'}];
   save();
   const insert=db.prepare("INSERT INTO houseos_requirements(id,requirement_key,property_id,source,source_ref,subject_type,subject_id,observation,required_outcome,priority,status,owner_function,assigned_person_id,policy_json,evidence_ids,created_at,updated_at) VALUES(?,?,?,'HANDOVER',?,'HANDOVER',?,?,'Confirm follow-up','HIGH','ASSIGNED',?,?,?,'[]',?,?)");
   for(const [id,dept] of [[desk,'Front Desk'],[ops,'Management']])insert.run(id,id,property,id,id,dept+' test follow-up',dept,from.person.id,JSON.stringify({source:'SOURCE_TRUTH',evidencePolicy:[],verificationPolicy:[],independentVerification:true,deadlinePolicy:'SOURCE',escalationPolicy:[]}),stamp,stamp);
