@@ -23,6 +23,24 @@ describe('Published handover recipients',()=>{
   }
   expect(plan(am,shift('b','14:00','02:00')).options[0].shift).toContain('+1 day');
  });
+ it('connects evening to Night reception and then morning without including Night coverage',()=>{
+  const state={scheduleAssignments:[
+   shift('a','14:00','21:00'),
+   shift('c','20:00','05:00',{function:'Night',position:'Night coverage · Dec 20'}),
+   shift('b','21:00','07:00',{function:'Night',position:'Night reception · Dec 20'}),
+   shift('a','07:00','14:00',{date:'2026-12-21'})
+  ]};
+  const evening={...clock,minute:20*60};
+  const morning={date:'2026-12-21',minute:4*60};
+  expect(handoverPlan(work,state,people,evening)).toMatchObject({kind:'NEXT',options:[{id:'b'}]});
+  expect(handoverPlan({...work,assignedPersonId:undefined},state,people,morning)).toMatchObject({kind:'NEXT',options:[{id:'b'}]});
+  expect(handoverPlan({...work,assignedPersonId:'b'},state,people,morning)).toMatchObject({kind:'NEXT',options:[{id:'a'}]});
+  expect(handoverPlan({...work,ownerFunction:'Night guard'},state,people,morning)).toMatchObject({kind:'NEXT',options:[{id:'c'}]});
+ });
+ it('keeps a genuine gap when only the guard is scheduled and Reception is a draft',()=>{
+  expect(plan(am,shift('b','14:00','21:00',{function:'Night',position:'Night coverage'}),
+   shift('c','14:00','21:00',{function:'Night',position:'Night reception',status:'DRAFT'})).kind).toBe('BLOCKED');
+ });
  it('requires an explicit choice on overlaps and limits it to scheduled people',()=>{
   const result=plan(am,pm,pm,shift('c','11:00','16:00'));
   expect(result.kind).toBe('CHOOSE');expect(result.options.map(x=>x.id)).toEqual(['b','c']);
