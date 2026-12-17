@@ -24,9 +24,6 @@
 .planning-tools .calendar-week-card b,.planning-tools .calendar-row b,.planning-tools .kanban-card b {font-size:13px;line-height:1.35}
 .planning-tools .calendar-row p,.planning-tools .kanban-card p,.planning-tools .kanban-card select,.planning-tools .promise-box {font-size:12px;line-height:1.45}
 .planning-tools .calendar-row {grid-template-columns:104px minmax(0,1fr) 135px minmax(125px,18%)}
-.planning-tools .archived-activity-note {margin:8px 0;overflow-wrap:anywhere;font-size:13px;line-height:1.45}
-.planning-tools .archived-activity-note p {margin:4px 0}
-.planning-tools #calendar-repeat .calendar-row:focus {outline:2px solid var(--orange);outline-offset:-2px;background:var(--paper)}
 .planning-tools .calendar-row .btn {white-space:normal;max-width:100%}
 .planning-tools .calendar-row .buttonrow {display:flex;flex-wrap:wrap;gap:5px}
 .planning-tools .planning-repeat {display:grid;grid-template-columns:repeat(12,minmax(0,1fr))}
