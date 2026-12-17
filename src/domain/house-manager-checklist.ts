@@ -95,7 +95,6 @@ export const sections = [
   {
     title: "Bar & Activity Readiness",
     checks: [
-      { id: "bar-activity-1", label: "Confirmed Event Lead arrived on time" },
       { id: "bar-activity-2", label: "Verified activity setup and materials are ready" },
       { id: "bar-activity-3", label: "Confirmed event space is clean and prepared" },
       { id: "bar-activity-4", label: "Verified reception is actively promoting the activity" },
@@ -151,7 +150,6 @@ export const observations = [
     "label": "Closing observations",
     "time": "3:00 PM – 6:00 PM",
     "prompts": [
-      "How was participation in activities?",
       "What did guests do when they returned to the hostel?",
       "Feedback from the afternoon huddle.",
       "Notable conversations between front desk staff and arriving guests.",
