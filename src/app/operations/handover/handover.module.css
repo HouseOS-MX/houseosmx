@@ -11,9 +11,3 @@
 @media(max-width:600px){.item .title{flex-wrap:wrap;gap:6px}.meta{display:grid;gap:4px}}
 .coverage {font-size:15px;line-height:1.45;font-weight:600}
 .item .title :global(.eyebrow),.item .title :global(.tag) {font-size:12px}
-
-.request {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:4px;border:1px solid var(--line);overflow-wrap:anywhere}
-.request p,.request small {margin:0;line-height:1.45;font-size:14px}
-.shift {display:grid;gap:4px;border-bottom:1px solid var(--line);padding-bottom:10px}
-.shift b {font-size:18px}
-.manual {font-weight:500}
