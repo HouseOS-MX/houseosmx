@@ -1,3 +1,5 @@
+import {readHandoverPlanner} from '@/server/handover-planner';
+import {blockedPlan} from '@/domain/handover-plan';
 import {HANDOVER_PROPERTY,parseHandoverContext,personalHandoverAccess,personalHandoverItems,scopedHandoverRows,summarizeHandover} from '@/domain/handover-context';
 import {passiveProfileMonitor} from '@/domain/handover-profile-monitor';
 import {sourceOnlyHandoverReminder,routineHousekeepingHandoverReminder} from '@/domain/handover-source-reminders';
@@ -54,6 +56,9 @@ export async function GET(request:Request){
  const summary=summarizeHandover(selected,context,currentPerson?.id||null,context==='house'?readiness:selectedReadiness,coverage);
  if(url.searchParams.get("summary")==="1")return Response.json({ok:true,summary},{headers:{"cache-control":"no-store"}});
  if(context==='personal')return Response.json({ok:true,context,summary,items:personalHandoverItems(selected,currentPerson!.id,hasPermission(profile,'SHIFT_EXECUTION'),hasPermission(profile,'OPERATIONS_VIEW'))},{headers:{'cache-control':'no-store'}});
- return Response.json({ok:true,context,currentPerson:currentPerson?{id:currentPerson.id,name:currentPerson.displayName}:null,canManage:hasPermission(profile,"RESPONSIBLE_PERSON_SET"),people:hasPermission(profile,"RESPONSIBLE_PERSON_SET")?activePeople:[],operatingMode:mode!.state.mode,readiness:summary.readiness,readinessIssueCount:context==='house'?issues.length:selectedIssues.length,currentRelevanceUncertain:context==='house'?uncertainIds.size:selectedUncertain,coverage,rows:selected},{headers:{"cache-control":"no-store"}});
+ const canManage=hasPermission(profile,'RESPONSIBLE_PERSON_SET');
+ const planner=canManage&&selected.some(r=>!r.transfer?.pending)?await readHandoverPlanner(profile,people).catch(()=>null):null;
+ const planned=canManage?selected.map(row=>row.transfer?.pending?row:{...row,plan:planner?planner(row.requirement):blockedPlan('Coverage unavailable. Refresh before handing over.')}):selected;
+ return Response.json({ok:true,context,currentPerson:currentPerson?{id:currentPerson.id,name:currentPerson.displayName}:null,canManage:hasPermission(profile,"RESPONSIBLE_PERSON_SET"),people:hasPermission(profile,"RESPONSIBLE_PERSON_SET")?activePeople:[],operatingMode:mode!.state.mode,readiness:summary.readiness,readinessIssueCount:context==='house'?issues.length:selectedIssues.length,currentRelevanceUncertain:context==='house'?uncertainIds.size:selectedUncertain,coverage,rows:planned},{headers:{"cache-control":"no-store"}});
  } catch { return Response.json({ok:false,readiness:"UNAVAILABLE",error:"Handover coverage could not be established. A required source or projection is unavailable. Retry before relying on this queue."},{status:503,headers:{"cache-control":"no-store"}}); }
 }
