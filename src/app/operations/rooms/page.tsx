@@ -63,7 +63,7 @@ export default function RoomsPage(){
   const arrivalItems=workQueue?.arrivalReadiness??[];
   const workStatus=(item:CloudbedsWorkItem)=>workState[item.id]?.status??"OPEN";
   const pendingTurnovers=turnoverItems.filter(item=>workStatus(item)!=="VERIFIED");
-  const inspectionDue=turnoverItems.filter(item=>workStatus(item)==="SUBMITTED"&&trainingTurnoverLabel(item,workState[item.id],trainingContextForQueue(workQueue),new Date(trainingNow),Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))!=='TURNOVER'||trainingTurnoverLabel(item,workState[item.id]||{status:'OPEN',evidence:[]},trainingContextForQueue(workQueue),new Date(trainingNow),Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))==='AWAITING_INSPECTION').length;
+  const inspectionDue=turnoverItems.filter(item=>workStatus(item)==="SUBMITTED"||trainingTurnoverLabel(item,workState[item.id]||{status:'OPEN',evidence:[]},trainingContextForQueue(workQueue),new Date(trainingNow),Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))==='AWAITING_INSPECTION').length;
   const cleaningNow=turnoverItems.filter(item=>workStatus(item)==="IN_PROGRESS").length;
   const verifiedTurnovers=turnoverItems.filter(item=>workStatus(item)==="VERIFIED"&&(!item.roomID||!blockedUnitIDs.has(item.roomID))).length;
   const atRiskTurnovers=turnoverItems.filter(item=>workStatus(item)!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))).length;
