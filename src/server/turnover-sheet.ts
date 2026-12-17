@@ -1,4 +1,3 @@
-import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {cloudbedsWorkScope, normalizeCloudbedsWorkRecord, workTitle} from '@/domain/cloudbeds-work';
 import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
@@ -96,8 +95,7 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         // Current occupancy supersedes all earlier checkout and original-sheet references.
         if(confirmedUnitCheckIn(unit,occupied?.get(unitId))||extensions.has(unitId))continue;
         const item=queue.turnover.find(t=>t.roomID===unitId);
-        const record=work[item?.id??workId];
-        const saved=item?.conditionCheck&&record?effectiveCloudbedsWorkState(item,record):record;
+        const saved=work[item?.id??workId];
         const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;
         const mappedUnit=mappedUnits.get(unitId);
         const restriction=bedEntryHold(unit,snapshot.property.id);
@@ -107,14 +105,12 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
             review.push({unitId,label,reason:reasonForDesk});continue;
         }
         if(mappedUnit?.state==='OCCUPIED')continue;
-        if(!held&&item?.conditionCheck&&mappedUnit&&!mappedUnit.houseHold&&
-           (mappedUnit.state==='INCOMING'||mappedUnit.state==='VACANT'))continue;
         if(!held&&(mappedUnit?.state==='INCOMING'||mappedUnit?.state==='VACANT')&&!trace?.unblocked.includes(unitId))continue;
         const inUse=occupied?.has(unitId)||unit.roomOccupied;
         const clear=occupied&&!inUse&&unit.occupancyState==='VACANT'&&!held;
         const released=eligible.find(t=>t.roomID===unitId);
         if(clear&&released?.readinessReason==='PRIOR_RELEASE'&&released.houseRoomId===houseRoomId&&released.workReleased===true){
-            condition.push({unitId,label,reason:released.conditionCheck==='BLOCK_ENDED'?'Block ended · inspection required':released.conditionCheck?'Check condition after assignment change':'Previous release · inspection required'});continue;
+            condition.push({unitId,label,reason:'Previous release · inspection required'});continue;
         }
         if(clear&&released&&released.houseRoomId===houseRoomId&&(!stayPending||released.readinessReason==='ROOM_MOVE')&&!released.roomBlocked&&released.workReleased===true&&
             (released.mappingConfidence==='EXACT_ID'||released.mappingConfidence==='EXACT_LABEL')){

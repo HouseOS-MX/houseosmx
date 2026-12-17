@@ -238,7 +238,7 @@ export default function HousekeepingPage(){
   <div className={view.actions}>
    <strong>{sourceKnown?`${roomGroups.length} rooms on route · ${pendingSameDay.length} same-day priorities`:"Source unavailable · work counts unknown"}</strong>
    {held.length>0&&<a href="#hk-held">Do not enter · {held.length} on hold ↓</a>}
-   {reconcile.length>0&&<a href="#hk-reconcile">Reconciliation · {reconcile.length} ↓</a>}
+   {reconcile.length>0&&<a href="#hk-reconcile">Front Desk review · {reconcile.length} ↓</a>}
   </div>
   <div className="hk-workbench311">
   <section id="hk-cleaning" className={`card hk-route311 hk-stage-panel311 ${mobileStage==="cleaning"?"mobile-active":""}`}><div className="hk-zone-head311 cleaning"><div><span>01</span><div><div className="eyebrow">Released work</div><h3>Cleaning route</h3></div></div><b>{sourceKnown?`${roomGroups.length} rooms · urgent first`:"N/A · current route unavailable"}</b></div>{sourceKnown&&roomGroups.length?roomGroups.map((room,index)=>group(room,index,"route")):<div className="hk-empty311">{!sourceKnown?"Current turnover demand has not loaded; work availability is unknown.":releasedCleaning.length?`No cleaning actions remain on this route. ${submitted.length} turnover unit(s) await Front Desk verification; ${verified.length} are verified ready. `:`No released turnover work in the ${queue!.date} source snapshot. Source ${queue!.sourceFreshness||"freshness unconfirmed"}, observed ${new Date(queue!.asOf).toLocaleString("en-US",{timeZone:"America/Mexico_City"})}. Check release holds and Stayover + bathrooms separately.`}</div>}</section>

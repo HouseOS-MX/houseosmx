@@ -19,8 +19,6 @@ export type CloudbedsWorkItem={
   roomMoveVacancyConfirmed?:boolean;
   departureCheckout?:import('./departure-checkout-timing').DepartureCheckoutTiming;
   sourceObservedAt?:string;
-  conditionCheck?:'BLOCK_ENDED'|'OCCUPANCY_ENDED';
-  conditionCheckAfter?:string;
   id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;
   readinessReason?:CloudbedsReadinessReason;nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
   workReleased?:boolean;releaseState?:TurnoverReleaseState;departureReleaseTime?:string|null;departureReleaseMinute?:number|null;lateCheckoutApprovedBy?:string|null;lateCheckoutApprovedAt?:string|null;lateCheckoutNote?:string|null;

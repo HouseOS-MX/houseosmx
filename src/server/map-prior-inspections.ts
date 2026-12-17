@@ -12,7 +12,6 @@ import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {latestMapInspectionReceipts,listRequirementsBySourceRefs} from './binding-store';
 import {getSharedDocument,getSharedDocumentsRaw} from './house-store';
-import {conditionToken} from './turnover-condition-checks';
 import {priorReleases} from './unfinished-releases';
 import {mergeUnitUses,useTag,type UnitUse} from './map-unit-use';
 import {TURNOVER_STANDARD_KEY} from './turnover-three-s';
@@ -27,7 +26,6 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
  if(!history||!Number.isFinite(at)||at>Date.parse(today.asOf)||proof.propertyId!==today.property.id)return false;
  const day=workDate(proof),id=proof.unitId;
  if(!day||day<history.from||day>today.date||day>housekeepingCalendarDate(new Date(at))||!proof.reservationId)return false;
- if(at<Date.parse(today.unfinishedReleases?.[id]?.checkAfter??''))return false;
  if(Date.parse(today.lastOccupiedAt?.[id]??'')>=at)return false;
  // The move ledger retains its most recent 300 moves. A truncated interval
  // cannot independently rule out another use of this physical bed.
@@ -58,7 +56,6 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
  if(proof.sourceRef!==proof.workId)return false;
  if(proof.workId.endsWith('_prior')){
   const release=priorReleases(today,moves).releases[id];
-  if(!release&&!last&&proof.reservationId===conditionToken(id,day))return true;
   return !!release&&release.date<day&&release.token===proof.reservationId;
  }
  if(!last)return false;

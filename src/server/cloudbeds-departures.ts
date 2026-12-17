@@ -1,4 +1,3 @@
-import {withConditionChecks} from './turnover-condition-checks';
 import {turnoverObservations} from './turnover-observations';
 import {exactUnitCounts} from '@/domain/room-physical-state';
 import {mergeUnitUses,useTag} from './map-unit-use';
@@ -132,17 +131,9 @@ export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot)
   for(const unit of stay.assignedRooms){const rows=currentByUnit.get(unit.roomID)??new Map<string,CloudbedsStay>();rows.set(stay.reservationID,stay);currentByUnit.set(unit.roomID,rows);}
  }
  const confirmedDepartureUnits=new Set(subjects.filter(subject=>subject.state==="DEPARTED"&&checkedOut(subject.sourceStatus)).map(subject=>subject.stay.roomID).filter((id):id is string=>Boolean(id)));
- const exact=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
- const pending=exactUnitCounts(snapshot.activity?.pendingArrivalUnitIds,snapshot.activity?.pendingArrivalUnits);
  const housekeeping=snapshot.housekeeping.map(unit=>{
   if(released.has(unit.roomID))return{...unit,sourceRoomOccupied:false,roomOccupied:false,occupancyState:'VACANT' as const,occupancyBasis:'CONFIRMED_CHECKOUT' as const,currentGuestName:null};
   const current=[...(currentByUnit.get(unit.roomID)?.values()??[])];
-  // One group reservation can include both checked-in and pending beds.
-  // Never transfer a sibling's occupancy to a physically vacant pending bed.
-  if(current.length===1&&exact&&!exact.has(unit.roomID)&&pending?.get(unit.roomID)===1&&
-     (unit.sourceRoomOccupied??(unit.occupancyBasis==='CURRENT_IN_HOUSE'?undefined:unit.roomOccupied))===false&&
-     unit.occupancyState!=='INCOMPLETE'&&snapshot.counts.housekeepingAvailable)
-   return {...unit,roomOccupied:false,occupancyState:'VACANT' as const,occupancyBasis:'HOUSEKEEPING' as const,currentGuestName:null};
   if(current.length===1)return{...unit,sourceRoomOccupied:unit.sourceRoomOccupied??(unit.occupancyBasis===undefined?unit.roomOccupied:undefined),roomOccupied:true,occupancyState:"OCCUPIED" as const,occupancyBasis:"CURRENT_IN_HOUSE" as const,currentGuestName:current[0].guestName};
   if(current.length>1)return{...unit,occupancyState:"INCOMPLETE" as const,occupancyBasis:"CONTRADICTORY" as const,currentGuestName:null};
   if(confirmedDepartureUnits.has(unit.roomID))return{...unit,roomOccupied:false,occupancyState:"VACANT" as const,occupancyBasis:"CONFIRMED_CHECKOUT" as const,currentGuestName:null};
@@ -169,7 +160,7 @@ export function mergeCloudbedsTodaySnapshots(previous:CloudbedsTodaySnapshot|nul
   mergeUnitUses(completedMapUses,next.completedMapUses!);
  }
  next={...next,completedMapUses,lastOccupiedAt,turnoverDay:turnoverObservations(previous,next)};
- if(!previous||previous.date!==next.date||previous.property.id!==next.property.id)return withConditionChecks(reconcileCloudbedsTodaySnapshot(next));
+ if(!previous||previous.date!==next.date||previous.property.id!==next.property.id)return reconcileCloudbedsTodaySnapshot(next);
  const departures=next.departures.map(stay=>({...stay,assignedRooms:[...stay.assignedRooms]}));
  for(const prior of previous.departures.filter(authoritativeCheckedOut)){
   const current=departures.find(stay=>stay.reservationID===prior.reservationID&&authoritativeCheckedOut(stay));
@@ -178,5 +169,5 @@ export function mergeCloudbedsTodaySnapshots(previous:CloudbedsTodaySnapshot|nul
   current.assignedRooms.push(...prior.assignedRooms.filter(unit=>!ids.has(unit.roomID)));
   current.occupiedUnits=current.assignedRooms.length;
  }
- return withConditionChecks(reconcileCloudbedsTodaySnapshot({...next,departures}));
+ return reconcileCloudbedsTodaySnapshot({...next,departures});
 }

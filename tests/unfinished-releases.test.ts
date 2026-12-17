@@ -1,8 +1,4 @@
-import {roomMoveBlockContext,roomMoveHandledByTurnover} from '@/domain/room-move-handoff';
-import type {GuestCase} from '@/domain/types';
-import type {CloudbedsWorkState} from '@/domain/cloudbeds-work';
-import {mergeCloudbedsTodaySnapshots} from '@/server/cloudbeds-departures';
-import {it,expect,vi} from 'vitest';
+import {it,expect} from 'vitest';
 import {unfinishedReleases} from '@/server/unfinished-releases';
 import {buildCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
 import {useTag} from '@/server/map-unit-use';
@@ -28,7 +24,7 @@ function fixture(){
  return today;
 }
 function build(today:CloudbedsTodaySnapshot,current=true){
- return {...buildCloudbedsOperationsQueue(today,{sourceConfirmation:{at:asOf,current},trainingPolicy:{enabled:true,available:true,propertyId,revision:1}}),sourceFreshness:'LIVE' as const};
+ return {...buildCloudbedsOperationsQueue(today,{sourceConfirmation:{at:asOf,current},trainingPolicy:{enabled:true,available:true,propertyId,revision:1}}),sourceFreshness:'LIVE'};
 }
 it('recovers the private room once and the dorm bed once without manufacturing a departure or a pass',()=>{
  const today=fixture(),queue=build(today);
@@ -103,91 +99,4 @@ it('ignores Apapacho DND on a prior release but keeps an explicit service refusa
  const clear=project();
  expect(clear.unit.state).toBe('INSPECTION');
  expect(clear.ids).toContain('A');
-});
-
-function recheckFixture(roomID:string,roomName:string){
- const today=fixture();
- today.housekeeping=[{...today.housekeeping[0],roomID,roomName}];
- today.unfinishedReleases={};
- today.mapUseHistory!.units={[roomID]:today.mapUseHistory!.units.A};
- today.activity!.pendingArrivalUnitIds=[roomID];
- today.arrivals[0].assignedRooms=[{roomID,roomName}];
- return today;
-}
-function inspectionView(today:CloudbedsTodaySnapshot,work:Record<string,CloudbedsWorkState>={},proofs:MapInspectionProof[]=[]){
- const queue=build(today);
- const map=buildHouseInventoryMap({today,current:true,confirmedAt:asOf,now:Date.parse(asOf),workCurrent:true,holdsKnown:true,
-  holds:new Set(),roomHolds:new Set(),unconfirmed:new Set(),turnover:queue.turnover,training:trainingContextForQueue(queue),
-  work,proofs,requirementIds:new Map(queue.turnover.map(item=>[item.id,'test']))});
- return {unit:map.rooms.flatMap(r=>r.units)[0],items:verificationBedList(queue,work,new Set(),new Date(asOf),true),queue};
-}
-it('routes an ended block on one pending bed of a checked-in group past only an old automatic move',()=>{
- vi.useFakeTimers({toFake:['Date']});
- try{
-  vi.setSystemTime(new Date(asOf));
-  const id='123-3',today=recheckFixture(id,'6 - bed 5');
-  const previous=structuredClone(today);
-  previous.housekeeping[0].roomBlocked=true;
-  previous.lastOccupiedAt={[id]:'2026-12-11T22:00:00Z'};
-  today.inHouse=[{...today.arrivals[0],status:'checked_in',assignedRooms:[...today.arrivals[0].assignedRooms,{roomID:'123-4',roomName:'6 - bed 6'}]}];
-  Object.assign(today.activity!,{inHouseUnits:1,inHouseUnitIds:['123-4']});
-  const blocked=mergeCloudbedsTodaySnapshots(null,previous);
-  expect(inspectionView(blocked).unit.cloudbedsBlock).toBe(true);
-  expect(inspectionView(blocked).items).toHaveLength(0);
-  const next=mergeCloudbedsTodaySnapshots(blocked,today);
-  const {unit,items,queue}=inspectionView(next);
-  expect(unit).toMatchObject({state:'INSPECTION',bedNumber:5,pendingArrivalCount:1});
-  expect(items).toHaveLength(1);
-  expect(items[0]).toMatchObject({roomID:id,conditionCheck:'BLOCK_ENDED',workReleased:true,roomOccupied:false});
-  const row={id:'FD-AUTO-MOVE-R1-123-3-2026-12-08',reservationID:'R1',category:'Room move turnover',
-   immediateAction:'AUTO_DETECTED · Room move turnover',guest:'Synthetic',time:'2026-12-08T19:30:00Z',severity:'medium',
-   detail:'Cloudbeds assignment moved from Room 6 Bed 5 to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.',
-   guestOwner:'Reception',opsOwner:'Cleaning',status:'OPEN',roomId:'room-6',blockedUnitIds:[id],followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN'} as GuestCase;
-  const context=roomMoveBlockContext(queue,{});
-  expect(roomMoveHandledByTurnover(row,context)).toBe(true);
-  expect(roomMoveHandledByTurnover({...row,containment:true},context)).toBe(false);
-  expect(roomMoveHandledByTurnover(row,{...context,items:[...items,...items]})).toBe(false);
-  expect(roomMoveHandledByTurnover(row,{...context,items:[{...items[0],roomBlocked:true}]})).toBe(false);
-  expect(roomMoveHandledByTurnover(row,{...context,asOf:'2026-12-13T19:00:00Z'})).toBe(false);
- }finally{vi.useRealTimers();}
-});
-it('keeps an unused assigned bed out of the queue, but requires fresh proof after observed occupancy ends',()=>{
- const today=recheckFixture('A','19 - bed 4'),previous=structuredClone(today);
- expect(inspectionView(mergeCloudbedsTodaySnapshots(previous,today)).items).toHaveLength(0);
- previous.lastOccupiedAt={A:date+'T17:35:00Z'};
- const next=mergeCloudbedsTodaySnapshots(previous,today);
- const {unit,items}=inspectionView(next);
- expect(unit).toMatchObject({state:'INSPECTION',bedNumber:4});
- expect(items).toHaveLength(1);
- const item=items[0];
- expect(item.conditionCheck).toBe('OCCUPANCY_ENDED');
- const saved=(at:string)=>({[item.id]:{status:'VERIFIED' as const,evidence:[],
-  acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Desk',at)}});
- const old=inspectionView(next,saved(date+'T17:31:00Z'));
- expect(old.unit.state).toBe('INSPECTION');
- expect(old.items).toHaveLength(1);
- const proof={...pass,workId:item.id,sourceRef:item.id,reservationId:item.reservationID,verifiedAt:asOf};
- const verified=inspectionView(next,saved(asOf),[proof]);
- expect(verified.unit.state).toBe('INCOMING');
- expect(verified.items).toHaveLength(0);
- const refreshed=mergeCloudbedsTodaySnapshots(next,{...today,unfinishedReleases:next.unfinishedReleases,asOf:date+'T20:12:00Z'});
- expect(refreshed.unfinishedReleases?.A.checkAfter).toBe(asOf);
- const tomorrow={...next,date:'2026-12-14',asOf:'2026-12-14T20:00:00Z',mapUseHistory:{...next.mapUseHistory!,through:date}};
- expect(unfinishedReleases(tomorrow,[],[pass]).A.checkAfter).toBe(asOf);
- expect(unfinishedReleases(tomorrow,[],[proof])).not.toHaveProperty('A');
- expect(priorInspectionCoversUse(proof,tomorrow,tomorrow.mapUseHistory.units,[])).toBe(true);
-});
-it('requires reliable exact vacancy, even with no previous checkout on file',()=>{
- const today=recheckFixture('A','19 - bed 4');
- today.mapUseHistory!.units={};
- const previous=structuredClone(today);
- previous.housekeeping[0].roomBlocked=true;
- const project=(input:CloudbedsTodaySnapshot)=>inspectionView(mergeCloudbedsTodaySnapshots(previous,input)).items;
- expect(project(today)).toHaveLength(1);
- expect(project({...today,activity:undefined})).toHaveLength(0);
- for(const change of [{roomOccupied:true},{roomBlocked:true},{sourceRoomOccupied:true},{refusedService:true},{blockKnown:false}]){
-  expect(project({...today,housekeeping:[{...today.housekeeping[0],...change}]})).toHaveLength(0);
- }
- Object.assign(today.activity!,{inHouseUnitIds:['A'],inHouseUnits:1});
- expect(project(today)).toHaveLength(0);
 });

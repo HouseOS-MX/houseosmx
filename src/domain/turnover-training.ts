@@ -1,5 +1,4 @@
 import type { CloudbedsWorkItem, CloudbedsWorkState, CloudbedsWorkQueue } from './cloudbeds-work';
-import {effectiveCloudbedsWorkState} from './cloudbeds-readiness';
 import {overnightBedRead} from './housekeeping-day-view';
 import { HOUSE_TIME_ZONE, operatingDateFor } from './operating-day';
 export const TURNOVER_TRAINING_PROPERTY = '8335835769864192';
@@ -94,7 +93,6 @@ export function nextTurnoverTrainingBoundary(at = new Date()) {
 /** Reception and the inventory map describe the same physical inspection queue. */
 export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWorkState, context: TurnoverTrainingContext | null | undefined, at: Date, blocked: boolean, includeMorningHandoff = false) {
     if (item.entryHold || item.confirmedCheckIn || item.kind !== 'TURNOVER' || item.workReleased === false || item.roomOccupied === true) return false;
-    if (item.conditionCheck) state = effectiveCloudbedsWorkState(item, state, blocked);
     // Both lists include released beds immediately. Sign-off and the map's
     // inspection state still follow the authorized handoff time.
     // Keep an already submitted checklist in place if a hold arrives mid-edit.

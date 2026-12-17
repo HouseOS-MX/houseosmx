@@ -37,7 +37,7 @@ export function TurnoverSheetCard({date,refreshKey,now,enabled}:{date:string;ref
             if(summary.checkRemoved)changes.push(`${summary.checkRemoved} condition check${summary.checkRemoved===1?'':'s'} removed`);
             changed=changes.length>0;
             message=`${changed?changes.join(' · '):'No changes'} since ${summary.originalTime??'11'} a.m.`;
-            if(summary.review)message+=` · ${summary.review} entry restrictions`;
+            if(summary.review)message+=` · ${summary.review} for Front Desk review`;
             if(summary.partial)message+=' · Check Cloudbeds for missing units';
             changed=changed||!!summary.review||!!summary.partial;
         }else message='List changes unconfirmed';

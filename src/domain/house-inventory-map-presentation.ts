@@ -1,7 +1,7 @@
 import {operatingDateFor} from './operating-day';
 export const INVENTORY_MAP_PROPERTY='8335835769864192';
 export type InventoryMapState='OCCUPIED'|'INCOMING'|'ASSIGNED'|'VACANT'|'CLEANING'|'INSPECTION'|'BLOCKED'|'UNKNOWN';
-export const inventoryMapLabels:Record<Exclude<InventoryMapState,'ASSIGNED'>,string>={OCCUPIED:'Checked in',INCOMING:'Awaiting arrival · ready',VACANT:'Ready to assign · inspected',CLEANING:'Cleaning pending / underway',INSPECTION:'Awaiting inspection',BLOCKED:'Cloudbeds block',UNKNOWN:'State unconfirmed'};
+export const inventoryMapLabels:Record<InventoryMapState,string>={OCCUPIED:'Checked in',INCOMING:'Awaiting arrival · ready',ASSIGNED:'Front Desk review · do not enter',VACANT:'Ready to assign · inspected',CLEANING:'Cleaning pending / underway',INSPECTION:'Awaiting inspection',BLOCKED:'Cloudbeds block',UNKNOWN:'State unconfirmed'};
 /** Private server proof; never send reservation/requirement identifiers to the map. */
 export type MapInspectionProof={propertyId:string;workId:string;unitId:string;reservationId:string;sourceRef:string;requirementId:string;verifiedAt:string;roomMoveId:string|null};
 export type InventoryMapUnit={unitId:string;bedNumber:number|null;state:InventoryMapState;entryHold?:string;moveInspectionAt?:string;releasePending?:boolean;cloudbedsBlock:boolean;cloudbedsBlockKnown?:boolean;pendingArrivalCount?:number|null;houseHold:boolean;inspectedToday:boolean;occupancy?:'OCCUPIED'|'VACANT'|'INCOMPLETE';reason:string;inspectionChange?:{at:number;state:'CLEANING'|'INSPECTION'}};

@@ -252,16 +252,3 @@ it('keeps an Apapacho checkout with DND on the cleaning list without altering th
  expect(report.review).toContainEqual(expect.objectContaining({unitId:'late',reason:'Arrival assigned · check inspection'}));
  expect(f.save).not.toHaveBeenCalled();
 });
-
-it('prints released blocks and reversed occupancy once under Check Condition and keeps the original',async()=>{
- const original={date,capturedAt:at('11:30').toISOString(),beds:[],review:[{unitId:'bed1',label:'02 · El Backpacker · Bed 1',reason:'House OS hold'}]};
- const first=bed(1,{readinessReason:'PRIOR_RELEASE',conditionCheck:'BLOCK_ENDED',conditionCheckAfter:at('11:25').toISOString()});
- const second=bed(2,{readinessReason:'PRIOR_RELEASE',conditionCheck:'OCCUPANCY_ENDED',conditionCheckAfter:at('11:28').toISOString()});
- f.queue.mockResolvedValue({...queue('11:30'),turnover:[first,second],mapUnits:[{unitId:'bed1',state:'INSPECTION'},{unitId:'bed2',state:'INSPECTION'}]});
- const current=await readTurnoverReprint(original);
- expect(current.condition.map(item=>item.unitId)).toEqual(['bed1','bed2']);
- expect(current.review).toEqual([]);
- expect(current.beds).toEqual([]);
- expect(original.review).toHaveLength(1);
- expect(f.save).not.toHaveBeenCalled();
-});

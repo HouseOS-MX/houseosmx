@@ -10,7 +10,7 @@ const floorLabels=['','Reception · rooms · bathrooms','Coworking · terrace ·
 const bedNumber=(unit:InventoryMapUnit)=>unit.bedNumber===null?'':String(unit.bedNumber).padStart(2,'0');
 function unitState(unit:InventoryMapUnit,now:number) {
  if(unit.cloudbedsBlock)return 'BLOCKED';
- if(unit.state==='ASSIGNED'||bedReviewReason(unit))return 'UNKNOWN';
+ if(bedReviewReason(unit))return 'ASSIGNED';
  // A local hold restricts assignment. Only Cloudbeds determines the block color.
  if(unit.houseHold || unit.state==='BLOCKED'){
   return unit.occupancy==='OCCUPIED'||(unit.occupancy===undefined&&unit.state==='OCCUPIED')?'OCCUPIED':'UNKNOWN';
@@ -19,6 +19,9 @@ function unitState(unit:InventoryMapUnit,now:number) {
 }
 function Figure({state}:{state:InventoryMapState}) {
  const hollow=state==='CLEANING'||state==='UNKNOWN';
+ if(state==='ASSIGNED')return <svg viewBox="0 0 80 84" aria-hidden="true">
+  <path d="M40 5 78 76H2Z"/><path fill="var(--paper)" d="M36 29h8v23h-8zM36 58h8v8h-8z"/>
+ </svg>;
  return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(hollow?'hollow':'solid')}/></svg>;
 }
 function VolunteerRoom({name}:{name:string}){
@@ -36,7 +39,7 @@ function UnconfirmedRoomHold({row}:{row:InventoryMapRoom}) {
 function Unit({unit,privateRoom,now,historical=false}:{historical?:boolean;unit:InventoryMapUnit;privateRoom:boolean;now:number}) {
  const state=unitState(unit,now);
  const location=privateRoom?'Private room':unit.bedNumber===null?'Bed number unconfirmed':'Bed '+unit.bedNumber;
- const label=[location,historical&&'Last confirmed',inventoryMapLabels[state],bedReviewReason(unit)&&'Do not enter',...(!unit.inspectionChange||now<unit.inspectionChange.at?[unit.reason]:[]),unit.houseHold&&'House OS hold',unit.cloudbedsBlock&&'Cloudbeds block',!historical&&unit.inspectedToday&&'inspected today'].filter(Boolean).join(' · ');
+ const label=[location,historical&&'Last confirmed',inventoryMapLabels[state],...(!unit.inspectionChange||now<unit.inspectionChange.at?[unit.reason]:[]),unit.houseHold&&'House OS hold',unit.cloudbedsBlock&&'Cloudbeds block',!historical&&unit.inspectedToday&&'inspected today'].filter(Boolean).join(' · ');
  return <span className={styles.unit+' '+styles[state]+(historical?' '+styles.historical:'')} role="img" aria-label={label} data-state={historical?'LAST_CONFIRMED':state} data-unit-id={unit.unitId}>
   {privateRoom?<span className={styles.privatePair}><Figure state={state}/><Figure state={state}/></span>:
    <><Figure state={state}/><span className={styles.number}>{bedNumber(unit)||'—'}</span></>}
@@ -82,7 +85,7 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
    {!layout&&data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.slice(5).padStart(2,'0')}</b><UnconfirmedRoomHold row={r}/></div>)}
   </div>}
   {layout&&<>
-  <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as (keyof typeof inventoryMapLabels)[]).map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure state={state}/></span>{inventoryMapLabels[state]}</span>)}</div>
+  <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as InventoryMapState[]).map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure state={state}/></span>{inventoryMapLabels[state]}</span>)}</div>
   <div className={styles.floors}>{[1,2,3].map(floor=><section className={styles.floor} aria-label={'Floor '+floor} key={floor}>
    <header><b>{floor}F</b><span>{floorLabels[floor]}</span></header>
    <div className={styles.rooms}>{apapacho.rooms.filter(r=>r.floor===floor).map(room=>{
@@ -95,13 +98,13 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
      return {unit:held?{...unit,houseHold:true,inspectedToday:current&&unit.inspectedToday}:unit,historical:!current&&Boolean(history)};
     })??[];
     const number=room.id.slice(5).padStart(2,'0');
-    const states=figures.map(f=>f.historical?'LAST_CONFIRMED':unitState(f.unit,now)).join(' · ')||'UNKNOWN · inventory mapping unconfirmed';
+    const states=figures.map(f=>f.historical?'LAST_CONFIRMED':bedReviewReason(f.unit)?'Front Desk review':unitState(f.unit,now)).join(' · ')||'UNKNOWN · inventory mapping unconfirmed';
     return <article className={styles.room} aria-label={'Room '+room.id.slice(5)+' · '+states} data-room-id={room.id} key={room.id}>
      <h4><b>{number}</b> {room.name.replace(/^Privada–/,'')}</h4>
      {figures.length?<div className={styles.units}>{figures.map(({unit,historical})=><Unit key={unit.unitId} unit={unit} historical={historical} now={historical?snapshotTime:now} privateRoom={room.kind==='PRIVATE'}/>)}</div>:<small>Inventory mapping unconfirmed</small>}
      {figures.map(({unit})=>{
        const reason=bedReviewReason(unit);
-       return reason?<small className={styles.review} key={unit.unitId}>{room.kind==='PRIVATE'?'Room':'Bed '+bedNumber(unit)} · {reason} · Do not enter</small>:null;
+       return reason?<small className={styles.review} key={unit.unitId}>{room.kind==='PRIVATE'?'Room':'Bed '+bedNumber(unit)} · {reason}</small>:null;
      })}
     </article>;
    })}</div>

@@ -62,7 +62,7 @@ describe('shared static inventory presentation',()=>{
   Object.assign(units[2],{state:'BLOCKED',houseHold:true,occupancy:'INCOMPLETE'});
   const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
   expect(html).toMatch(/Bed 1 · Checked in[^"]*House OS hold" data-state="OCCUPIED"|Bed 1 · Checked in[^"]*House OS hold · inspected today" data-state="OCCUPIED"/);
-  expect(html).toContain('Bed 2 · State unconfirmed · Do not enter · Synthetic unit proof · House OS hold" data-state="UNKNOWN"');
+  expect(html).toContain('Bed 2 · Front Desk review · do not enter · Synthetic unit proof · House OS hold" data-state="ASSIGNED"');
   expect(html).toContain('Bed 3 · State unconfirmed · Synthetic unit proof · House OS hold" data-state="UNKNOWN"');
   expect(html.match(/data-state="BLOCKED"/g)).toHaveLength(1);
  });
@@ -85,7 +85,7 @@ it('uses a visible warning instead of a green outline for assigned beds without 
  const map=fixture();
  Object.assign(map.rooms[0].units[3],{state:'ASSIGNED',occupancy:'VACANT',entryHold:'Do Not Disturb'});
  const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
- expect(html).not.toContain('Front Desk review');
- expect(html).toContain('Bed 04 · Do Not Disturb · Do not enter');
- expect(html).toMatch(/data-state="UNKNOWN"[^>]*><svg[^>]*><use/);
+ expect(html).toContain('Front Desk review · do not enter');
+ expect(html).toContain('Bed 04 · Do Not Disturb');
+ expect(html).toMatch(/data-state="ASSIGNED"[^>]*><svg[^>]*><path/);
 });

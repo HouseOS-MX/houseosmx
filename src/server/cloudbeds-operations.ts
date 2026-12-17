@@ -88,10 +88,6 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       id,
       kind:mapped?"TURNOVER":"RECONCILE",
       readinessReason:reason,
-      ...(reason==='PRIOR_RELEASE'&&snapshot.unfinishedReleases?.[unit.roomID]?.checkAfter?{
-        conditionCheck:snapshot.unfinishedReleases[unit.roomID].checkReason,
-        conditionCheckAfter:snapshot.unfinishedReleases[unit.roomID].checkAfter,
-      }:{}),
       reservationID,
       guestName,
       roomID:unit.roomID,
@@ -237,23 +233,19 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
     }
     for(const unit of snapshot.housekeeping){
       const id=unit.roomID,prior=snapshot.unfinishedReleases[id];
-      if(!prior||prior.date<history.from||(prior.date>history.through&&!(prior.date===snapshot.date&&prior.checkAfter))||!prior.token||
+      if(!prior||prior.date<history.from||prior.date>history.through||!prior.token||
          turnoverByRoom.has(id)||reconciliationRows.some(r=>r.roomID===id)||currentUnits.has(id)||
          snapshot.completedMapUses[id]?.date===snapshot.date||snapshot.activity?.checkoutUnitIds?.includes(id)||
          unit.roomOccupied!==false||unit.sourceRoomOccupied===true||unit.occupancyState!=='VACANT'||
          unit.roomBlocked!==false||bedEntryHold(unit,snapshot.property?.id)||
          snapshot.housekeeping.filter(row=>row.roomID===id).length!==1)continue;
       const last=snapshot.lastOccupiedAt[id];
-      if(prior.checkAfter){
-        const after=Date.parse(prior.checkAfter);
-        if(!prior.checkReason||!(after<=Date.parse(snapshot.asOf))||
-          (last&&!(Date.parse(last)<after)))continue;
-      }else if(last&&(!Number.isFinite(Date.parse(last))||operatingDateFor(new Date(last))>prior.date))continue;
+      if(last&&(!Number.isFinite(Date.parse(last))||operatingDateFor(new Date(last))>prior.date))continue;
       const m=mapCloudbedsUnit(id,unit.roomName);
       const room=apapacho.rooms.find(r=>r.id===m.houseRoomId);
       if(!room||m.confidence==='UNMAPPED'||repeated.has(m.houseRoomId+'-'+m.bedNumber)||
          (room.kind==='PRIVATE'?m.bedNumber!==null:!m.bedNumber))continue;
-      addTurnover(unit,prior.token,prior.checkReason==='BLOCK_ENDED'?'Block ended':prior.checkReason?'Check condition':'Previous release',{released:true,state:'RELEASED'},'PRIOR_RELEASE');
+      addTurnover(unit,prior.token,'Previous release',{released:true,state:'RELEASED'},'PRIOR_RELEASE');
     }
   }
 
