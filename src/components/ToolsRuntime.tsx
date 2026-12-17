@@ -10,8 +10,6 @@ import {canReadScopedTools} from '@/server/scoped-tools-access';
 import {useScopedTools} from '@/lib/use-scoped-tools';
 import {apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
 import type {ActivityRecurrenceSeries,CalendarEvent,ChecklistTemplateDefinition,EventBriefArchiveReason,EventPlan,ExportRecord,MaintenanceStatus,MaintenanceTicket,MarketingItem,MarketingStage,MessageTemplate,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus,TrainingProgressStatus} from "@/domain/tools";
-import {checklistForActivity} from "@/domain/activity-publication";
-import {recurringPlanFromStandard} from "@/domain/activity-recurrence";
 import {averageGuestSpendStandardRevision} from '@/domain/event-average-guest-spend';
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubmit,type MaintenanceAssignmentInput,validateMaintenanceAssignment} from "@/domain/maintenance-assignment";
@@ -247,12 +245,15 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     },
     updateCalendarEvent:(eventId,patch)=>save(s=>({...s,calendarEvents:s.calendarEvents.map(e=>e.id===eventId?{...e,...patch,status:"DRAFT",recurrenceOverride:e.recurrenceSeriesId?true:e.recurrenceOverride}:e)})),
     setCalendarEventStatus:async(eventId,status)=>{
+      // Only a repair needs a client-side checklist. Normal publication is linked on the server.
+      const repair=status==="PUBLISHED" && state.calendarEvents.some(e=>e.id===eventId&&e.status==="PUBLISHED"&&e.type==="ACTIVITY");
+      const linking=repair?await import("@/domain/activity-publication"):null;
       const saved=await commit(current=>{
         const event=current.calendarEvents.find(e=>e.id===eventId);
         if(!event)throw Error("Calendar entry unavailable. Refresh before trying again.");
-        if(status==="PUBLISHED" && event.status==="PUBLISHED" && event.type==="ACTIVITY" && event.activityStandardId && !event.recurrenceSeriesId && !event.briefArchive){
+        if(linking && event.status==="PUBLISHED" && event.type==="ACTIVITY" && event.activityStandardId && !event.recurrenceSeriesId && !event.briefArchive){
           if(current.eventPlans.some(plan=>plan.eventId===eventId))return current;
-          return {...current,eventPlans:[...current.eventPlans,checklistForActivity(event,current.standards)]};
+          return {...current,eventPlans:[...current.eventPlans,linking.checklistForActivity(event,current.standards)]};
         }
         return {...current,calendarEvents:current.calendarEvents.map(e=>e.id===eventId?{...e,status}:e)};
       },{optimistic:false});
@@ -269,7 +270,9 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     saveEventPlanConfirmed:async(plan,expected,publishOccurrence=false,onWritePrepared)=>{const saved=await commit(s=>{const current=s.eventPlans.find(p=>p.eventId===plan.eventId);if(JSON.stringify(current)!==JSON.stringify(expected))throw new Error("Event plan changed. Reload and review before saving; nothing was overwritten.");return {...s,eventPlans:current?s.eventPlans.map(p=>p.id===current.id?plan:p):[...s.eventPlans,plan],calendarEvents:publishOccurrence?s.calendarEvents.map(e=>e.id===plan.eventId?{...e,status:"PUBLISHED" as const}:e):s.calendarEvents};},{optimistic:false,onWritePrepared});const matches=saved.eventPlans.filter(row=>row.eventId===plan.eventId&&row.id===plan.id);if(matches.length!==1)throw Error('A unique canonical saved Event Plan could not be confirmed.');return matches[0];},
     saveEventPlan:(plan)=>save(s=>({...s,eventPlans:s.eventPlans.some(x=>x.id===plan.id)?s.eventPlans.map(x=>x.id===plan.id?plan:x):[...s.eventPlans,plan]})),
     setEventPlanStatus:(planId,status)=>save(s=>({...s,eventPlans:s.eventPlans.map(p=>p.id===planId?{...p,status}:p),calendarEvents:s.calendarEvents.map(e=>s.eventPlans.find(p=>p.id===planId)?.eventId===e.id?{...e,status}:e)})),
-    applyActivityStandardToEvent:async(eventId,standardId)=>{await commit(s=>{
+    applyActivityStandardToEvent:async(eventId,standardId)=>{
+      const {recurringPlanFromStandard}=await import("@/domain/activity-recurrence");
+      await commit(s=>{
       const event=s.calendarEvents.find(e=>e.id===eventId),standard=s.standards.find(row=>row.id===standardId),definition=standard?.activityDefinition;
       if(!event||event.type!=="ACTIVITY"||!standard||standard.status!=="PUBLISHED"||!definition)return s;
       const existing=s.eventPlans.find(plan=>plan.eventId===eventId);
