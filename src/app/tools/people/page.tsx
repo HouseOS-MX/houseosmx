@@ -144,7 +144,7 @@ function PersonCard({hidden,person,access,accessLoaded,accessLoading,shifts,trai
   if(await onSave(patch,original))edit.clear();
  };
  return <details className="criteria-item directory-person" hidden={hidden} open={false}><summary style={{cursor:"pointer"}}><b><StaffIdentity personId={person.id} name={person.name||person.id} surface="PEOPLE" version={person.photo}/></b> <span className={`tool-status ${person.active?"published":"archived"}`} style={{marginLeft:8}}>{person.active?"ACTIVE":"INACTIVE"}</span><span className="policy" style={{marginLeft:8}}>{codeLabel} · {personRoleText(!accessLoaded?undefined:!person.authUserId?{personId:person.id,role:null,state:"UNLINKED",customPermissions:false}:access?{personId:person.id,role:access.user.role,state:access.user.active?"LINKED":"SUSPENDED",customPermissions:Boolean(access.customPermissions)}:undefined)}</span>
-    <span className="person-function">{person.primaryFunction} · {staffTypeText(person.staffType)}</span>
+    <span className="person-function">Function: {person.primaryFunction} · {staffTypeText(person.staffType)}</span>
   </summary><div className="tool-grid" style={{marginTop:12}}>
   <nav className="person-shortcuts" aria-label={"Sections for "+person.name}>
     <button className="btn" type="button" onClick={()=>goToPlanningSection("login-"+person.id)}>Login &amp; permissions</button>
