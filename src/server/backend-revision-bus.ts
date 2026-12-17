@@ -19,7 +19,7 @@ export function revisionNotice(value:unknown):RevisionNotice|null{
 export class PrivateRevisionBus{
  private listeners=new Set<Subscriber>();private socket:WebSocket|null=null;private live=false;private stopped=false;private retry=0;private ref=0;private pendingHeartbeat:string|null=null;
  private reconnect:ReturnType<typeof setTimeout>|null=null;private deadline:ReturnType<typeof setTimeout>|null=null;private idle:ReturnType<typeof setTimeout>|null=null;private heartbeat:ReturnType<typeof setInterval>|null=null;
- constructor(private settings:Config|null,private connect:(url:string)=>WebSocket=url=>new WebSocket(url),private post:typeof fetch=fetch){}
+ constructor(private settings:Config|null,private connect:(url:string)=>WebSocket=url=>new WebSocket(url),private post:typeof fetch=fetch,private channel:"housekeeping"|"bar-tv"="housekeeping"){}
  subscribe(subscriber:Subscriber){
   if(this.idle){clearTimeout(this.idle);this.idle=null;}this.listeners.add(subscriber);this.stopped=false;
   if(!this.settings){this.live=true;queueMicrotask(()=>{if(this.listeners.has(subscriber))subscriber.status(true);});}
@@ -38,7 +38,7 @@ export class PrivateRevisionBus{
   if(!this.settings||this.stopped||!this.listeners.size)return;
   const c=this.settings,url=new URL(c.url.replace(/^http/,'ws')+'/realtime/v1/websocket');url.searchParams.set('apikey',c.key);url.searchParams.set('vsn','1.0.0');
   let socket:WebSocket;try{socket=this.connect(url.toString());}catch{this.reconnect=setTimeout(()=>{this.reconnect=null;this.open();},10000);return;}
-  this.socket=socket;const topic=`realtime:houseos:housekeeping:${c.property}`,join=String(++this.ref);
+  this.socket=socket;const topic=`realtime:houseos:${this.channel}:${c.property}`,join=String(++this.ref);
   const send=(event:string,payload:unknown,ref:string,channel=topic)=>socket.send(JSON.stringify({topic:channel,event,payload,ref,join_ref:channel===topic?join:null}));
   this.deadline=setTimeout(()=>this.failed(socket),8000);
   socket.addEventListener('open',()=>{
@@ -58,17 +58,22 @@ export class PrivateRevisionBus{
    }
    if(frame.event==='phx_error'||frame.event==='phx_close')return this.failed(socket);
    if(this.live&&frame.event==='broadcast'&&frame.payload?.event==='revision'){
-    const notice=revisionNotice(frame.payload.payload);if(notice)for(const subscriber of this.listeners)subscriber.change(notice);
+    const notice=this.notice(frame.payload.payload);if(notice)for(const subscriber of this.listeners)subscriber.change(notice);
    }
   });
   socket.addEventListener('close',()=>this.failed(socket));socket.addEventListener('error',()=>this.failed(socket));
  }
+ private notice(value:unknown):RevisionNotice|null{
+  if(this.channel==='housekeeping')return revisionNotice(value);
+  const n=value as RevisionNotice|null;
+  return n?.scope==='bar-tv'&&Number.isSafeInteger(n.revision)&&n.revision>0?{scope:'bar-tv',fromRevision:null,revision:n.revision,keys:null}:null;
+ }
  async publish(value:RevisionNotice){
-  const notice=revisionNotice(value);if(!notice)return false;
+  const notice=this.notice(value);if(!notice)return false;
   if(!this.settings){for(const subscriber of this.listeners)subscriber.change(notice);return true;}
   const c=this.settings,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),750);
   try{
-   const response=await this.post(c.url+'/realtime/v1/api/broadcast',{method:'POST',signal:controller.signal,headers:{apikey:c.key,...(!c.key.startsWith('sb_secret_')?{authorization:`Bearer ${c.key}`} :{}),'content-type':'application/json'},body:JSON.stringify({messages:[{topic:`houseos:housekeeping:${c.property}`,event:'revision',private:true,payload:notice}]})});
+   const response=await this.post(c.url+'/realtime/v1/api/broadcast',{method:'POST',signal:controller.signal,headers:{apikey:c.key,...(!c.key.startsWith('sb_secret_')?{authorization:`Bearer ${c.key}`} :{}),'content-type':'application/json'},body:JSON.stringify({messages:[{topic:`houseos:${this.channel}:${c.property}`,event:'revision',private:true,payload:notice}]})});
    if(response.body)await response.body.cancel();return response.ok;
   }catch{return false;}finally{clearTimeout(timer);}
  }
@@ -79,4 +84,13 @@ export const subscribeBackendRevisions=(subscriber:Subscriber)=>current().subscr
 export async function publishBackendRevision(notice:RevisionNotice){try{return await current().publish(notice);}catch{return false;}}
 export async function privateRevisionReadiness(){
  return new Promise<boolean>(resolve=>{let stop=()=>{};const timer=setTimeout(()=>{stop();resolve(false);},8500);stop=subscribeBackendRevisions({change:()=>{},status:live=>{if(live){clearTimeout(timer);stop();resolve(true);}}});});
+}
+
+const barGlobal=globalThis as typeof globalThis & {houseOSBarBus?:PrivateRevisionBus};
+export function barDisplayBus(){
+ return barGlobal.houseOSBarBus??=new PrivateRevisionBus(config(),undefined,undefined,'bar-tv');
+}
+export async function notifyBarDisplay(revision:number){
+ try{if(!await barDisplayBus().publish({scope:'bar-tv',revision,keys:null,fromRevision:null}))console.warn('bar_tv_fallback_refresh');}
+ catch{console.warn('bar_tv_fallback_refresh');}
 }
