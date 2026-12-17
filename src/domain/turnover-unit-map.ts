@@ -1,7 +1,7 @@
 import type { CloudbedsWorkQueue, CloudbedsWorkState, CloudbedsWorkItem } from './cloudbeds-work';
 import { effectiveCloudbedsWorkState } from './cloudbeds-readiness';
 import { physicalOccupancyState } from './room-physical-state';
-import { trainingContextForQueue, trainingTurnoverLabel, currentTurnoverTraining, type TurnoverTrainingContext } from './turnover-training';
+import { trainingContextForQueue, trainingTurnoverLabel, turnoverTrainingPhase, type TurnoverTrainingContext } from './turnover-training';
 import type { RoomMapRow, RoomMapStatus } from './overview-room-map';
 export type MapPhysicalUnit = {
     roomID: string;
@@ -63,6 +63,8 @@ export function turnoverUnitReadiness(unit: MapPhysicalUnit, item: CloudbedsWork
     const training = trainingTurnoverLabel(item, state, trainingContextForQueue(queue), new Date(now), blocked);
     if (training === 'AWAITING_INSPECTION')
         return { status: 'INSPECTION_DUE', label: 'Awaiting inspection' };
+    if (training === 'TURNOVER')
+        return { status: 'TURNOVER_DUE', label: 'Turnover · inspection opens 13:30' };
     if (state.status === 'SUBMITTED')
         return { status: 'INSPECTION_DUE', label: 'Awaiting inspection' };
     if (state.status === 'IN_PROGRESS')
@@ -75,8 +77,9 @@ export function displayCanonicalMapUnit(unit: CanonicalMapUnit, now: number, asO
         return unit.status === 'BLOCKED' ? unit : { ...unit, status: 'UNKNOWN', label: 'Current readiness unavailable' };
     if (!unit.training)
         return unit;
-    if (currentTurnoverTraining(unit.training.context, new Date(now)))
-        return { ...unit, status: 'INSPECTION_DUE', label: 'Awaiting inspection' };
+    const phase = turnoverTrainingPhase(unit.training.context, new Date(now));
+    if (phase === 'INSPECTION') return { ...unit, status: 'INSPECTION_DUE', label: 'Awaiting inspection' };
+    if (phase === 'TURNOVER') return { ...unit, status: 'TURNOVER_DUE', label: 'Turnover · inspection opens 13:30' };
     // The scheduled overlay ends with its dated cohort; retain genuine normal work.
     return unit.training.state === 'SUBMITTED' ? { ...unit, status: 'INSPECTION_DUE', label: 'Awaiting inspection' } :
         unit.training.state === 'IN_PROGRESS' ? { ...unit, status: 'CLEANING', label: 'Cleaning' } : { ...unit, status: 'TURNOVER_DUE', label: 'Turnover' };

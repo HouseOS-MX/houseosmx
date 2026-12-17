@@ -264,7 +264,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const maintenance=(tools?.maintenanceTickets||[]).filter(isActiveUrgentRepair);
  const preflight=Object.values(house?.eventPreflight||{}),turnovers=(queue?.turnover||[]).filter(i=>i.kind==='TURNOVER');
  const atRiskTurnovers=turnovers.filter(i=>!i.roomBlocked&&!(i.roomID&&blocked.has(i.roomID))&&trustedWork[i.id]?.status!=='VERIFIED'&&['OVERDUE','CRITICAL','AT_RISK'].includes(workRisk(i,trustedWork[i.id]?.status||'OPEN'))).length;
- const inspectionDue=turnovers.filter(i=>!i.roomBlocked&&!(i.roomID&&blocked.has(i.roomID))&&(trustedWork[i.id]?.status==='SUBMITTED'||trainingTurnoverLabel(i,trustedWork[i.id]||{status:'OPEN',evidence:[]},trainingContextForQueue(queue),new Date(),Boolean(i.roomID&&blocked.has(i.roomID)))==='AWAITING_INSPECTION')).length;
+ const inspectionDue=turnovers.filter(i=>!i.roomBlocked&&!(i.roomID&&blocked.has(i.roomID))&&(trustedWork[i.id]?.status==='SUBMITTED'&&trainingTurnoverLabel(i,trustedWork[i.id],trainingContextForQueue(queue),new Date(),Boolean(i.roomID&&blocked.has(i.roomID)))!=='TURNOVER'||trainingTurnoverLabel(i,trustedWork[i.id]||{status:'OPEN',evidence:[]},trainingContextForQueue(queue),new Date(),Boolean(i.roomID&&blocked.has(i.roomID)))==='AWAITING_INSPECTION')).length;
  const blockUnits=mapPms?.data.date===birthdayDate?mapPms.data.housekeeping:undefined;
  const cloudbedsBlockedBeds=blockUnits?.length&&blockUnits.every(unit=>unit.roomID&&typeof unit.roomBlocked==='boolean')
   ?new Set(blockUnits.filter(unit=>unit.roomBlocked).map(unit=>unit.roomID)).size:null;

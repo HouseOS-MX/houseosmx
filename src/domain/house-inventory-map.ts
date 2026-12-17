@@ -94,7 +94,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
    if(currentCounts?currentCounts.has(u.roomID):!Array.isArray(p!.inHouse)||p!.inHouse.some(s=>onUnit(s,u.roomID)&&active.has(sourceStatus(s))))return result('UNKNOWN','Current stay conflicts with vacancy',inspectedToday);
    if (!w || ['OPEN','IN_PROGRESS','REJECTED','SUBMITTED'].includes(w.status)) {
     const saved=w??{status:'OPEN',evidence:[]};
-    const awaiting=(time:number)=>bedAwaitsInspection(item,saved,input.training,new Date(time),false,saved.status!=='REJECTED');
+    const awaiting=(time:number)=>bedAwaitsInspection(item,saved,input.training,new Date(time),false,Boolean(item.conditionCheck&&saved.status!=='REJECTED'));
     const inspection=awaiting(input.now);
     const row=inspection?result('INSPECTION','Awaiting physical inspection'):result('CLEANING',saved.status==='REJECTED'?'Inspection failed; rework required':'Turnover pending or underway');
     // Keep an open panel in step with Reception through a handoff while the same source is current.

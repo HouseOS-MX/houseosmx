@@ -1,4 +1,4 @@
-import {trainingCheckoutBed,currentTurnoverTraining,type TurnoverTrainingContext} from './turnover-training';
+import {trainingCheckoutBed,turnoverTrainingPhase,type TurnoverTrainingContext} from './turnover-training';
 import {apapacho} from '@/config/properties/apapacho';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {operatingDateFor} from './operating-day';
@@ -75,11 +75,12 @@ export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:
 export type TrainingRoomHandoff={context:TurnoverTrainingContext;count:number;normalStatus:RoomMapStatus;normalReadiness:RoomMapStatus;normalReadinessLabel:string;canOverride:boolean};
 export function trainingRoomMapPresentation<T extends {status:RoomMapStatus;readiness:RoomMapStatus;readinessLabel:string;trainingHandoff?:TrainingRoomHandoff}>(row:T,now:number):T{
  const handoff=row.trainingHandoff;if(!handoff)return row;
+ const phase=turnoverTrainingPhase(handoff.context,new Date(now));
  const normal={...row,status:handoff.normalStatus,readiness:handoff.normalReadiness,readinessLabel:handoff.normalReadinessLabel};
- if(!currentTurnoverTraining(handoff.context,new Date(now)))return normal;
- const note=`${handoff.count} awaiting inspection`;
+ if(!phase)return normal;
+ const note=phase==='INSPECTION'?`${handoff.count} awaiting inspection · training handoff`:`${handoff.count} turnover · inspection opens 13:30 CDMX`;
  if(!handoff.canOverride)return{...normal,readinessLabel:normal.readinessLabel+' · '+note};
- const readiness:RoomMapStatus='INSPECTION_DUE';
+ const readiness:RoomMapStatus=phase==='INSPECTION'?'INSPECTION_DUE':'TURNOVER_DUE';
  return{...normal,readiness,status:normal.status==='OCCUPIED'?'OCCUPIED':readiness,readinessLabel:note};
 }
 
