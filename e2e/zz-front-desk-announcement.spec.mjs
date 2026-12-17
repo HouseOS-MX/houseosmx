@@ -11,10 +11,10 @@ test('Messages independently manages three continuous announcements for Front De
   const area=page.getByRole('region',{name:'House announcements'});
   const editor=area.getByRole('group',{name:'Front Desk'});
   const bar=area.getByRole('group',{name:'Bar'});
-  const owner=area.getByRole('group',{name:'Owner'});
+  const owner=area.getByRole('group',{name:'MGMT'});
   await expect(area).toContainText('Black · Front Desk');
   await expect(area).toContainText('Blue · Bar');
-  await expect(area).toContainText('Red · Owner');
+  await expect(area).toContainText('Red · MGMT');
   const input=editor.getByRole('textbox');
   const publish=editor.getByRole('button',{name:'Publish announcement'});
   await input.fill(message);await page.reload();await expect(input).toHaveValue(message);
@@ -87,11 +87,11 @@ test('Messages independently manages three continuous announcements for Front De
       await expect(rows).toHaveCount(3);
       await expect(rows.nth(0)).toHaveAccessibleName(/Front Desk — Updated announcement/);
       await expect(rows.nth(1)).toHaveAccessibleName(/Bar — Go!/);
-      await expect(rows.nth(2)).toHaveAccessibleName(/Owner — Welcome/);
+      await expect(rows.nth(2)).toHaveAccessibleName(/MGMT — Welcome/);
       await expect(rows.nth(1)).toHaveCSS('color','rgb(0, 113, 187)');
       await expect(rows.nth(2)).toHaveCSS('color','rgb(192, 38, 44)');
       await view.evaluate(()=>document.fonts.ready);
-      expect(await rows.evaluateAll(buttons=>buttons.map(button=>button.firstElementChild.textContent))).toEqual(['Front Desk','Bar','Owner']);
+      expect(await rows.evaluateAll(buttons=>buttons.map(button=>button.firstElementChild.textContent))).toEqual(['Front Desk','Bar','MGMT']);
       for(const width of [320,390,1024,1440]){
         await view.setViewportSize({width,height:844});
         await expect.poll(()=>rows.evaluateAll(buttons=>buttons.every(button=>{
