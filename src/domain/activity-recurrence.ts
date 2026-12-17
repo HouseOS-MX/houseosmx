@@ -1,3 +1,5 @@
+import {mexicoCityClock,type RecurrenceClock} from './activity-clock';
+export {mexicoCityClock,type RecurrenceClock} from './activity-clock';
 import type {ActivityRecurrenceSeries,CalendarEvent,EventDepartmentWork,EventPlan,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 import {occurrenceMeasures} from "@/domain/event-brief";
 import {eventActionKey} from "@/domain/event-action-readiness";
@@ -10,14 +12,7 @@ const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN
 const safeId=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 export const occurrenceId=(seriesId:string,date:string)=>`ACT-${safeId(seriesId)}-${date}`;
 
-export type RecurrenceClock={date:string;time:string;iso:string};
 export type RecurrenceResult={state:ToolsState;created:number;updated:number;archived:number};
-
-export function mexicoCityClock(now=new Date()):RecurrenceClock{
-  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
-  const part=(type:Intl.DateTimeFormatPartTypes)=>parts.find(row=>row.type===type)?.value||"";
-  return{date:`${part("year")}-${part("month")}-${part("day")}`,time:`${part("hour")}:${part("minute")}`,iso:now.toISOString()};
-}
 
 export function recurrenceError(series:ActivityRecurrenceSeries){
   if(!series.id.trim())return"Recurrence identity is required.";
