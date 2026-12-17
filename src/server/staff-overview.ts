@@ -227,15 +227,11 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Use the same saved work, linked Requirements and projection as the Front Desk queue.
  const mapSourcesAvailable=access.map&&queue&&mapPms&&houseDocument&&toolsDocument&&workRead;
  const exactMapRows=mapSourcesAvailable&&queue?listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}):undefined;
- // The map already has its authorized, dated inputs. Overlap its inspection
- // history with the score instead of starting it alongside all secondary cards.
- // Neither the score nor its authorization waits for the map.
- const readMap=async()=>exactMapRows&&mapPms&&queue
+ const sharedMapRead=supportingRead(async()=>exactMapRows&&mapPms&&queue
   ?settled(()=>readTurnoverRoomMap({today:mapPms,queue:{...queue,sourceFreshness:mapPms.sync.freshness}},{
    house:Promise.resolve(houseDocument),tools:Promise.resolve(toolsDocument),work:Promise.resolve(workDocument),
    requirements:exactMapRows,
-  })):null;
- const sharedMapRead=measureActionPhase('overview_map',readMap);
+  })):null);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
   const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
   return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,currentTurnoverRows:exactMapRows,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
@@ -280,11 +276,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   await options.onSection?.({...sectionTarget,key:'condition',section:conditionSection});
  }
  releaseSupportingReads();
- let sharedMap=await measureActionPhase('overview_map_wait',()=>sharedMapRead);
- // Recompute if the concurrent read crossed the five-minute freshness limit.
- if(options.earlyCondition&&sharedMap?.current&&Date.now()-Date.parse(sharedMap.asOf)>300_000){
-  sharedMap=await readMap();
- }
+ const sharedMap=await sharedMapRead;
  // Keep daily totals on the House day. Recover physical readiness through the
  // same authorized calendar map endpoint used when exact work is unavailable.
  const overnightMap=Boolean(access.map&&operatingDateConfirmed&&mapPms?.sync.freshness==='LIVE'&&
