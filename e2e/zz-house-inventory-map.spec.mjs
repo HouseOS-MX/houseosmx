@@ -39,9 +39,9 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   await expect(section.locator('[data-state="BLOCKED"]')).toHaveCount(map.rooms.flatMap(r=>r.units).filter(u=>u.cloudbedsBlock).length);
   for(const [room,index] of [['room-2',5],['room-18',0]]){
    const assigned=section.locator('[data-room-id="'+room+'"] [data-unit-id]').nth(index);
-   await expect(assigned).toHaveAttribute('aria-label',/Front Desk review · do not enter · Do Not Disturb/);
-   await expect(assigned.locator('svg path:first-child')).toHaveCount(room==='room-18'?2:1);
-   await expect(assigned.locator('use')).toHaveCount(0);
+   await expect(assigned).toHaveAttribute('aria-label',/State unconfirmed · Do not enter · Do Not Disturb/);
+   await expect(assigned.locator('svg use')).toHaveCount(room==='room-18'?2:1);
+   await expect(assigned.locator('svg path')).toHaveCount(0);
    await expect(section.locator('[data-room-id="'+room+'"]')).toContainText('Do Not Disturb');
   }
   const volunteers=section.locator('[data-room-id="room-11"]');
@@ -68,9 +68,9 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   await expect(section.getByRole('img',{name:/Cloudbeds block/i}).first()).toBeVisible();
   await expect(section.locator('[data-room-id]')).toHaveCount(27);await expect(section.getByLabel('Map legend',{exact:true})).toHaveCount(1);await expect(section.locator('button,a,details,dialog,input,select,[tabindex],[title]')).toHaveCount(0);
   const legend=section.getByLabel('Map legend',{exact:true});
-  await expect(legend.getByText('Front Desk review · do not enter')).toBeVisible();
+  await expect(legend.getByText(/Front Desk review/)).toHaveCount(0);
   const items=legend.locator(':scope > span');
-  await expect(items).toHaveCount(8);
+  await expect(items).toHaveCount(7);
   const columns=await legend.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
   const iconLefts=await items.locator('svg').evaluateAll(icons=>icons.map(icon=>icon.getBoundingClientRect().left));
   for(let i=columns;i<iconLefts.length;i++)expect(Math.abs(iconLefts[i]-iconLefts[i-columns])).toBeLessThan(1);

@@ -7,7 +7,6 @@
 .legendItem svg {width:20px;height:21px}
 .OCCUPIED {color:#23852c}
 .INCOMING {color:#91ae95}
-.ASSIGNED {color:#c28a12}
 .map .review {color:var(--ink);font-weight:600;margin-top:5px;overflow-wrap:anywhere}
 .VACANT {color:#77756f}
 .CLEANING {color:var(--orange)}

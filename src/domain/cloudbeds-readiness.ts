@@ -12,6 +12,9 @@ export function roomMoveInvalidatesWork(item:CloudbedsWorkItem,state:CloudbedsWo
 
 export function cloudbedsVerificationInvalidationReason(item:CloudbedsWorkItem,blockedByHouse=false,state?:CloudbedsWorkState){
   if(state&&roomMoveInvalidatesWork(item,state))return"Cloudbeds reports a later in-house room move that created new physical turnover demand after the recorded work state.";
+  if(item.conditionCheck&&state?.status==='VERIFIED'&&
+    !(Date.parse(state.acceptance?.verifiedAt||'')>=Date.parse(item.conditionCheckAfter||'')))
+    return 'This bed needs a new inspection after its latest release.';
   if(blockedByHouse)return"House OS reports an unresolved physical-bed discrepancy.";
   if(item.roomBlocked)return"Cloudbeds reports this physical unit as blocked.";
   return null;

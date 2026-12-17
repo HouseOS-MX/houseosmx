@@ -71,7 +71,12 @@ export function roomMoveHandledByTurnover(row:GuestCase,context:PhysicalBlockCon
  // It is not the physical move clock and cannot create a second handoff.
  // A later canonical source must still cover this observation before work acts.
  const item=matches[0],changed=Date.parse(item.assignmentChangedAt||''),observed=Date.parse(row.time);
- const exactReleasedBed=item.id===`turnover-${context.date}-${identity.unitId}`&&item.kind==='TURNOVER'&&item.ownerFunction==='Cleaning'
+ // The fresh inspection replaces only the automatic move gate, never a
+ // separate hold. It does not complete work or certify the bed as ready.
+ const recheck=item.readinessReason==='PRIOR_RELEASE'&&!!item.conditionCheck&&
+  identity.sourceDate<context.date&&!row.cleaningObstruction&&!item.entryHold&&!item.confirmedCheckIn&&
+  Date.parse(item.conditionCheckAfter||'')>observed&&Date.parse(item.conditionCheckAfter||'')<=source;
+ const exactReleasedBed=item.id===`turnover-${context.date}-${identity.unitId}`+(recheck?'_prior':'')&&item.kind==='TURNOVER'&&item.ownerFunction==='Cleaning'
   &&Boolean(item.reservationID)&&item.houseRoomId===row.roomId
   &&['EXACT_ID','EXACT_LABEL'].includes(item.mappingConfidence||'')
   &&item.roomOccupied===false&&item.roomBlocked===false
@@ -79,7 +84,7 @@ export function roomMoveHandledByTurnover(row:GuestCase,context:PhysicalBlockCon
  if(!exactReleasedBed||!Number.isFinite(observed)||observed>source)return false;
  // A newer confirmed checkout of this same physical bed owns the existing
  // Cleaning cycle; an earlier untouched observation is not a second handoff.
- if(identity.sourceDate<context.date&&item.readinessReason==='DEPARTURE')return true;
+ if(recheck||identity.sourceDate<context.date&&item.readinessReason==='DEPARTURE')return true;
  return item.readinessReason==='ROOM_MOVE'&&Number.isFinite(changed)&&changed<=source
   &&Boolean(item.roomMoveId?.startsWith(`room-move:${context.date}:${item.reservationID}:`))
   &&item.previousRoomIDs?.includes(identity.unitId)===true
