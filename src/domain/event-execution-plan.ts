@@ -71,6 +71,17 @@ export function unresolvedDependencies(row:EventDepartmentWork,rows:EventDepartm
 export function measureVariance(target:number|undefined,actual:number|undefined){return target===undefined||actual===undefined?null:actual-target;}
 
 export function verifiedFact(performance:EventPerformance,key:EventPerformanceFactKey){const fact=performance.facts?.[key];return fact&&fact.verification!=='UNKNOWN'?fact:undefined;}
+// Results use today's reporting rules. Keep the approved planning record intact
+// and never score a result against a target defined on a different population.
+export const participationBasis={measurementScope:'OCCURRENCE',denominator:'GUESTS_IN_HOUSE',numerator:undefined,unit:'%'} as const;
+export function eventResultBasis(saved:EventSuccessMeasure):EventSuccessMeasure{
+ if(saved.metric==='averageGuestSpend'&&!hasAverageGuestSpendBasis(saved))
+  return {...saved,...AVERAGE_GUEST_SPEND_DEFINITION,intendedActualSource:undefined};
+ if(saved.metric==='participationRate' && (saved.denominator!=='GUESTS_IN_HOUSE'||!['%','percentage','percent'].includes(saved.unit?.trim().toLowerCase())))
+  return {...saved,...participationBasis,intendedActualSource:undefined};
+ return saved;
+}
+
 export function measureActual(measure:EventSuccessMeasure,performance:EventPerformance={}){
  if(measure.metric==='manual')return measure.actualVerification&&measure.actualVerification!=='UNKNOWN'?measure.actual:undefined;
  if(measure.metric==='participants')return verifiedFact(performance,measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')?.value;
@@ -133,5 +144,5 @@ export function measureActualFact(measure:EventSuccessMeasure,performance:EventP
 }
 
 export type EventPlanningMeasurePatch=Pick<EventSuccessMeasure,'name'|'unit'|'metric'|'target'|'successThreshold'|'planningAssumptions'|'measurementScope'|'numerator'|'denominator'|'intendedActualSource'>;
-export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch,...(patch.metric==='averageGuestSpend'?AVERAGE_GUEST_SPEND_DEFINITION:{})};}
+export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch,...(patch.metric==='averageGuestSpend'?AVERAGE_GUEST_SPEND_DEFINITION:patch.metric==='participationRate'?participationBasis:{})};}
 export function updateResultMeasure(measure:EventSuccessMeasure,patch:Pick<Partial<EventSuccessMeasure>,'actual'|'explanation'|'actualVerification'|'actualSource'|'actualActor'|'actualRecordedAt'>):EventSuccessMeasure{return{...measure,...patch};}
