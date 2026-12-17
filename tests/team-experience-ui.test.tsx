@@ -8,7 +8,7 @@ import {teamExperience,beginTeamExperience,finishTeamExperienceVisible,captureTe
 import {teamExperienceShiftState,useTeamExperienceScreen} from '@/lib/use-team-experience-screen';
 import {TEAM_EXPERIENCE_KEY} from '@/lib/team-experience-session';
 import type {StaffCoverage,StaffSection} from '@/domain/staff-overview';
-const state=vi.hoisted(()=>({path:'/operations/staff-overview/handover',user:{id:'synthetic-account'},profile:{properties:['8335835769864192'],permissions:[]},verification:'AUTHENTICATED'}));
+const state=vi.hoisted(()=>({path:'/operations/staff-overview',user:{id:'synthetic-account'},profile:{properties:['8335835769864192'],permissions:[]},verification:'AUTHENTICATED'}));
 vi.mock('next/navigation',()=>({usePathname:()=>state.path}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>state}));
 let view:ReactTestRenderer|undefined,entries:Map<string,string>,getItem:ReturnType<typeof vi.fn>,setItem:ReturnType<typeof vi.fn>,frames:Array<()=>void>,doc:EventTarget&{visibilityState:string};
@@ -16,7 +16,7 @@ const flush=async()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve
 const mount=async()=>{await act(async()=>{view=create(<TeamExperiencePanel/>)});await flush()};
 const button=(text:string)=>view!.root.findAllByType('button').find(b=>b.children.join('')===text)!;
 const text=()=>JSON.stringify(view!.toJSON());
-beforeEach(()=>{teamExperience.reset();restoreTeamExperienceNavigation(false);state.path='/operations/staff-overview/handover';state.user={id:'synthetic-account'};state.profile={properties:['8335835769864192'],permissions:[]};state.verification='AUTHENTICATED';entries=new Map();getItem=vi.fn((key:string)=>entries.get(key)??null);setItem=vi.fn((key:string,value:string)=>{entries.set(key,value)});frames=[];
+beforeEach(()=>{teamExperience.reset();restoreTeamExperienceNavigation(false);state.path='/operations/staff-overview';state.user={id:'synthetic-account'};state.profile={properties:['8335835769864192'],permissions:[]};state.verification='AUTHENTICATED';entries=new Map();getItem=vi.fn((key:string)=>entries.get(key)??null);setItem=vi.fn((key:string,value:string)=>{entries.set(key,value)});frames=[];
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('React',React);vi.stubGlobal('crypto',webcrypto);vi.stubGlobal('requestAnimationFrame',(cb:()=>void)=>{frames.push(cb);return frames.length});vi.stubGlobal('window',{location:{search:'?measureTeam=1'},sessionStorage:{getItem,setItem,removeItem:(key:string)=>entries.delete(key)}});doc=Object.assign(new EventTarget(),{visibilityState:'visible'});vi.stubGlobal('document',doc);vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Diagnostics must not fetch')}));
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;teamExperience.reset();restoreTeamExperienceNavigation(false);vi.useRealTimers();vi.unstubAllGlobals()});

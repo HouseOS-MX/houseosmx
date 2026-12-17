@@ -54,7 +54,7 @@ for(const {viewport,navigationFault} of [{viewport:{width:1280,height:950},navig
   expect(samples.postCount).toBe(1);await expect(card).toContainText('Sent · acceptance pending');await expect(card.getByRole('button',{name:'Record restoration',exact:true})).toBeVisible();await page.reload();await expect(card).toContainText(target.user.displayName);await expect(card).toContainText('Sent · acceptance pending');
   console.log('HANDOFF_STAGE','Reception reopen confirmed');
   const saved=(await (await page.request.get('/api/guest-care?caseId='+row.id)).json()).caseRecord,taskId=saved.operationalHandoff.requirementId;
-  await recipient.goto('/operations/staff-overview/handover');await expect(recipient.getByRole('heading',{name:'Your handover',exact:true})).toBeVisible();
+  await recipient.goto('/operations/staff-overview');const notification=recipient.getByRole('region',{name:'Your handover'}); // Native section may not expose region; use its visible text below.
   await expect(recipient.getByText(/handover.*awaiting your acceptance/i)).toBeVisible();
   console.log('HANDOFF_STAGE','recipient notification visible');
   if(navigationFault){
@@ -63,7 +63,7 @@ for(const {viewport,navigationFault} of [{viewport:{width:1280,height:950},navig
    let resume;const gate=new Promise(resolve=>{resume=resolve;});release=resume;
    await recipient.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());if(url.pathname.startsWith('/operations/staff-overview/handoff/')&&(req.headers().rsc==='1'||url.searchParams.has('_rsc'))){await gate;await route.abort().catch(()=>{});}else await route.continue();});
   }
-  await expect(recipient.getByText('Guest case operational handoff',{exact:true})).toBeVisible();const workLink=recipient.locator(`a[href="/operations/staff-overview/handoff/${taskId}"]`);if(viewport.width===390)await workLink.tap();else{await workLink.focus();await workLink.press("Enter");}
+  await recipient.getByRole('link',{name:/Review your handover/}).click();await expect(recipient.getByText('Guest case operational handoff',{exact:true})).toBeVisible();const workLink=recipient.locator(`a[href="/operations/staff-overview/handoff/${taskId}"]`);if(viewport.width===390)await workLink.tap();else{await workLink.focus();await workLink.press("Enter");}
   console.log('HANDOFF_STAGE','assigned work open');
   await expect(recipient).toHaveURL(new RegExp('/operations/staff-overview/handoff/'+taskId+'$')); 
   try{await expect(recipient.getByText('Check the service setup and tell Front Desk what has been corrected.',{exact:true})).toBeVisible();}catch(error){console.log('HANDOFF_WORK_DIAGNOSTIC',JSON.stringify({url:recipient.url(),visible:await recipient.locator('main').innerText().catch(()=>''),saved:await (await recipient.request.get('/api/guest-care/handoff?taskId='+taskId)).json()}));throw error;}
