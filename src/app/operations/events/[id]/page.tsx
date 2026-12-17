@@ -203,7 +203,7 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
     <button className='btn' disabled={saving} onClick={()=>{editVersion.current++;setEditor(current=>resolveEventResultsConflict(current,item.key,'saved'))}}>Use saved value for {item.label}</button></div>
    </section>)}
   </section>}
-  <EventCloseoutStatus event={event} plan={canonical}/>
+  <EventCloseoutStatus event={event} plan={canonical} canEditDebrief={canEdit||canEditDebrief}/>
   <p className='policy'>Closeout reflects saved information. Checklist updates do not save Results or debrief.</p>
   {!sameEventResults(eventResultsSnapshot(draft),eventResultsSnapshot(editor.baseline))&&<p role='status'>Unsaved Results or debrief entries remain in this form.</p>}
   {chooseNight&&<section className='rule' aria-label='Review canonical Bar context'><p role='status'>Canonical Bar context arrived after your edit. Your entered fact is retained. Saving still validates the authoritative source.</p>{canEdit&&<button className='btn' disabled={saving||checking} onClick={()=>setDraft({...draft,performance:eventNightPerformance(draft.performance||{},nightBarRevenue)})}>Use canonical Bar report</button>}</section>}

@@ -1,4 +1,4 @@
-import {measureActual,measureActualFact} from '@/domain/event-execution-plan';
+import {eventResultBasis,measureActual,measureActualFact} from '@/domain/event-execution-plan';
 import {requirementTimestamp} from '@/domain/requirement-timestamp';
 import type {CalendarEvent,EventActualFact,EventDebrief,EventPerformanceFactKey,EventPlan,EventSuccessMeasure} from '@/domain/tools';
 
@@ -39,7 +39,8 @@ const relevantFacts=(measure:EventSuccessMeasure,performance:EventPlan['performa
  }
 };
 
-export function eventResultComplete(measure:EventSuccessMeasure,performance:EventPlan['performance']={}){
+export function eventResultComplete(saved:EventSuccessMeasure,performance:EventPlan['performance']={}){
+ const measure=eventResultBasis(saved);
  const actual=measureActual(measure,performance),actualFact=measureActualFact(measure,performance);
  if(actual!==undefined&&actualFact&&actualFact.verification!=='UNKNOWN')return true;
  if(!measure.explanation?.trim())return false;
@@ -52,10 +53,16 @@ export function eventResultsComplete(plan:Pick<EventPlan,'successMeasures'|'perf
  return (plan.successMeasures||[]).every(measure=>eventResultComplete(measure,plan.performance));
 }
 
+export const debriefQuestions={worked:'What worked?',improve:'What needs improvement?',surprised:'What surprised us?',nextChange:'What should change next time?'};
+export function debriefProgress(debrief?:EventDebrief){
+ const fields={...debriefQuestions,improvementOwner:'Improvement owner',...(debrief?.standardRevisionNeeded?{standardRevision:'Standard revision review note'}:{})};
+ const missing=Object.entries(fields).filter(([key])=>!debrief?.[key as keyof typeof fields]?.trim());
+ const total=Object.keys(fields).length;
+ return {missing,total,filled:total-missing.length};
+}
+
 export function eventDebriefComplete(debrief:EventDebrief|undefined){
- if(!debrief)return false;
- const learning=[debrief.worked,debrief.improve,debrief.surprised,debrief.nextChange,debrief.improvementOwner];
- return learning.every(value=>Boolean(value.trim()))&&(!debrief.standardRevisionNeeded||Boolean(debrief.standardRevision.trim()));
+ return debriefProgress(debrief).missing.length===0;
 }
 
 export function eventCloseout(event:CalendarEvent,plan:EventPlan,now=new Date()):EventCloseout{
