@@ -160,7 +160,7 @@ describe('common inventory exact-unit evidence',()=>{
  it('does not duplicate repeated physical IDs or bed labels into healthy states',()=>{const f=fixture();f.today.housekeeping.push({...f.today.housekeeping[0]});expect(buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units.every(u=>u.state==='UNKNOWN')).toBe(true)});
  it('keeps raw private stay/actor identifiers out of the public inventory projection',()=>{const json=JSON.stringify(buildHouseInventoryMap(fixture()));expect(json).not.toContain('old-stay');expect(json).not.toContain('Synthetic guest');expect(json).not.toContain('Synthetic inspector');expect(json).not.toContain('synthetic-requirement')});
 });
-it('Room 01 changes from turnover to inspection with the same released-bed handoff as Reception',()=>{
+it('Room 01 goes directly to inspection with the same released-bed handoff as Reception',()=>{
  const f=fixture(),id='45579439718538-0',workId='turnover-'+date+'-'+id;
  Object.assign(f.today.housekeeping[0],{roomID:id,roomName:'1 PR el aqua melon f1'});
  Object.assign(f.turnover[0],{id:workId,roomID:id,houseRoomId:'room-1',ownerFunction:'Cleaning',mappingConfidence:'EXACT_ID',releaseState:'RELEASED'});
@@ -169,7 +169,14 @@ it('Room 01 changes from turnover to inspection with the same released-bed hando
  const queue={property:f.today.property,date,asOf:f.today.asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:f.turnover,turnoverTraining:{propertyId:f.today.property.id,enabled:true,available:true,revision:1}} as CloudbedsWorkQueue;
  const project=()=>buildHouseInventoryMap({...f,training:trainingContextForQueue(queue)}).rooms.find(r=>r.roomId==='room-1')!.units[0];
  expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
- expect(project()).toMatchObject({state:'CLEANING',inspectionChange:{at:f.now+60000,state:'INSPECTION'}});
+ expect(project()).toMatchObject({state:'INSPECTION',inspectedToday:false});
+ expect(project().inspectionChange).toBeUndefined();
+ queue.turnoverTraining!.enabled=false;
+ expect(project().state).toBe('CLEANING');
+ queue.turnoverTraining!.enabled=true;
+ f.work[workId]={status:'REJECTED',evidence:[]};
+ expect(project().reason).toMatch(/rework/);
+ f.work={};
  f.now+=60000;
  expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
  expect(project()).toMatchObject({state:'INSPECTION',inspectedToday:false});
