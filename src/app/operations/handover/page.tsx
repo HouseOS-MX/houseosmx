@@ -12,12 +12,13 @@ import {clientSecurityIdentity} from '@/lib/client-security-context';
 import PersonalHandover from '@/components/PersonalHandover';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {FormEvent,useCallback,useEffect,useMemo,useRef,useState} from "react";
+import type {HandoverPlan} from '@/domain/handover-plan';
 import type {Requirement} from "@/domain/requirement";
 import type {RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 
 type Person={id:string;name:string;primaryFunction:string|null};
 type Transfer={previousPersonId?:string;previousPersonName?:string|null;previousOwnerAcceptedAt?:string;nextPersonId:string;nextPersonName:string;reason:string;transferredAt:string;transferredBy:string;acceptedAt?:string;acceptedBy?:string;pending:boolean};
-type HandoverRow={requirement:Requirement;canonicalHref:string;control:RequirementLifecycleControl|null;clocks:{createdAt:string;originalDeadline:string|null;currentDeadline:string|null;firstAcknowledgedAt:string|null;firstActionAt:string|null;currentOwnerReceivedAt:string;currentOwnerAcceptedAt:string|null};ownerName:string;transfer:Transfer|null;canAcceptTransfer:boolean};
+type HandoverRow={plan?:HandoverPlan&{version?:string};requirement:Requirement;canonicalHref:string;control:RequirementLifecycleControl|null;clocks:{createdAt:string;originalDeadline:string|null;currentDeadline:string|null;firstAcknowledgedAt:string|null;firstActionAt:string|null;currentOwnerReceivedAt:string;currentOwnerAcceptedAt:string|null};ownerName:string;transfer:Transfer|null;canAcceptTransfer:boolean};
 type HandoverResponse={ok:true;currentPerson:{id:string;name:string}|null;canManage:boolean;people:Person[];operatingMode:"DEVELOPMENT"|"LIVE";readiness:"COMPLETE"|"INCOMPLETE";readinessIssueCount:number;coverage:string;rows:HandoverRow[]};
 
 const priorityClass=(priority:Requirement["priority"])=>priority==="CRITICAL"?"bad":priority==="HIGH"?"warn":"";
@@ -30,6 +31,7 @@ export default function HandoverPage(){
  const allowed=verification==='AUTHENTICATED'&&existingHandoverAccess(profile),key=JSON.stringify([clientSecurityIdentity(user,profile),verification,context]);
  const boundary=useRef({key,generation:0,scope:0}),actionInFlight=useRef(false);if(boundary.current.key!==key){boundary.current={key,generation:boundary.current.generation+1,scope:boundary.current.scope+1};actionInFlight.current=false;}
  const [stored,setStored]=useState<{key:string;generation:number;data:HandoverResponse}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[transferId,setTransferId]=useState<string|null>(null);
+ const [openedVersion,setOpenedVersion]=useState<string>();
  const handoverDraft=useStaffDraft('handover-transfer:'+context);
  const data=allowed&&stored?.key===key&&stored.generation===boundary.current.generation?stored.data:null;
  const load=useCallback(async(signal?:AbortSignal)=>{
@@ -55,14 +57,16 @@ export default function HandoverPage(){
    if(!actionInFlight.current)await load(signal);
   });
  },[load,context,allowed]);
- const patch=async(id:string,body:Record<string,unknown>,success:string)=>{if(!allowed||busy||actionInFlight.current||!data?.rows.some(row=>row.requirement.id===id))return;const captured=boundary.current.scope,current=()=>boundary.current.key===key&&boundary.current.scope===captured;actionInFlight.current=true;setBusy(true);setError("");setNotice("");try{const response=await fetch(`/api/requirements/${encodeURIComponent(id)}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);if(!current())return;if(!response.ok||!result?.ok)throw new Error("Handover action could not be confirmed. Refresh before trying again.");await load();if(!current())return;if(body.type==="REASSIGN")handoverDraft.forget([id+":reason",id+":recipient"]);setTransferId(null);setNotice(success);}catch{if(current())setError("Handover action could not be confirmed. Refresh before trying again.");}finally{if(current()){actionInFlight.current=false;setBusy(false);}}};
- const submitTransfer=async(event:FormEvent<HTMLFormElement>,row:HandoverRow)=>{event.preventDefault();const form=new FormData(event.currentTarget),nextPersonId=String(form.get("nextPersonId")||""),reason=String(form.get("reason")||"").trim();if(!nextPersonId||!reason)return;await patch(row.requirement.id,{type:"REASSIGN",nextPersonId,reason},"Handover requested. The outgoing owner remains accountable until the receiver accepts.");};
+ const patch=async(id:string,body:Record<string,unknown>,success:string)=>{if(!allowed||busy||actionInFlight.current||!data?.rows.some(row=>row.requirement.id===id))return;const captured=boundary.current.scope,current=()=>boundary.current.key===key&&boundary.current.scope===captured;actionInFlight.current=true;setBusy(true);setError("");setNotice("");try{const response=await fetch(`/api/requirements/${encodeURIComponent(id)}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);if(!current())return;if(result?.code==='HANDOVER_CHANGED'){setOpenedVersion(undefined);setError('Handover not sent. Review current coverage and try again.');await load();return;}if(!response.ok||!result?.ok)throw new Error("Handover action could not be confirmed. Refresh before trying again.");await load();if(!current())return;if(body.type==="REASSIGN")handoverDraft.forget([id+":reason",id+":recipient"]);setTransferId(null);setNotice(success);}catch{if(current())setError("Handover action could not be confirmed. Refresh before trying again.");}finally{if(current()){actionInFlight.current=false;setBusy(false);}}};
+ const submitTransfer=async(event:FormEvent<HTMLFormElement>,row:HandoverRow)=>{event.preventDefault();const form=new FormData(event.currentTarget),nextPersonId=String(form.get("nextPersonId")||""),reason=String(form.get("reason")||"").trim();if(!row.plan?.version||row.plan.version!==openedVersion||!nextPersonId||!reason){setError("Confirm the recipient and add a handover note.");return;}await patch(row.requirement.id,{type:"REASSIGN",nextPersonId,reason,handoverVersion:row.plan.version},"Handover requested. The outgoing owner remains accountable until the receiver accepts.");};
  const incoming=useMemo(()=>data?.rows.filter(row=>row.transfer?.pending&&row.transfer.nextPersonId===data.currentPerson?.id)??[],[data]);
  const outgoing=useMemo(()=>data?.rows.filter(row=>row.transfer?.pending&&data.currentPerson?.id&&data.currentPerson.id===row.requirement.assignedPersonId)??[],[data]);
  const mine=useMemo(()=>data?.rows.filter(row=>data.currentPerson?.id&&data.currentPerson.id===row.requirement.assignedPersonId&&!row.transfer?.pending)??[],[data]);
  const others=useMemo(()=>data?.rows.filter(row=>!incoming.includes(row)&&!outgoing.includes(row)&&!mine.includes(row))??[],[data,incoming,outgoing,mine]);
  if(context==='personal')return <PersonalHandover/>;
  const renderRow=(row:HandoverRow)=>{const requirement=row.requirement,pending=row.transfer?.pending,dependencyCount=row.control?.dependencyIds?.length??0;
+  const plan=row.plan,saved=handoverDraft.fields[requirement.id+":recipient"];
+  const choice=plan?.options.some(p=>p.id===saved)?saved:"";
   const deadline=row.clocks.currentDeadline;
   const uncertain=Boolean(requirement.policy?.deadlineIssue||requirement.policy?.creationIssue);
   const overdue=!uncertain&&deadline&&Date.parse(deadline)<Date.now();
@@ -71,7 +75,36 @@ export default function HandoverPage(){
     <span className={overdue?styles.late:undefined}>{overdue?"Overdue":"Due"} · {uncertain?"Unconfirmed":stamp(deadline)}</span>
     <span>{requirement.status.replaceAll("_"," ")}</span>
     <span>Open since {stamp(requirement.createdAt)}</span>
-  </div>{row.control?.block&&<p className="policy"><b>BLOCKED:</b> {row.control.block.blocker} · {row.control.block.impact}<br/><b>NEXT:</b> {row.control.block.recommendedNext} · <b>UNBLOCKER:</b> {row.control.block.neededUnblocker}</p>}{dependencyCount>0&&<p className="policy"><b>DEPENDENCIES:</b> {dependencyCount} unresolved Requirement{dependencyCount===1?"":"s"}.</p>}{pending&&row.transfer&&<div className={styles.transfer}><b>Awaiting acceptance</b><br/>{row.transfer.previousPersonName||row.ownerName} remains accountable → {row.transfer.nextPersonName} must explicitly accept.<br/><span>Requested {stamp(row.transfer.transferredAt)} by {row.transfer.transferredBy} · {row.transfer.reason}</span></div>}<div className={ui.toolbar}><Link className="btn" href={row.canonicalHref}>Open requirement</Link>{row.canAcceptTransfer&&<button className="btn primary" type="button" disabled={busy} onClick={()=>void patch(requirement.id,{type:"ACCEPT_TRANSFER",note:"Accepted from Handover"},"Ownership accepted. The same Requirement continues with its original clocks and history.")}>{busy?"Saving…":"Accept ownership"}</button>}{data?.canManage&&!pending&&<div className="actions"><button className="btn" type="button" disabled={busy} onClick={()=>setTransferId(transferId===requirement.id?null:requirement.id)}>Transfer ownership</button></div>}</div>{data?.canManage&&transferId===requirement.id&&<form onSubmit={event=>void submitTransfer(event, row)} style={{marginTop:12,display:"grid",gap:8}}>{handoverDraft.error&&<p role="status">{handoverDraft.error}</p>}<label>Incoming owner<select name="nextPersonId" required value={handoverDraft.fields[requirement.id+":recipient"]??""} onChange={event=>handoverDraft.change(requirement.id+":recipient",event.target.value)}><option value="" disabled>Select person</option>{data.people.filter(person=>person.id!==requirement.assignedPersonId).map(person=><option key={person.id} value={person.id}>{person.name}{person.primaryFunction?` · ${person.primaryFunction}`:""}</option>)}</select></label><label>Why is this Requirement changing hands?<textarea name="reason" value={handoverDraft.fields[requirement.id+":reason"]??""} onChange={event=>handoverDraft.change(requirement.id+":reason",event.target.value)} rows={3} required placeholder="Record the continuity reason and what the incoming owner must understand."/></label><div className="actions"><button className="btn" type="button" onClick={()=>setTransferId(null)}>Cancel</button><button className="btn primary" type="submit" disabled={busy}>{busy?"Saving…":"Request handover"}</button></div></form>}</article>;};
+  </div>{row.control?.block&&<p className="policy"><b>BLOCKED:</b> {row.control.block.blocker} · {row.control.block.impact}<br/><b>NEXT:</b> {row.control.block.recommendedNext} · <b>UNBLOCKER:</b> {row.control.block.neededUnblocker}</p>}{dependencyCount>0&&<p className="policy"><b>DEPENDENCIES:</b> {dependencyCount} unresolved Requirement{dependencyCount===1?"":"s"}.</p>}{pending&&row.transfer&&<div className={styles.transfer}><b>Awaiting acceptance</b><br/>{row.transfer.previousPersonName||row.ownerName} remains accountable → {row.transfer.nextPersonName} must explicitly accept.<br/><span>Requested {stamp(row.transfer.transferredAt)} by {row.transfer.transferredBy} · {row.transfer.reason}</span></div>}<div className={ui.toolbar}><Link className="btn" href={row.canonicalHref}>Open requirement</Link>{row.canAcceptTransfer&&<button className="btn primary" type="button" disabled={busy} onClick={()=>void patch(requirement.id,{type:"ACCEPT_TRANSFER",note:"Accepted from Handover"},"Ownership accepted. The same Requirement continues with its original clocks and history.")}>{busy?"Saving…":"Accept ownership"}</button>}{data?.canManage&&!pending&&!requirement.policy?.guestOperationalHandoff&&<div className="actions"><button className="btn" type="button" disabled={busy} aria-expanded={transferId===requirement.id} onClick={()=>{setOpenedVersion(row.plan?.version);setTransferId(transferId===requirement.id?null:requirement.id);}}>{transferId===requirement.id?"Close":row.plan?.kind==="OPS"?"Choose Operations cover":"Transfer ownership"}</button></div>}</div>{data?.canManage&&!pending&&transferId===requirement.id&&<form onSubmit={event=>void submitTransfer(event,row)} className={styles.request}>
+   {handoverDraft.error&&<p role="status">{handoverDraft.error}</p>}
+   {!plan?.options.length||!plan.version||plan.version!==openedVersion?
+    <div role="status">
+     <p>{!plan?.options.length?plan?.message||'Coverage unavailable. Refresh before handing over.':'Coverage changed. Review the latest shift before continuing.'}</p>
+     <div className={ui.toolbar}>
+      {canAccessProductionPath(profile,'/tools/schedule')&&<Link className="btn" href="/tools/schedule">Open Schedule</Link>}
+      <button className="btn" type="button" disabled={busy} onClick={()=>{setTransferId(null);void load();}}>Refresh handover</button>
+     </div>
+    </div>:<>
+    {plan.kind==='NEXT'?<div className={styles.shift}>
+      <span className="eyebrow">{plan.message}</span>
+      <b>{plan.options[0].name}</b>
+      <span>{plan.options[0].shift}</span>
+      <input type="hidden" name="nextPersonId" value={plan.options[0].id}/>
+    </div>:<>
+     <p className={plan.kind==='OPS'?styles.manual:styles.transfer}>{plan.message}</p>
+     <label>{plan.kind==='OPS'?'Operations cover':'Scheduled staff'}
+      <select name="nextPersonId" required value={choice} onChange={event=>handoverDraft.change(requirement.id+":recipient",event.target.value)}>
+       <option value="" disabled>Choose a person</option>
+       {plan.options.map(person=><option key={person.id} value={person.id}>{person.name}{person.shift?' · '+person.shift:''}</option>)}
+      </select>
+     </label>
+     {choice&&plan.kind!=='OPS'&&<small>{plan.options.find(p=>p.id===choice)?.shift}</small>}
+    </>}
+    <label>What needs to be picked up?<textarea name="reason" value={handoverDraft.fields[requirement.id+":reason"]??""} onChange={event=>handoverDraft.change(requirement.id+":reason",event.target.value)} rows={2} required placeholder="Reason and next step"/></label>
+    <div className={ui.toolbar}><button className="btn" type="button" onClick={()=>setTransferId(null)}>Cancel</button><button className="btn primary" type="submit" disabled={busy||(!choice&&plan.kind!=='NEXT')}>{busy?"Saving…":"Request handover"}</button></div>
+    <small>Responsibility changes when the recipient accepts.</small>
+   </>}
+  </form>}</article>;};
  const group=(id:string,title:string,rows:HandoverRow[],help:string,empty:string)=>(
   <section id={id} className={ui.panel}>
    <div className="cardhead"><h3>{title}</h3><span>{rows.length}</span></div>
