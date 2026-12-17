@@ -42,8 +42,9 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
   const shifts=state.scheduleAssignments;
   state.scheduleAssignments=[];save();
   await fd.getByText('Request handover').click();
-  await expect(page.getByText(/Handover not sent/)).toBeVisible();
   await expect(fd.getByText(/No other published/)).toBeVisible();
+  // Check the rejection after the replacement plan has rendered.
+  await expect(page.getByRole('alert').filter({hasText:'Handover not sent'})).toBeVisible();
   state.scheduleAssignments=shifts;save();
   await fd.getByText('Refresh handover').click();
   await fd.getByText('Transfer ownership').click();
