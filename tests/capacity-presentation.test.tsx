@@ -1,7 +1,7 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {capacityPresentation} from '@/domain/capacity-presentation';
-import CapacityPage from '@/app/operations/capacity/page';
+import CapacityPage from '@/app/operations/capacity/CapacitySnapshot';
 import type {CapacityControlRecord} from '@/server/capacity-control';
 import type {CapacitySignal} from '@/domain/capacity-exception';
 const signal=(id:string,date='2026-11-25',state='CONFIRMED_OVERBOOKING')=>({id,date,state,scope:'PROPERTY',reason:'Synthetic source evidence',demandUnits:104,capacity:100,excessUnits:4,reservations:[],pressureRoomTypes:[]} as unknown as CapacitySignal);
