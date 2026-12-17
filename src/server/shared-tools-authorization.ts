@@ -6,7 +6,6 @@ import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from 
 import {planningDefinitionFromBrief} from '@/domain/event-to-activity';
 import {recreationDenial} from '@/domain/calendar-recreation';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
-import {checklistForActivity} from '@/domain/activity-publication';
 import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard,recurringPlanDates,RecurringActionTimingError} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
@@ -216,14 +215,6 @@ function canonicalAppliedStandardPlan(old:Record<string,unknown>,next:Record<str
  const activityIdentity=pinned?.activityDefinition?.activityKey||oldEvent.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
  const definition=standard.activityDefinition!;
  if(definition.activityKey!==activityIdentity)return;
- if(!previous && oldEvent.activityStandardId===standard.id && oldEvent.activityStandardVersion===standard.version
-   && event.status==='PUBLISHED' && !event.briefArchive && !event.recurrenceSeriesId){
-  // Only an exact server-derived copy can inherit legacy exclusions.
-  try{
-   const dated=checklistForActivity(event,[standard]);
-   if(equal(plan,dated))return dated;
-  }catch{ /* Existing manual Apply Standard still has its own exact check below. */ }
- }
  const expectedEvent={...oldEvent,title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,expectedAttendance:definition.expectedAttendance,promise:definition.guestPromise,guestFacing:true,status:'PUBLISHED',activityStandardId:standard.id,activityStandardVersion:standard.version};
  if(!equal(event,expectedEvent))return;
  const inherited=recurringPlanFromStandard(event.id,standard,previous);
