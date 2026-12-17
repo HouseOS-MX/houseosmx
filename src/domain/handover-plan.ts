@@ -16,7 +16,7 @@ export const blockedPlan=(message:string):HandoverPlan=>({kind:'BLOCKED',message
 const departments=new Map<string,ToolFunction>([
  ['front desk','Front Desk'],['reception','Front Desk'],['front desk lead','Front Desk'],
  ['bar','Bar'],['cleaning','Cleaning'],['housekeeping','Cleaning'],['cleaning lead','Cleaning'],
- ['night reception','Front Desk'],['night','Night'],['night staff','Night'],['night guard','Night'],['maintenance','Maintenance'],
+ ['night','Night'],['night staff','Night'],['night guard','Night'],['maintenance','Maintenance'],
  ['activities','Activities'],['activity','Activities'],['events','Activities']
 ]);
 const ops=new Set(['management','house manager','responsible for house','house responsible','manager on duty','duty manager','house lead','general manager','operations manager','operations','ops','owner','operational oversight','bar manager','reception manager']);
@@ -48,11 +48,7 @@ export function handoverPlan(work:Work,state:Partial<ToolsState>,people:Handover
  if(!Array.isArray(state.scheduleAssignments))return blockedPlan('Schedule unavailable. Refresh before handing over.');
  const now=Date.parse(clock.date+'T00:00Z')/60000+clock.minute;
  const shifts=state.scheduleAssignments.flatMap(row=>{
-  if(row.status!=='PUBLISHED')return [];
-  // The roster lists both overnight Reception and the guard under Night.
-  // Match the position before the optional date label, never a name or time.
-  const reception=row.function==='Night'&&/^(night reception|reception|front desk|night front desk)$/i.test(row.position.split('·',1)[0].trim());
-  if((reception?'Front Desk':row.function)!==dept)return [];
+  if(row.function!==dept||row.status!=='PUBLISHED')return [];
   const week=state.schedulePublications?.[weekStartForDate(row.date)];
   if(week&&week.status!=='PUBLISHED')return [];
   const interval=scheduleInterval(row);
