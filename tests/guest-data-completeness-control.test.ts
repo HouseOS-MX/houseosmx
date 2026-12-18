@@ -6,13 +6,21 @@ const guest=(id:string,birthDate:string|null,status="checked_in")=>({guestID:id,
 const nationalities=(count:number)=>({countries:[],representedGuests:count,unknownGuests:0,totalGuests:count});
 
 describe("guest data completeness coverage",()=>{
+  it("checks the per-guest country union and keeps the raw counts separate",()=>{
+    const input={expectedGuests:3,guests:["a","b","c"].map(id=>guest(id,"1990-01-01")),nationalities:nationalities(1),residenceCountries:nationalities(2)};
+    const coverage=calculateGuestDataCoverage({...input,guestCountriesRepresented:{representedGuests:3}});
+    expect(coverage).toMatchObject({countryKnown:3,countryUnknown:0,nationalityUnknown:2,residenceCountryUnknown:1});
+    expect(guestDataHasGap(coverage)).toBe(false);
+    expect(guestDataHasGap(calculateGuestDataCoverage({...input,guestCountriesRepresented:{representedGuests:2}}))).toBe(true);
+    expect(guestDataHasGap(calculateGuestDataCoverage(input))).toBe(true);
+  });
   it("uses PMS headcount as the denominator and exposes missing profiles, country and observable DOB separately",()=>{
     const coverage=calculateGuestDataCoverage({
       expectedGuests:5,
       guests:[guest("a","1990-01-01"),guest("b",null),guest("c","1992-03-04"),guest("future",null,"confirmed")],
       nationalities:{countries:[{code:"US",name:"United States",count:2},{code:"MX",name:"Mexico",count:1}],representedGuests:3,unknownGuests:0,totalGuests:3},
     });
-    expect(coverage).toEqual({expectedGuests:5,profileRecords:3,profileMissing:2,populationComplete:false,countryKnown:3,countryUnknown:2,nationalityKnown:3,nationalityUnknown:2,nationalityConflict:0,nationalityIncomplete:0,residenceCountryKnown:3,residenceCountryUnknown:2,dobKnown:2,dobUnknown:null,dobCoverageStatus:"PARTIAL",birthdayAlertsComplete:false});
+    expect(coverage).toEqual({expectedGuests:5,profileRecords:3,profileMissing:2,populationComplete:false,countryKnown:3,countryUnknown:2,nationalityKnown:3,nationalityUnknown:2,nationalityConflict:0,nationalityIncomplete:0,residenceCountryKnown:0,residenceCountryUnknown:5,dobKnown:2,dobUnknown:null,dobCoverageStatus:"PARTIAL",birthdayAlertsComplete:false});
   });
 
   it("marks DOB coverage unavailable instead of accusing Front Desk when the feed exposes no DOB values",()=>{
@@ -97,8 +105,8 @@ describe("guest data completeness requirement",()=>{
     expect(requirement?.ownerFunction).toBe("Front Desk");
     expect(requirement?.policy.verificationPolicy).toBe("SYSTEM · CLOUDBEDS");
     expect(requirement?.sourceRef).toBe("guest-data-completeness:2026-09-03");
-    expect(requirement?.observation).toContain("2 unknown residence countries");
-    expect(requirement?.observation).toContain("0 unresolved nationalities");
+    expect(requirement?.observation).toContain("2 unresolved guest countries");
+    expect(requirement?.observation).not.toContain("unresolved nationalities");
     expect(requirement?.observation).toContain("3 coverage gaps · breakdown unavailable");
   });
 

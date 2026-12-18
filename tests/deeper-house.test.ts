@@ -55,6 +55,22 @@ describe('Deeper House management focus',()=>{
   nat.policy.conflictSubjects=[{guestRef:'example',state:'CONFLICT',reservationRefs:[]}];
   expect(read([nat,dob]).attentionSummary.needsAttention).toBe(1);
  });
+ it('treats residence as coverage while protecting genuine gaps and independent DOB issues',()=>{
+  const nat=profile('nationality');
+  nat.observation='Guest country · 4 eligible · 3 known · 0 missing · 1 unknown · 0 conflict · 0 nationality · 3 residence';
+  const countryCapture={eligible:4,fromNationality:0,fromResidence:3,unresolvedIdentities:1};
+  Object.assign(nat.policy,{standardVersion:2,evidencePolicy:['CLOUDBEDS_PMS_GUEST_COUNTRY_STATE'],countryCapture});
+  expect(read([nat]).attentionSummary.needsAttention).toBe(0);
+  const model=read([nat,profile('dob')]);
+  expect(model.review.rows.filter(r=>r.attention).map(r=>r.requirementId)).toEqual(['dob']);
+  expect(model.review.rows.find(r=>r.requirementId==='dob')?.profileSources?.map(s=>s.id)).toEqual(['dob']);
+  expect(model.requirements).toHaveLength(2);
+  countryCapture.unresolvedIdentities=0;
+  expect(read([nat]).attentionSummary.needsAttention).toBe(1);
+  countryCapture.fromResidence=0;
+  nat.policy.unknownPopulation=0;
+  expect(read([nat]).attentionSummary.needsAttention).toBe(1);
+ });
  it('protects tasks, higher severity, follow-up, complaints, escalations and uncertain evidence',()=>{
   const r=desk('note','LOW');
   for(const g of [{...note,category:'Complaint'},{...note,followUpStatus:'DUE' as const},{...note,containment:true},

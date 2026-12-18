@@ -25,7 +25,7 @@ const lenses=["Cleanliness","Function","Readiness","Safety","Guest impact"];
 const scale=["Failure","Below standard","Acceptable","Excellent"];
 const activation=[
  ["std-frontdesk-dob-capture","Date of birth at check-in"],
- ["std-frontdesk-nationality-capture","Nationality at check-in"],
+ ["std-frontdesk-nationality-capture","Guest country at check-in"],
  ["std-cloudbeds-turnover","Turnover readiness"],
  ["std-future-occupancy-threshold","Future occupancy"]
 ];
