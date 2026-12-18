@@ -88,16 +88,13 @@ function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,t
 }
 
 
-function journeyProgress(value:ReturnType<typeof readGuestJourneys>|undefined){
- return value?{guestJourneys:value}:value===undefined?{guestJourneysPending:true}:{};
-}
-function initialOverviewSections(input:{journeys?:ReturnType<typeof readGuestJourneys>;houseDocument:Awaited<ReturnType<typeof getSharedDocument>>;toolsDocument?:Awaited<ReturnType<typeof getSharedDocument>>;retained?:CanonicalResult<CloudbedsTodaySnapshot>|null;access:ReturnType<typeof staffOverviewAccess>;profile:AccessProfile;user:StoredUser;houseSurface:boolean;asOf:string}):StaffOverview{
+function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof getSharedDocument>>;toolsDocument?:Awaited<ReturnType<typeof getSharedDocument>>;retained?:CanonicalResult<CloudbedsTodaySnapshot>|null;access:ReturnType<typeof staffOverviewAccess>;profile:AccessProfile;user:StoredUser;houseSurface:boolean;asOf:string}):StaffOverview{
  const {houseDocument,toolsDocument,retained,access,profile,user,houseSurface,asOf}=input,house=houseDocument?.state as Partial<RuntimeState>|undefined,tools=toolsDocument?.state as Partial<ToolsState>|undefined;
  const date=house?.operatingDate&&currentDate(house.operatingDate)?house.operatingDate:mexicoOperatingDate(),confirmed=Boolean(house?.operatingDate&&currentDate(house.operatingDate)),planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,date,birthdayCalendarDate(asOf));
  const pms=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===date&&Array.isArray(retained.data.housekeeping)?retained:null,today=pms&&confirmed&&pms.sync.ageMs<=15*60_000?pms:null;
  const empty=(allowed:boolean)=>({state:allowed?'UNAVAILABLE' as const:'RESTRICTED' as const,data:null,asOf:null,source:'Reading saved operational source'});
  return {ok:true,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate:date,operatingDateConfirmed:confirmed,calendarDate:birthdayCalendarDate(asOf),asOf,weatherAllowed:access.weather,
-  condition:{...empty(access.condition),...(houseSurface&&access.condition?journeyProgress(input.journeys):{})},context:empty(access.weather||access.turnover||access.birthdays),programming:section(access.programming,planning.programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),coverage:{...section(access.schedule,planning.coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),date:birthdayCalendarDate(asOf)},
+  condition:empty(access.condition),context:empty(access.weather||access.turnover||access.birthdays),programming:section(access.programming,planning.programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),coverage:{...section(access.schedule,planning.coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),date:birthdayCalendarDate(asOf)},
   today:section(access.picture,today?picture(today.data,today.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(today.sync.syncedAt))&&today.sync.ageMs<=30_000):null,today?.sync.syncedAt||null,'Canonical Cloudbeds PMS',Boolean(today&&today.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(today.sync.syncedAt))&&today.sync.ageMs<=30_000)),
   countries:empty(access.countries),map:empty(access.map),yesterday:empty(access.picture),experience:empty(access.experience),priorities:empty(access.priorities),
   pendingSections:['condition','context','tomorrow','countries','map','rooftop','turnoverProgress','inspections','categoryOccupancy','yesterday','experience','priorities',...(toolsDocument===undefined?['programming','coverage'] as const:[]),...(retained===undefined?['today'] as const:[])]};
@@ -131,16 +128,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Standalone House JSON and Staff retain their existing occupancy sources.
  const embeddedCategory=categoryAllowed&&!(houseSurface&&options.externalCategoryOccupancy);
  const journeysAllowed=access.condition&&(houseSurface||options.conditionOnly);
- // Start the tiny saved cohort alongside the House score. Do not hold the score
- // for it or read it again with the deferred reports.
- let earlyJourneys:ReturnType<typeof readGuestJourneys>|undefined;
- const journeyRead=journeysAllowed&&options.earlyCondition&&houseSurface
-  ?settled(async()=>{
-    const report=(await readCanonicalDataMany<unknown>([GUEST_JOURNEYS_DOMAIN],STAFF_OVERVIEW_PROPERTY)).get(GUEST_JOURNEYS_DOMAIN);
-    return report?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(report.data,birthdayDate):null;
-   }).then(value=>{earlyJourneys=value;return value})
-  :null;
- const domains=[...(houseSurface&&access.picture?[`reporting-${categoryYesterday}`,guestDayDomain(categoryYesterday)]:[]),...(journeysAllowed&&!journeyRead?[GUEST_JOURNEYS_DOMAIN]:[]),...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
+ const domains=[...(houseSurface&&access.picture?[`reporting-${categoryYesterday}`,guestDayDomain(categoryYesterday)]:[]),...(journeysAllowed?[GUEST_JOURNEYS_DOMAIN]:[]),...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
@@ -171,8 +159,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const staffSignalsRead=experience&&!houseSurface?settled(()=>measureActionPhase('overview_staff_signals',()=>readStaffGuestSignals(signalAuthority(user.role,profile).read))):Promise.resolve(null);
  let coreError:unknown;
  const coreReads=options.onCore?Promise.all([
-  Promise.all([houseRead,toolsRead]).then(([houseDocument,toolsDocument])=>options.onCore!(initialOverviewSections({journeys:earlyJourneys,houseDocument,toolsDocument,access,profile,user,houseSurface,asOf}))),
-  Promise.all([houseRead,retainedRead]).then(([houseDocument,retained])=>options.onCore!(initialOverviewSections({journeys:earlyJourneys,houseDocument,retained,access,profile,user,houseSurface,asOf}))),
+  Promise.all([houseRead,toolsRead]).then(([houseDocument,toolsDocument])=>options.onCore!(initialOverviewSections({houseDocument,toolsDocument,access,profile,user,houseSurface,asOf}))),
+  Promise.all([houseRead,retainedRead]).then(([houseDocument,retained])=>options.onCore!(initialOverviewSections({houseDocument,retained,access,profile,user,houseSurface,asOf}))),
  ]).catch(error=>{coreError=error}):Promise.resolve();
  // These are saved reads. Start PMS-dependent sources once that snapshot arrives while the House fields
  // load, and start dated inspection work once House confirms its operating day.
@@ -289,7 +277,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
  const conditionSection={...section(access.condition,overall,availabilityTime,conditionSource,availabilityCurrent),...(!availablePms&&access.condition?{state:'UNAVAILABLE' as const}:{})};
  if(options.earlyCondition&&options.surface==='house'&&access.condition&&overall){
-  await options.onSection?.({...sectionTarget,key:'condition',section:{...conditionSection,...journeyProgress(earlyJourneys)}});
+  await options.onSection?.({...sectionTarget,key:'condition',section:conditionSection});
  }
  releaseSupportingReads();
  let sharedMap=await measureActionPhase('overview_map_wait',()=>sharedMapRead);
@@ -307,7 +295,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const {programming,coverage}=planning;
  const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals,countriesSection]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead,countriesRead]));
  const journeyReport=journeysAllowed?canonical?.get(GUEST_JOURNEYS_DOMAIN):null;
- const guestJourneys=journeyRead?await journeyRead:journeyReport?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(journeyReport.data,birthdayDate):null;
+ const guestJourneys=journeyReport?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(journeyReport.data,birthdayDate):null;
  await countryProgress;await Promise.all(sectionWrites);if(sectionError)throw sectionError;
  await measureActionPhase('overview_core_join',()=>coreReads);if(coreError)throw coreError;
  const guestToday=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===birthdayDate&&retained.sync.ageMs<=15*60_000?retained.data:null;
