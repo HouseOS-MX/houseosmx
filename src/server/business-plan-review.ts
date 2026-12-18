@@ -40,7 +40,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
     {source:'Master Strategy · OM-01 and Owner boundary',url:strategy,asOf:snapshot.sources.strategy.modifiedAt,text:'OM-01 is APPROVED–CLOSED: Deanna leads whole-house operations and delegates operating assignments. Strategy, capital and major envelopes remain with Ownership.'},
     {source:'Scorecard v23 · original intervention-log limitation',asOf:snapshot.sources.scorecards.modifiedAt,text:'The scorecard records that the October avoidable-intervention baseline and intervention log are not yet operating. This is its dated source claim, not proof that no later work occurred.'},
     {source:'Saved evidence reconciliation · observation time, 21 November',url:snapshot.sources.weekly.url,asOf:'2026-11-21T23:14:00Z',text:'No complete, comparable classified October baseline and 15–21 November avoidable-intervention set was established in the bounded review. This is the review time; the linked roadmap defines the acceptance gate, not a new result. Actual recommended escalations and verified routine resolutions remain to be evidenced. Do not substitute general audit writes, policy escalation levels or missing records for actual Owner interventions.'},
-    {source:'Open owner intervention log',url:'https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/_layouts/15/Doc.aspx?sourcedoc=%7B3ACD1F90-7C71-4D02-A84E-6383E2F62D26%7D&file=Apapacho%20-%20Owner%20interventions.xlsx&action=default&mobileredirect=true',asOf:interventionLogAsOf,text:'The 7 December log records four avoidable interventions for the weekly schedule: carrying forward Cleaning coverage, setting up staff profiles, confirming House Manager coverage and correcting a profile name.'},
+    {source:'Archived scheduling review',asOf:interventionLogAsOf,text:'The original scheduling review is retained as a dated milestone.'},
    ]},
   {id:'learning',label:'Organizational Learning',period:'19–25 Oct 2026 sample',
    signal:{kind:'RECORDED',value:'Saved',label:'Trivia notes; follow-through unverified'},
@@ -56,7 +56,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
  * Keep private plan text out of public client bundles. The existing saved-read authorization
  * runs before this projection; source facts and source files remain unchanged. */
 const tasks:Record<string,PlanReviewGuidance>={
- 'Q4-015':{evidence:'Started 7 December 2026. The owner intervention log records four avoidable interventions for the 7–13 December schedule.',nextStep:'Review the entries under Management Independence.'},
+ 'Q4-015':{evidence:'Started 7 December 2026. The owner intervention log records four avoidable interventions for the 7–13 December schedule.',nextStep:'Review the original scheduling milestone.'},
  'Q4-088':{evidence:'This week’s interventions classified as legitimate or avoidable, using the same basis as October.',nextStep:'Review the escalation records and separate routine interventions from matters reserved for Ownership.'},
  'Q4-089':{evidence:'Routine issues resolved by managers, with the applicable authority and verified result recorded.',nextStep:'Confirm the relevant delegated authority and review which routine issues were resolved without owner rescue.'},
  'Q4-090':{evidence:'Escalations containing the fact, impact, proposed action and decision needed.',nextStep:'Check the escalation examples for a recommendation, rather than passing an unexplained problem upward.'},
