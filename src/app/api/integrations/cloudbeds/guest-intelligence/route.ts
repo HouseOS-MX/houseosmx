@@ -69,7 +69,7 @@ export async function GET(request:Request){
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
   // The snapshot can refresh DOB truth: coverage must still be read afterward.
   const dobProjection=await readCurrentDobCoverage(result.data.date);
-  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
+  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today,dobProjection.emptyTodayAsOf);
   const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
   // Optional context and saved governance receipts are independent reads.
   const birthdayPlanningRead=getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
