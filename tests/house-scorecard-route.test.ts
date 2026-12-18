@@ -36,14 +36,14 @@ describe('scorecard access',()=>{
     const r=await GET(url());expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toContain('no-store');
     expect((await r.json()).canExport).toBe(false);
-    expect(f.read).toHaveBeenCalledWith('2026-01-01','2026-01-04',{manager:false,notes:false,schedule:false,inspections:false,briefs:false},expect.any(Date));
+    expect(f.read).toHaveBeenCalledWith('2026-01-01','2026-01-04',{moments:false,manager:false,notes:false,schedule:false,inspections:false,briefs:false},expect.any(Date));
     f.profile.permissions.push('REPORT_EXPORT','HOUSE_MANAGER_DAILY');
     expect((await (await GET(url(''))).json()).canExport).toBe(true);
     const [from,to,allowed]=f.read.mock.calls[1];
-    expect(new Date(from).getUTCDay()).toBe(5);expect(new Date(to).getUTCDay()).toBe(4);expect(allowed).toEqual({manager:true,notes:false,schedule:false,inspections:false,briefs:false});
-    f.profile.permissions.push('GUEST_SENSITIVE_DATA','SCHEDULE_PROPERTY_VIEW','REPORT_HOUSEKEEPING_VIEW','DAILY_BRIEFING');
+    expect(new Date(from).getUTCDay()).toBe(5);expect(new Date(to).getUTCDay()).toBe(4);expect(allowed).toEqual({moments:false,manager:true,notes:false,schedule:false,inspections:false,briefs:false});
+    f.profile.permissions.push('GUEST_MOMENTS_VIEW','GUEST_SENSITIVE_DATA','SCHEDULE_PROPERTY_VIEW','REPORT_HOUSEKEEPING_VIEW','DAILY_BRIEFING');
     await GET(url());
-    expect(f.read.mock.calls[2][2]).toEqual({manager:true,notes:true,schedule:true,inspections:true,briefs:true});
+    expect(f.read.mock.calls[2][2]).toEqual({moments:true,manager:true,notes:true,schedule:true,inspections:true,briefs:true});
   });
   it('suppresses private source failure text',async()=>{
     f.read.mockRejectedValue(Error('internal detail'));const r=await GET(url());
