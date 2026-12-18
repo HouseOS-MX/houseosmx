@@ -2,7 +2,6 @@ import {canReadBedInspections} from '@/domain/bed-inspection-report';
 import {routePermission,hasPermission,hasPropertyAccess,type Permission,type AccessProfile} from "@/config/access/permissions";
 import {canReadMoneyData} from '@/domain/money-data-access';
 import {canReadBarPerformance} from '@/domain/bar-performance-access';
-import {canReadHouseScorecard} from '@/domain/house-scorecard-access';
 
 /**
  * Production page permissions that were added after the original navigation
@@ -47,7 +46,6 @@ export function permissionForProductionPath(pathname:string):Permission|null{
 export function canAccessProductionPath(profile:AccessProfile|null,pathname:string,propertyId='8335835769864192'){
  if(!profile||!hasPropertyAccess(profile,propertyId))return false;
  if(pathname==='/tools/reports/bed-inspections'||pathname.startsWith('/tools/reports/bed-inspections/'))return canReadBedInspections(profile);
- if(pathname==='/tools/reports/house-scorecard'||pathname.startsWith('/tools/reports/house-scorecard/'))return canReadHouseScorecard(profile);
  if(pathname==='/tools/reports/bar-performance'||pathname.startsWith('/tools/reports/bar-performance/'))return canReadBarPerformance(profile);
  const module=pathname.split('/').slice(0,3).join('/');
  const narrow:Record<string,readonly Permission[]>={

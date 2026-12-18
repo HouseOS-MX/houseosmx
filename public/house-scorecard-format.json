@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "propertyId": "8335835769864192",
-  "journey": {"from": "YYYY-MM-DD", "through": "YYYY-MM-DD", "guests": null, "reached": null},
-  "social": [
-    {"date": "YYYY-MM-DD", "house": null, "peers": [null, null, null, null, null, null, null, null, null]}
-  ],
-  "openBadge": null
-}
