@@ -17,7 +17,7 @@ function fixture():ScoreSource{
     dob:{captured:8,guests:10,partial:false},unlinkedShifts:null,closing:null,
     activities:[{title:'Sample',filed:true,done:2,required:4,revenue:null,participants:null}]
   }));
-  return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent,weeklyReviews:days.map(({date},i)=>({date,count:[2,1][i]??0,totalTenths:[140,100][i]??0}))};
+  return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent,weeklyReviews:[{date:'2026-01-02',count:2,totalTenths:140},{date:'2026-01-03',count:1,totalTenths:100}]};
 }
 describe('House Scorecard',()=>{
   it('scores paid overnight products once before and after archive, excluding free drinks and food',()=>{
@@ -71,9 +71,9 @@ describe('House Scorecard',()=>{
     expect(scorecard(s,{journey:{...independent.journey,reached:5},social:null}).journeys).toBe(10);
     expect(scorecard(s,{journey:null,social:null}).house).toBeNull();
   });
-  it('uses the 5% goal and equally weights density and the review-level mean for the selected closed dates',()=>{
+  it('uses the 5% goal and equally weights density and the review-level mean for the closed PULSE dates',()=>{
     const s=fixture();
-    s.weeklyReviews!.push({date:'2026-01-02',count:5,totalTenths:500});
+    s.weeklyReviews!.push({date:'2026-01-04',count:5,totalTenths:500});
     expect(scorecard(s)).toMatchObject({journeys:10,rank:5,reviewCount:3,reviewAverage:8,socialScore:6.5});
     expect(scorecard(s,{...independent,journey:{...independent.journey,reached:1}}).journeys).toBe(5);
     expect(scorecard({...s,weeklyReviews:s.weeklyReviews!.slice(1)})).toMatchObject({reviewCount:null,socialScore:null,house:null});
@@ -81,26 +81,11 @@ describe('House Scorecard',()=>{
       .toMatchObject({reviewCount:0,reviewAverage:null,socialScore:null,house:null});
   });
   it('rejects invalid totals, nonconsecutive dates, extra data, open days and other properties',()=>{
-    const days=fixture().weeklyReviews!.slice(0,2),v={version:1,propertyId,through:days[1].date,days};
-    const ratings={...days[0],scoresTenths:[70,70]};
-    expect(readWeeklyReviews({...v,days:[ratings,days[1]]},today)?.[0]).toEqual(ratings);
-    for(const scoresTenths of [[70],[101,39],[70,71],[70.5,69.5],['70',70],null])
-      expect(readWeeklyReviews({...v,days:[{...ratings,scoresTenths},days[1]]},today)).toBeNull();
-    expect(readWeeklyReviews({...v,days:[{...ratings,name:'no'},days[1]]},today)).toBeNull();
+    const days=fixture().weeklyReviews!,v={version:1,propertyId,through:days[1].date,days};
     expect(readWeeklyReviews(v,today)).toEqual(days);
     for(const delta of [{propertyId:'other'},{through:today},{days:[days[1],days[1]]},{days:[{...days[1],name:'hidden'}]},
       {days:[{...days[1],count:0}]},{days:[{...days[1],totalTenths:1.5}]}])
       expect(readWeeklyReviews({...v,...delta},today)).toBeNull();
-  });
-  it('keeps selected reviews independent of badge windows, open dates and local previews',()=>{
-    const s=fixture();
-    const single={...s,from:s.days[1].date,to:s.days[1].date,days:s.days.slice(1,2)};
-    expect(scorecard(single)).toMatchObject({reviewCount:1,reviewAverage:10,socialScore:7.5});
-    expect(scorecard(single,{journey:null,social:null})).toMatchObject({reviewCount:1,reviewAverage:10,socialScore:null});
-    expect(scorecard({...s,days:s.days.slice(0,1)})).toMatchObject({reviewCount:2,reviewAverage:7});
-    const rows=scorecard({...s,weeklyReviews:s.weeklyReviews!.slice(1)}).reviewDays;
-    expect(rows[0]).toEqual({date:from,count:null,average:null});
-    expect(rows[2]).toEqual({date:s.days[2].date,count:0,average:null});
   });
   it('scores per missed night by quantity only, including 90%, without capping raw entries',()=>{
     const s=fixture();

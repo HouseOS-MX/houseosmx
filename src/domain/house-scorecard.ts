@@ -11,7 +11,7 @@ type Value=number|null;
 export type Journey={from:string;through:string;guests:number;reached:number};
 export type Scan={date:string;house:Value;peers:Value[]};
 export type Independent={journey:Journey|null;social:Scan[]|null;openBadge?:Scan|null};
-type ReviewDay={date:string;count:number;totalTenths:number;scoresTenths?:number[]};
+type ReviewDay={date:string;count:number;totalTenths:number};
 export const journeyGoalPct=5;
 export type RoomMix={sold:Value;capacity:Value;revenue:Value};
 export type ComparisonDay={date:string;rooms:Value[];net:Value;dob:ScoreDay['dob'];mix?:RoomMix[];paid?:Value;privateStay?:StayCharges|null};
@@ -57,10 +57,7 @@ export function readWeeklyReviews(value:unknown,today:string):ReviewDay[]|null{
   const v=value as {version:number;propertyId:string;through:string;days:ReviewDay[]};
   if(!exact(v,['propertyId','version','through','days'])||v.version!==1||v.propertyId!==BAR_REPORT_PROPERTY||
     !valid(v.through,today)||!Array.isArray(v.days)||!v.days.length||v.days.length>31||
-    v.days.some((r,i)=>!(exact(r,['date','count','totalTenths'])||(
-      exact(r,['date','count','totalTenths','scoresTenths'])&&Array.isArray(r.scoresTenths)&&
-      r.scoresTenths.length===r.count&&r.scoresTenths.every(n=>count(n)&&n<=100)&&
-      r.scoresTenths.reduce((sum,n)=>sum+n,0)===r.totalTenths))||!valid(r.date,today)||
+    v.days.some((r,i)=>!exact(r,['date','count','totalTenths'])||!valid(r.date,today)||
       r.date!==shiftServiceDate(v.through,i+1-v.days.length)||!count(r.count)||!count(r.totalTenths)||
       r.totalTenths>100*r.count))return null;
   return v.days;
@@ -118,14 +115,8 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   const promotions=ratio(logged,required),debrief=ratio(filed,events.length);
   const ranks=(social??[]).map(scanRank).filter(r=>r.rank!==null);
   const firsts=ranks.filter(r=>r.rank===1).length,rank=ratio(firsts,ranks.length);
-  // A PULSE import can change density, never the dates used for guest reviews.
-  const byDate=new Map(source.weeklyReviews?.map(row=>[row.date,row]));
-  const reviewDays=days.map(({date})=>{
-    const row=byDate.get(date);
-    return {date,ratings:row?.scoresTenths?.map(n=>n/10),count:row?.count??null,average:row?.count?row.totalTenths/(10*row.count):null};
-  });
-  const matched=days.flatMap(({date})=>byDate.get(date)??[]);
-  const reviewCount=matched.length&&matched.length===days.length?total(matched.map(d=>d.count)):null;
+  const matched=(source.weeklyReviews??[]).filter(day=>social?.some(scan=>scan.date===day.date));
+  const reviewCount=matched.length&&matched.length===social?.length?total(matched.map(d=>d.count)):null;
   const reviewAverage=reviewCount?total(matched.map(d=>d.totalTenths))/(10*reviewCount):null;
   const socialScore=combine([rank,reviewAverage]);
   const areas=[
@@ -136,7 +127,7 @@ export function scorecard(source:ScoreSource,independent=source.independent){
     {name:'Social',score:socialScore,partial:ranks.length!==social?.length||reviewAverage===null}
   ];
   const house=combine(areas.map(a=>a.score));
-  return {house,areas,reviewDays,reviewCount,reviewAverage,socialScore,partial:days.length!==selected.length||areas.some(a=>a.partial||a.score===null),
+  return {house,areas,reviewCount,reviewAverage,socialScore,partial:days.length!==selected.length||areas.some(a=>a.partial||a.score===null),
     open:selected.slice(days.length),met,knownSales:knownSales.length,sales,game,gameHits,covered:covered.length,misses:misses.length,
     roomCount,roomScores,profiles,captured,dob,journeys,required,logged,events:events.length,filed,promotions,debrief,firsts,rank,scans:ranks.length};
 }
