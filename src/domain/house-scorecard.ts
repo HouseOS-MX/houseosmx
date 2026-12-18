@@ -29,6 +29,7 @@ export type ScoreDay={
   activities:Activity[]|null;unlinkedShifts:Value;closing:boolean|null;
 };
 export type ScoreSource={
+  experience?:import('./scorecard-service').GuestExperience;
   propertyId:string;from:string;to:string;today:string;created:string;days:ScoreDay[];
   independent:Independent;rating:{date:string;rating:number;freshness:string}|null;
   weeklyReviews?:ReviewDay[]|null;

@@ -103,3 +103,30 @@
   .sc-p4 small{line-height:1.12}
   .sc-p4 h3{margin:4pt 0 2pt}
 }
+.sc-service{margin:5pt 0 2pt;border-top:1pt solid #262622}
+.sc-service dl{display:grid;grid-template-columns:1fr 1fr;column-gap:12pt;margin:4pt 0 0;font-size:9.5pt}
+.sc-service dl div{display:flex;justify-content:space-between;gap:4pt;padding:3pt 1pt;border-bottom:1px solid #e6e3db}
+.sc-service dd{font-weight:700;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.sc-service .sc-table{margin-top:4pt}
+@media screen and (max-width:740px){
+  .sc-service dl{grid-template-columns:1fr;font-size:10pt}
+  .sc-service .sc-table table,.sc-service tbody{display:block;min-width:0}
+  .sc-service .sc-table thead,.sc-service colgroup{display:none}
+  .sc-service .sc-table tr{display:grid;grid-template-columns:1fr 1fr}
+  .sc-service .sc-table th:first-child{position:static;background:none}
+  .sc-service .sc-table td:nth-child(2){text-align:right;font-weight:700}
+  .sc-service .sc-table td:nth-child(n+3){grid-column:1/-1}
+  .sc-service .sc-table td:nth-child(3):before{content:'Aim · '}
+}
+@media print{
+  .sc-p2 .sc-mast{margin-bottom:8pt}
+  .sc-p2 .sc-table :is(td,th){padding:1pt 3pt}
+  .sc-p2 .sc-table table{line-height:1.1}
+  .sc-p2{padding:.26in .53in .18in}
+  .sc-p0 .sc-summary :is(td,th){padding-block:4pt}
+  .sc-p0 .sc-mast{margin-bottom:12pt}
+  .sc-p2 h3,.sc-p0 h3{margin:4pt 0 2pt}
+  .sc-p2 p,.sc-p2 small{line-height:1.14}
+  .sc-p2 .sc-service .sc-table table{font-size:9pt;line-height:1.09}
+  .sc-p2 footer{padding-top:5pt}
+}
