@@ -1,7 +1,7 @@
 "use client";
 
 import {canReadBedInspections,type InspectionReport} from '@/domain/bed-inspection-report';
-import {canReadBusinessPlan} from '@/domain/business-plan';
+import {canReadBusinessPlan,type BusinessPlanSnapshot} from '@/domain/business-plan';
 import {operatingDateFor} from '@/domain/operating-day';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {inspectionWeek,managementReview,reviewRow,type ReviewRow} from '@/domain/deeper-house-review';
@@ -13,7 +13,6 @@ import {useEffect,useState} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import {pollVisibleSource} from "@/lib/poll-visible-source";
 import type {getDeeperHouseReadModel} from "@/server/deeper-house";
-import OwnerInterventions from "./OwnerInterventions";
 import styles from "./automation.module.css";
 
 type Model=Awaited<ReturnType<typeof getDeeperHouseReadModel>>;
@@ -104,6 +103,22 @@ function Outcomes({rows,archive=false}:{rows:ReviewRow[];archive?:boolean}){
  return <>{rows.slice(0,5).map(render)}{rows.length>5&&<details className={styles.more}><summary>Show {rows.length-5} more</summary>{rows.slice(5).map(render)}</details>}</>;
 }
 
+function OwnerReview(){
+ const {saved,error,retry}=useVisibleRead<{snapshot:BusinessPlanSnapshot}>('/api/operations/business-plan',300_000,true);
+ const item=saved?.snapshot?.review?.outcomes?.items?.find(i=>i.id==='independence');
+ const log=item?.proof.find(p=>p.source==='Open owner intervention log');
+ return <section className={styles.panel}>
+  <h3>Management independence</h3>
+  <div className={styles.body}>
+   {error&&<p role="status">Couldn’t refresh the owner review. <button onClick={retry}>Retry</button></p>}
+   {item?<><small>Business Plan · {item.period}</small><p><b>{item.result}</b></p>
+    <p>{item.responsibility} · {item.nextAction}</p>
+    {log?.url&&/^https:\/\/studiomarsu-my\.sharepoint\.com\//.test(log.url)&&<a className={styles.moreLink} href={log.url} target="_blank" rel="noopener noreferrer">Open owner intervention log ↗</a>}
+   </>:!error&&<p>{saved?'No owner review in the saved plan.':'Reading the owner review…'}</p>}
+  </div>
+ </section>;
+}
+
 function InspectionComparison({date}:{date:string}){
  const dates=(offset:number)=>Array.from({length:7},(_,i)=>shiftServiceDate(date,i-offset));
  const recent=dates(7),prior=dates(14);
@@ -169,7 +184,6 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
    </div>
    <div className={styles.caption}>Select a count to filter the list. An item can appear in more than one group.</div>
   </section>
-  {owner&&<OwnerInterventions/>}
   <div className={styles.primary}>
    <section className={styles.panel} id="review-list">
     <div className={styles.sectionHead}><h2>Required outcomes</h2>{filter!=='all'&&<button onClick={()=>setFilter('all')}>Show all</button>}</div>
@@ -208,6 +222,7 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
     {model.metrics.awaitingVerification>0&&<p>{model.metrics.awaitingVerification} awaiting verification</p>}
     <p>{model.requirementPopulation.total} records across departments. Original counts include past targets where still open.</p>
    </div>
+   {owner&&<OwnerReview/>}
    {retiredTargets.length>0&&<details className={styles.more}><summary>Past bar targets ({retiredTargets.length})</summary><Outcomes archive rows={retiredTargets}/></details>}
    {other.length>0&&<details className={styles.more}><summary>Routine and other work ({other.length})</summary><Outcomes archive rows={other}/></details>}
    <h2>Recent changes</h2>

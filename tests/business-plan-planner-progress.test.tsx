@@ -65,7 +65,7 @@ it('keeps reference-only documents and board links out of the Owner response and
   expect(html).toContain(proof.source);
  }
  for(const key of ['bp','weekly','strategy'] as const)expect(html).toContain(snapshot.sources[key].url);
- expect(html).not.toContain('Open owner intervention log');
+ expect(html).toContain('Open owner intervention log');
  expect(html).toContain('The saved review covered 57 items');
  expect(html).not.toMatch(/Open Planner|Check the current board|Review original tasks in OneDrive/);
 });

@@ -46,7 +46,7 @@ it('does not equate publication, manual participation or policy with adoption an
  expect(items[2].result).toContain('use not verified');expect(items[2].proof[0].text).toContain('not evidence that management reviewed and acted');expect(items[2].proof[2].text).toContain('DEVELOPMENT');
  expect(items[3].proof[0].text).toContain('APPROVED–CLOSED');expect(items[3].proof[2].text).toContain('No complete, comparable');expect(items[4].proof[1].text).toContain('Different grains and contradictory claims are preserved');
  expect(items[3].signal?.label).toContain('4 avoidable interventions');
- expect(items[3].proof.find(p=>p.source==='Archived scheduling review')?.url).toBeUndefined();
+ expect(items[3].proof.find(p=>p.source==='Open owner intervention log')?.url).toContain('3ACD1F90-7C71-4D02-A84E-6383E2F62D26');
 });
 it('separates governing-document clocks from later saved observations and accounting results',()=>{
  const items=source().review!.outcomes!.items;
