@@ -16,9 +16,8 @@ function profileMonitor(row:Requirement){
  }
  const capture=row.sourceRef==='dob-capture-current'?'dob':row.sourceRef==='nationality-capture-current'?'nationality':null;
  if(!capture)return false;
- const country=capture==='nationality'&&policy.standardVersion===2;
- const evidence=country?'CLOUDBEDS_PMS_GUEST_COUNTRY_STATE':capture==='dob'?'CLOUDBEDS_PMS_GUEST_PROFILE_STATE':'CLOUDBEDS_PMS_GUEST_NATIONALITY_STATE';
- return policy.source==='PUBLISHED_STANDARD'&&policy.standardId===`std-frontdesk-${capture}-capture`&&(country||policy.standardVersion===1)&&
+ const evidence=capture==='dob'?'CLOUDBEDS_PMS_GUEST_PROFILE_STATE':'CLOUDBEDS_PMS_GUEST_NATIONALITY_STATE';
+ return policy.source==='PUBLISHED_STANDARD'&&policy.standardId===`std-frontdesk-${capture}-capture`&&policy.standardVersion===1&&
   policy.signalKey===`${capture}-capture-coverage`&&policy.evidencePolicy?.length===1&&policy.evidencePolicy[0]===evidence&&
   row.evidenceIds?.length===1&&/^[0-9a-f]{64}$/.test(row.evidenceIds[0]);
 }

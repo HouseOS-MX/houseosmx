@@ -35,24 +35,3 @@ export const apapachoNationalityCaptureStandardV1:StandardTemplateDefinition={
     escalation:[],
   },
 };
-
-/** Keep the v1 definition for historical audits. The current standard measures
- * operational country coverage without changing Cloudbeds nationality. */
-export const apapachoGuestCountryStandardV2:StandardTemplateDefinition={
-  ...apapachoNationalityCaptureStandardV1,
-  version:2,
-  title:"Guest country at check-in",
-  intent:"Each current guest has a country on file. Use nationality first, then country of residence.",
-  criteria:[
-    apapachoNationalityCaptureStandardV1.criteria[0],
-    "Use the same guest’s country of residence only when nationality is blank.",
-    "Keep conflicting fields, unavailable evidence and unidentified guests separate from confirmed missing countries.",
-  ],
-  evidence:"Cloudbeds guest country status and source field. Residence does not change the recorded nationality.",
-  changeNote:"v2 accepts country of residence when the guest has no nationality on file.",
-  execution:{
-    ...apapachoNationalityCaptureStandardV1.execution!,
-    requiredOutcome:"Each identified guest has a nationality or country of residence in their Cloudbeds profile.",
-    evidencePolicy:["CLOUDBEDS_PMS_GUEST_COUNTRY_STATE"],
-  },
-};

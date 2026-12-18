@@ -53,7 +53,7 @@ export async function GET(request:Request){
   // Gap identities are exposed only by the permission-gated operational detail route.
   const {countryContextGaps:_privateGaps,countryContextEvidence:_privateCountryEvidence,...publicData}=result.data;
   if(result.data.source==="SYNTHETIC_PREVIEW"){
-   const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,guestCountriesRepresented:result.data.guestCountriesRepresented,residenceCountries:result.data.residenceCountries,nationalityTruth:result.data.nationalityTruth,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
+   const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
    return Response.json({...publicData,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
   }
   // Travel attribution is independent of DOB membership and governance. Start it
@@ -73,7 +73,7 @@ export async function GET(request:Request){
   const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
   // Optional context and saved governance receipts are independent reads.
   const birthdayPlanningRead=getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
-  const guestDataCoverage=calculateGuestDataCoverage({guests:dobProjection.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries??result.data.residenceCountries,guestCountriesRepresented:(nationality?.data??result.data).guestCountriesRepresented,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
+  const guestDataCoverage=calculateGuestDataCoverage({guests:dobProjection.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
   const receipt=await readScheduledOperationalReceipt('GUEST_CONTROLS',result.data.date);
   const {guestDataControl=null,dobThreeS=null,nationalityThreeS=null}=receipt?.value as Awaited<ReturnType<typeof refreshScheduledGuestControls>>|undefined??{};
 
@@ -98,7 +98,7 @@ export async function GET(request:Request){
    guestDataControl,
    governanceSource:{state:receipt?.state??'UNAVAILABLE',confirmedAt:receipt?.confirmedAt??null},
    dobThreeS:dobThreeS?{standardId:"std-frontdesk-dob-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_DOB_CAPTURE",evaluation:dobThreeS.evaluation,requirementId:dobThreeS.requirementId}:null,
-   nationalityThreeS:nationalityThreeS?{standardId:"std-frontdesk-nationality-capture",standardVersion:"fromResidenceFallback" in nationalityThreeS.evaluation?2:1,trigger:"CLOUDBEDS_GUEST_NATIONALITY_CAPTURE",evaluation:nationalityThreeS.evaluation,requirementId:nationalityThreeS.requirementId}:null,
+   nationalityThreeS:nationalityThreeS?{standardId:"std-frontdesk-nationality-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_NATIONALITY_CAPTURE",evaluation:nationalityThreeS.evaluation,requirementId:nationalityThreeS.requirementId}:null,
    sync:result.sync,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){

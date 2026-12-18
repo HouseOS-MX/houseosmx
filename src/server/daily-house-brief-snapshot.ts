@@ -27,7 +27,7 @@ export type DailyBriefGuestData={
  residenceCountries?:GuestNationalitySummary;
  guestCountriesRepresented?:GuestCountriesRepresented;
  nationalityTruth?:{KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMPLETE:number;total:number};
- guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"PARTIAL"|"UNAVAILABLE";dobIdentifiedMissing?:number;dobUnresolved?:number|null;dobCoverage?:CurrentDobCoverage;countryUnknown?:number;nationalityUnresolved?:number;residenceCountryUnknown?:number};
+ guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"PARTIAL"|"UNAVAILABLE";dobIdentifiedMissing?:number;dobUnresolved?:number|null;dobCoverage?:CurrentDobCoverage;nationalityUnresolved?:number;residenceCountryUnknown?:number};
 };
 export type DailyBriefData={today:CloudbedsTodaySnapshot|null;turnover:DailyBriefTurnover|null;guests:DailyBriefGuestData|null};
 export type DailyBriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:DailyBriefData};
@@ -97,7 +97,7 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
   residenceCountries:nationalityCanonical?.residenceCountries,
   guestCountriesRepresented,
   nationalityTruth:nationalityCanonical?.nationalityTruth,
-  guestDataCoverage:{expectedGuests:dob.expectedGuests,dobKnown:dob.dobKnown,dobUnknown:dob.dobUnknown,dobCoverageStatus:dob.dobCoverageStatus,dobCoverage:dob,dobIdentifiedMissing:dob.dobIdentifiedMissing,dobUnresolved:dob.dobUnresolved,countryUnknown:guestCountriesRepresented?.unknownGuests,nationalityUnresolved:nationalityCanonical?.nationalityTruth?(nationalityCanonical.nationalityTruth.UNKNOWN+nationalityCanonical.nationalityTruth.CONFLICT+nationalityCanonical.nationalityTruth.INCOMPLETE):nationalities.unknownGuests,residenceCountryUnknown:nationalityCanonical?.residenceCountries?Math.max(0,expectedGuests-nationalityCanonical.residenceCountries.representedGuests):undefined},
+  guestDataCoverage:{expectedGuests:dob.expectedGuests,dobKnown:dob.dobKnown,dobUnknown:dob.dobUnknown,dobCoverageStatus:dob.dobCoverageStatus,dobCoverage:dob,dobIdentifiedMissing:dob.dobIdentifiedMissing,dobUnresolved:dob.dobUnresolved,nationalityUnresolved:nationalityCanonical?.nationalityTruth?(nationalityCanonical.nationalityTruth.UNKNOWN+nationalityCanonical.nationalityTruth.CONFLICT+nationalityCanonical.nationalityTruth.INCOMPLETE):nationalities.unknownGuests,residenceCountryUnknown:nationalityCanonical?.residenceCountries?Math.max(0,expectedGuests-nationalityCanonical.residenceCountries.representedGuests):undefined},
  };
 }
 

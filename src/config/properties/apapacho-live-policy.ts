@@ -2,7 +2,7 @@ import {apapachoFrontDeskLiveChecklists,apapachoFrontDeskLiveStandards} from "@/
 import {apapachoCapacityChecklist,apapachoCapacityStandard} from "@/config/properties/apapacho-capacity-standard";
 import {cloudbedsTurnoverChecklistV1,cloudbedsTurnoverStandardV1,stayoverCleanChecklistV1,stayoverCleanChecklistV2,stayoverCleanStandardV2} from "@/config/operations/stayover-bathroom";
 import {apapachoDobCaptureStandardV1} from "@/config/properties/apapacho-dob-capture-standard";
-import {apapachoGuestCountryStandardV2} from "@/config/properties/apapacho-nationality-capture-standard";
+import {apapachoNationalityCaptureStandardV1} from "@/config/properties/apapacho-nationality-capture-standard";
 import type {ChecklistTemplateDefinition,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 
 type Versioned={id:string;version:number};
@@ -33,6 +33,6 @@ export function withApapachoLivePolicy(value:unknown):Partial<ToolsState>{
  return{
   ...stored,
   checklists:mergeCanonical<ChecklistTemplateDefinition>(stored.checklists,[...apapachoFrontDeskLiveChecklists,apapachoCapacityChecklist,stayoverCleanChecklistV1,stayoverCleanChecklistV2,cloudbedsTurnoverChecklistV1]),
-  standards:mergeCanonical<StandardTemplateDefinition>(stored.standards,[...apapachoFrontDeskLiveStandards,apapachoCapacityStandard,stayoverCleanStandardV2,cloudbedsTurnoverStandardV1,apapachoDobCaptureStandardV1,apapachoGuestCountryStandardV2]),
+  standards:mergeCanonical<StandardTemplateDefinition>(stored.standards,[...apapachoFrontDeskLiveStandards,apapachoCapacityStandard,stayoverCleanStandardV2,cloudbedsTurnoverStandardV1,apapachoDobCaptureStandardV1,apapachoNationalityCaptureStandardV1]),
  };
 }
