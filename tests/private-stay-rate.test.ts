@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {aggregateAccommodationPeriod,accommodationPerformanceValues,buildFilteredAccommodation} from '@/domain/accommodation-performance';
+import {netPrivateRevpar,aggregateAccommodationPeriod,accommodationPerformanceValues,buildFilteredAccommodation} from '@/domain/accommodation-performance';
 import {privateLedger,privateProperty,pricedAccommodation,stayAdr,stayTotal} from '@/domain/private-stay-rate';
 import {compareRooms} from '@/app/tools/reports/house-scorecard/analysis';
 import {accommodationOverviewMetrics,accommodationMoney} from '@/components/AccommodationPerformance';
@@ -21,11 +21,13 @@ describe('Private stay-night pricing',()=>{
     const base=raw(),m=pricedAccommodation(base,ledger);
     expect(base.private.adr).toBe(300);
     expect(m.private).toMatchObject({revenue:1500,roomsSold:5,adr:1800});
-    expect(accommodationPerformanceValues(m)).toMatchObject({privateAdr:1800,privateRevpar:250,dormAbr:200});
+    expect(accommodationPerformanceValues(m)).toMatchObject({privateAdr:1800,privateRevpar:1500,dormAbr:200});
+    expect(netPrivateRevpar(m)).toBe(250);
     expect(m.private.occupancyPct).toBe(base.private.occupancyPct);
     const metrics=accommodationOverviewMetrics(m,a,'MXN');
     expect(metrics.find(v=>v.label==='Private ADR')?.value).toBe(accommodationMoney(1800,'MXN'));
-    expect(metrics.find(v=>v.label==='Private RevPAR')?.meta).toContain('Net after adjustments');
+    expect(metrics.find(v=>v.label==='Private RevPAR')?.meta).toContain('Before adjustments');
+    expect(metrics.find(v=>v.label==='Private RevPAR')?.value).toBe(accommodationMoney(1500,'MXN'));
     expect(pricedAccommodation(raw(a,5,-1500),ledger).private.adr).toBe(1800);
   });
   it('weights periods by sold nights and keeps sub-cent precision until final display',()=>{
@@ -36,7 +38,9 @@ describe('Private stay-night pricing',()=>{
     const days=[m,n].map(v=>({date:v.startDate,rooms:[90],net:0,dob:null,privateStay:v.private.stay,
       mix:[v.dorm,v.private].map(r=>({sold:'roomsSold' in r?r.roomsSold:r.soldAccommodations,capacity:r.sourceCapacity,revenue:r.revenue}))}));
     expect(compareRooms(days).private.rate).toBeCloseTo(12000.01/7,8);
-    expect(compareRooms(days).private.rev).toBeCloseTo(2900/12);
+    expect(compareRooms(days).private.rev).toBeCloseTo(12000.01/12,8);
+    expect(compareRooms(days).private.netRev).toBeCloseTo(2900/12);
+    expect(compareRooms([days[0],{...days[1],privateStay:null}]).private.rev).toBeNull();
     expect(compareRooms([days[0],{...days[1],privateStay:null}]).private.rate).toBeNull();
     expect(aggregateAccommodationPeriod([m,raw(b,2,1400)],a,b).private.adr).toBeNull();
   });
@@ -45,6 +49,9 @@ describe('Private stay-night pricing',()=>{
     expect(stayAdr({sold:1,cents:0})).toBe(0);
     expect(stayTotal([{sold:0,cents:0},{sold:2,cents:10000}])).toEqual({sold:2,cents:10000});
     expect(pricedAccommodation(raw(),null).private.adr).toBeNull();
+    expect(accommodationPerformanceValues(pricedAccommodation(raw(),null)).privateRevpar).toBeNull();
+    expect(accommodationPerformanceValues(pricedAccommodation(raw(a,4),ledger)).privateRevpar).toBeNull();
+    expect(accommodationPerformanceValues(pricedAccommodation(raw(a,0,0),new Map([[a,{sold:0,cents:0}]])))).toMatchObject({privateAdr:null,privateRevpar:0});
     expect(pricedAccommodation(raw(a,4),ledger).private.adr).toBeNull();
     expect(pricedAccommodation({...raw(),serviceState:'OPEN'},ledger).private.adr).toBeNull();
     for(const delta of [{version:2},{propertyId:'elsewhere'},{currency:'USD'},{basis:'net'},{days:[[a,2,1.3]]},

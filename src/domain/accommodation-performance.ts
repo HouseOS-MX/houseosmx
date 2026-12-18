@@ -18,6 +18,15 @@ export type AccommodationPerformance=AccommodationScope&{
 };
 export const roundAccommodation=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 const finite=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value);
+// Raw report 110 records retain their native basis. Apapacho reads always set stay, including null for missing evidence.
+export function privatePricingRevenue(model:AccommodationPerformance|null|undefined){
+ const p=model?.private;
+ return p?.stay===undefined?p?.revenue??null:p.stay?p.stay.cents/100:null;
+}
+export function netPrivateRevpar(model:AccommodationPerformance|null|undefined){
+ const p=model?.private;
+ return p&&finite(p.revenue)&&finite(p.sourceCapacity)&&p.sourceCapacity>0?roundAccommodation(p.revenue/p.sourceCapacity):null;
+}
 /** Read-only projection of the same filtered category facts used by every consumer. */
 export function accommodationPerformanceValues(model:AccommodationPerformance|null|undefined){
  const availableRevenue=(revenue:number|null|undefined,capacity:number|null|undefined)=>finite(revenue)&&finite(capacity)&&capacity>0?roundAccommodation(revenue/capacity):null;
@@ -26,7 +35,7 @@ export function accommodationPerformanceValues(model:AccommodationPerformance|nu
   dormRevPab:availableRevenue(model?.dorm.revenue,model?.dorm.sourceCapacity),
   dormOccupancy:model?.dorm.occupancyPct??null,
   privateAdr:model?.private.adr??null,
-  privateRevpar:availableRevenue(model?.private.revenue,model?.private.sourceCapacity),
+  privateRevpar:availableRevenue(privatePricingRevenue(model),model?.private.sourceCapacity),
   privateOccupancy:model?.private.occupancyPct??null,
  };
 }

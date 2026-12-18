@@ -75,6 +75,7 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   await expect(page.locator('.sc-detail')).toContainText('vs 5% goal');
   await expect(page.locator('.sc-detail')).toContainText('50% weekly Hostelworld (8.00)');
   await expect(page.getByRole('region',{name:'Accommodation comparison'})).toContainText('1,800.00');
+  await expect(page.getByRole('region',{name:'Accommodation comparison'})).toContainText('1,638.00');
   await expect(page.getByRole('region',{name:'Accommodation comparison'})).toContainText('1,365.91');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   for(const copy of ['Other roster label','Avery','Synthetic activity','Reception confirmed','112,000','99,000','Hostelworld','Guest Journeys','Turnover'])

@@ -52,8 +52,9 @@ export function roomValues(date:string,records:Map<string,CanonicalResult<unknow
     row.sync.serviceDate===date&&afterClose(row.sync.syncedAt)&&m?.schemaVersion===2&&m.reportId===110&&
     m.propertyId===property&&m.currency==='MXN'&&m.startDate===date&&m.endDate===date&&m.serviceState==='CLOSED'&&
     m.completeness==='COMPLETE'&&m.freshness==='CURRENT'&&afterClose(m.asOf)&&m.dorm&&m.private;
-  const v=accommodationPerformanceValues(valid?m:null);
-  return [occupancy,v.dormOccupancy,v.dormAbr,v.dormRevPab,v.privateOccupancy,stayAdr(stay),v.privateRevpar].map(finite);
+  const matched=stay&&(m?.private?.roomsSold==null||stay.sold===m.private.roomsSold)?stay:null;
+  const v=accommodationPerformanceValues(valid&&m?{...m,private:{...m.private,stay:matched}}:null);
+  return [occupancy,v.dormOccupancy,v.dormAbr,v.dormRevPab,v.privateOccupancy,stayAdr(matched),v.privateRevpar].map(finite);
 }
 
 // A service night needs both halves. A sales-only overnight receipt cannot establish drink units.
