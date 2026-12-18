@@ -21,7 +21,7 @@ export function reviewRow(item:ControlQueueItem, alert:boolean, risk:boolean, at
  return {requirementId:item.requirementId,observation:item.observation,requiredOutcome:item.requiredOutcome,
   owner,deadline:item.deadline,priority:item.priority,status,attention,atRisk,verify,overdue,past,failed,blocked,next};
 }
-export type ReviewRow=ReturnType<typeof reviewRow>;
+export type ReviewRow=ReturnType<typeof reviewRow>&{profileSources?:{id:string;label:string}[]};
 
 export function managementReview(rows:ReviewRow[]) {
  const retiredTargets=rows.filter(r=>r.past);
