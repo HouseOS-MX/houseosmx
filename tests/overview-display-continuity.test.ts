@@ -6,6 +6,19 @@ const good=()=>{const d=overviewOperationalFixture({date:'2026-10-29',asOf:at});
 const critical=()=>{const d=good();d.condition.data={...d.condition.data!,condition:'ACTION_REQUIRED',tone:'CRITICAL',reason:'Synthetic blocked bed warning',controls:{...controls,blockedBeds:1}};return d};
 const expiredIncomplete=()=>{const d=good();d.condition.asOf=new Date(now-30*60_000).toISOString();d.condition.state='LAST_CONFIRMED';d.condition.data={...d.condition.data!,condition:'INCOMPLETE',tone:'INCOMPLETE',dataHealth:'INCOMPLETE',controls:{...controls,pmsStatus:'FAILED'}};return d};
 describe('bounded display-only evidence retention',()=>{
+ it('keeps Guest Journeys through partial scoring and accepts new reports even with older controls',()=>{
+  const previous=good(),partial=good(),report={from:'2026-09-29',through:'2026-10-28',uniqueCdmx:1200,reachedPuebla:20};
+  previous.condition.guestJourneys=report;partial.condition.guestJourneysPending=true;
+  const interim=retainOverviewDisplay(previous,partial,previous.calendarDate!,now);
+  expect(interim.condition.guestJourneys).toEqual(report);
+  const updated=expiredIncomplete();updated.condition.guestJourneys={...report,reachedPuebla:21};
+  expect(retainHouseCondition(interim,updated,now)?.condition.guestJourneys?.reachedPuebla).toBe(21);
+  expect(retainHouseCondition(interim,good(),now)?.condition.guestJourneys).toBeUndefined();
+  partial.condition.state='RESTRICTED';
+  expect(retainHouseCondition(previous,partial,now)?.condition.guestJourneys).toBeUndefined();
+  partial.condition.state='CURRENT';partial.calendarDate='2026-10-30';
+  expect(retainOverviewDisplay(previous,partial,partial.calendarDate,now).condition.guestJourneys).toBeUndefined();
+ });
  it('keeps a confirmed condition on null metadata without changing its source time or current PMS fields',()=>{const previous=good(),r=retainHouseCondition(previous,null,now+1000)!;expect(r.condition.state).toBe('LAST_CONFIRMED');expect(r.condition.asOf).toBe(at);expect(r.condition.data?.controls).toEqual(controls);expect(r.condition.data?.dataHealth).toBe('INCOMPLETE');expect(previous.condition.state).toBe('CURRENT')});
  it('preserves a one-second-old critical warning when a thirty-minute-old incomplete response arrives',()=>{const r=retainHouseCondition(critical(),expiredIncomplete(),now+1000)!;expect(r.condition.state).toBe('LAST_CONFIRMED');expect(r.condition.data?.tone).toBe('CRITICAL');expect(r.condition.data?.controls?.blockedBeds).toBe(1);expect(r.condition.asOf).toBe(at);expect(r.condition.data?.dataHealth).toBe('INCOMPLETE')});
  it('expires that retained warning at its original deadline despite repeated expired responses',()=>{let r=retainHouseCondition(critical(),expiredIncomplete(),now+1000)!;r=retainHouseCondition(r,expiredIncomplete(),now+CONTROL_CONFIRMATION_MAX_MS)!;expect(r.condition.data?.tone).toBe('CRITICAL');expect(r.condition.asOf).toBe(at);r=retainHouseCondition(r,expiredIncomplete(),now+CONTROL_CONFIRMATION_MAX_MS+1)!;expect(r.condition.state).toBe('UNAVAILABLE');expect(r.condition.data).toBeNull();expect(retainHouseCondition(null,expiredIncomplete(),now+1000)?.condition.data).toBeNull()});
