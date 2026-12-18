@@ -4,6 +4,7 @@ import {GuestCasesReport} from '@/components/GuestCasesReport';
 import Link from 'next/link';
 import {useAccessSession} from '@/components/AccessGate';
 import {canReadBarPerformance} from '@/domain/bar-performance-access';
+import {canReadHouseScorecard} from '@/domain/house-scorecard-access';
 import {canReadBedInspections} from '@/domain/bed-inspection-report';
 import {ActorSnapshot} from '@/components/ActorSnapshot';
 
@@ -109,6 +110,7 @@ export default function ReportsTool(){
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 07 · REAL RECORDED DATA ONLY" title="Reports" right={<>reporting period → source truth → comparison → export<br/>Financial + Bar support historical ranges; Nationality adds saved daily snapshots</>}/><ToolsNav/>
   <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBlock:14}}>
    {canReadBedInspections(profile)&&<Link className="btn" prefetch={false} href="/tools/reports/bed-inspections">Bed Inspections</Link>}
+   {canReadHouseScorecard(profile)&&<Link className="btn" prefetch={false} href="/tools/reports/house-scorecard">House Scorecard · summary and breakdown</Link>}
    {canReadBarPerformance(profile)&&<Link className="btn" prefetch={false} href="/tools/reports/bar-performance">Bar Performance · service nights and evidence</Link>}
   </div>
   <div className="tool-grid">
