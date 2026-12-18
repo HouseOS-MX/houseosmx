@@ -14,9 +14,19 @@ export type DeskClosureOutcome="HANDLED_AT_DESK"|"GUEST_CONFIRMED_RECOVERY";
 const deskCaseCategories=new Set(["Request","Special Request","Complaint","Guest request","Guest complaint","Lost & Found","Noise","Cleanliness","Bathroom","Room / bed","Payment","Wi-Fi","Activity / event","Staff interaction","Service recovery","Other"]);
 export function deskCaseCanClose(row:GuestCase){
  const atDesk=["OPEN","RECOVERY_IN_PROGRESS"].includes(row.status)||(row.status==="WAITING_OPS"&&!row.operationalHandoff);
- return deskCaseCategories.has(row.category)&&atDesk
+ return atDesk&&canUseDeskClosure(row);
+}
+function canUseDeskClosure(row:GuestCase){
+ return deskCaseCategories.has(row.category)
   &&!row.noShow&&!row.conduct&&!row.cleaningObstruction&&!row.containment&&!row.blockedUnitIds?.length
   &&!row.commissioningDisposition&&!row.followUpDue&&row.followUpStatus!=="DUE"&&row.guestOutcome!=="NOT_RECOVERED";
+}
+/** A recorded desk disposition can end follow-up without proving guest recovery. */
+export function deskClosureWithoutFollowUp(row:GuestCase){
+ const closure=row.caseClosure;
+ return row.status==="RESOLVED"&&closure?.outcome==="HANDLED_AT_DESK"&&row.followUpStatus==="NOT_REQUIRED"
+  &&canUseDeskClosure(row)&&!row.operationalHandoff&&!!closure.actorId?.trim()&&!!closure.note?.trim()
+  &&preciseIso(closure.at)&&Date.parse(closure.at)>=Date.parse(row.time);
 }
 const preciseIso=(value:string|undefined)=>Boolean(value&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&Number.isFinite(Date.parse(value)));
 
