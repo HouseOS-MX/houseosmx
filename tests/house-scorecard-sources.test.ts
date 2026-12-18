@@ -10,7 +10,7 @@ vi.mock('@/server/hostelworld-reputation',()=>({readHostelworldReputation:f.repu
 vi.mock('@/server/three-s-read',()=>({readStaffGuestSignals:async()=>({sourceStatus:'CURRENT',attention:0,items:[]})}));
 vi.mock('@/server/parrot-live-population',()=>({parrotLiveScope:(d:string)=>d,readParrotLivePopulation:vi.fn()}));
 const rights={manager:true,notes:false,schedule:false,inspections:false,briefs:false};
-import {readScorecard,scoreReferenceScope,roomValues} from '@/server/house-scorecard';
+import {readScorecard,scoreReferenceScope,scoreReviewsScope,roomValues} from '@/server/house-scorecard';
 import {shiftSummary} from '@/server/house-scorecard-operations';
 import {compareRooms} from '@/app/tools/reports/house-scorecard/analysis';
 import {scorecard,readIndependent} from '@/domain/house-scorecard';
@@ -56,7 +56,9 @@ beforeEach(()=>{
   }}));
   f.batch.mockResolvedValue(new Map([[closing,{state:{closing:'private'}}]]));
   f.reputation.mockResolvedValue({latest:{propertyId,rating:9,observedDate:date,actorName:'private'},freshness:'CURRENT'});
-  f.doc.mockResolvedValue({scope:scoreReferenceScope,state:{version:1,propertyId,journey:{from:date,through:date,guests:20,reached:1},social:null}});
+  f.doc.mockImplementation(async(scope:string)=>scope===scoreReviewsScope?
+    {scope,state:{version:1,propertyId,through:date,days:[{date,count:2,totalTenths:171}]}}:
+    {scope:scoreReferenceScope,state:{version:1,propertyId,journey:{from:date,through:date,guests:20,reached:1},social:null}});
 });
 it('assembles the two overnight halves once, limits operational reads, and projects counts without private notes',async()=>{
   const s=await readScorecard(date,date,rights,now);
@@ -64,7 +66,8 @@ it('assembles the two overnight halves once, limits operational reads, and proje
   expect(f.archive).toHaveBeenCalledWith('2026-02-27','2026-02-28',true);expect(s.previous?.[0].date).toBe('2026-02-27');
   expect(s.days[0]).toMatchObject({net:10000,drinks:100,entries:90,closing:true,dob:{captured:9,guests:10,partial:true}});
   expect(s.complaints).toEqual({count:1,open:1,unplaced:0,otherOpen:1,openDates:[date]});expect(s.rating?.rating).toBe(9);
-  expect(scorecard(s)).toMatchObject({game:10,sales:0,journeys:5,partial:true,house:null});
+  expect(s.weeklyReviews).toEqual([{date,count:2,totalTenths:171}]);
+  expect(scorecard(s)).toMatchObject({game:10,sales:0,journeys:10,partial:true,house:null});
   expect(JSON.stringify(s)).not.toContain('private');
   expect(f.fields).toHaveBeenCalledWith('house',['guestCases']);
   expect(f.batch).toHaveBeenCalledWith([closing],expect.arrayContaining(['closing','afternoon-huddle-1','handover-1','bar-activity-1']));

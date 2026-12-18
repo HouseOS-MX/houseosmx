@@ -52,13 +52,16 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
     const scans=days.map(d=>({...social[0],date:d.date}));
     await route.fulfill({json:{ok:true,canExport:true,report:{from,to,days:days.slice(0,6),previous,pending:days.slice(6),operations,propertyId,today:to,created:to+'T16:00:00Z',
       openSales:{date:to,amount:1300,at:to+'T15:00:00Z'},signals:{attention:1,topics:['Service']},reviews:[{date:to,count:301}],
+      weeklyReviews:scans.slice(0,6).map(({date})=>({date,count:1,totalTenths:80})),
       independent:{journey,social:scans.slice(0,6),openBadge:scans[6]},rating:{date:to,rating:9.2,freshness:'CURRENT'},
       complaints:{count:2,open:1,openDates:[from],otherOpen:1,unplaced:0}}}});
   });
   await page.goto(path+'?from='+from+'&to='+to);
-  await expect(page.locator('.sc-hero strong').first()).toHaveText('7.6 / 10');
+  await expect(page.locator('.sc-hero strong').first()).toHaveText('7.9 / 10');
   await expect(page.locator('.sc-paper')).not.toContainText('complaints');
   await expect(page.locator('.sc-summary')).toContainText('Game counter usage  5.0');
+  await expect(page.locator('.sc-hero strong').nth(2)).toHaveText('9.0 / 10');
+  await expect(page.locator('.sc-paper')).toContainText('8.00/10 from 6 reviews');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await page.screenshot({path:testInfo.outputPath('summary.png'),fullPage:true});
   if(width===1440){
@@ -69,6 +72,8 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   await expect(page.locator('.sc-paper')).toHaveCount(4);
   await expect(page.locator('.sc-detail')).toContainText('2 complaints · 1 open');
   await expect(page.locator('.sc-detail')).toContainText('Tied 1st');
+  await expect(page.locator('.sc-detail')).toContainText('vs 5% goal');
+  await expect(page.locator('.sc-detail')).toContainText('50% weekly Hostelworld (8.00)');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   for(const copy of ['Other roster label','Avery','Synthetic activity','Reception confirmed','112,000','99,000','Hostelworld','Guest Journeys','Turnover'])
     await expect(page.locator('.sc-detail')).toContainText(copy);
@@ -77,6 +82,6 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
     expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(4);
   }
   await page.reload();
-  await expect(page.locator('.sc-hero strong').first()).toHaveText('7.6 / 10');
+  await expect(page.locator('.sc-hero strong').first()).toHaveText('7.9 / 10');
   expect(writes).toEqual([]);
 });

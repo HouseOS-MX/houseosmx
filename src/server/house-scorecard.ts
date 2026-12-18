@@ -1,6 +1,6 @@
 import {BAR_REPORT_PROPERTY as property,emptyBarDay,type BarReportDay} from '@/domain/bar-performance-report';
 import {accommodationPerformanceValues,type AccommodationPerformance} from '@/domain/accommodation-performance';
-import {closedDates,localDate,readIndependent,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
+import {closedDates,localDate,readIndependent,readWeeklyReviews,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
 import {caseReportDay,guestCasesReport} from '@/domain/guest-case-report';
 import {eventPerformanceRows} from '@/domain/event-performance';
 import {shiftServiceDate} from '@/domain/reporting-period';
@@ -22,6 +22,7 @@ import {parrotLiveScope,readParrotLivePopulation} from './parrot-live-population
 import {savedBarGame} from './bar-performance-game';
 
 export const scoreReferenceScope='house-scorecard-reference-v1:'+property;
+export const scoreReviewsScope='house-scorecard-hostelworld-v1:'+property;
 const roomKey=(d:string)=>'accommodation-report-v2-'+d+'-'+d;
 const dailyKey=(d:string)=>'financial-daily-'+d;
 const optional=async<T>(read:()=>Promise<T>)=>{try{return await read()}catch{return null}};
@@ -148,7 +149,7 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
   const prior=previousWeekdays(from,to);
   const previous=dates.map((_,i)=>shiftServiceDate(prior.start,i));
   // Keep the 80-key store bound and preserve the selected period if comparison evidence fails.
-  const [rooms,pos,games,dob,tools,reference,hw,cases,earlier,oldSales,oldDob,topics,openSales]=await Promise.all([
+  const [rooms,pos,games,dob,tools,reference,hw,cases,earlier,oldSales,oldDob,topics,openSales,weeklyReviews]=await Promise.all([
     optional(()=>roomRecords(dates,now)),dates.length?optional(()=>sales(dates)):null,
     dates.length?optional(()=>savedBarGame(dates.map(emptyBarDay))):null,
     optional(()=>readDailyDob(all,property,today)),
@@ -157,7 +158,11 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     optional(()=>readHostelworldReputation(property)),optional(()=>complaints(from,to)),
     optional(()=>roomRecords(previous,now)),previous.length?optional(()=>sales(previous)):null,
     previous.length?optional(()=>readDailyDob(previous,property,today)):null,optional(signals),
-    all.includes(today)?optional(()=>liveSales(today,now)):null
+    all.includes(today)?optional(()=>liveSales(today,now)):null,
+    optional(async()=>{
+      const doc=await getSharedDocumentRaw(scoreReviewsScope);
+      return doc?.scope===scoreReviewsScope?readWeeklyReviews(doc.state,today):null;
+    })
   ]);
   const state=tools?.scope==='tools'?tools.state:null;
   const operations=await operatingRows(all,state,rights,now);
@@ -184,6 +189,6 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     {date:last.observedDate,rating:last.rating,freshness:hw!.freshness}:null;
   const reviews=hw?.state?.snapshots.filter(r=>r.propertyId===property&&r.observedDate<=today&&Number.isSafeInteger(r.reviewCount)&&r.reviewCount>=0)
     .slice(-3).map(r=>({date:r.observedDate,count:r.reviewCount}));
-  return {from,to,propertyId:property,today,created:now.toISOString(),days,independent:reference??{journey:null,social:null},rating,
+  return {from,to,propertyId:property,today,created:now.toISOString(),days,independent:reference??{journey:null,social:null},rating,weeklyReviews,
     complaints:cases,operations,pending,signals:topics,reviews,openSales,previous:previous.map(d=>measures(d,earlier,oldSales,oldDob))};
 }
