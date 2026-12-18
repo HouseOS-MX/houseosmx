@@ -6,7 +6,7 @@ import {missingTurnoverAcceptanceCriteria, type TurnoverAcceptanceCriterionId} f
 import {checkCleaningSave, type CleaningSaveReceipt} from './housekeeping-confirmation';
 import {getClientSecuritySnapshot, isClientSecurityCurrent, rejectCurrentAuthorization} from './client-security-context';
 
-type Phase = 'SAVING' | 'CHECKING' | 'CONFIRMED' | 'FAILED' | 'UNCONFIRMED';
+type Phase = 'RECORDED' | 'SAVING' | 'CHECKING' | 'CONFIRMED' | 'FAILED' | 'UNCONFIRMED';
 export type InspectionFeedback = {
   id: string; title: string; phase: Phase; message: string;
   receipt?: CleaningSaveReceipt; requirementConfirmed?: boolean;
@@ -40,8 +40,8 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
   }, [scope]);
 
   const save = async (id: string, title: string, action: 'VERIFY' | 'REJECT', reason?: string,
-    acceptanceCriteria?: readonly TurnoverAcceptanceCriterionId[], baseline?: string) => {
-    const intent=JSON.stringify([id,action,baseline||'initial',reason||'',acceptanceCriteria||[]]);
+    acceptanceCriteria?: readonly TurnoverAcceptanceCriterionId[], baseline?: string, expectedSourceRef?: string, refresh?: () => void) => {
+    const intent=JSON.stringify([id,action,expectedSourceRef,baseline||'initial',reason||'',acceptanceCriteria||[]]);
     if (busy.current || unresolved.current.has(id) || completed.current.has(intent)) return false;
     const security = getClientSecuritySnapshot();
     if (security.phase !== 'VERIFIED') return false;
@@ -61,7 +61,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       sent = true;
       const response = await fetch('/api/housekeeping/work', {
         method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify({date, workId: id, action, reason, acceptanceCriteria}),
+        body: JSON.stringify({date, workId: id, action, reason, acceptanceCriteria, expectedSourceRef}),
         signal: AbortSignal.timeout(25_000),
       });
       const body = await response.json().catch(() => null);
@@ -69,6 +69,13 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       if (response.status === 401 || response.status === 403) {
         rejectCurrentAuthorization(security);
         return false;
+      }
+      if(response.status===409 && body?.refreshInspection){
+        refresh?.();
+        if(body.alreadyInspected){
+          setFeedback({id,title,intent,phase:'RECORDED',message:body.error});
+          return false;
+        }
       }
       const state = normalizeCloudbedsWorkState(body?.workState);
       const validState = body?.workState && Array.isArray(body.workState.evidence) &&

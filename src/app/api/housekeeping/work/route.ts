@@ -122,6 +122,14 @@ async function postUntimed(request:Request){
  const bridged=reconciled.length>0||unitCases.some(row=>roomMoveHandledByTurnover(row,physicalContext));
  const blocked=openBedBlockUnitIds(guestCases,physicalContext);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
  const requirementSourceRef=cloudbedsRequirementSourceRef(item);
+ const inspecting=action==='VERIFY'||action==='REJECT';
+ if(inspecting&&row.expectedSourceRef!==undefined&&row.expectedSourceRef!==requirementSourceRef)
+  return Response.json({refreshInspection:true,error:'This bed has a new turnover. Review the current inspection before saving.'},{status:409});
+ const physical=effectiveCloudbedsWorkState(item,physicalContext.work[item.id]??{status:'OPEN',evidence:[]});
+ if(inspecting&&physical.status==='VERIFIED'&&physical.acceptance?.standard===TURNOVER_VERIFIED_READY_STANDARD
+  &&physical.verifier&&physical.acceptance.verifiedBy===physical.verifier&&Number.isFinite(Date.parse(physical.acceptance.verifiedAt))
+  &&!missingTurnoverAcceptanceCriteria(physical.acceptance.criteria).length)
+  return Response.json({refreshInspection:true,alreadyInspected:true,error:'A complete inspection is already saved for this bed. No second inspection was recorded.'},{status:409});
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
  const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,today,workDocument,controls:controlsFromLifecycleDocument(lifecycleDocument),runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
  if(!population.sourceEstablished)return Response.json({error:"Current turnover demand cannot be established from the canonical source and work state. Refresh before acting."},{status:409});
@@ -132,16 +140,23 @@ async function postUntimed(request:Request){
  const requirement=applyRequirementLifecycle(bound,control);
  const retainedRequirement=population.retainedRequirements.find(candidate=>candidate.id===bound.id);
  if(!retainedRequirement)return Response.json({error:"Canonical retained Requirement backing is unavailable."},{status:409});
- // A fresh physical inspection after invalidation can use the current departure
- // even when an older automatic move mentioned the same unit.
- const priorWork=physicalContext.work[item.id];
- const freshInspection=(action==='VERIFY'||action==='REJECT')&&item.readinessReason==='DEPARTURE'
-  &&reconciled.length===0&&retainedRequirement.status==='VERIFIED'&&bound.currentDemand?.sourceRef===requirementSourceRef
-  &&bound.currentDemand.unitId===item.roomID&&!bound.currentDemand.physicalExecutionBlocked
-  &&priorWork?.status==='OPEN'&&priorWork.rejectionReason==='Verification invalidated automatically: House OS reports an unresolved physical-bed discrepancy.'
-  &&priorWork.acceptance&&Date.parse(priorWork.updatedAt||'')>Date.parse(priorWork.acceptance.verifiedAt)
+ // The retained requirement can be auto-verified without a physical pass.
+ // Only the live, exact-unit projection can authorize an inspection in that case.
+ // The transition below still requires submitted work or a valid inspection window.
+ const demand=bound.currentDemand;
+ const freshInspection=inspecting&&reconciled.length===0&&retainedRequirement.status==='VERIFIED'
+  &&retainedRequirement.sourceRef===requirementSourceRef&&demand?.projectionOnly&&demand.storedStatus==='VERIFIED'
+  &&demand.sourceRef===requirementSourceRef&&item.roomID&&demand.unitId===item.roomID
+  &&!demand.physicalExecutionBlocked&&demand.workStatus===physical.status&&physical.status!=='VERIFIED'
+  &&item.roomOccupied===false&&item.roomBlocked===false&&item.workReleased===true&&item.releaseState==='RELEASED'
+  &&['EXACT_ID','EXACT_LABEL'].includes(item.mappingConfidence||'')
+  &&(item.readinessReason!=='ROOM_MOVE'||(item.roomMoveVacancyConfirmed===true&&item.roomMoveId
+   &&item.previousRoomIDs?.includes(item.roomID)&&requirementSourceRef===item.id+':move:'+item.roomMoveId))
   &&!control?.block&&!control?.dispute&&!control?.deferral&&!control?.dependencyIds?.length&&!control?.statusOverride;
- if(bridged&&(!activeRequirement(retainedRequirement)&&!freshInspection||guestCases.some(row=>row.roomMovePhysicalReconciliations?.at(-1)?.workId===item.id&&row.roomMovePhysicalReconciliations.at(-1)!.requirementId!==retainedRequirement.id)))return Response.json({error:'The reconciled current turnover binding is no longer active. No terminal record was reopened.'},{status:409});
+ const mismatchedProof=guestCases.some(row=>{const proof=row.roomMovePhysicalReconciliations?.at(-1);
+  return proof?.workId===item.id&&proof.requirementId!==retainedRequirement.id;});
+ if(bridged&&((!activeRequirement(retainedRequirement)&&!freshInspection)||mismatchedProof))
+  return Response.json({refreshInspection:true,error:'This turnover is no longer available for that action. Check the current bed and inspection history.'},{status:409});
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
  const personId=explicitPersonForAuthUser(tools.people||[],user.id,user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";
