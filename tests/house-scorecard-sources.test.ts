@@ -10,12 +10,38 @@ vi.mock('@/server/hostelworld-reputation',()=>({readHostelworldReputation:f.repu
 vi.mock('@/server/three-s-read',()=>({readStaffGuestSignals:async()=>({sourceStatus:'CURRENT',attention:0,items:[]})}));
 vi.mock('@/server/parrot-live-population',()=>({parrotLiveScope:(d:string)=>d,readParrotLivePopulation:vi.fn()}));
 const rights={manager:true,notes:false,schedule:false,inspections:false,briefs:false};
-import {readScorecard,scoreReferenceScope} from '@/server/house-scorecard';
+import {readScorecard,scoreReferenceScope,scoreReviewsScope,roomValues} from '@/server/house-scorecard';
 import {shiftSummary} from '@/server/house-scorecard-operations';
 import {compareRooms} from '@/app/tools/reports/house-scorecard/analysis';
 import {scorecard,readIndependent} from '@/domain/house-scorecard';
 const date='2026-03-06',next='2026-03-07',now=new Date('2026-03-07T16:00:00Z');
 const at=now.toISOString(),closing='house-manager-day:'+propertyId+':'+date;
+const dailyKey='financial-daily-'+date;
+const retained={
+  sync:{domain:dailyKey,serviceDate:date,scope:'canonical:'+propertyId+':'+dailyKey,source:'CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS',syncedAt:at},
+  data:{date,property:{id:propertyId},asOf:at,schemaVersion:1,currency:'MXN',completeness:'COMPLETE',sources:{cloudbeds:{status:'LIVE'}},rooms:{occupancyPct:85}}
+};
+it('only recovers closed same-property occupancy and prefers a confirmed primary reading including zero',()=>{
+  const pct=(data={},sync={})=>roomValues(date,new Map([[dailyKey,{data:{...retained.data,...data},sync:{...retained.sync,...sync}}]]) as never,now)[0];
+  expect(pct()).toBe(85);
+  for(const data of [{date:next},{property:{id:'other'}},{schemaVersion:2},{currency:'USD'},{completeness:'PARTIAL'},{sources:{cloudbeds:{status:'UNAVAILABLE'}}},
+    {asOf:date},{asOf:'2027-01-01'},{rooms:{occupancyPct:101}},{rooms:{occupancyPct:-1}},{rooms:{occupancyPct:null}}])expect(pct(data)).toBeNull();
+  for(const sync of [{syncedAt:date},{syncedAt:'2027-01-01'},{serviceDate:next},{scope:'other'},{domain:'other'},{source:'other'}])expect(pct({},sync)).toBeNull();
+  const key='reporting-'+date;
+  const primary={sync:{...retained.sync,domain:key,scope:'canonical:'+propertyId+':'+key,source:'CLOUDBEDS_REPORTING'},
+    data:{date,source:'CLOUDBEDS_DAILY_FINANCIAL',status:'LIVE',today:{occupancyPct:0}}};
+  expect(roomValues(date,new Map<string,unknown>([[key,primary],[dailyKey,retained]]) as never,now)[0]).toBe(0);
+});
+it('requests missing dates in separate bounded batches and never sends financial details to the browser',async()=>{
+  f.rooms.mockImplementation(async(keys:string[])=>keys.includes(dailyKey)?new Map([[dailyKey,retained]]):new Map());
+  const result=await readScorecard(date,date,rights,now);
+  expect(result.days[0].rooms[0]).toBe(85);
+  expect(JSON.stringify(result)).not.toContain('CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS');
+  expect(f.rooms).toHaveBeenCalledWith([dailyKey],propertyId);
+  f.rooms.mockClear();
+  await readScorecard('2026-02-04',date,rights,now);
+  expect(f.rooms.mock.calls.map(([keys])=>keys.length).sort()).toEqual([31,31,62,62]);
+});
 const archive=(d:string,hour:string)=>({date:d,revenue:5000,orders:1,lastSyncAt:at,itemDetail:{
   orders:[{uuid:d,createdAt:d+'T'+hour+':00:00-06:00',storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',status:'FINISHED',total:5000}],
   items:[{itemStatus:'ACTIVE',itemName:'Sample',categoryName:'Shots',quantity:50,total:5000,currencyCode:'MXN',orderUuid:d}]
@@ -30,7 +56,9 @@ beforeEach(()=>{
   }}));
   f.batch.mockResolvedValue(new Map([[closing,{state:{closing:'private'}}]]));
   f.reputation.mockResolvedValue({latest:{propertyId,rating:9,observedDate:date,actorName:'private'},freshness:'CURRENT'});
-  f.doc.mockResolvedValue({scope:scoreReferenceScope,state:{version:1,propertyId,journey:{from:date,through:date,guests:20,reached:1},social:null}});
+  f.doc.mockImplementation(async(scope:string)=>scope===scoreReviewsScope?
+    {scope,state:{version:1,propertyId,through:date,days:[{date,count:2,totalTenths:171}]}}:
+    {scope:scoreReferenceScope,state:{version:1,propertyId,journey:{from:date,through:date,guests:20,reached:1},social:null}});
 });
 it('assembles the two overnight halves once, limits operational reads, and projects counts without private notes',async()=>{
   const s=await readScorecard(date,date,rights,now);
@@ -38,7 +66,8 @@ it('assembles the two overnight halves once, limits operational reads, and proje
   expect(f.archive).toHaveBeenCalledWith('2026-02-27','2026-02-28',true);expect(s.previous?.[0].date).toBe('2026-02-27');
   expect(s.days[0]).toMatchObject({net:10000,drinks:100,entries:90,closing:true,dob:{captured:9,guests:10,partial:true}});
   expect(s.complaints).toEqual({count:1,open:1,unplaced:0,otherOpen:1,openDates:[date]});expect(s.rating?.rating).toBe(9);
-  expect(scorecard(s)).toMatchObject({game:10,sales:0,journeys:5,partial:true,house:null});
+  expect(s.weeklyReviews).toEqual([{date,count:2,totalTenths:171}]);
+  expect(scorecard(s)).toMatchObject({game:10,sales:0,journeys:10,partial:true,house:null});
   expect(JSON.stringify(s)).not.toContain('private');
   expect(f.fields).toHaveBeenCalledWith('house',['guestCases']);
   expect(f.batch).toHaveBeenCalledWith([closing],expect.arrayContaining(['closing','afternoon-huddle-1','handover-1','bar-activity-1']));
