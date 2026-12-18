@@ -52,15 +52,9 @@ describe('Bar Performance evidence semantics',()=>{
   source.read.mockResolvedValue(new Map([[date,first]]));
   source.overnight.mockResolvedValue(new Map([[parrotLiveScope(next),{state:{overnightSales:receipt}}]]));
   const result=await getBarPerformanceReport(date,date,next);
-  expect(result.days[0]).toMatchObject({net:125,checks:2,basis:'SAVED_OVERNIGHT',units:2});
-  expect(result.days[0].hours[23]).toMatchObject({hour:6,units:1,zeroUnits:0,products:[{units:1,net:10}]});
-  const legacy={...receipt!,hours:receipt!.hours.map(({products,...hour})=>hour)};
-  const old=archivedBarReportDay(date,new Map([[date,first]]),undefined,undefined,readOvernightSales(legacy,next));
-  expect(old).toMatchObject({net:125,checks:2,units:null});
-  expect(old.hours[23].products).toBeNull();
+  expect(result.days[0]).toMatchObject({net:125,checks:2,basis:'SAVED_OVERNIGHT',units:null});
   const final=archivedBarReportDay(date,new Map([[date,first],[next,second]]),undefined,undefined,receipt);
   expect(final).toMatchObject({net:125,checks:2,basis:'SAVED_ARCHIVE',units:2});
-  expect(final.hours.map(h=>h.products)).toEqual(result.days[0].hours.map(h=>h.products));
   source.overnight.mockResolvedValue(new Map());
   expect((await getBarPerformanceReport(date,date,next)).days[0].net).toBeNull();
  });

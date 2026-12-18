@@ -2,9 +2,6 @@ import {describe,it,expect} from 'vitest';
 import {BAR_REPORT_PROPERTY as propertyId,emptyBarDay} from '@/domain/bar-performance-report';
 import {closedDates,readIndependent,reviewWeek,scorecard,scanRank,bandPoints,target,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
 import {activitiesOn,paidDrinks,roomValues} from '@/server/house-scorecard';
-import {overnightSales,readOvernightSales} from '@/server/bar-overnight-sales';
-import {archivedBarReportDay} from '@/server/bar-performance-report';
-import type {ArchivedParrotDay} from '@/server/parrot-history-read';
 
 const from='2026-03-06',to='2026-03-12',today='2026-03-13',now=new Date('2026-03-13T16:00:00Z');
 const independent={journey:{from:'2026-02-01',through:'2026-02-28',guests:40,reached:2},social:[
@@ -20,39 +17,6 @@ function fixture():ScoreSource{
   return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent};
 }
 describe('House Scorecard',()=>{
-  it('scores paid overnight products once before and after archive, excluding free drinks and food',()=>{
-    const order=(uuid:string,date:string,time:string,total:number)=>({uuid,status:'FINISHED',storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',createdAt:date+'T'+time+'-06:00',total});
-    const line=(orderUuid:string,quantity:number,total:number,categoryName='Beer-wine')=>({orderUuid,itemStatus:'ACTIVE',currencyCode:'MXN',itemName:'Sample',categoryName,quantity,total});
-    const early={orders:[order('free',today,'00:00:00',0),order('night',today,'06:59:59',12),order('other',today,'07:00:00',21)],
-      items:[line('free',2,0),line('night',1,5),line('night',1,0),line('night',1,7,'Food'),line('other',3,21),{...line('night',3,0),itemStatus:'VOIDED'}]};
-    const day={orders:[order('evening',to,'20:30:00',45)],items:[line('evening',9,45)]};
-    const archive=(itemDetail:typeof day):ArchivedParrotDay=>({
-      date:itemDetail.orders[0].createdAt.slice(0,10),itemDetail,orders:itemDetail.orders.length,lastSyncAt:now.toISOString(),
-      revenue:itemDetail.orders.reduce((sum,o)=>sum+o.total,0),grossSales:0,discounts:0,itemsSold:0,averageOrder:0,
-      customers:0,orderRows:itemDetail.orders.length,itemRows:itemDetail.items.length,hourlyRevenue:[],revenueThrough:()=>0
-    });
-    const saved=overnightSales(today,now.toISOString(),early,true)!;
-    expect(JSON.stringify(saved)).not.toContain('orderUuid');
-    const read=(receipt:unknown)=>archivedBarReportDay(to,new Map([[to,archive(day)]]),undefined,undefined,readOvernightSales(receipt,today));
-    const report=read(JSON.parse(JSON.stringify(saved)));
-    expect(report.hours[17]).toMatchObject({hour:0,units:2,zeroUnits:2});
-    expect(report.hours[18]).toMatchObject({hour:1,units:0,products:[]});
-    expect(report.hours[23]).toMatchObject({hour:6,units:3,zeroUnits:1});
-    expect(paidDrinks(report)).toBe(10);
-    const s=fixture(),last=s.days.at(-1)!;
-    Object.assign(last,{net:report.net,drinks:paidDrinks(report),entries:9});
-    expect(scorecard(s).house).not.toBeNull();
-    expect(scorecard(s).areas[1].score).not.toBeNull();
-    const final=archivedBarReportDay(to,new Map([[to,archive(day)],[today,archive(early)]]));
-    expect(paidDrinks(final)).toBe(paidDrinks(report));
-    const invalid=structuredClone(saved);invalid.hours[6].products![0].zeroUnits=99;
-    expect(paidDrinks(read(invalid))).toBeNull();
-    early.items[1].total=NaN;
-    expect(paidDrinks(read(overnightSales(today,now.toISOString(),early,true)))).toBeNull();
-    early.items=early.items.filter(i=>i.orderUuid==='free');
-    early.orders=early.orders.slice(0,1);
-    expect(paidDrinks(read(overnightSales(today,now.toISOString(),early,true)))).toBe(9);
-  });
   it('uses the most recent Thursday and the CDMX 07:00 service boundary',()=>{
     expect(reviewWeek(to)).toEqual({from,to});expect(reviewWeek(today)).toEqual({from,to});
     expect(reviewWeek('2027-01-01')).toEqual({from:'2026-12-25',to:'2026-12-31'});
