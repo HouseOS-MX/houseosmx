@@ -164,7 +164,7 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     all.includes(today)?optional(()=>liveSales(today,now)):null,
     optional(async()=>{
       const doc=await getSharedDocumentRaw(scoreReviewsScope);
-      return doc?.scope===scoreReviewsScope?readWeeklyReviews(doc.state,today):null;
+      return doc?.scope===scoreReviewsScope?readWeeklyReviews(doc.state,today)?.filter(row=>dates.includes(row.date))??null:null;
     }),savedStayLedger(today)
   ]);
   const state=tools?.scope==='tools'?tools.state:null;
