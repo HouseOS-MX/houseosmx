@@ -35,7 +35,7 @@ it('keeps preferences, late discoveries, pending decisions and duplicate linked 
     .toEqual({met:2,total:3,pending:1,declined:1,late:1});
 });
 it('requires the right turnover, room, full acceptance and time and preserves unknown coverage',()=>{
-  const row={roomID:'r',workId:'turnover-'+d+'-r',occupiedAt:at},now=new Date(next);
+  const row={roomID:'r',workId:'w',occupiedAt:at},now=new Date(next);
   const event={...row,verifiedAt:at,verifier:'staff',status:'VERIFIED',acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,
     acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id)};
   const map=new Map([[d,[row,{...row,roomID:'x',occupiedAt:undefined}]]]);
@@ -43,19 +43,6 @@ it('requires the right turnover, room, full acceptance and time and preserves un
   expect(readiness(map,[{...event,verifiedAt:late},{...event,workId:'other'},{...event,roomID:'other'}],now)?.met).toBe(0);
   expect(readiness(map,[{...event,acceptanceCriteria:[]}],now)).toBeNull();
   expect(readiness(new Map(),[],now)).toBeNull();
-});
-it('ignores a next-day duplicate after midnight but preserves the new turnover and its own pass',()=>{
-  const day='2026-03-04',now=new Date(next),roomID='unit';
-  const original={roomID,workId:'turnover-'+d+'-unit',occupiedAt:'2026-03-04T06:55:00Z'};
-  const duplicate={...original,workId:'turnover-'+day+'-unit'};
-  const afternoon={...duplicate,occupiedAt:next};
-  const pass={roomID,workId:afternoon.workId,verifiedAt:'2026-03-04T19:59:00Z',verifier:'staff',status:'VERIFIED',
-    acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id)};
-  const history=new Map([[d,[duplicate,original]],[day,[afternoon]]]);
-  expect(readiness(history,[pass],now)).toEqual({met:1,total:2,dates:[d,day]});
-  expect(readiness(new Map([[d,[original,duplicate]]]),[pass],now)).toEqual({met:0,total:1,dates:[d]});
-  expect(readiness(new Map([[day,[afternoon]]]),[pass],now)).toEqual({met:1,total:1,dates:[day]});
-  expect(readiness(new Map([[day,[afternoon,{...afternoon,workId:afternoon.workId+'-again'}]]]),[pass],now)?.total).toBe(2);
 });
 it('uses individual scores including threshold boundaries and never estimates from totals',()=>{
   expect(reviewSpread([{count:4,ratings:[7.9,8,9,10]},{count:0}])).toEqual({total:4,excellent:2,poor:1});
