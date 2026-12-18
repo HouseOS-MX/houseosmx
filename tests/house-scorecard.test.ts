@@ -20,13 +20,6 @@ function fixture():ScoreSource{
   return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent,weeklyReviews:days.map(({date},i)=>({date,count:[2,1][i]??0,totalTenths:[140,100][i]??0}))};
 }
 describe('House Scorecard',()=>{
-  it('keeps reporting, service evidence and missing service sources outside all five scores',()=>{
-    const s=fixture(),before=scorecard(s);
-    expect(before.house).not.toBeNull();
-    s.complaints={count:42,open:42,unplaced:0};
-    s.experience={inspections:{met:0,total:10,dates:[from]},cases:{reopened:9,recovery:{met:0,total:20},followUp:null},birthdays:null};
-    expect(scorecard(s)).toEqual(before);
-  });
   it('scores paid overnight products once before and after archive, excluding free drinks and food',()=>{
     const order=(uuid:string,date:string,time:string,total:number)=>({uuid,status:'FINISHED',storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',createdAt:date+'T'+time+'-06:00',total});
     const line=(orderUuid:string,quantity:number,total:number,categoryName='Beer-wine')=>({orderUuid,itemStatus:'ACTIVE',currencyCode:'MXN',itemName:'Sample',categoryName,quantity,total});

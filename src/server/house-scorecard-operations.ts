@@ -7,7 +7,7 @@ import {completedBedInspections} from '@/domain/inspection-day-summary';
 import type {ScheduleAssignment,SchedulePublication} from '@/domain/tools';
 import {readSharedDocumentFieldsMany,getSharedDocumentsRaw} from './house-store';
 
-export type ReviewRights={moments?:boolean;manager:boolean;notes:boolean;schedule:boolean;inspections:boolean;briefs:boolean};
+export type ReviewRights={manager:boolean;notes:boolean;schedule:boolean;inspections:boolean;briefs:boolean};
 const manager=(d:string)=>'house-manager-day:'+property+':'+d;
 const brief=(d:string)=>'published-daily-house-brief:'+d;
 const usedChecks=[...checkIds.filter(key=>/^(afternoon-huddle|handover|bar-activity)-/.test(key)),'bar-activity-1'];

@@ -24,7 +24,6 @@ export async function GET(request:Request){
     const {from,to}=q.size?{from:q.get('from')!,to:q.get('to')!}:reviewWeek(today);
     try{barReportDates(from,to,today)}catch{return fail(400,'Choose up to 31 consecutive dates through today in Mexico City.')}
     const report=await readScorecard(from,to,{
-      moments:hasPermission(profile,'GUEST_MOMENTS_VIEW'),
       manager:hasPermission(profile,'HOUSE_MANAGER_DAILY'),
       schedule:(['SCHEDULE_PROPERTY_VIEW','TOOLS_SCHEDULE','TOOLS'] as const).some(p=>hasPermission(profile,p)),
       inspections:hasPermission(profile,'REPORT_HOUSEKEEPING_VIEW'),briefs:hasPermission(profile,'DAILY_BRIEFING'),

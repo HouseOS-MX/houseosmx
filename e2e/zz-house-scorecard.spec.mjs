@@ -55,19 +55,11 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
       openSales:{date:to,amount:1300,at:to+'T15:00:00Z'},signals:{attention:1,topics:['Service']},reviews:[{date:to,count:301}],
       weeklyReviews:scans.slice(0,6).map(({date},i)=>noReviews?{date,count:0,totalTenths:0,scoresTenths:[]}:({date,count:i?1:3,totalTenths:i?80:240,scoresTenths:i?[80]:[62,78,100]})),
       independent:{journey,social:scans.slice(0,6),openBadge:scans[6]},rating:{date:to,rating:9.2,freshness:'CURRENT'},
-      experience:{inspections:{met:21,total:28,dates:days.slice(2,6).map(d=>d.date)},cases:{recovery:{met:1,total:2},reopened:1,followUp:{met:0,total:0}},
-        birthdays:{met:1,total:1,declined:1,pending:2,late:1}},
       complaints:{count:2,open:1,openDates:[from],otherOpen:1,unplaced:0}}}});
   });
   await page.goto(path+'?from='+from+'&to='+to);
   await expect(page.locator('.sc-hero strong').first()).toHaveText('7.9 / 10');
   await expect(page.locator('.sc-paper')).not.toContainText('complaints');
-  const service=page.locator('.sc-service');
-  await expect(service).toContainText('Guest Experience · unscored');
-  await expect(service).toContainText('21/28 · 75.0% · 4/6 days');
-  await expect(service).toContainText('2/8 · 25.0%');
-  await expect(service).toContainText('None due');
-  await expect(page.locator('.sc-summary')).toContainText('Guest Journeys · 5% goal');
   await expect(page.locator('.sc-summary')).toContainText('Game counter usage  5.0');
   await expect(page.locator('.sc-hero strong').nth(2)).toHaveText('9.0 / 10');
   await expect(page.locator('.sc-paper')).toContainText('8.00/10 from 8 reviews');
@@ -80,9 +72,6 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   await page.getByRole('button',{name:'Supporting detail'}).press('Enter');
   await expect(page.locator('.sc-paper')).toHaveCount(4);
   await expect(page.locator('.sc-detail')).toContainText('2 complaints · 1 open');
-  await expect(service).toContainText('1/2 · small sample');
-  await expect(service).toContainText('Reopened cases');
-  await expect(service).toContainText('Privacy respected · 1');
   await expect(page.locator('.sc-detail')).toContainText('Tied 1st');
   await expect(page.locator('.sc-detail')).toContainText('vs 5% goal');
   await expect(page.locator('.sc-detail')).toContainText('50% new Hostelworld reviews (8.00)');
@@ -101,13 +90,11 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   }
   await page.reload();
   await expect(page.locator('.sc-hero strong').first()).toHaveText('7.9 / 10');
-  await expect(service).toContainText('21/28');
   noReviews=true;
   await page.reload();
   await expect(page.locator('.sc-hero strong').first()).toHaveText('Unconfirmed');
   await expect(page.locator('.sc-hero strong').nth(2)).toHaveText('Unconfirmed');
   await expect(page.locator('.sc-hero strong').last()).toHaveText('0 reviews');
-  await expect(service).toContainText('No reviews');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect(writes).toEqual([]);
 });
