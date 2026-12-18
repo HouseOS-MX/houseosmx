@@ -42,7 +42,7 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
     if(route.request().method()!=='GET')writes.push(route.request().method());
     const date=i=>new Date(Date.parse(from)+86400000*i).toISOString().slice(0,10);
     const mix=[{sold:91,capacity:100,revenue:27391},{sold:91,capacity:100,revenue:136591}];
-    const days=Array.from({length:7},(_,i)=>({date:date(i),mix,paid:163,privateStay:{sold:91,cents:16380000},
+    const days=Array.from({length:7},(_,i)=>({date:date(i),mix,paid:163,
       rooms:[91,91,301,301,91,1501,1401],net:i<2?32000:12000,drinks:90,entries:i===3||i===4?25:100,dob:{captured:8,guests:10,partial:false},
       activities:[{title:'Synthetic activity',filed:true,done:2,required:4,revenue:80,participants:20,tasks:{done:3,total:7}}],closing:true,unlinkedShifts:i===5?1:0}));
     const operations=days.map(({date,unlinkedShifts},i)=>({date,checks:{huddle:10,ready:7,hand:8,filed:true,note:'Reception confirmed the plan and reviewed promotion tasks with the activity host. '.repeat(4).slice(0,[157,217,127,282,28,130,34][i])},
@@ -74,8 +74,6 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   await expect(page.locator('.sc-detail')).toContainText('Tied 1st');
   await expect(page.locator('.sc-detail')).toContainText('vs 5% goal');
   await expect(page.locator('.sc-detail')).toContainText('50% weekly Hostelworld (8.00)');
-  await expect(page.getByRole('region',{name:'Accommodation comparison'})).toContainText('1,800.00');
-  await expect(page.getByRole('region',{name:'Accommodation comparison'})).toContainText('1,365.91');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   for(const copy of ['Other roster label','Avery','Synthetic activity','Reception confirmed','112,000','99,000','Hostelworld','Guest Journeys','Turnover'])
     await expect(page.locator('.sc-detail')).toContainText(copy);

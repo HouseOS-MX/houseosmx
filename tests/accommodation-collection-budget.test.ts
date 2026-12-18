@@ -35,8 +35,7 @@ it('collects both categories and the original provider clock when the third read
  expect(result.value?.today).toMatchObject({startDate:date,asOf:sourceAt,completeness:'COMPLETE',coverage:{dormComplete:true,privateComplete:true}});
  expect(f.calls).toEqual(['DORM','PRIVATE','FRESHNESS']);
  const {getOverviewAccommodationPerformance}=await import('@/server/accommodation-performance');const calls=vi.mocked(fetch).mock.calls.length,view=await getOverviewAccommodationPerformance();
- // The raw report remains intact, but its net rate cannot supply the stay-night ADR.
- expect(view.today).toMatchObject({asOf:sourceAt,dorm:{abr:200},private:{adr:null,stay:null}});expect(fetch).toHaveBeenCalledTimes(calls);
+ expect(view.today).toMatchObject({asOf:sourceAt,dorm:{abr:200},private:{adr:200}});expect(fetch).toHaveBeenCalledTimes(calls);
  const yesterday=[...before.keys()][0];expect(f.docs.get(yesterday)).toEqual(before.get(yesterday));
 });
 it('preserves source-qualified partial evidence and the source clock when Private authority is rejected',async()=>{

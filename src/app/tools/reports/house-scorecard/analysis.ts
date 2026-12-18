@@ -1,6 +1,5 @@
 import {bands,bandPoints,gameMet,scanRank,scorecard,target,type ComparisonDay,type ScoreSource,type Independent} from '@/domain/house-scorecard';
 import {shiftServiceDate} from '@/domain/reporting-period';
-import {stayTotal} from '@/domain/private-stay-rate';
 
 export type Amount=number|null|undefined;
 export const number=(n:Amount,digits=0)=>n==null||!Number.isFinite(n)?'—':n.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});
@@ -27,11 +26,9 @@ export const chunks=<T,>(xs:T[],size:number)=>Array.from({length:Math.ceil(xs.le
 export const repeat=(n:number,a:string,b=a+'s')=>n+' '+(n===1?a:b);
 export function compareRooms(days:ComparisonDay[]){
   const occupancy=sum(days.map(d=>d.rooms[0]));
-  const stay=stayTotal(days.map(d=>d.privateStay));
   const totals=[0,1].map(i=>{
     const sold=sum(days.map(d=>d.mix?.[i]?.sold)),capacity=sum(days.map(d=>d.mix?.[i]?.capacity)),revenue=sum(days.map(d=>d.mix?.[i]?.revenue));
-    const adr=stay&&stay.sold&&(sold===null||sold===stay.sold)?stay.cents/(100*stay.sold):null;
-    return {sold,capacity,revenue,occupancy:pct(sold,capacity),rate:i===1?adr:rate(revenue,sold),rev:rate(revenue,capacity)};
+    return {sold,capacity,revenue,occupancy:pct(sold,capacity),rate:rate(revenue,sold),rev:rate(revenue,capacity)};
   });
   const [d,p]=totals;
   return {dorm:d,private:p,values:[rate(occupancy,days.length),d.occupancy,d.sold,d.rate,d.rev,p.occupancy,p.sold,p.rate,p.rev],

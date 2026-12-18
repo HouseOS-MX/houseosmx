@@ -1,5 +1,4 @@
 import {shiftServiceDate} from './reporting-period';
-import type {StayCharges} from './private-stay-rate';
 import {BAR_DAILY_AVERAGE_TARGET_MXN} from './bar-performance';
 import {barReportDates,BAR_REPORT_PROPERTY} from './bar-performance-report';
 
@@ -14,7 +13,7 @@ export type Independent={journey:Journey|null;social:Scan[]|null;openBadge?:Scan
 type ReviewDay={date:string;count:number;totalTenths:number};
 export const journeyGoalPct=5;
 export type RoomMix={sold:Value;capacity:Value;revenue:Value};
-export type ComparisonDay={date:string;rooms:Value[];net:Value;dob:ScoreDay['dob'];mix?:RoomMix[];paid?:Value;privateStay?:StayCharges|null};
+export type ComparisonDay={date:string;rooms:Value[];net:Value;dob:ScoreDay['dob'];mix?:RoomMix[];paid?:Value};
 export type Operations={
   date:string;staff:{shifts:number;byFunction:Record<string,number>;managers:string[];closers:string[];published:boolean;
     activityLabels:string[];unlinked:number;morningVolunteer:boolean}|null;
@@ -23,7 +22,6 @@ export type Operations={
 };
 export type Activity={tasks?:{done:number;total:number};title:string;filed:boolean;done:Value;required:Value;participants:Value;revenue:Value};
 export type ScoreDay={
-  privateStay?:StayCharges|null;
   mix?:RoomMix[];paid?:Value;date:string;rooms:Value[];net:Value;drinks:Value;entries:Value;
   dob:{guests:number;captured:number;partial:boolean}|null;
   activities:Activity[]|null;unlinkedShifts:Value;closing:boolean|null;

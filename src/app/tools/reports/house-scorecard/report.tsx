@@ -110,7 +110,7 @@ function Rooms({s,r}:Section){
     <p className="sc-call"><b>Room mix</b> Private rooms {delta(diff(current.private.revenue,old.private.revenue))}. Dorms {delta(diff(current.dorm.revenue,old.dorm.revenue))}{!units?'':' on '+Math.abs(units)+(units<0?' fewer':' more')+' bed nights'}.</p>
     <h3>{cap(words(s.days.length))} closed nights compared</h3>
     <Table label="Accommodation comparison" style="sc-numeric sc-total-first" heads={['Measure',period(s.previous??[]),period(s.days),'Change']} widths={[44,18,19,19]} rows={rows}/>
-    <small>MXN · Private ADR uses nightly charges before tax and adjustments per sold room. RevPAR uses net revenue per available room. Missing dates leave period rates open.</small>
+    <small>Cloudbeds 110 · MXN. Changes use unrounded rates. Property occupancy averages all daily readings. Missing closed records leave period totals open.</small>
     <h3>Rooms · daily results and scores out of 10</h3>
     {chunks(s.days,7).map((group,k)=><Table key={k} label="Daily bands" style="sc-numeric sc-bands" heads={['Metric','Band / goal',...group.map(d=>day(d.date)),'Score']}
       widths={[19,15,...group.map(()=>57/group.length),9]}
