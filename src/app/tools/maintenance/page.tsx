@@ -68,7 +68,8 @@ export default function MaintenancePage(){
   };
   const focusedRepair=useRef("");
   useEffect(()=>{
-    const hash=window.location.hash.slice(1);
+    if(typeof window==="undefined"||typeof document==="undefined")return;
+    const hash=window.location?.hash?.slice(1)??"";
     if(!hash.startsWith("repair-maint-turnover-")||focusedRepair.current===hash)return;
     const target=document.getElementById(hash);
     if(target){
