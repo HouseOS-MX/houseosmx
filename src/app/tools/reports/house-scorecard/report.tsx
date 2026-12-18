@@ -5,7 +5,8 @@ import {cap,chunks,dateText,day,diff,dow,list,money,number,percent,period,repeat
 type R=ReturnType<typeof review>;
 type Section={s:ScoreSource;r:R};
 const mark=(n:number|null)=>score(n)+' / 10';
-const reviewsText=(a:R['a'])=>a.reviewCount===null?'Review coverage unavailable':a.reviewCount===0?'No new reviews':number(a.reviewAverage,2)+'/10 from '+repeat(a.reviewCount,'review');
+const reviewsText=(a:R['a'])=>a.reviewCount===null?'Review coverage unavailable':a.reviewCount===0?'0 new reviews':number(a.reviewAverage,2)+'/10 from '+repeat(a.reviewCount,'review');
+const reviewWindow=(a:R['a'])=>a.reviewDays.length?period(a.reviewDays)+' '+a.reviewDays.at(-1)!.date.slice(0,4):'No closed dates';
 const paired=(n:number,d:number)=>d?n+'/'+d:'—';
 const year=(d:string)=>d.slice(0,4);
 const full=(d:string)=>dateText(d,{day:'numeric',month:'long',year:'numeric'}).replace(/(\w+) (\d+),/,'$2 $1');
@@ -22,7 +23,7 @@ function Table({heads,rows,widths=[],style='',label}:{heads:string[];rows:ReactN
   </table></div>;
 }
 function Strip({cells}:{cells:string[][]}){
-  return <div className="sc-hero">{cells.map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>;
+  return <div className="sc-hero">{cells.map(([k,v])=><div key={k}><span>{k}</span><strong className={v==='Unconfirmed'?'sc-unconfirmed':undefined}>{v}</strong></div>)}</div>;
 }
 function Page({s,r,n,title,children,local}:{s:ScoreSource;r:R;n:number;title:string;children:ReactNode;local:boolean}){
   const sections=['','Executive review','Rooms and Front Desk','Bar and Activities','House OS and operations'];
@@ -46,7 +47,7 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
     ['Social density  '+number(a.rank,2),'Hostelworld  '+number(a.reviewAverage,2)]
   ];
   return <>
-    <Strip cells={[[ 'House score',mark(a.house)],['Bar score',mark(a.areas[1].score)],['Social score',mark(a.socialScore)],['Weekly Hostelworld',number(a.reviewAverage,2)+' / 10']]}/>
+    <Strip cells={[[ 'House score',a.reviewCount===0?'Unconfirmed':mark(a.house)],['Bar score',mark(a.areas[1].score)],['Social score',a.reviewCount===0?'Unconfirmed':mark(a.socialScore)],['Hostelworld',a.reviewCount===0?'0 reviews':a.reviewAverage==null?'—':number(a.reviewAverage,2)+' / 10']]}/>
     <h3>{r.lead}</h3><p>{r.line}</p>
     <h3>Five scores out of 10</h3>
     <Table label="Five scores out of ten" heads={['Area','Score','Measures  /  10','Next action']} widths={[19,11,33,37]} style="sc-summary" rows={order.map(i=>{
@@ -59,7 +60,7 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
     <small>Weekly summary　 /　 1　House and Social　　 2　Rooms and Front Desk　　 3　Bar and Activities　　 4　Handover</small>
     <small>Bar rule · If every closed night meets its sales target, counter usage earns 10/10. Otherwise, only missed nights count.</small>
     <small>Each area counts for 20%. {period(s.days)} closed. DOB records {a.areas[2].partial||!a.profiles?'partial or missing':'matched'}. Apapacho Guest Journeys · {j?span(j.from,j.through)+' '+year(j.through):'unavailable'}.</small>
-    <small>Social · {r.social?period(r.social)+' '+year(r.social[0].date):'dates unavailable'} · 50% density (ties count) and 50% Hostelworld reviews first seen in that period. {reviewsText(a)}.</small>
+    <small>Social · 50% density ({r.social?period(r.social)+' '+year(r.social[0].date):'dates unavailable'}, ties count) and 50% Hostelworld ({reviewWindow(a)}). {reviewsText(a)}. Dates reflect first observation in Mexico City.</small>
   </>;
 }
 
@@ -70,7 +71,7 @@ function Executive({s,r}:Section){
     paired(a.met,a.knownSales)+' sales targets ('+score(a.sales)+') and '+(a.covered===a.misses?paired(a.gameHits,a.misses):'Incomplete')+' counter goals ('+score(a.game)+') count equally. Each score is 10 × the share meeting the goal. All sales targets met earns full counter credit.',
     'Guest Journeys ('+score(a.journeys)+') and DOB capture ('+score(a.dob)+') count equally. Each earns 10 × actual rate ÷ goal, capped at 10.',
     paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and '+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). Both count equally.',
-    '50% density ('+number(a.rank,2)+') and 50% weekly Hostelworld ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.')
+    '50% density ('+number(a.rank,2)+') and 50% new Hostelworld reviews ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.')
   ];
   return <>
     <Strip cells={[[ 'Occupancy',percent(r.current.values[0])],['Bar sales MXN',money(r.total)],['Bar score',mark(a.areas[1].score)],['To goal MXN',money(r.gap)]]}/>
@@ -78,7 +79,14 @@ function Executive({s,r}:Section){
     <small>Closed results · {period(s.days)} versus {period(s.previous??[])}. Money in MXN. Open days are excluded.</small>
     <h3>Five equally weighted scores · house average {mark(a.house)}</h3>
     <Table label="Calculation" heads={['Area','Score','How to read the score']} widths={[22,12,66]} rows={order.map(i=>[a.areas[i].name,score(a.areas[i].score),explain[i]])}/>
-    <small>Each area contributes 20% before rounding. {reviewsText(a)} first seen {r.social?period(r.social)+' '+year(r.social[0].date):'in the Social window'}. The public rating and complaints carry no points.</small>
+    <small>Each area contributes 20%. The public rating and complaints carry no points.</small>
+    <h3>New Hostelworld reviews · {reviewWindow(a)}</h3>
+    {chunks(a.reviewDays,7).map((rows,i)=><Table key={i} style="sc-numeric" label="New Hostelworld reviews" heads={['First seen',...rows.map(v=>short(v.date))]} rows={[
+      ['Reviews',...rows.map(v=>number(v.count))],
+      ['Ratings',...rows.map(v=>v.ratings?.length?v.ratings.map(n=>number(n,1)).join(' · '):'—')],
+      ['Average / 10',...rows.map(v=>number(v.average,2))]
+    ]}/>)}
+    <small>{reviewsText(a)}. Each review counts once when first seen in Mexico City. {a.reviewCount===0?'Social and House unconfirmed.':a.reviewCount===null?'A missing count means coverage is unconfirmed.':a.reviewDays.some(v=>v.count&&!v.ratings)?'Some dates have totals only.':'Posting dates may differ.'}</small>
     <h3>Social density · CDMX</h3>
     {!display.length?<p>PULSE history unavailable.</p>:chunks(display,7).map((rows,i)=><Table key={i} style="sc-numeric" label="Social density" heads={['Badge',...rows.map(v=>day(v.date)+(v.open?'*':''))]} rows={[
       ['Apapacho',...rows.map(v=>v.house===null?'—':v.house+'+')],
