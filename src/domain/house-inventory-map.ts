@@ -20,23 +20,6 @@ const active=new Set(['checked_in','in_house','inhouse']);
 const sourceStatus=(stay:CloudbedsStay)=>status(stay.sourceStatus??stay.status);
 const onUnit=(s:CloudbedsStay,id:string)=>Array.isArray(s.assignedRooms)&&s.assignedRooms.some(u=>u.roomID===id);
 const date=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
-// Group reservations retain old bed assignments. Only the exact physical
-// segments and the original housekeeping flag can establish vacancy here.
-// This does not establish a checkout, clear a restriction or prove readiness.
-export function vacantDespiteAssignment(p:CloudbedsTodaySnapshot,id:string){
- const a=p.activity;
- if(!a||!p.counts.housekeepingAvailable||!id||p.property.id!==INVENTORY_MAP_PROPERTY||
-    ![a.diagnostics?.inHouse,a.diagnostics?.departures,a.diagnostics?.arrivals].every(d=>d?.state==='COMPLETE'&&d.unassignedUnits===0)||
-    !Array.isArray(a.checkoutUnitIds)||a.checkoutUnitIds.includes(id)||a.unusedDepartureUnitIds?.includes(id)||
-    !Array.isArray(a.lateArrivalUnitIds))return false;
- const occupied=exactUnitCounts(a.inHouseUnitIds,a.inHouseUnits);
- const pending=exactUnitCounts(a.pendingArrivalUnitIds,a.pendingArrivalUnits);
- if(!occupied||occupied.has(id)||!pending||(pending.get(id)??0)+a.lateArrivalUnitIds.filter(x=>x===id).length>1)return false;
- const [u,duplicate]=p.housekeeping.filter(row=>row.roomID===id);
- if(!u||duplicate||u.roomBlocked!==false||bedEntryHold(u,p.property.id))return false;
- return u.occupancyBasis==='CONTRADICTORY'&&u.roomOccupied===false&&u.sourceRoomOccupied!==true||
-   u.occupancyBasis==='CURRENT_IN_HOUSE'&&u.sourceRoomOccupied===false;
-}
 export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;confirmedAt:string|null;current:boolean;workCurrent:boolean;training?:TurnoverTrainingContext|null;governanceIssues?:ReadonlySet<string>;holds:ReadonlySet<string>;holdsKnown:boolean;roomHolds:ReadonlySet<string>;turnover:CloudbedsWorkItem[];work:Record<string,CloudbedsWorkState>;requirementIds:ReadonlyMap<string,string>;unconfirmed:ReadonlySet<string>;proofs:MapInspectionProof[];now:number}):InventoryMap{
  const p=input.today,base={propertyId:INVENTORY_MAP_PROPERTY as typeof INVENTORY_MAP_PROPERTY,date:p?.date||'',asOf:p?.asOf||'',confirmedAt:input.confirmedAt||''};
  const current=Boolean(p?.property?.id===INVENTORY_MAP_PROPERTY&&p.counts?.housekeepingAvailable===true&&input.current&&inventoryMapCurrent(base,input.now));
@@ -61,7 +44,6 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  function mapOccupancy(unit:CloudbedsTodaySnapshot['housekeeping'][number]){
   const count=currentCounts?.get(unit.roomID)??0;
   // The reservation-level overlay can include a bed the guest has already left.
-  if(unit.occupancyBasis==='CONTRADICTORY'&&vacantDespiteAssignment(p!,unit.roomID))return 'VACANT';
   if(currentCounts&&count===0&&unit.occupancyBasis==='CURRENT_IN_HOUSE')
    return unit.sourceRoomOccupied===false?'VACANT':'INCOMPLETE';
   if(!currentCounts&&unit.occupancyBasis==='CURRENT_IN_HOUSE'&&unit.sourceRoomOccupied===false)return 'INCOMPLETE';

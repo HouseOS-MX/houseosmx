@@ -1,6 +1,4 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {buildHouseInventoryMap,bedReviewReason} from '@/domain/house-inventory-map';
-import {buildCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
 import {caseRow} from './helpers/commissioning-room-move-fixture';
 import {inspectedMoves,inspectedMoveCase} from '@/domain/inspected-moves';
 import {carryPriorMapInspections,priorInspectionCoversUse} from '@/server/map-prior-inspections';
@@ -24,9 +22,6 @@ const uses=Object.fromEntries(proofs.map(p=>[p.unitId,{date:'2026-12-04',stay:us
 const today={asOf,date:map.date,property:{id:map.propertyId},mapUseHistory:{from:'2026-12-03',through:'2026-12-07',units:uses},completedMapUses:{},lastOccupiedAt:{},activity:{inHouseUnitIds:[],inHouseUnits:0,pendingArrivalUnitIds:['bed1'],pendingArrivalUnits:1,lateArrivalUnitIds:[]}} as unknown as CloudbedsTodaySnapshot;
 const states=(value:InventoryMap)=>value.rooms.flatMap(room=>room.units.map(u=>u.state));
 const render=(pms=today)=>carryPriorMapInspections(map,pms,[],new Set(),[]);
-vi.mock('@/server/cloudbeds-sync',()=>({}));
-vi.mock('@/server/room-move-store',()=>({}));
-vi.mock('@/server/turnover-training',()=>({}));
 beforeEach(()=>{
  db.latest.mockResolvedValue(proofs);
  db.moves.mockResolvedValue({state:{version:1,moves:[]}});
@@ -49,49 +44,6 @@ it('keeps the inspected private room ready and the inspected dorm bed ready for 
  const result=await render();
  expect(states(result)).toEqual(['VACANT','INCOMING','UNKNOWN']);
  expect(result.rooms.flatMap(r=>r.units).every(u=>!u.inspectedToday)).toBe(true);
-});
-
-it.each([true,false])('keeps a verified bed after group booking overlap, incoming=%s',async incoming=>{
- const id='45588218425473-0',room={roomID:id,roomName:'2 - bed 1'};
- const receipt=proof(id),last={date:'2026-12-04',stay:useTag(receipt.reservationId),segment:'past'};
- const group={...room,reservationID:receipt.reservationId,guestName:'Fixture',assignedRooms:[room,{roomID:'other',roomName:'2 - bed 2'}],
-   status:'checked_in',checkIn:'2026-12-02',checkOut:map.date,occupiedUnits:2};
- const diagnostic={state:'COMPLETE',unassignedUnits:0,unresolvedRecords:0};
- const pms={...today,counts:{housekeepingAvailable:true},arrivals:[],inHouse:incoming?[group,{...group,reservationID:'other-group'}]:[group],
-   departures:incoming?[]:[{...group,assignedRooms:[room],occupiedUnits:1}],
-   housekeeping:[{...room,roomBlocked:false,blockKnown:true,roomCondition:'dirty',...(incoming?
-     {roomOccupied:false,occupancyState:'INCOMPLETE',occupancyBasis:'CONTRADICTORY'}:
-     {roomOccupied:true,sourceRoomOccupied:false,occupancyState:'OCCUPIED',occupancyBasis:'CURRENT_IN_HOUSE'})}],
-   mapUseHistory:{...today.mapUseHistory!,units:{[id]:last}},lastOccupiedAt:{[id]:'2026-12-04T17:00:00Z'},
-   turnoverDay:{due:[],unblocked:[],blocked:[],overnight:[]},unfinishedReleases:{},
-   activity:{...today.activity!,checkoutUnitIds:[],pendingArrivalUnits:incoming?1:0,pendingArrivalUnitIds:incoming?[id]:[],
-     diagnostics:{inHouse:{...diagnostic},departures:{...diagnostic},arrivals:{...diagnostic}}}} as unknown as CloudbedsTodaySnapshot;
- const turnover=buildCloudbedsOperationsQueue(pms).turnover;
- expect(turnover).toMatchObject([{kind:'RECONCILE',readinessReason:incoming?'OCCUPANCY_CONFLICT':'DEPARTURE'}]);
- const f={today:pms,confirmedAt:asOf,current:true,workCurrent:true,holds:new Set<string>(),holdsKnown:true,roomHolds:new Set<string>(),
-   turnover,work:{},requirementIds:new Map<string,string>(),unconfirmed:new Set<string>(),proofs:[],now:Date.parse(asOf)};
- const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Reception fixture',verifiedAt);
- db.latest.mockResolvedValue([receipt]);
- db.requirements.mockResolvedValue([{id:receipt.requirementId,sourceRef:receipt.sourceRef,status:'VERIFIED',policy:{standardId:'std-cloudbeds-turnover',standardVersion:1}}]);
- db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-04',{state:{[receipt.workId]:{status:'VERIFIED',acceptance}}}]]));
- const check=async()=> (await carryPriorMapInspections(buildHouseInventoryMap(f),pms,turnover,f.unconfirmed,[])).rooms.flatMap(r=>r.units).find(u=>u.unitId===id)!;
- const original=JSON.stringify([turnover,pms]);
- const u=await check();
- expect(u).toMatchObject({state:incoming?'INCOMING':'VACANT',occupancy:'VACANT',inspectedToday:false});
- expect(bedReviewReason(u)).toBeUndefined();
- expect(JSON.stringify([turnover,pms])).toBe(original);
- const unresolved=async()=>expect(['VACANT','INCOMING']).not.toContain((await check()).state);
- db.latest.mockResolvedValueOnce([]);await unresolved();
- f.holds.add(id);await unresolved();f.holds.clear();
- const a=pms.activity!,unit=pms.housekeeping[0];
- unit.roomBlocked=true;await unresolved();unit.roomBlocked=false;
- unit.sourceRoomOccupied=true;await unresolved();unit.sourceRoomOccupied=false;
- a.checkoutUnitIds=[id];await unresolved();a.checkoutUnitIds=[];
- a.diagnostics.inHouse.state='INCOMPLETE';await unresolved();a.diagnostics.inHouse.state='COMPLETE';
- a.inHouseUnitIds=[id];a.inHouseUnits=1;await unresolved();a.inHouseUnitIds=[];a.inHouseUnits=0;
- pms.turnoverDay!.unblocked=[id];await unresolved();pms.turnoverDay!.unblocked=[];
- turnover.push({...turnover[0],kind:'TURNOVER'});await unresolved();turnover.pop();
- pms.lastOccupiedAt![id]='2026-12-05T05:30:00Z';await unresolved();
 });
 it('retains the pass if the turnover disappears on the same day and when verification occurs a day after checkout',()=>{
  const sameDay={...today,date:'2026-12-04'};
