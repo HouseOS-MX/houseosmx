@@ -135,10 +135,12 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>{
    const id=unit.unitId;
    if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||(unit.houseHold&&!heldMoves.has(id))||unit.entryHold||
-      (unconfirmed.has(id)&&(!moveDates.has(id)||workUnits.has(id)))||
+      (unconfirmed.has(id)&&!moveDates.has(id))||
       occupied.has(id)||(incoming.get(id)??0)>1)return false;
    if(!workUnits.has(id))return heldMoves.has(id)||unit.reason==='Exact released turnover unavailable';
    if(unit.reason==='Exact released turnover unavailable'&&turnovers.filter(t=>t.roomID===id).every(historicalReminder))return true;
+   // Only the historical path below can validate a pass after an archived move.
+   if(unconfirmed.has(id))return false;
    const item=confirmedVacancyWork(unit,today,turnovers);
    if(!item)return false;
    currentWork.set(id,item);
