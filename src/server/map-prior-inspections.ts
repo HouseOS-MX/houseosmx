@@ -1,5 +1,4 @@
 import type {InventoryMap,InventoryMapUnit,MapInspectionProof} from '@/domain/house-inventory-map-presentation';
-import {vacantDespiteAssignment} from '@/domain/house-inventory-map';
 import type {GuestCase} from '@/domain/types';
 import {automaticMoveObservation} from '@/domain/inspected-moves';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
@@ -94,23 +93,7 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const incoming=exactUnitCounts(activity.pendingArrivalUnitIds,activity.pendingArrivalUnits);
  if(!occupied||!incoming)return map;
  for(const id of activity.lateArrivalUnitIds)incoming.set(id,(incoming.get(id)??0)+1);
- // A reservation-wide reconciliation reminder is not another physical use.
- // Ignore it for the map only when exact segments rule out a current stay
- // or checkout. Keep the queue, late checkouts and all actual work intact.
  const workUnits=new Set(turnovers.map(item=>item.roomID));
- const historicalReminder=(item:CloudbedsWorkItem)=>{
-   const id=item.roomID;
-   if(!id||item.kind!=='RECONCILE'||item.entryHold||item.lateCheckoutApprovedAt||item.departureReleaseTime||
-      item.releaseState==='LATE_CHECKOUT_HOLD'||item.mappingConfidence==='UNMAPPED'||
-      (item.readinessReason!=='OCCUPANCY_CONFLICT'&&item.readinessReason!=='DEPARTURE')||
-      item.sourceObservedAt!==today.asOf||map.asOf!==today.asOf||map.date!==today.date||
-      !today.turnoverDay||today.turnoverDay.due.includes(id)||today.turnoverDay.blocked.includes(id)||
-      today.turnoverDay.unblocked.includes(id)||today.unfinishedReleases?.[id]||
-      !Number.isFinite(Date.parse(today.lastOccupiedAt?.[id]??''))||!vacantDespiteAssignment(today,id))return false;
-   const last=history.units[id];
-   return !!last?.segment&&!!last.stay&&last.date<today.date&&
-     (item.readinessReason==='OCCUPANCY_CONFLICT'||last.stay===useTag(item.reservationID));
- };
  const currentWork=new Map<string,CloudbedsWorkItem>();
  // An old automatic hold may be the only thing hiding a saved pass.
  // Keep independent holds and current work out of this historical path.
@@ -135,12 +118,9 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  const candidates=map.rooms.flatMap(room=>room.units).filter(unit=>{
    const id=unit.unitId;
    if(unit.occupancy!=='VACANT'||unit.cloudbedsBlock||(unit.houseHold&&!heldMoves.has(id))||unit.entryHold||
-      (unconfirmed.has(id)&&!moveDates.has(id))||
+      (unconfirmed.has(id)&&(!moveDates.has(id)||workUnits.has(id)))||
       occupied.has(id)||(incoming.get(id)??0)>1)return false;
    if(!workUnits.has(id))return heldMoves.has(id)||unit.reason==='Exact released turnover unavailable';
-   if(unit.reason==='Exact released turnover unavailable'&&turnovers.filter(t=>t.roomID===id).every(historicalReminder))return true;
-   // Only the historical path below can validate a pass after an archived move.
-   if(unconfirmed.has(id))return false;
    const item=confirmedVacancyWork(unit,today,turnovers);
    if(!item)return false;
    currentWork.set(id,item);
