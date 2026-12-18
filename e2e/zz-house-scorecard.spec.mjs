@@ -45,7 +45,7 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
     const days=Array.from({length:7},(_,i)=>({date:date(i),mix,paid:163,
       rooms:[91,91,301,301,91,1501,1401],net:i<2?32000:12000,drinks:90,entries:i===3||i===4?25:100,dob:{captured:8,guests:10,partial:false},
       activities:[{title:'Synthetic activity',filed:true,done:2,required:4,revenue:80,participants:20,tasks:{done:3,total:7}}],closing:true,unlinkedShifts:i===5?1:0}));
-    const operations=days.map(({date,unlinkedShifts})=>({date,checks:{huddle:10,ready:7,hand:8,filed:true,note:'Reception confirmed the plan and reviewed promotion tasks with the activity host.'},
+    const operations=days.map(({date,unlinkedShifts},i)=>({date,checks:{huddle:10,ready:7,hand:8,filed:true,note:'Reception confirmed the plan and reviewed promotion tasks with the activity host. '.repeat(4).slice(0,[157,217,127,282,28,130,34][i])},
       turnover:{verified:28,logged:29},brief:date+'T13:05:00Z',staff:{published:true,shifts:15,byFunction:{Bar:6,Cleaning:4,Management:1,Activities:1,'Front Desk':3},
       managers:['Avery'],closers:['Sam','Jo'],morningVolunteer:true,unlinked:unlinkedShifts,activityLabels:['Other roster label']}}));
     const previous=days.slice(0,6).map((d,i)=>({...d,date:date(i-7),net:16500}));
