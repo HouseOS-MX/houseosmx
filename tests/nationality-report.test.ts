@@ -53,11 +53,11 @@ describe("Nationality Report shared country context",()=>{
     expect(buildNationalityReport(source).summary.coveragePct).toBe(6/7*100);
     expect(buildNationalityReport(source).metadata).toMatchObject({sourceStatus:"LIVE",populationCompleteness:"COMPLETE",enumeratedGuests:7,limitation:null});
   });
-  it("keeps residence-resolved country context missing for explicit-nationality compliance",()=>{
+  it("agrees with guest country capture when residence fills the gap",()=>{
     const guests=[nationalityGuest("residence"),nationalityGuest("nationality",{guestNationality:"MX"})],source=canonicalNationality(guests);
     const population:CanonicalNationalityPopulation={population:{date:nationalityDate,expectedGuests:2,guests:[],freshness:"LIVE",asOf:nationalityStamp},currentEnumerated:2,guests,profiles:[],nationalityTruth:source.data.nationalityTruth,residenceCountryTruth:source.data.residenceCountryTruth};
     expect(buildNationalityReport(source).summary).toMatchObject({totalGuests:2,representedGuests:2,unresolvedGuests:0,coveragePct:100});
-    expect(evaluateNationalityThreeS(population,nationalityStamp)).toMatchObject({known:1,missing:1,coverage:.5,auditResult:"NON_COMPLIANT"});
+    expect(evaluateNationalityThreeS(population,nationalityStamp)).toMatchObject({known:2,missing:0,coverage:1,fromExplicitNationality:1,fromResidenceFallback:1,auditResult:"COMPLIANT"});
   });
   it("retains exactly the canonical shortfall and withholds full-population coverage",()=>{
     const source=canonicalNationality([nationalityGuest("one",{guestNationality:"MX"}),nationalityGuest("two")],5);

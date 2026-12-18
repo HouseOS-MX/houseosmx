@@ -43,7 +43,7 @@ export type GuestDataCompletenessControl={
   coverage:GuestDataCoverage;
 };
 
-export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;nationalityTruth?:GuestTruthCounts;residenceCountries?:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string;dobCoverage?:CurrentDobCoverage}):GuestDataCoverage{
+export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;guestCountriesRepresented?:Pick<GuestNationalitySummary,"representedGuests">;nationalityTruth?:GuestTruthCounts;residenceCountries?:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string;dobCoverage?:CurrentDobCoverage}):GuestDataCoverage{
   // Country/context coverage retains its existing PMS reservation-position basis.
   // Only nested DOB coverage reconciles repeated guest identities.
   const sourceExpected=input.dobCoverage?.reservationGuestPositions??input.expectedGuests;
@@ -55,8 +55,10 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
   const nationalityConflict=Math.min(expectedGuests,Math.max(0,input.nationalityTruth?.CONFLICT??0));
   const nationalityIncomplete=Math.min(expectedGuests,Math.max(0,input.nationalityTruth?.INCOMPLETE??0));
   const nationalityUnknown=Math.max(0,expectedGuests-nationalityKnown-nationalityConflict-nationalityIncomplete);
-  const residenceCountryKnown=Math.min(expectedGuests,Math.max(0,input.residenceCountries?.representedGuests??input.nationalities.representedGuests));
+  const residenceCountryKnown=Math.min(expectedGuests,Math.max(0,input.residenceCountries?.representedGuests??0));
   const residenceCountryUnknown=Math.max(0,expectedGuests-residenceCountryKnown);
+  // Use the per-guest union, never the sum of two potentially overlapping counts.
+  const countryKnown=Math.min(expectedGuests,Math.max(0,input.guestCountriesRepresented?.representedGuests??Math.max(nationalityKnown,residenceCountryKnown)));
   const dobKnown=Math.min(expectedGuests,currentProfiles.filter(guest=>Boolean(guest.birthDate)).length);
   // Reservation lists do not always include DOB. If we can successfully read Cloudbeds guest
   // profiles, zero DOB values means real 0% capture rather than an unavailable integration.
@@ -67,8 +69,8 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
     profileRecords,
     profileMissing:Math.max(0,expectedGuests-profileRecords),
     populationComplete:input.dobCoverage?.populationComplete??populationComplete,
-    countryKnown:residenceCountryKnown,
-    countryUnknown:residenceCountryUnknown,
+    countryKnown,
+    countryUnknown:expectedGuests-countryKnown,
     nationalityKnown,nationalityUnknown,nationalityConflict,nationalityIncomplete,
     residenceCountryKnown,residenceCountryUnknown,
     dobKnown:input.dobCoverage?.dobKnown??dobKnown,
@@ -79,7 +81,7 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
   };
 }
 
-export function guestDataHasGap(coverage:GuestDataCoverage){return (!coverage.dobCoverage&&coverage.profileMissing>0)||(coverage.residenceCountryUnknown??coverage.countryUnknown)>0||(coverage.nationalityUnknown??0)>0||(coverage.nationalityConflict??0)>0||(coverage.nationalityIncomplete??0)>0||(coverage.dobIdentifiedMissing??coverage.dobUnknown??0)>0;}
+export function guestDataHasGap(coverage:GuestDataCoverage){return (!coverage.dobCoverage&&coverage.profileMissing>0)||coverage.countryUnknown>0||(coverage.nationalityConflict??0)>0||(coverage.nationalityIncomplete??0)>0||(coverage.dobIdentifiedMissing??coverage.dobUnknown??0)>0;}
 
 const policy:Requirement["policy"]={
   source:"SOURCE_TRUTH",
@@ -98,9 +100,9 @@ export function buildGuestDataCompletenessRequirement(date:string,coverage:Guest
   const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
   const status=gap?"OPEN":coverage.dobCoverage&&!coverage.dobCoverage.populationComplete?"WAITING_DEPENDENCY":"VERIFIED";
   const dobObservation=coverage.dobCoverageStatus==='AVAILABLE'?`${coverage.dobKnown}/${coverage.dobCoverage?.expectedGuests??coverage.expectedGuests} current guests have DOB · ${dobGapSummary(coverage)}`:"Authoritative current in-house population unavailable; DOB coverage unavailable";
-  const residenceUnknown=coverage.residenceCountryUnknown??coverage.countryUnknown,unresolvedNationality=(coverage.nationalityUnknown??0)+(coverage.nationalityConflict??0)+(coverage.nationalityIncomplete??0);
-  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} unresolved profile position${coverage.profileMissing===1?"":"s"} · ${residenceUnknown} unknown residence countr${residenceUnknown===1?"y":"ies"} · ${unresolvedNationality} unresolved nationalit${unresolvedNationality===1?"y":"ies"} · ${dobObservation}`;
-  const requiredOutcome="Capture DOB for current in-house guests without DOB and resolve existing guest country/context gaps. An incomplete guest roster requires source reconciliation; anonymous headcount differences are not Front Desk capture work.";
+  const unresolved=coverage.countryUnknown;
+  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} unresolved profile position${coverage.profileMissing===1?"":"s"} · ${unresolved} unresolved guest countr${unresolved===1?"y":"ies"} (nationality or residence) · ${dobObservation}`;
+  const requiredOutcome="Capture DOB for current in-house guests without DOB and check profiles missing both nationality and country of residence. An incomplete guest roster requires source reconciliation; anonymous headcount differences are not Front Desk capture work.";
   return{
     id:existing?.id||randomUUID(),
     key:existing?.key||key,
@@ -170,7 +172,6 @@ export async function refreshGuestDataCompletenessControl(force=false):Promise<G
     getCanonicalCloudbedsToday(force),
   ]);
   const dob=await readCurrentDobCoverage(today.data.date);
-  const coverage=calculateGuestDataCoverage({guests:dob.guests,nationalities:nationality.data.nationalities,nationalityTruth:nationality.data.nationalityTruth,residenceCountries:nationality.data.residenceCountries,expectedGuests:dob.coverage.expectedGuests,serviceDate:today.data.date,dobCoverage:dob.coverage});
+  const coverage=calculateGuestDataCoverage({guests:dob.guests,nationalities:nationality.data.nationalities,nationalityTruth:nationality.data.nationalityTruth,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,expectedGuests:dob.coverage.expectedGuests,serviceDate:today.data.date,dobCoverage:dob.coverage});
   return syncGuestDataCompletenessControl({date:today.data.date,coverage});
 }
-
