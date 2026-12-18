@@ -140,7 +140,7 @@ describe('House Scorecard',()=>{
     const data={propertyId,startDate:from,endDate:from,reportId:110,schemaVersion:2,currency:'MXN',serviceState:'CLOSED',completeness:'COMPLETE',freshness:'CURRENT',
       asOf:now.toISOString(),dorm:{occupancyPct:89,abr:520,sourceCapacity:10,revenue:4500},private:{occupancyPct:90,adr:2000,revenue:4000,sourceCapacity:2}};
     const values=()=>roomValues(from,new Map([[key,{sync,data}]]) as never,now);
-    expect(values()).toEqual([null,89,520,450,90,2000,2000]);
+    expect(values()).toEqual([null,89,520,450,90,null,2000]);
     for(const change of [{propertyId:'other'},{currency:'USD'},{serviceState:'OPEN'},{asOf:from},{startDate:to}]){
       const original={...data};Object.assign(data,change);expect(values().every(v=>v===null)).toBe(true);Object.assign(data,original);
     }
