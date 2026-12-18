@@ -28,17 +28,6 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;vi.unstubAllGlobals();});
 describe('Deeper House',()=>{
- it('shows a historical desk closure without asking for verification again',async()=>{
-  const row={requirementId:'closed',observation:'Complaint · Example',requiredOutcome:'Confirm guest recovery',status:'WAITING_VERIFICATION',verify:true};
-  fetcher.mockResolvedValueOnce(Response.json({...model,review:{rows:[],repeats:[],sampleSize:1,
-   pastWork:[{row,reason:'Handled at Front Desk · No follow-up required',deskClosedAt:'2026-12-01T20:00:00Z'}]}}));
-  await load();
-  const archive=tree!.root.findAllByType('details').find(el=>htmlText(el.findByType('summary')).startsWith('Past work'))!;
-  expect(htmlText(archive)).toContain('Complaint · Example');
-  expect(htmlText(archive)).toContain('No follow-up required');
-  expect(htmlText(archive)).not.toMatch(/To verify|Waiting verification|Confirm guest recovery/i);
-  expect(archive.findByType('a').props.href).toBe('/operations/requirements/closed');
- });
  it('starts with one operational read and fetches revenue only while explicitly open and visible',async()=>{
   await load();expect(fetcher.mock.calls.map(c=>c[0])).toEqual(['/api/deeper-house']);
   expect(tree!.root.findAllByType('h2').map(node=>node.children.join(''))).toEqual(['Required outcomes','Recent changes']);

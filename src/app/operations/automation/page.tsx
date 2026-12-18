@@ -196,14 +196,10 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
    </div>
   </div>
   {!!model.review?.pastWork?.length&&<details className={styles.panel}>
-   <summary>Past work &amp; closed cases ({model.review.pastWork.length})</summary>
+   <summary>Past work &amp; closed repairs ({model.review.pastWork.length})</summary>
    <p className={styles.body}>These records are outside current attention counts. Passing a date does not confirm delivery or completion.</p>
-   {model.review.pastWork.map(({row,reason,deskClosedAt})=><div key={row.requirementId}>
-    {deskClosedAt?<Link className={styles.work} href={requirementHref(row.requirementId)} prefetch={false}>
-     <div className={styles.workHeading}><b>{row.observation}</b><small className={styles.tag}>Closed</small></div>
-     <span>{reason} · {time(deskClosedAt)}</span>
-     <div className={styles.meta}><b>Evidence &amp; history →</b></div>
-    </Link>:<><b className={styles.counts}>{reason}</b><Outcome archive row={row}/></>}
+   {model.review.pastWork.map(({row,reason})=><div key={row.requirementId}>
+    <b className={styles.counts}>{reason}</b><Outcome archive row={row}/>
    </div>)}
   </details>}
   <details className={styles.panel}><summary>Department work &amp; history</summary>

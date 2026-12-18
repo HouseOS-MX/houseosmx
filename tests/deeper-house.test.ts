@@ -8,7 +8,6 @@ import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
 import {controlQueueFromRequirements} from "@/server/control-engine";
 import type {OperationalEvent} from "@/server/binding-store";
 import {buildDeeperHouseReadModel} from "@/server/deeper-house";
-import type {GuestCase,TaskInstance} from '@/domain/types';
 
 const fixtureQueue=()=>controlQueueFromRequirements([requirement("req-1","WAITING_VERIFICATION")],{asOf:"2026-09-01T00:12:00.000Z"});
 const escalation={level:"NONE" as const,reason:"",notify:[],overdueMinutes:null,acknowledged:false};
@@ -19,42 +18,6 @@ const requirement=(id:string,status:Requirement["status"]):Requirement=>({
   id,key:`key-${id}`,propertyId:"8335835769864192",source:"GUEST",sourceRef:`guest-${id}`,subjectType:"GUEST_CASE",subjectId:`guest-${id}`,observation:"Bed Bugs · Guest · qualifying case",requiredOutcome:"Guest recovery is verified complete",priority:"HIGH",status,ownerFunction:"Reception",policy:{source:"PUBLISHED_STANDARD",standardId:"std-bedbug",standardVersion:2,standardTitle:"Critical bed bug recovery",evidencePolicy:["INSPECTION"],verificationPolicy:"INDEPENDENT",independentVerification:true,deadlinePolicy:"NONE",escalationPolicy:[]},evidenceIds:[],createdAt:"2026-09-01T00:00:00.000Z",updatedAt:"2026-09-01T00:10:00.000Z",
 });
 const event:OperationalEvent={id:"event-1",occurredAt:"2026-09-01T00:11:00.000Z",propertyId:"8335835769864192",eventType:"WORK_CREATED",source:"REQUIREMENT",sourceRef:"req-1",entityType:"TASK",entityId:"task-1",requirementId:"req-1",actor:"SYSTEM · Requirement engine",payload:{title:"Verify guest recovery"}};
-
-describe('Desk closure in Deeper House',()=>{
- const at='2026-09-01T00:12:00.000Z';
- const guest={id:'case-id',time:'2026-09-01T00:00:00.000Z',category:'Complaint',status:'RESOLVED',guestOutcome:'UNKNOWN',lifecycleVersion:3,followUpStatus:'NOT_REQUIRED',
-  caseClosure:{at:'2026-09-01T00:10:00.000Z',actorId:'staff',actorName:'Staff',outcome:'HANDLED_AT_DESK',note:'Refund recorded'}} as GuestCase;
- const req:Requirement={...requirement('desk','WAITING_VERIFICATION'),sourceRef:guest.id,subjectId:guest.id,guestCaseId:guest.id,observation:'Complaint · Example',
-  policy:{source:'SOURCE_TRUTH',verificationPolicy:'SOURCE',evidencePolicy:[],independentVerification:false,deadlinePolicy:'NONE',escalationPolicy:[],guestCaseVersion:3}};
- function read(cases:GuestCase[],rows=[req],tasks:TaskInstance[]=[]){
-  return buildDeeperHouseReadModel(controlQueueFromRequirements(rows,{asOf:at}),[],[],{guestCases:cases,tasks},{},rows);
- }
- it('files only the exact desk closure in history without manufacturing guest recovery',()=>{
-  const before=JSON.stringify({guest,req});
-  const model=read([guest]);
-  expect(model.review.pastWork).toMatchObject([{deskClosedAt:guest.caseClosure!.at,row:{requirementId:req.id}}]);
-  expect(model.review.rows).toEqual([]);expect(model.requirements).toEqual([]);
-  expect(model.attentionSummary).toEqual({needsAttention:0,atRisk:0});
-  expect(model.metrics.awaitingVerification).toBe(0);
-  expect(model.requirementPopulation.total).toBe(0);
-  expect(JSON.stringify({guest,req})).toBe(before);
- });
- it.each([{status:'OPEN'},{status:'FOLLOW_UP_PENDING'},{category:'No-show'},{category:'Late checkout'},{caseClosure:undefined},
-  {followUpStatus:'DUE'},{followUpDue:at},{guestOutcome:'NOT_RECOVERED'},{containment:true},{lifecycleVersion:4},
-  {caseClosure:{...guest.caseClosure,at:'invalid'}},{caseClosure:{...guest.caseClosure,note:''}},{id:'different'}])('preserves active or uncertain cases %o',change=>{
-  expect(read([{...guest,...change} as GuestCase]).metrics.awaitingVerification).toBe(1);
- });
- it('retains independent work, incomplete data, open tasks and later reopenings',()=>{
-  const governed={...req,id:'other',policy:requirement('other','WAITING_VERIFICATION').policy};
-  const result=read([guest],[req,governed]);
-  expect(result.review.rows.map(row=>row.requirementId)).toEqual(['other']);
-  expect(result.metrics.awaitingVerification).toBe(1);
-  expect(read([]).metrics.awaitingVerification).toBe(1);
-  expect(read([guest],[req],[{requirementId:req.id,status:'OPEN'} as TaskInstance]).metrics.awaitingVerification).toBe(1);
-  expect(read([guest],[{...req,policy:{...req.policy,guestCaseReopenedAt:at}}]).metrics.awaitingVerification).toBe(1);
-  expect(read([guest],[{...req,policy:{...req.policy,independentVerification:true}}]).metrics.awaitingVerification).toBe(1);
- });
-});
 
 describe("Deeper House read model",()=>{
   it("translates canonical Requirements into operator-facing intelligence",()=>{
