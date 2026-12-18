@@ -141,17 +141,23 @@ function managementFocus(items:ControlQueueItem[],byId:Map<string,Requirement>,r
       &&!g.guestOutcomeAt&&!g.operationalOutcomeAt&&!g.caseClosure)routine.add(r.id);
   }
   const nationality=profiles.find(i=>i.sourceRef==='nationality-capture-current');
+  // Historical v1 counts cover nationality alone. Only v2 counts include residence.
+  const policy=nationality&&byId.get(nationality.requirementId)!.policy;
+  const country=policy?.standardVersion===2?policy.countryCapture:undefined;
+  const legacy=policy?.standardVersion===1&&nationality&&/^Nationality capture · (\d+) eligible · (\d+) known · (\d+) missing · /.exec(nationality.observation);
   const gap=profiles.find(i=>{
     const p=byId.get(i.requirementId)!.policy;
-    return p.unknownPopulation||p.conflictSubjects?.length;
+    if(p.conflictSubjects?.length)return true;
+    if(!p.unknownPopulation)return false;
+    // An unlinked guest isn't evidence that reception missed a country.
+    // Retain provider failures and independent DOB issues.
+    return i!==nationality||!country||p.unknownPopulation>country.unresolvedIdentities;
   });
-  // Only the standard audit identifies known nationalities. A residence
-  // count, even if complete, can never answer this question.
-  const counts=nationality&&/^Nationality capture · (\d+) eligible · (\d+) known · (\d+) missing · /.exec(nationality.observation);
-  const absent=!!counts&&Number(counts[1])>0&&Number(counts[2])===0&&Number(counts[3])>0;
-  const primary=absent||!counts&&nationality?nationality:gap;
+  const absent=country?country.eligible>0&&country.fromNationality+country.fromResidence===0:
+    !!legacy&&Number(legacy[1])>0&&Number(legacy[2])===0&&Number(legacy[3])>0;
+  const primary=absent||(!country&&!legacy&&nationality)?nationality:gap;
   if(primary)routine.delete(primary.requirementId);
-  return {routine,primary,profiles,absent};
+  return {routine,primary,profiles:country&&primary!==nationality?profiles.filter(i=>i!==nationality):profiles,absent};
 }
 
 function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied:BedOccupancyHistory,tools:Partial<ToolsState>,moments:GuestMomentState,runtime:DeskContext){
@@ -235,9 +241,9 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
     rows:panelItems.map(item=>{
       const row=reviewRow(item,alertIds.has(item.requirementId),isAtRisk(item),queue.asOf,names.get(item.owner));
       if(item!==focus.primary)return row;
-      return {...row,observation:focus.absent?'Guest profiles · No explicit nationalities returned':'Guest profiles · Check unresolved records',
-        requiredOutcome:focus.absent?'Country of residence is a separate field. Confirm where nationality is recorded before asking Reception to update guest profiles.':'Reconcile missing identities or conflicting profile information with Cloudbeds.',
-        next:focus.absent?'Check the nationality field in Cloudbeds.':'Review the profile records with Front Desk.',
+      return {...row,observation:focus.absent?'Guest profiles · Check country coverage':'Guest profiles · Check unresolved records',
+        requiredOutcome:focus.absent?'Check whether Cloudbeds returned nationality or country of residence for these guests.':'Reconcile missing identities or conflicting profile information with Cloudbeds.',
+        next:focus.absent?'Review the country fields in Cloudbeds.':'Review the profile records with Front Desk.',
         profileSources:focus.profiles.map(i=>({id:i.requirementId,label:i.observation}))};
     }),
     repeats:repeatedRejections(recent),sampleSize:recent.length,

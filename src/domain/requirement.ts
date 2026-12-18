@@ -30,6 +30,7 @@ export interface RequirementPolicySnapshot{
   exceptionSubjects?:Array<{guestRef:string;reservationRefs:string[];state:"MISSING"|"CONFLICT"}>;
   conflictSubjects?:Array<{guestRef:string;reservationRefs:string[];state:"CONFLICT"}>;
   unknownPopulation?:number;
+  countryCapture?:{eligible:number;fromNationality:number;fromResidence:number;unresolvedIdentities:number};
   signalKey?:string;
 }
 export interface RequirementVerification extends HumanAttributed{result:"VERIFIED"|"REJECTED";verifiedAt:string;verifiedBy?:string;verifiedByUserId?:string;verifierPersonId?:string;reason?:string;}

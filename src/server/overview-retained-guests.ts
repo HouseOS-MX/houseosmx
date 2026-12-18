@@ -31,7 +31,7 @@ export async function readOverviewRetainedGuests(includeBirthdayVerification=fal
  if(!snapshot&&!geo)return null;
  const dobProjection=projectCurrentDobCoverage(today?.date===date?today:null,snapshot,guests?.data.date===date?guests.data.guests:[],guests?.sync.syncedAt??null);
  const expectedGuests=dobProjection.coverage.expectedGuests;
- const coverage=snapshot?calculateGuestDataCoverage({guests:dobProjection.guests,nationalities:geo?.data.nationalities??{countries:[],representedGuests:0,unknownGuests:expectedGuests,totalGuests:expectedGuests},expectedGuests,serviceDate:date,dobCoverage:dobProjection.coverage}):undefined;
+ const coverage=snapshot?calculateGuestDataCoverage({guests:dobProjection.guests,guestCountriesRepresented:geo?.data.guestCountriesRepresented,nationalityTruth:geo?.data.nationalityTruth,residenceCountries:geo?.data.residenceCountries,nationalities:geo?.data.nationalities??{countries:[],representedGuests:0,unknownGuests:expectedGuests,totalGuests:expectedGuests},expectedGuests,serviceDate:date,dobCoverage:dobProjection.coverage}):undefined;
  return {ok:true,date,retained:true,
   ...(snapshot?{guests:snapshot.roster.guests,...(includeBirthdayVerification?{birthdayVerification:await readBirthdayDeskVerification(snapshot)}:{}),...canonicalBirthdayProjection(snapshot,documents.get('pms-today') as {data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|undefined,dobProjection.emptyTodayAsOf),guestDataCoverage:coverage}:{}),
   ...(geo?{nationalities:geo.data.nationalities,nationalityTruth:geo.data.nationalityTruth,residenceCountries:geo.data.residenceCountries,residenceCountryTruth:geo.data.residenceCountryTruth,guestCountriesRepresented:geo.data.guestCountriesRepresented,nationalityConfirmedAt:geo.sync.syncedAt}:{}),
