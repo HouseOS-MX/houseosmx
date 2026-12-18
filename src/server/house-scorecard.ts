@@ -8,6 +8,7 @@ import type {CalendarEvent,EventPlan,ScheduleAssignment} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
 import {readCanonicalDataMany,type CanonicalResult} from './canonical-data';
 import {closedDayPicture} from './overview-closed-day';
+import type {DailyFinancialFact} from '@/domain/financial';
 import {readDailyDob} from './daily-dob';
 import {readHostelworldReputation} from './hostelworld-reputation';
 import {getSharedDocumentRaw,readSharedDocumentFields} from './house-store';
@@ -22,11 +23,26 @@ import {savedBarGame} from './bar-performance-game';
 
 export const scoreReferenceScope='house-scorecard-reference-v1:'+property;
 const roomKey=(d:string)=>'accommodation-report-v2-'+d+'-'+d;
+const dailyKey=(d:string)=>'financial-daily-'+d;
 const optional=async<T>(read:()=>Promise<T>)=>{try{return await read()}catch{return null}};
 const finite=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)?x:null;
 
+// This daily fact retains the same Cloudbeds property percentage when a later
+// reporting refresh fails. Room type percentages have different denominators.
+function savedOccupancy(date:string,records:Map<string,CanonicalResult<unknown>>|null,now:Date){
+  const key=dailyKey(date),row=records?.get(key),fact=row?.data as DailyFinancialFact|undefined;
+  const close=Date.parse(date+'T00:00:00-06:00')+86400000;
+  const closed=(at:string)=>Number.isFinite(Date.parse(at))&&Date.parse(at)>=close&&Date.parse(at)<=now.getTime();
+  if(!row||row.sync.domain!==key||row.sync.serviceDate!==date||row.sync.scope!=='canonical:'+property+':'+key||
+    row.sync.source!=='CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS'||!closed(row.sync.syncedAt)||
+    fact?.schemaVersion!==1||fact.property?.id!==property||fact.date!==date||fact.currency!=='MXN'||
+    !closed(fact.asOf)||fact.completeness!=='COMPLETE'||fact.sources?.cloudbeds?.status!=='LIVE')return null;
+  const pct=finite(fact.rooms?.occupancyPct);
+  return pct!==null&&pct>=0&&pct<=100?pct:null;
+}
+
 export function roomValues(date:string,records:Map<string,CanonicalResult<unknown>>|null,now:Date){
-  const occupancy=closedDayPicture(date,property,records,now).data?.occupancyPct??null;
+  const occupancy=closedDayPicture(date,property,records,now).data?.occupancyPct??savedOccupancy(date,records,now);
   const row=records?.get(roomKey(date)),m=row?.data as AccommodationPerformance|undefined;
   const afterClose=(at:string|null)=>!!at&&Date.parse(at)>=Date.parse(date+'T00:00:00-06:00')+86400000&&Date.parse(at)<=now.getTime();
   const valid=row?.sync.scope==='canonical:'+property+':'+roomKey(date)&&row.sync.source==='CLOUDBEDS_FILTERED_REPORT_110'&&
@@ -104,8 +120,15 @@ async function complaints(from:string,to:string){
 }
 
 
-async function roomRecords(dates:string[]){
-  return dates.length?readCanonicalDataMany<unknown>(dates.flatMap(d=>['reporting-'+d,roomKey(d)]),property):null;
+async function roomRecords(dates:string[],now:Date){
+  if(!dates.length)return null;
+  const rows=await readCanonicalDataMany<unknown>(dates.flatMap(d=>['reporting-'+d,roomKey(d)]),property);
+  const missing=dates.filter(d=>closedDayPicture(d,property,rows,now).data?.occupancyPct==null);
+  if(missing.length){
+    const saved=await optional(()=>readCanonicalDataMany<unknown>(missing.map(dailyKey),property));
+    for(const [key,row] of saved??[])rows.set(key,row);
+  }
+  return rows;
 }
 async function liveSales(date:string,now:Date){
   const {sales:s}=await readParrotLivePopulation(date);
@@ -126,13 +149,13 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
   const previous=dates.map((_,i)=>shiftServiceDate(prior.start,i));
   // Keep the 80-key store bound and preserve the selected period if comparison evidence fails.
   const [rooms,pos,games,dob,tools,reference,hw,cases,earlier,oldSales,oldDob,topics,openSales]=await Promise.all([
-    optional(()=>roomRecords(dates)),dates.length?optional(()=>sales(dates)):null,
+    optional(()=>roomRecords(dates,now)),dates.length?optional(()=>sales(dates)):null,
     dates.length?optional(()=>savedBarGame(dates.map(emptyBarDay))):null,
     optional(()=>readDailyDob(all,property,today)),
     optional(()=>readSharedDocumentFields('tools',['calendarEvents','eventPlans',...(rights.schedule?['scheduleAssignments','schedulePublications']:[])])),
     optional(async()=>readIndependent((await getSharedDocumentRaw(scoreReferenceScope))?.state,today)),
     optional(()=>readHostelworldReputation(property)),optional(()=>complaints(from,to)),
-    optional(()=>roomRecords(previous)),previous.length?optional(()=>sales(previous)):null,
+    optional(()=>roomRecords(previous,now)),previous.length?optional(()=>sales(previous)):null,
     previous.length?optional(()=>readDailyDob(previous,property,today)):null,optional(signals),
     all.includes(today)?optional(()=>liveSales(today,now)):null
   ]);
