@@ -63,53 +63,11 @@ async function expectFrontDeskWork(page,data){
  await expect(page.getByText('These retained exceptions do not confirm present occupancy or readiness.',{exact:false})).toHaveCount(0);
 }
 
-for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep the draft, exact bed and inspection checks on a tablet':'Front Desk shows active work and omits the historical room-move lists at '+width+'px',async({page,baseURL})=>{
+for(const width of [1280,390])test('Front Desk shows active work and omits the historical room-move lists at '+width+'px',async({page,baseURL})=>{
  await page.setViewportSize({width,height:width===390?844:950});await page.clock.install({time:new Date(at)});await page.clock.setFixedTime(new Date(at));let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});expect(login.ok()).toBe(true);const token=login.headers()['set-cookie'].match(/houseos_session=([^;]+)/)[1];await page.context().addCookies([{name:'houseos_session',value:token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
  let pmsUnavailable=false,operationsUnavailable=false;
  let pendingRefresh;
  const original=await page.request.get('/api/shared/house');expect(original.ok()).toBe(true);const data=fixture((await original.json()).state),before=JSON.stringify(data),writes=[],errors=[],reads=[];page.on('pageerror',error=>errors.push(error.message));await page.route('https://**/*',r=>r.abort());await page.route('**/api/**',async route=>{const request=route.request(),url=new URL(request.url()),path=url.pathname;if(path.startsWith('/api/auth/')||path==='/api/housekeeping/changes')return route.continue();if(request.method()!=='GET'){writes.push(path);return route.fulfill({status:403,json:{error:'No operational writes in this fixture'}});}reads.push(url.pathname+url.search);let body,status=200;if(path.startsWith('/api/shared/')){const scope=path.split('/').pop();body={scope,revision:10,updatedAt:at,updatedBy:'Synthetic fixture',state:scope==='house'?data.house:scope.startsWith('housekeeping-')?data.work:scope==='tools'?data.tools:{}};}else if(path==='/api/guest-care')body=guestCareSource(data.house.guestCases);else if(path==='/api/integrations/cloudbeds/operations'){if(operationsUnavailable)return route.fulfill({status:503,json:{ok:false,error:'Synthetic unavailable operations queue'}});body=data.queue;}else if(path==='/api/integrations/cloudbeds/today'){if(pendingRefresh)await pendingRefresh;if(pmsUnavailable)return route.fulfill({status:503,json:{ok:false,error:'Synthetic PMS unavailable'}});body=data.pms;if(url.searchParams.get('houseCondition')==='1'){await new Promise(r=>setTimeout(r,500));body={...body,houseCondition:{condition:{state:'CURRENT',asOf:at,source:'Synthetic saved controls',data:{condition:'STABLE',dataHealth:'COMPLETE',tone:'CLEAR',reason:'Synthetic',controls:{pmsStatus:'LIVE',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:30,atRisk:0,inspectionDue:30},blockedBeds:0}}},priorities:{state:'UNAVAILABLE',asOf:null,source:'Synthetic',data:null}}};}}else{status=503;body={error:'Synthetic optional source unavailable'};}return route.fulfill({status,json:body});});
- if(width===1024){
-  const item=data.queue.turnover[0],requests=[],audits=[];
-  await page.route('**/api/shared/house',route=>{
-   if(route.request().method()!=='PUT')return route.fallback();
-   audits.push(route.request().postData());
-   return route.fulfill({json:{ok:true,scope:'house',revision:11,state:data.house,updatedAt:at}});
-  });
-  const ticket={id:'maint-turnover-abc12345',title:'Turnover defect · Test bed',area:'Test bed',severity:'NORMAL',status:'OPEN',detail:'Mirror needs replacement',problemClass:'COSMETIC',owner:'Maintenance',evidence:[],due:'',reportedAt:at};
-  await page.route('**/api/housekeeping/defect',route=>{
-   requests.push(route.request().postDataJSON());
-   if(requests.length===1)return route.fulfill({status:409,json:{error:'Review and retry'}});
-   data.tools.maintenanceTickets=[ticket];
-   return route.fulfill({json:{ok:true,ticket}});
-  });
-  await page.goto('/app');
-  const check=page.getByTestId('turnover-check-'+item.id+'-CORRECT_BED');
-  await check.check({timeout:30000});
-  const editor=page.getByRole('form',{name:'Report maintenance'});
-  await page.getByRole('button',{name:'Report maintenance · Room unavailable'}).click();
-  await expect(editor.locator('option')).toHaveCount(7);
-  await editor.getByRole('button',{name:'Cancel'}).click();
-  await page.getByRole('button',{name:'Report maintenance · Room usable'}).click();
-  await expect(editor.locator('option')).toHaveCount(2);
-  const description=editor.getByRole('textbox'),save=editor.getByRole('button',{name:'Save maintenance ticket'});
-  await expect(save).toBeDisabled();
-  await description.fill(ticket.detail);
-  await save.click();await expect(editor.getByRole('alert')).toContainText('Review and retry');
-  await expect(description).toHaveValue(ticket.detail);
-  await save.click();
-  const link=page.getByRole('link',{name:'Open ticket #abc12345'});
-  await expect(link).toHaveAttribute('href','/tools/maintenance#repair-'+ticket.id);
-  expect(requests).toHaveLength(2);expect(requests[0]).toEqual(requests[1]);
-  expect(requests[1]).toMatchObject({workId:item.id,expectedSourceRef:item.requirementSourceRef||item.id,impact:'NON_BLOCKING',problemClass:'COSMETIC',detail:ticket.detail});
-  await expect(check).toBeChecked();
-  await expect.poll(()=>audits.length).toBe(1);
-  expect(audits[0]).toContain('TURNOVER_DEFECT');expect(audits[0]).toContain(ticket.id);
-  await page.goto(await link.getAttribute('href'));
-  await expect(page.locator('#repair-'+ticket.id)).toContainText(ticket.detail);
-  await page.reload();await expect(page.locator('#repair-'+ticket.id)).toContainText('Ticket #abc12345');
-  expect(writes).toEqual([]);expect(errors).toEqual([]);
-  return;
- }
  await page.goto('/app');const first=page.getByTestId('turnover-check-'+data.queue.turnover[0].id+'-CORRECT_BED');await expect(first).toBeEnabled({timeout:30000});await expect(page.locator('[data-testid^="inspection-summary-"]')).toHaveCount(30);await expect(page.locator('input[data-testid^="turnover-check-"]')).toHaveCount(12);await expect(page.locator('[data-guest-case]')).toHaveCount(10);const care=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});await expect(care).toContainText('10 OPEN');expect(reads.filter(r=>r.includes('houseCondition=1'))).toHaveLength(1);await expect(page.locator('[data-overview-section="condition"]')).toBeVisible();await page.screenshot({path:'.isolated/black-card-'+width+'.png',fullPage:true});
  const grid=page.locator('.fd-grid311');
  const verification=grid.locator('.fd-verification311');

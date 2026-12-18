@@ -4,7 +4,7 @@ import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {trainingContextForQueue,trainingInspectionAllowed} from '@/domain/turnover-training';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
-import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord,cloudbedsWorkScope,workLocation,workTitle} from "@/domain/cloudbeds-work";
+import {normalizeCloudbedsWorkRecord,cloudbedsWorkScope,workLocation,workTitle} from "@/domain/cloudbeds-work";
 import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
@@ -49,16 +49,12 @@ async function postHandler(request:Request){
  const problemClass=typeof row.problemClass==="string"?row.problemClass as TurnoverDefectClass:null;
  const detail=typeof row.detail==="string"?row.detail:"";
  if(!date||!workId||!impact||!problemClass)return Response.json({error:"date, workId, impact, problemClass and detail are required."},{status:400});
- if(!["SAFETY","SECURITY","SANITATION","ELECTRICAL","SIGNIFICANT_LEAK","ESSENTIAL_FUNCTION","OTHER_BLOCKING","COSMETIC","OTHER_NON_BLOCKING"].includes(problemClass))
-  return Response.json({error:"Choose an issue type from the list."},{status:400});
  let defect:ReturnType<typeof validateTurnoverDefect>;try{defect=validateTurnoverDefect({impact,problemClass,detail})}catch(error){return Response.json({error:error instanceof Error?error.message:"Invalid defect classification."},{status:400})}
  const [queue,requirements,workDoc]=await Promise.all([getCloudbedsOperationsQueue(),getRequirementQueue(),getSharedDocument(cloudbedsWorkScope(date))]);
  if(queue.date!==date)return Response.json({error:`Defect is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  const item=queue.turnover.find(candidate=>candidate.id===workId&&candidate.kind==="TURNOVER");if(!item)return Response.json({error:"Active turnover not found."},{status:404});
- const sourceRef=cloudbedsRequirementSourceRef(item);
- if(row.expectedSourceRef!==undefined&&sourceRef!==row.expectedSourceRef)return Response.json({error:'This bed has a new turnover. Refresh and review it before reporting maintenance.'},{status:409});
- const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId]??{status:'OPEN' as const,evidence:[]};if(effectiveCloudbedsWorkState(item,work).status!=="SUBMITTED"&&!trainingInspectionAllowed(item,effectiveCloudbedsWorkState(item,work),trainingContextForQueue(queue)))return Response.json({error:"A turnover defect may be recorded at the Front Desk verification gate while this bed is eligible for inspection. Refresh and check its status."},{status:409});
- const turnoverRequirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===sourceRef);if(!turnoverRequirement)return Response.json({error:"Canonical turnover Requirement is unavailable."},{status:409});
+ const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId]??{status:'OPEN' as const,evidence:[]};if(work.status!=="SUBMITTED"&&!trainingInspectionAllowed(item,effectiveCloudbedsWorkState(item,work),trainingContextForQueue(queue)))return Response.json({error:"A turnover defect may be recorded at the Front Desk verification gate only while the bed is SUBMITTED."},{status:409});
+ const turnoverRequirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId);if(!turnoverRequirement)return Response.json({error:"Canonical turnover Requirement is unavailable."},{status:409});
  const requestId=row.requestId;
  if(requestId!==undefined&&(typeof requestId!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)))return Response.json({error:"Invalid defect submission reference."},{status:400});
  const key=requestId&&createHash("sha256").update(JSON.stringify([turnoverRequirement.propertyId,user.id,date,workId,requestId])).digest("hex");
