@@ -25,7 +25,7 @@ export function buildNationalityHistoryDay(date:string,document:SharedDocument|n
  if(!contributionsValid){represented=null;nationality=null;}
  if(nationality&&represented&&(nationality.totalGuests!==represented.totalGuests||nationality.representedGuests!==raw!.fromExplicitNationality))return {...empty,briefGeneratedAt:generatedAt,briefRefreshedAt:refreshedAt};
  if(nationality&&represented&&nationality.countries.some(row=>row.count>(represented!.countries.find(other=>(row.code??row.name)===(other.code??other.name))?.count??0)))return {...empty,briefGeneratedAt:generatedAt,briefRefreshedAt:refreshedAt};
- const partial=!nationality||!represented||nationality.unknownGuests>0||represented.unknownGuests>0;
+ const partial=!nationality||!represented||represented.unknownGuests>0;
  return{date,status:!nationality&&!represented&&!legacyCountry?'UNAVAILABLE':partial?'PARTIAL':'AVAILABLE',revision:document.revision,briefGeneratedAt:generatedAt,briefRefreshedAt:refreshedAt,nationality,represented,...(legacyCountry?{legacyCountry}:{}),fromExplicitNationality:represented?raw!.fromExplicitNationality as number:null,fromResidenceFallback:represented?raw!.fromResidenceFallback as number:null,limitation:legacyCountry?'Legacy country aggregate; nationality versus residence basis was not recorded. Saved brief timestamps are not original country-evidence confirmation times.':partial?'Unknown or unavailable entries are not inferred. Saved brief timestamps are not original country-evidence confirmation times.':'Saved brief timestamps are not original country-evidence confirmation times.'};
 }
 export async function getNationalityHistoryReport(startDate:string,endDate:string,today:string):Promise<NationalityHistoryReport>{

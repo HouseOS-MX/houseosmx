@@ -67,12 +67,13 @@ describe("Guest countries represented projection",()=>{
   expect(result.representedGuests+result.unknownGuests).toBe(result.totalGuests);
  });
 
- it("does not let residence fallback change Nationality Three-S coverage",()=>{
+ it("counts residence once for country coverage and preserves raw nationality",()=>{
   const guests=[guest("1",{},{guestCountry:"US"}),guest("2",{guestNationality:"MX"},{guestCountry:"DE"})];
   const population:CanonicalNationalityPopulation={population:{date:"2026-09-26",expectedGuests:2,guests:[],freshness:"LIVE",asOf:stamp},currentEnumerated:2,guests,profiles:[],nationalityTruth:counts(guests,"nationality"),residenceCountryTruth:counts(guests,"residenceCountry")};
   const makeup=summarizeGuestCountriesRepresented(guests),nationality=evaluateNationalityThreeS(population,stamp);
   expect(makeup).toMatchObject({representedGuests:2,fromExplicitNationality:1,fromResidenceFallback:1});
-  expect(nationality).toMatchObject({eligibleGuests:2,known:1,missing:1,coverage:.5});
+  expect(nationality).toMatchObject({eligibleGuests:2,known:2,missing:0,coverage:1,fromResidenceFallback:1});
+  expect(population.nationalityTruth).toMatchObject({KNOWN:1,UNKNOWN:1});
  });
 
  it("feeds the manual World at the Bar only an aggregate retained combined projection",()=>{
