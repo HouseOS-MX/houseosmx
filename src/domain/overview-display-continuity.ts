@@ -13,6 +13,17 @@ const increasedRisk=(prior:HouseControlInput,next:HouseControlInput)=>risks(next
 /** Display-only fallback. A new current condition, restriction or known new risk always wins. */
 export function retainHouseCondition<T extends ConditionSnapshot>(previous:T|null,incoming:T|null,now:number):T|null{
  if(incoming?.condition.state==='RESTRICTED')return incoming;
+ // The dated cohort has its own reporting window. A partial control update
+ // cannot remove it, and retaining old controls must not discard a newer report.
+ const result=retainControlSnapshot(previous,incoming,now);
+ if(!result||!incoming||result.condition.state==='RESTRICTED')return result;
+ const current=incoming.condition;
+ const journeys=current.guestJourneys??(current.guestJourneysPending&&previous?.condition.state!=='RESTRICTED'
+  ?previous?.condition.guestJourneys:undefined);
+ if(result.condition.guestJourneys===journeys&&result.condition.guestJourneysPending===current.guestJourneysPending)return result;
+ return {...result,condition:{...result.condition,guestJourneys:journeys,guestJourneysPending:current.guestJourneysPending}};
+}
+function retainControlSnapshot<T extends ConditionSnapshot>(previous:T|null,incoming:T|null,now:number):T|null{
  const before=previous?.condition,after=incoming?.condition,old=before?.data;
  // An expired reply cannot displace newer proof before its original expiry.
  if(after?.asOf&&Number.isFinite(age(after.asOf,now))&&age(after.asOf,now)>CONTROL_CONFIRMATION_MAX_MS)incoming={...incoming!,condition:{...after,state:'UNAVAILABLE',data:null}};
