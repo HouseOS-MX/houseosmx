@@ -71,7 +71,7 @@ export function review(s:ScoreSource,file:Independent|null){
     lost?'Check why game participation fell short on '+lost+'.':a.game==null?'Confirm sales and game coverage.':a.misses?'Review the missed nights with the bar lead.':'Confirm the sales pattern for next week.',
     !journey?'Check the Apapacho journey figures.':!a.profiles?'Check the arrival roster.':'Review onward stays and '+repeat(a.profiles-a.captured,'profile without a confirmed DOB','profiles without a confirmed DOB')+'.',
     missingEvents.length?'Get turnout or debriefs for '+list([...new Set(missingEvents)].slice(0,2))+'.':a.promotions===null?'Confirm published plans and promotion tasks.':'Check the promotion logs against event results.',
-    !social?'Load PULSE history for the review.':lag.length&&lag.length<3?'Compare '+daysText(lag.map(v=>v.date))+' with first-place days.':'Compare social rank with bar results.'
+    !social?'Load PULSE history for the review.':a.reviewCount===null?'Check weekly Hostelworld coverage.':a.reviewCount===0?'No new reviews this week.':lag.length&&lag.length<3?'Compare '+daysText(lag.map(v=>v.date))+' with first-place days.':'Compare social rank with bar results.'
   ];
   const delta=diff(total,prior);
   const grouped=[days.filter(d=>d.net!=null&&d.net>=target),misses].map(group=>{

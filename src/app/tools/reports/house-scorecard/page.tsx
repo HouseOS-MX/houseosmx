@@ -81,7 +81,7 @@ function Reader(){
       </form>
       <details className="sc-import">
         <summary>Guest Journeys &amp; Social Rank · {file?'local figures loaded':'separate reporting windows'}</summary>
-        <p>These two sources keep their own dates when you change the range. Use the Apapacho row of the Guest Journeys summary and PULSE badge history. The combined Mexico City figure is excluded.</p>
+        <p>Guest Journeys and Social keep their own dates when you change the range. Social uses PULSE rankings and Apapacho reviews first seen during the same closed dates. A local file can replace journeys and badges only.</p>
         <label>Load aggregate JSON for this tab only <input type="file" accept=".json,application/json" onChange={e=>void loadFile(e.currentTarget)}/></label>
         {file&&<button className="btn" onClick={()=>{reading.current++;setFile(null)}}>Clear local figures</button>}
         <p>Enter unique guests and onward stays. For each scan, enter Apapacho’s badge number and nine rival values in order. Use null for a missing badge or an omitted source.</p>
