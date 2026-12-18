@@ -54,7 +54,9 @@ export function HouseConditionCard({deeperRisk,condition:conditionSection,priori
   <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{atRisk!=null?`${atRisk} at risk`:'Unavailable'}{summary&&` · ${summary.verificationRequired} verification required`}</b>{deeperRisk?.lastConfirmed?<small>LAST CONFIRMED</small>:summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
   {surface==='house'?<div className={styles.reasonCell} aria-label="Guest Journeys">
    <span>Guest Journeys</span>
-   <b>{journeys&&journeys.uniqueCdmx>0?(journeys.reachedPuebla/journeys.uniqueCdmx).toLocaleString('en-US',{style:'percent',maximumFractionDigits:2}):'—'}</b>
+   {journeys?<><b>{journeys.uniqueCdmx>0?(journeys.reachedPuebla/journeys.uniqueCdmx).toLocaleString('en-US',{style:'percent',maximumFractionDigits:2}):'No guests'}</b>
+    <small>30 days through {new Date(journeys.through+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})}</small></>
+    :<small>{conditionSection?.guestJourneysPending||!conditionSection?'Loading…':'Report unavailable'}</small>}
   </div>:<AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>}
  </div>
  </div>
