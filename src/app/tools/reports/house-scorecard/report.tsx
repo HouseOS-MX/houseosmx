@@ -97,7 +97,7 @@ function Executive({s,r}:Section){
 
 function Rooms({s,r}:Section){
   const {a,current,old,journey:j}=r,hw=s.rating;
-  const labels=['Property occupancy','Dorm occupancy','Dorm beds sold','Average bed rate (ABR)','Revenue per available bed (RevPAB)','Private occupancy','Private rooms sold','Average daily room rate (ADR)','Private RevPAR · before adjustments','Net private RevPAR · after adjustments'];
+  const labels=['Property occupancy','Dorm occupancy','Dorm beds sold','Average bed rate (ABR)','Revenue per available bed (RevPAB)','Private occupancy','Private rooms sold','Average daily room rate (ADR)','Revenue per available room (RevPAR)'];
   const rows=labels.map((label,i)=>{
     const pct=[0,1,5].includes(i),sold=i===2||i===6;
     const value=(v:typeof current)=>pct?percent(v.values[i]):sold?number(v.values[i])+' / '+number((i===2?v.dorm:v.private).capacity):money(v.values[i]);
@@ -110,14 +110,14 @@ function Rooms({s,r}:Section){
     <p className="sc-call"><b>Room mix</b> Private rooms {delta(diff(current.private.revenue,old.private.revenue))}. Dorms {delta(diff(current.dorm.revenue,old.dorm.revenue))}{!units?'':' on '+Math.abs(units)+(units<0?' fewer':' more')+' bed nights'}.</p>
     <h3>{cap(words(s.days.length))} closed nights compared</h3>
     <Table label="Accommodation comparison" style="sc-numeric sc-total-first" heads={['Measure',period(s.previous??[]),period(s.days),'Change']} widths={[44,18,19,19]} rows={rows}/>
-    <small>MXN · Private ADR and RevPAR use nightly charges before tax and adjustments per sold and available room respectively. Only the first RevPAR counts toward the score.</small>
+    <small>Cloudbeds 110 · MXN. Changes use unrounded rates. Property occupancy averages all daily readings. Missing closed records leave period totals open.</small>
     <h3>Rooms · daily results and scores out of 10</h3>
     {chunks(s.days,7).map((group,k)=><Table key={k} label="Daily bands" style="sc-numeric sc-bands" heads={['Metric','Band / goal',...group.map(d=>day(d.date)),'Score']}
       widths={[19,15,...group.map(()=>57/group.length),9]}
       rows={bands.map(([label,lo,hi],i)=>{
         const pct=[0,1,4].includes(i);
         return [i===0?'House occupancy':label,number(lo)+'–'+number(hi)+(pct?'%':''),...group.map(d=>
-          <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(a.roomScores[i])];
+          <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i)}>{pct?percent(d.rooms[i],1):number(d.rooms[i])}</span>),score(a.roomScores[i])];
       })}/>)}
     <small>Average available days per row. Above the band earns 10 (green), within it earns 5 (yellow, including the limits) and below earns 0 (red). Rates are shown in rounded MXN.</small>
     <h3>Front Desk · two measures</h3>

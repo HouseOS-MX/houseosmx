@@ -1,7 +1,7 @@
 import {BAR_DAILY_AVERAGE_TARGET_MXN} from "@/domain/bar-performance";
 import type {OverviewFinancialPulse} from "@/domain/overview-financial-pulse";
 import type {OverviewSourceResult} from "@/domain/overview-source-result";
-import {privatePricingRevenue,accommodationPerformanceValues,type AccommodationPerformance} from "@/domain/accommodation-performance";
+import {accommodationPerformanceValues,type AccommodationPerformance} from "@/domain/accommodation-performance";
 
 export const KPI_PROPERTY="8335835769864192";
 export type KpiStatus="GREEN"|"YELLOW"|"RED"|"NEUTRAL";
@@ -101,7 +101,7 @@ export function assessOverviewAccommodationKpis(model:AccommodationPerformance|u
  const evidence:KpiEvidence={source:"Cloudbeds filtered Report 110",date:value?.startDate??null,asOf:value?.asOf??null,freshness:sourceState==="CURRENT"?value?.freshness??"UNAVAILABLE":"LAST_CONFIRMED",complete:Boolean(value?.schemaVersion===2&&value.propertyId===KPI_PROPERTY&&value.reportId===110&&value.currency==="MXN"&&value.completeness==="COMPLETE"&&value.coverage.days===1&&value.coverage.revenueComplete&&value.coverage.dormComplete&&value.coverage.privateComplete&&value.issues.length===0&&(value.serviceState==="OPEN"||value.serviceState==="CLOSED")),phase:value?.serviceState==="CLOSED"?"CLOSED":"PROVISIONAL"};
  // Same canonical revenue/capacity basis as the display projection, before its two-decimal display rounding.
  const unroundedYield=(revenue:number|null|undefined,capacity:number|null|undefined)=>finite(revenue)&&finite(capacity)&&capacity>0?revenue/capacity:null;
- const actuals:Partial<Record<AccommodationKpiLabel,number|null>>={"Dorm occupancy":values.dormOccupancy,"Dorm ABR":values.dormAbr,"Dorm RevPAB":unroundedYield(value?.dorm.revenue,value?.dorm.sourceCapacity),"Private occupancy":values.privateOccupancy,"Private ADR":values.privateAdr,"Private RevPAR":unroundedYield(privatePricingRevenue(value),value?.private.sourceCapacity)};
+ const actuals:Partial<Record<AccommodationKpiLabel,number|null>>={"Dorm occupancy":values.dormOccupancy,"Dorm ABR":values.dormAbr,"Dorm RevPAB":unroundedYield(value?.dorm.revenue,value?.dorm.sourceCapacity),"Private occupancy":values.privateOccupancy,"Private ADR":values.privateAdr,"Private RevPAR":unroundedYield(value?.private.revenue,value?.private.sourceCapacity)};
  return Object.fromEntries(Object.entries(actuals).map(([label,actual])=>[label,assessAccommodationKpi(label as AccommodationKpiLabel,date,actual,evidence,period,now)]));
 }
 

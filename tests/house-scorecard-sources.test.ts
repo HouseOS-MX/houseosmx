@@ -111,10 +111,10 @@ it('separates the published activity and the roster, and includes only the named
 });
 it('uses weighted capacity, sold units and matched guests in each comparison period',()=>{
   const day=(sold:number,capacity:number,revenue:number,captured:number)=>({
-    date,rooms:[80],net:1,privateStay:{sold,cents:revenue*100},mix:[{sold,capacity,revenue},{sold,capacity,revenue}],dob:{guests:capacity,captured,partial:false}
+    date,rooms:[80],net:1,mix:[{sold,capacity,revenue},{sold,capacity,revenue}],dob:{guests:capacity,captured,partial:false}
   });
   const a=compareRooms([day(1,2,300,1),day(7,8,1400,6)]);
-  expect(a.values).toEqual([80,80,8,212.5,170,80,8,212.5,170,170]);expect(a.dob).toBe(70);
+  expect(a.values).toEqual([80,80,8,212.5,170,80,8,212.5,170]);expect(a.dob).toBe(70);
   expect(compareRooms([day(1,2,300,1),{...day(7,8,1400,6),mix:undefined}]).dorm.rate).toBeNull();
 });
 it('keeps an open social badge informational and drops it on reopening the file tomorrow',()=>{
