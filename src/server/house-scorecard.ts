@@ -1,5 +1,7 @@
 import {BAR_REPORT_PROPERTY as property,emptyBarDay,type BarReportDay} from '@/domain/bar-performance-report';
 import {accommodationPerformanceValues,type AccommodationPerformance} from '@/domain/accommodation-performance';
+import {stayAdr,type StayCharges} from '@/domain/private-stay-rate';
+import {savedStayLedger} from './private-stay-rate';
 import {closedDates,localDate,readIndependent,readWeeklyReviews,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
 import {caseReportDay,guestCasesReport} from '@/domain/guest-case-report';
 import {eventPerformanceRows} from '@/domain/event-performance';
@@ -42,7 +44,7 @@ function savedOccupancy(date:string,records:Map<string,CanonicalResult<unknown>>
   return pct!==null&&pct>=0&&pct<=100?pct:null;
 }
 
-export function roomValues(date:string,records:Map<string,CanonicalResult<unknown>>|null,now:Date){
+export function roomValues(date:string,records:Map<string,CanonicalResult<unknown>>|null,now:Date,stay:StayCharges|null=null){
   const occupancy=closedDayPicture(date,property,records,now).data?.occupancyPct??savedOccupancy(date,records,now);
   const row=records?.get(roomKey(date)),m=row?.data as AccommodationPerformance|undefined;
   const afterClose=(at:string|null)=>!!at&&Date.parse(at)>=Date.parse(date+'T00:00:00-06:00')+86400000&&Date.parse(at)<=now.getTime();
@@ -51,7 +53,7 @@ export function roomValues(date:string,records:Map<string,CanonicalResult<unknow
     m.propertyId===property&&m.currency==='MXN'&&m.startDate===date&&m.endDate===date&&m.serviceState==='CLOSED'&&
     m.completeness==='COMPLETE'&&m.freshness==='CURRENT'&&afterClose(m.asOf)&&m.dorm&&m.private;
   const v=accommodationPerformanceValues(valid?m:null);
-  return [occupancy,v.dormOccupancy,v.dormAbr,v.dormRevPab,v.privateOccupancy,v.privateAdr,v.privateRevpar].map(finite);
+  return [occupancy,v.dormOccupancy,v.dormAbr,v.dormRevPab,v.privateOccupancy,stayAdr(stay),v.privateRevpar].map(finite);
 }
 
 // A service night needs both halves. A sales-only overnight receipt cannot establish drink units.
@@ -149,7 +151,7 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
   const prior=previousWeekdays(from,to);
   const previous=dates.map((_,i)=>shiftServiceDate(prior.start,i));
   // Keep the 80-key store bound and preserve the selected period if comparison evidence fails.
-  const [rooms,pos,games,dob,tools,reference,hw,cases,earlier,oldSales,oldDob,topics,openSales,weeklyReviews]=await Promise.all([
+  const [rooms,pos,games,dob,tools,reference,hw,cases,earlier,oldSales,oldDob,topics,openSales,weeklyReviews,ledger]=await Promise.all([
     optional(()=>roomRecords(dates,now)),dates.length?optional(()=>sales(dates)):null,
     dates.length?optional(()=>savedBarGame(dates.map(emptyBarDay))):null,
     optional(()=>readDailyDob(all,property,today)),
@@ -162,7 +164,7 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     optional(async()=>{
       const doc=await getSharedDocumentRaw(scoreReviewsScope);
       return doc?.scope===scoreReviewsScope?readWeeklyReviews(doc.state,today):null;
-    })
+    }),savedStayLedger(today)
   ]);
   const state=tools?.scope==='tools'?tools.state:null;
   const operations=await operatingRows(all,state,rights,now);
@@ -171,12 +173,14 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     return a?.observedAt&&!a.auditUnavailable&&a.guests>0?{guests:a.guests,captured:a.captured,partial:a.partial}:null;
   }
   function measures(date:string,records:typeof rooms,bar:typeof pos,rows:typeof dob){
-    const p=bar?.find(v=>v.date===date),rooms=roomValues(date,records,now);
     const m=records?.get(roomKey(date))?.data as AccommodationPerformance|undefined;
-    const mix=m&&rooms.slice(1).some(n=>n!==null)?[
+    const saved=ledger?.get(date);
+    const privateStay=saved&&(m?.private?.roomsSold==null||saved.sold===m.private.roomsSold)?saved:null;
+    const p=bar?.find(v=>v.date===date),rooms=roomValues(date,records,now,privateStay);
+    const mix=m&&[1,2,3,4,6].some(i=>rooms[i]!==null)?[
       {sold:finite(m.dorm.soldAccommodations),capacity:finite(m.dorm.sourceCapacity),revenue:finite(m.dorm.revenue)},
       {sold:finite(m.private.roomsSold),capacity:finite(m.private.sourceCapacity),revenue:finite(m.private.revenue)}]:undefined;
-    return {date,rooms,mix,net:p?.net??null,paid:p?.paid??null,dob:capture(date,rows)};
+    return {date,rooms,mix,...(privateStay?{privateStay}:{}),net:p?.net??null,paid:p?.paid??null,dob:capture(date,rows)};
   }
   const days=dates.map(date=>{
     const closing=operations.find(v=>v.date===date)?.checks?.filed??null;

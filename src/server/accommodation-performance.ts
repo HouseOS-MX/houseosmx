@@ -4,6 +4,8 @@ import {cloudbedsAccommodationTypeGroups} from "@/config/integrations/cloudbeds-
 import {getCanonicalData,readCanonicalData,readCanonicalDataMany} from "@/server/canonical-data";
 import {LIVE_REFRESH_MS,sourceAge,liveSourceRefreshAllowed} from './live-source-policy';
 import {reportingDates} from "@/domain/reporting-period";
+import {pricedAccommodation} from "@/domain/private-stay-rate";
+import {savedStayLedger} from "./private-stay-rate";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const CURRENCY=(process.env.HOUSEOS_PROPERTY_CURRENCY||"MXN").trim().toUpperCase();
@@ -62,7 +64,7 @@ async function load(scope:AccommodationScope){
  const issues=([ ["DORM",dorm],["PRIVATE",privateResult] ] as const).flatMap(([category,result])=>result.status==="rejected"?[{code:"FILTERED_REPORT_UNAVAILABLE",category,message:result.reason instanceof Error?result.reason.message:"Cloudbeds filtered report unavailable."}]:[]);
  return buildFilteredAccommodation({scope,serviceState:stateFor(scope.startDate,scope.endDate),asOf,retrievedAt:new Date().toISOString(),freshness:asOf&&Date.now()-Date.parse(asOf)<=SOURCE_FRESH_MS?"CURRENT":"LAST_CONFIRMED",dorm:dorm.status==="fulfilled"?dorm.value:null,private:privateResult.status==="fulfilled"?privateResult.value:null,issues});
 }
-export async function getAccommodationPerformance(startDate:string,endDate=startDate):Promise<AccommodationPerformance>{
+async function filteredAccommodation(startDate:string,endDate=startDate):Promise<AccommodationPerformance>{
  reportingDates(startDate,endDate);
  const scope={propertyId:PROPERTY_ID,startDate,endDate,currency:CURRENCY},state=stateFor(startDate,endDate);
  if(endDate>today())return unavailableAccommodation(scope,state,"Forward category rates are not supplied; Expected Revenue continues through its existing forecast source.");
@@ -74,6 +76,10 @@ export async function getAccommodationPerformance(startDate:string,endDate=start
   return {...model,serviceState:state,freshness:model.freshness==="UNAVAILABLE"?"UNAVAILABLE":result.sync.freshness==="STALE"||!model.asOf||Date.now()-Date.parse(model.asOf)>SOURCE_FRESH_MS?"LAST_CONFIRMED":model.freshness};
  }catch(error){return unavailableAccommodation(scope,state,error instanceof Error?error.message:"Cloudbeds filtered reporting unavailable.");}
 }
+export async function getAccommodationPerformance(startDate:string,endDate=startDate):Promise<AccommodationPerformance>{
+ const [model,ledger]=await Promise.all([filteredAccommodation(startDate,endDate),savedStayLedger(today())]);
+ return pricedAccommodation(model,ledger);
+}
 export async function getOverviewAccommodationPerformance(){
  const date=today(),dates=[date,shift(date,-1)],saved=await readCanonicalDataMany<AccommodationPerformance>(dates.map(value=>domain(value,value)),PROPERTY_ID);
  const project=(day:string)=>{
@@ -84,7 +90,8 @@ export async function getOverviewAccommodationPerformance(){
   if(!completed&&sourceAge(read.sync.syncedAt)>SOURCE_FRESH_MS)return unavailableAccommodation(scope,state,"Saved category evidence expired; the shared refresh must confirm it.");
   return {...model,freshness:model.freshness==='UNAVAILABLE'?'UNAVAILABLE' as const:!completed&&(state==='CLOSED'||model.serviceState!==state||sourceAge(model.asOf)>SOURCE_FRESH_MS||sourceAge(read.sync.syncedAt)>LIVE_REFRESH_MS)?'LAST_CONFIRMED' as const:model.freshness};
  };
- return {ok:true as const,today:project(date),yesterday:project(dates[1])};
+ const ledger=await savedStayLedger(date);
+ return {ok:true as const,today:pricedAccommodation(project(date),ledger),yesterday:pricedAccommodation(project(dates[1]),ledger)};
 }
 
 /** Producer-only collection; ordinary Overview reads never invoke this path. */
@@ -92,6 +99,6 @@ export async function refreshOverviewAccommodationPerformance(){
  if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID))throw new Error('Shared Cloudbeds refresh ownership is required.');
  const date=today(),previous=shift(date,-1),retained=await readCanonicalData<AccommodationPerformance>(domain(previous,previous),PROPERTY_ID),closed=retained?.data;
  const established=closed?.schemaVersion===2&&closed.reportId===110&&closed.propertyId===PROPERTY_ID&&closed.currency===CURRENCY&&closed.startDate===previous&&closed.endDate===previous&&closed.serviceState==='CLOSED'&&closed.completeness==='COMPLETE'&&closed.freshness==='CURRENT'&&closed.asOf&&retained&&postCloseEvidence(previous,closed.asOf,retained.sync.syncedAt);
- const [current,yesterday]=await Promise.all([getAccommodationPerformance(date),established?Promise.resolve(closed):getAccommodationPerformance(previous)]);
+ const [current,yesterday]=await Promise.all([filteredAccommodation(date),established?Promise.resolve(closed):filteredAccommodation(previous)]);
  return {ok:true as const,today:current,yesterday};
 }
