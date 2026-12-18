@@ -36,6 +36,7 @@
 .sc-hero span{font:bold 9pt Consolas,monospace;text-transform:uppercase;color:#c7c3b9}
 .sc-hero>div:last-child span{color:inherit}
 .sc-hero strong{font:bold 15.5pt/1.2 'Segoe UI',sans-serif;white-space:nowrap;color:inherit}
+.sc-hero strong.sc-unconfirmed{font-size:11pt;white-space:normal}
 .sc-table{max-width:100%;overflow-x:auto}
 .sc-table table{width:100%;border:0;border-collapse:collapse;table-layout:fixed;font-size:9.5pt;line-height:1.16;text-align:left;background:#fff}
 .sc-table th,.sc-table td{border:0;text-align:left;padding:2pt 5pt;vertical-align:middle;overflow-wrap:anywhere}
@@ -89,6 +90,11 @@
   .sc-table{overflow:visible}
   .sc-table tr,.sc-hero,.sc-call,.sc-paper footer{break-inside:avoid}
   .sc-paper h3{break-after:avoid}
+  .sc-p1 .sc-mast{margin-bottom:10pt}
+  .sc-p1 h3{margin:4pt 0 2pt}
+  .sc-p1 .sc-table:not(.sc-numeric) td,.sc-p1 .sc-table :is(td,th){padding-block:1.5pt}
+  .sc-p1 small{line-height:1.14}
+  .sc-p1 footer{padding-top:6pt}
   /* Leave room for complete dated notes when the weekly handover is longer than the edited Word summary. */
   .sc-p4 .sc-table:last-of-type table{font-size:9pt;line-height:1.1}
   .sc-p4 .sc-table:last-of-type td,.sc-p4 .sc-table:last-of-type th{padding:1.5pt 4pt}
