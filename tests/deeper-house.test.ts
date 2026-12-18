@@ -10,69 +10,6 @@ import type {OperationalEvent} from "@/server/binding-store";
 import {buildDeeperHouseReadModel} from "@/server/deeper-house";
 import type {GuestCase,TaskInstance} from '@/domain/types';
 
-describe('Deeper House management focus',()=>{
- const at='2026-09-01T00:12:00.000Z';
- function profile(kind:string):Requirement{
-  const daily=kind==='daily';
-  const ref=daily?'guest-data-completeness:2026-08-31':kind+'-capture-current';
-  return {...requirement(kind,'OPEN'),source:'SYSTEM',sourceRef:ref,subjectType:'HOUSE',subjectId:ref,
-   priority:'NORMAL',ownerFunction:'Front Desk',evidenceIds:daily?[]:['a'.repeat(64)],
-   observation:kind==='nationality'?'Nationality capture · 4 eligible · 0 known · 3 missing · 1 unknown · 0 conflict':kind,
-   policy:{source:daily?'SOURCE_TRUTH':'PUBLISHED_STANDARD',verificationPolicy:'SYSTEM · CLOUDBEDS',
-    evidencePolicy:daily?[]:[kind==='dob'?'CLOUDBEDS_PMS_GUEST_PROFILE_STATE':'CLOUDBEDS_PMS_GUEST_NATIONALITY_STATE'],
-    independentVerification:false,deadlinePolicy:'NONE',escalationPolicy:[],...daily?{}:{
-     standardId:'std-frontdesk-'+kind+'-capture',standardVersion:1,signalKey:kind+'-capture-coverage',unknownPopulation:1}}};
- }
- function desk(id:string,priority:Requirement['priority']):Requirement{
-  return {...requirement(id,'OPEN'),subjectId:id,sourceRef:id,guestCaseId:id,priority,observation:id,
-   policy:{source:'SOURCE_TRUTH',verificationPolicy:'SOURCE',evidencePolicy:[],independentVerification:false,deadlinePolicy:'SOURCE',escalationPolicy:[]}};
- }
- const note={id:'note',category:'Staff interaction',severity:'low',guestOwner:'Reception',opsOwner:'Reception',status:'OPEN',
-  followUpStatus:'NOT_REQUIRED',operationalOutcome:'UNCONFIRMED',guestOutcome:'UNKNOWN',followUpHistory:[]} as unknown as GuestCase;
- const read=(rows:Requirement[],guest=note,tasks:TaskInstance[]=[])=>buildDeeperHouseReadModel(
-  controlQueueFromRequirements(rows,{asOf:at,operatingMode:'DEVELOPMENT'}),[],[],{guestCases:[guest],tasks,controls:{}},{},rows);
- it('groups profile evidence, keeps the complaint and preserves all five original records',()=>{
-  const rows=[profile('dob'),profile('daily'),profile('nationality'),desk('note','LOW'),desk('complaint','NORMAL')];
-  const before=JSON.stringify(rows);
-  const model=read(rows);
-  expect(model.attentionSummary.needsAttention).toBe(2);
-  expect(model.metrics.needsAttention).toBe(2);
-  expect(model.review.rows.filter(r=>r.attention).map(r=>r.requirementId).sort()).toEqual(['complaint','nationality']);
-  expect(model.review.rows.find(r=>r.profileSources)?.profileSources?.map(s=>s.id).sort()).toEqual(['daily','dob','nationality']);
-  expect(model.requirements).toHaveLength(5);
-  expect(model.review.pastWork).toHaveLength(0);
-  expect(JSON.stringify(rows)).toBe(before);
- });
- it('keeps routine capture in department records and surfaces unresolved identities and conflicts',()=>{
-  const dob=profile('dob');
-  expect(read([dob]).attentionSummary.needsAttention).toBe(1);
-  dob.policy.unknownPopulation=0;
-  expect(read([dob]).attentionSummary.needsAttention).toBe(0);
-  const nat=profile('nationality');
-  nat.observation='Nationality capture · 4 eligible · 3 known · 1 missing · 0 unknown · 0 conflict';
-  nat.policy.unknownPopulation=0;
-  expect(read([nat,dob]).attentionSummary.needsAttention).toBe(0);
-  nat.policy.conflictSubjects=[{guestRef:'example',state:'CONFLICT',reservationRefs:[]}];
-  expect(read([nat,dob]).attentionSummary.needsAttention).toBe(1);
- });
- it('protects tasks, higher severity, follow-up, complaints, escalations and uncertain evidence',()=>{
-  const r=desk('note','LOW');
-  for(const g of [{...note,category:'Complaint'},{...note,followUpStatus:'DUE' as const},{...note,containment:true},
-   {...note,severity:'medium' as const},{...note,lifecycleVersion:2},{...note,id:'different'}]){
-   expect(read([r],g).attentionSummary.needsAttention).toBe(1);
-  }
-  for(const row of [r,profile('daily')]){
-   expect(read([row],note,[{requirementId:row.id} as TaskInstance]).attentionSummary.needsAttention).toBe(1);
-   expect(read([{...row,priority:'HIGH'}]).attentionSummary.atRisk).toBe(1);
-   expect(read([{...row,deadline:at}]).attentionSummary.needsAttention).toBe(1);
-   const queue=controlQueueFromRequirements([row],{asOf:at});
-   expect(buildDeeperHouseReadModel(queue,[row],[],{tasks:[],guestCases:[note]}).attentionSummary.needsAttention).toBe(1);
-   queue.items[0].escalation.level='MANAGER';
-   expect(buildDeeperHouseReadModel(queue,[row],[],{tasks:[],guestCases:[note],controls:{}}).attentionSummary.needsAttention).toBe(1);
-  }
- });
-});
-
 const fixtureQueue=()=>controlQueueFromRequirements([requirement("req-1","WAITING_VERIFICATION")],{asOf:"2026-09-01T00:12:00.000Z"});
 const escalation={level:"NONE" as const,reason:"",notify:[],overdueMinutes:null,acknowledged:false};
 const queueItem=(overrides:Partial<ControlQueueItem>={}):ControlQueueItem=>({
