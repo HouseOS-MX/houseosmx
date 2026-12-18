@@ -3,7 +3,7 @@ import {birthdayCalendarDate} from './birthday-activation';
 export const BIRTHDAY_CONFIRMATION_MS=600_000;
 export type BirthdaySourcePhase='CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'EXPIRED'|'UNAVAILABLE';
 type Row={birthdayInDays:number|null;birthdayDate?:string|null;reservationID?:string;guestID?:string|null;guestName?:string};
-export type TodayBirthdayEvidence={date:string;lastAttemptAt:string;confirmedAt:string|null;status:'COMPLETE'|'INCOMPLETE'|'FAILED';partialCoverage:boolean;scope?:'VERIFIED_CURRENT_GUESTS'};
+export type TodayBirthdayEvidence={emptyTodayAsOf?:string;date:string;lastAttemptAt:string;confirmedAt:string|null;status:'COMPLETE'|'INCOMPLETE'|'FAILED';partialCoverage:boolean;scope?:'VERIFIED_CURRENT_GUESTS'};
 export type BirthdayEvidenceInput={date:string;birthdays?:Row[];upcomingBirthdays?:Row[];retained?:boolean;dobSync?:{status?:string;lastConfirmedAt?:string|null;todayCheck?:TodayBirthdayEvidence;horizonConfirmedAt?:string|null;quality?:{birthdays?:{status:string;populationComplete:boolean;unresolved:number};roster?:{status:string}}};guestDataCoverage?:{birthdayAlertsComplete?:boolean|null;populationComplete?:boolean}};
 export type BirthdayCounts={today:number|null;tomorrow:number|null;later:number|null;upcoming:number|null};
 export type BirthdayLastConfirmed=BirthdayCounts&{date:string;asOf:string};
@@ -23,7 +23,7 @@ export function birthdayCountsLabel(counts:BirthdayCounts){
 
 /** Shared calendar/quality/expiry policy. Transport completion never renews source authority. */
 export function assessBirthdaySource(source:BirthdayEvidenceInput|null,date:string,now:number,failed=false){
- const result=(phase:BirthdaySourcePhase,message:string,asOf:string|null=null,counts=unknown,lastConfirmed:BirthdayLastConfirmed|null=null)=>({phase,message,asOf,counts,lastConfirmed});
+ const result=(phase:BirthdaySourcePhase,message:string,asOf:string|null=null,counts=unknown,lastConfirmed:BirthdayLastConfirmed|null=null,verifiedEmptyToday=false)=>({phase,message,asOf,counts,lastConfirmed,...(verifiedEmptyToday?{verifiedEmptyToday}:{})});
  if(!source||source.date!==date)return result('UNAVAILABLE',source?'Birthday source calendar date does not match.':'Birthday source unavailable.');
  if(source.dobSync?.todayCheck){
   const check=source.dobSync.todayCheck,asOf=check.confirmedAt,age=now-Date.parse(asOf??'');
@@ -34,6 +34,17 @@ export function assessBirthdaySource(source:BirthdayEvidenceInput|null,date:stri
   const nextDate=new Date(Date.parse(date+'T12:00:00Z')+86_400_000).toISOString().slice(0,10);
   if(check.scope==='VERIFIED_CURRENT_GUESTS'&&source.upcomingBirthdays.some(r=>!r||![0,1].includes(r.birthdayInDays??-1)||r.birthdayDate!==(r.birthdayInDays===0?date:nextDate)))return result('INCOMPLETE','Birthday check remains incomplete.',asOf);
   const count=new Set(rows.map(r=>JSON.stringify([r.reservationID,r.guestID??r.guestName]))).size;
+  // A verified, fully matched roster proves today only. The wider scan keeps
+  // its original status and clock, including any unresolved future dates.
+  if(check.emptyTodayAsOf&&check.scope==='VERIFIED_CURRENT_GUESTS'&&check.status!=='FAILED'&&!failed&&
+     source.dobSync?.status!=='FAILED'&&!count&&!source.upcomingBirthdays.some(g=>g.birthdayInDays===0)){
+   const stamp=check.emptyTodayAsOf,elapsed=now-Date.parse(stamp);
+   if(elapsed>=0&&elapsed<=BIRTHDAY_CONFIRMATION_MS&&birthdayCalendarDate(stamp)===date){
+    const futureConfirmed=check.status==='COMPLETE'&&age>=0&&age<=BIRTHDAY_CONFIRMATION_MS&&asOf&&birthdayCalendarDate(asOf)===date;
+    return result('CURRENT','No birthdays today. All current in-house guests have a verified date of birth.',stamp,
+     {...unknown,today:0,tomorrow:futureConfirmed?source.upcomingBirthdays.filter(g=>g.birthdayInDays===1).length:null},null,true);
+   }
+  }
   const tomorrow=check.scope==='VERIFIED_CURRENT_GUESTS'?source.upcomingBirthdays.filter(r=>r.birthdayInDays===1).length:null;
   const last=(count||(tomorrow??0)>0)&&asOf&&Number.isFinite(age)&&age>=0&&birthdayCalendarDate(asOf)===date?{...unknown,today:count,tomorrow,date,asOf}:null;
   if(Number.isFinite(age)&&age>=0&&(age>BIRTHDAY_CONFIRMATION_MS||birthdayCalendarDate(asOf!)!==date))return result('EXPIRED','Birthday confirmation expired; current birthday check required.'+(check.partialCoverage?' Partial DOB coverage; additional birthdays may be unknown.':''),asOf,unknown,last);
