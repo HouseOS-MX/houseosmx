@@ -229,6 +229,30 @@ describe('training actual authorized action route',()=>{
   return target;
  }
  const act=(target:CloudbedsWorkItem,action='VERIFY',extra={})=>post(target.id,action,{date:'2026-12-01',acceptanceCriteria,...extra});
+ it.each(['current','changed','blocked','partial','missing vacancy','cancelled','wrong unit','manual hold'] as const)('checks the exact automatic room move after retained verification: %s',async scenario=>{
+  const {row,target}=routineMoveFixture();training('15:00');
+  const moveId='room-move:2026-12-01:SYNTHETIC:123-3>123-6';
+  Object.assign(target,{id:'turnover-2026-12-01-123-3',roomMoveVacancyConfirmed:scenario!=='missing vacancy',roomMoveId:moveId,
+   assignmentChangedAt:'2026-12-01T20:50:00Z',sourceObservedAt:mock.queue.asOf,requirementSourceRef:'turnover-2026-12-01-123-3:move:'+moveId});
+  mock.queue.turnover=[target];mock.house.guestCases=[row];
+  const req=requirement(target);req.status=scenario==='cancelled'?'CANCELLED':'VERIFIED';
+  req.currentDemand={projectionOnly:true,storedStatus:req.status,unitId:scenario==='wrong unit'?'other':target.roomID!,sourceRef:req.sourceRef,physicalExecutionBlocked:scenario==='blocked',workStatus:'OPEN',reason:'Released bed after a move'};
+  mock.rows=[req];if(scenario==='manual hold')mock.house.rooms['room-25']='SPECIAL_HOLD';
+  const before=JSON.stringify(row);
+  const response=await act(target,'VERIFY',{expectedSourceRef:scenario==='changed'?target.id:req.sourceRef,acceptanceCriteria:scenario==='partial'?acceptanceCriteria.slice(1):acceptanceCriteria});
+  expect(response.status).toBe(scenario==='current'?200:scenario==='partial'?400:409);
+  expect(mock.physicalCommit).toHaveBeenCalledTimes(scenario==='current'?1:0);
+  expect(JSON.stringify(row)).toBe(before);
+  if(scenario==='current')expect(mock.work[target.id].acceptance?.criteria).toHaveLength(12);
+ });
+ it('explains a second device save without rewriting an existing complete inspection',async()=>{
+  const target=training();
+  expect((await act(target)).status).toBe(200);
+  const saved=JSON.stringify(mock.work);
+  const repeat=await act(target);
+  expect(repeat.status).toBe(409);expect(await repeat.json()).toMatchObject({alreadyInspected:true,refreshInspection:true});
+  expect(mock.physicalCommit).toHaveBeenCalledTimes(1);expect(JSON.stringify(mock.work)).toBe(saved);
+ });
  it('saves an inspection against the released room-move cycle directly from open work',async()=>{
   const target=training(),moveId='room-move:2026-12-01:synthetic:old>new';
   Object.assign(target,{readinessReason:'ROOM_MOVE',roomMoveId:moveId,roomMoveVacancyConfirmed:true,previousRoomIDs:[target.roomID],assignmentChangedAt:mock.queue.asOf,requirementSourceRef:`${target.id}:move:${moveId}`});
