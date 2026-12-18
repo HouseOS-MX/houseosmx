@@ -1,4 +1,4 @@
-import {barRound,type BarProduct} from '@/domain/bar-performance-report';
+import {barRound} from '@/domain/bar-performance-report';
 import type {ArchivedParrotDay} from './parrot-history-read';
 
 const local = new Intl.DateTimeFormat('sv-SE', {
@@ -30,35 +30,8 @@ export function finishedOrdersByCreation(date:string, detail:Detail):TimedOrder[
  return out;
 }
 
-type Hour = {net:number; checks:number; positiveChecks:number; zeroChecks:number; products?:BarProduct[]};
+type Hour = {net:number; checks:number; positiveChecks:number; zeroChecks:number};
 export type OvernightSales = {version:1; date:string; through:string; hours:Hour[]};
-
-const numeric=(v:unknown)=>typeof v==='number'?v:typeof v==='string'&&v.trim()?Number(v):NaN;
-// Group active lines by the finished check's opening hour, just like the final archive.
-// The saved receipt contains aggregate menu data only, never order or item IDs.
-export function hourProducts(items:Detail['items'], selected:TimedOrder[]):BarProduct[]|null {
- const ids=new Set(selected.map(o=>o.id));
- const groups=new Map<string,BarProduct>();
- for(const line of items){
-  if(line.itemStatus!=='ACTIVE'||!ids.has(String(line.orderUuid)))continue;
-  const qty=numeric(line.quantity),total=numeric(line.total);
-  if(!Number.isFinite(qty)||qty<0||!Number.isFinite(total))return null;
-  const name=typeof line.itemName==='string'?line.itemName:'Unnamed saved product';
-  const category=typeof line.categoryName==='string'?line.categoryName:null;
-  const key=JSON.stringify([name,category]);
-  const p=groups.get(key)??{name,category,units:0,net:0,zeroUnits:0};
-  p.units+=qty;
-  p.net=barRound(p.net+total);
-  if(total===0)p.zeroUnits+=qty;
-  groups.set(key,p);
- }
- return [...groups.values()];
-}
-
-export function productCounts(products:BarProduct[]|null){
- return {products,units:products?.reduce((sum,p)=>sum+p.units,0)??null,
-  zeroUnits:products?.reduce((sum,p)=>sum+p.zeroUnits,0)??null};
-}
 
 export function overnightSales(date:string, through:string, detail:Detail, complete:boolean):OvernightSales|null {
  const cutoff = Date.parse(date+'T07:00:00-06:00');
@@ -84,11 +57,7 @@ export function overnightSales(date:string, through:string, detail:Detail, compl
   if (order.net > 0) hour.positiveChecks++;
   if (order.net === 0) hour.zeroChecks++;
  }
- for (const [index,hour] of hours.entries()){
-  hour.net=barRound(hour.net);
-  const products=hourProducts(detail.items,orders.filter(o=>o.hour===index));
-  if(products)hour.products=products;
- }
+ for (const hour of hours) hour.net = barRound(hour.net);
  return {version:1,date,through,hours};
 }
 
@@ -100,13 +69,5 @@ export function readOvernightSales(value:unknown, date:string):OvernightSales|nu
  if (!Array.isArray(saved.hours) || saved.hours.length !== 7 || !saved.hours.every(h =>
   h && Number.isFinite(h.net) && [h.checks,h.positiveChecks,h.zeroChecks].every(v=>Number.isSafeInteger(v)&&v>=0)
   && h.positiveChecks+h.zeroChecks <= h.checks && (h.checks>0 || h.net===0))) return null;
- // Legacy receipts prove sales only. Never infer zero drinks from missing detail.
- const hours:Hour[]=saved.hours.map(({net,checks,positiveChecks,zeroChecks,products})=>{
-  const base={net,checks,positiveChecks,zeroChecks};
-  if(!Array.isArray(products)||(!checks&&products.length)||(!products.length&&positiveChecks)||
-     !products.every(p=>p&&typeof p.name==='string'&&(p.category===null||typeof p.category==='string')&&
-       Number.isFinite(p.net)&&Number.isFinite(p.units)&&Number.isFinite(p.zeroUnits)&&p.zeroUnits>=0&&p.zeroUnits<=p.units))return base;
-  return {...base,products:products.map(({name,category,net,units,zeroUnits})=>({name,category,net,units,zeroUnits}))};
- });
- return {version:1,date,through:saved.through,hours};
+ return saved as OvernightSales;
 }
