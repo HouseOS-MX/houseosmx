@@ -1,6 +1,8 @@
 import {eventStartAt} from '@/domain/event-readiness-three-s';
 import {readGuestMoments} from '@/server/guest-moment-store';
-import {deskClosureWithoutFollowUp} from '@/domain/guest-recovery';
+import {deskClosureWithoutFollowUp,deskCaseCanClose} from '@/domain/guest-recovery';
+import {passiveProfileMonitor} from '@/domain/handover-profile-monitor';
+import type {RequirementCurrentContext} from '@/domain/requirement-current-demand';
 import type {GuestMomentState} from '@/domain/guest-moments';
 import {pastCelebrationDate,reviewRow,repeatedRejections,type ReviewRow} from '@/domain/deeper-house-review';
 import {retiredDeskRecord,retiredDeskCase} from '@/domain/automatic-desk-alerts';
@@ -106,7 +108,53 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 
 const isAtRisk=(item:ControlQueueItem)=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED";
 
-function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied:BedOccupancyHistory,tools:Partial<ToolsState>,moments:GuestMomentState,runtime:Pick<Partial<RuntimeState>,'guestCases'|'tasks'>){
+type DeskContext=Pick<Partial<RuntimeState>,'guestCases'|'tasks'> & Pick<RequirementCurrentContext,'controls'>;
+
+// Keep the full department queue. Only the management view groups passive
+// profile checks and sets aside untouched, low-priority reception notes.
+function managementFocus(items:ControlQueueItem[],byId:Map<string,Requirement>,runtime:DeskContext,date:string){
+  const routine=new Set<string>();
+  const profiles:ControlQueueItem[]=[];
+  const context={...runtime,guestCases:runtime.guestCases??[],operatingDate:date,source:null};
+  for(const item of items){
+    const r=byId.get(item.requirementId);
+    if(!r||r.propertyId!==PROPERTY_ID||r.sourceRef!==item.sourceRef||r.status!=='OPEN'||item.requirementStatus!=='OPEN'
+      ||isAtRisk(item)||item.physicalExecutionBlocked||item.management?.required||item.escalation.acknowledged
+      ||r.assignedPersonId||r.deadline||r.relatedRequirementIds?.length||r.policy.independentVerification
+      ||!runtime.controls||runtime.controls[r.id]||!runtime.tasks||r.policy.creationIssue||r.policy.deadlineIssue)continue;
+    if(passiveProfileMonitor(r,context,item.escalation.acknowledged)){
+      profiles.push(item);
+      routine.add(r.id);
+      continue;
+    }
+    if(r.source!=='GUEST'||r.subjectType!=='GUEST_CASE'||r.priority!=='LOW'||r.subjectId!==r.sourceRef
+      ||r.guestCaseId!==r.sourceRef||r.ownerFunction!=='Reception'||r.policy.source!=='SOURCE_TRUTH'
+      ||r.policy.verificationPolicy!=='SOURCE'||r.policy.standardId||r.policy.checklistId||r.policy.guestCaseReopenedAt
+      ||r.policy.guestOperationalHandoff||r.policy.evidencePolicy.length
+      ||r.policy.escalationPolicy.length||r.evidenceIds.length||r.verification||r.policy.guestCaseVersion||r.policy.guestCaseWorkEpoch
+      ||runtime.tasks.some(t=>t.requirementId===r.id||t.sourceRef===r.id||t.sourceRef===r.sourceRef))continue;
+    const g=runtime.guestCases?.find(c=>c.id===r.guestCaseId);
+    if(g?.category==='Staff interaction'&&g.severity==='low'&&g.status==='OPEN'&&deskCaseCanClose(g)
+      &&g.guestOwner==='Reception'&&g.opsOwner==='Reception'&&g.followUpStatus==='NOT_REQUIRED'
+      &&g.operationalOutcome==='UNCONFIRMED'&&g.guestOutcome==='UNKNOWN'&&!g.operationalHandoff
+      &&!g.followUpHistory?.length&&!g.lifecycleHistory?.length&&!g.lifecycleVersion&&!g.followUpNote
+      &&!g.guestOutcomeAt&&!g.operationalOutcomeAt&&!g.caseClosure)routine.add(r.id);
+  }
+  const nationality=profiles.find(i=>i.sourceRef==='nationality-capture-current');
+  const gap=profiles.find(i=>{
+    const p=byId.get(i.requirementId)!.policy;
+    return p.unknownPopulation||p.conflictSubjects?.length;
+  });
+  // Only the standard audit identifies known nationalities. A residence
+  // count, even if complete, can never answer this question.
+  const counts=nationality&&/^Nationality capture · (\d+) eligible · (\d+) known · (\d+) missing · /.exec(nationality.observation);
+  const absent=!!counts&&Number(counts[1])>0&&Number(counts[2])===0&&Number(counts[3])>0;
+  const primary=absent||!counts&&nationality?nationality:gap;
+  if(primary)routine.delete(primary.requirementId);
+  return {routine,primary,profiles,absent};
+}
+
+function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied:BedOccupancyHistory,tools:Partial<ToolsState>,moments:GuestMomentState,runtime:DeskContext){
   const requirementMap=new Map(rows.map(row=>[row.id,row]));
   const cases=new Map(runtime.guestCases?.map(row=>[row.id,row]));
   const openTasks=new Set(runtime.tasks?.filter(task=>task.status!=='VERIFIED').map(task=>task.requirementId));
@@ -165,13 +213,14 @@ function selectDeeperHouseAlerts(queue:ControlQueue, rows:Requirement[],occupied
     const capacityDate=/^capacity:(\d{4}-\d{2}-\d{2}):(?:PROPERTY|ROOM_TYPE:[^:]+):cycle:\d+$/.exec(item.sourceRef)?.[1];
     return !capacityDate||capacityDate>=operatingDate;
   });
-  const alertItems=panelItems.filter(item=>!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
+  const focus=managementFocus(panelItems,requirementMap,runtime,operatingDate);
+  const alertItems=panelItems.filter(item=>!focus.routine.has(item.requirementId)&&!isHousekeepingAlertPaused(requirementMap.get(item.requirementId)??item));
   const attentionSummary={needsAttention:alertItems.filter(item=>item.actionableNow!==false).length,atRisk:alertItems.filter(isAtRisk).length};
-  return {panelItems,alertItems,attentionSummary,requirementMap,retiredIds,pastWork};
+  return {panelItems,alertItems,attentionSummary,requirementMap,retiredIds,pastWork,focus};
 }
 
-export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[],occupied:BedOccupancyHistory={},moments:GuestMomentState={}):DeeperHouseReadModel{
-  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds,pastWork}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements],occupied,tools,moments,runtime);
+export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>&DeskContext={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[],occupied:BedOccupancyHistory={},moments:GuestMomentState={}):DeeperHouseReadModel{
+  const {panelItems,alertItems,attentionSummary,requirementMap,retiredIds,pastWork,focus}=selectDeeperHouseAlerts(queue,[...history,...currentRequirements],occupied,tools,moments,runtime);
   const requirements=panelItems.filter(item=>item.actionableNow!==false).slice(0,40);
   if(requirements.length<40)requirements.push(...panelItems.filter(item=>item.actionableNow===false).slice(0,40-requirements.length));
   const currentIds=new Set(panelItems.map(item=>item.requirementId));
@@ -183,14 +232,21 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
   const recent=history.filter(row=>!retiredDeskRecord(row));
   const review={
     pastWork:pastWork.map(({item,...details})=>({...details,row:reviewRow(item,false,false,queue.asOf,names.get(item.owner))})),
-    rows:panelItems.map(item=>reviewRow(item,alertIds.has(item.requirementId),isAtRisk(item),queue.asOf,names.get(item.owner))),
+    rows:panelItems.map(item=>{
+      const row=reviewRow(item,alertIds.has(item.requirementId),isAtRisk(item),queue.asOf,names.get(item.owner));
+      if(item!==focus.primary)return row;
+      return {...row,observation:focus.absent?'Guest profiles · No explicit nationalities returned':'Guest profiles · Check unresolved records',
+        requiredOutcome:focus.absent?'Country of residence is a separate field. Confirm where nationality is recorded before asking Reception to update guest profiles.':'Reconcile missing identities or conflicting profile information with Cloudbeds.',
+        next:focus.absent?'Check the nationality field in Cloudbeds.':'Review the profile records with Front Desk.',
+        profileSources:focus.profiles.map(i=>({id:i.requirementId,label:i.observation}))};
+    }),
     repeats:repeatedRejections(recent),sampleSize:recent.length,
   };
   const doing=alertItems.length||!panelItems.length?executionSummary(alertItems):[];
   return{
     ok:true,asOf:new Date().toISOString(),attentionSummary,review,
     metrics:{
-      needsAttention:panelItems.filter(item=>item.actionableNow!==false).length,atRisk:panelItems.filter(isAtRisk).length,
+      needsAttention:panelItems.filter(item=>item.actionableNow!==false&&!focus.routine.has(item.requirementId)).length,atRisk:panelItems.filter(isAtRisk).length,
       awaitingVerification:panelItems.filter(item=>item.status==="WAITING_VERIFICATION").length,
       withoutStandard:panelItems.filter(item=>item.policySource==="LEGACY_UNBOUND").length,
     },
@@ -236,7 +292,7 @@ export async function getDeeperHouseReadModel(){
   const [{queue,population,tools,occupied,moments},history,events]=await Promise.all([
     readDeeperHouseQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200}),listOperationalEvents({limit:40}),
   ]);
-  const runtime={guestCases:population.context.guestCases,tasks:population.context.tasks};
+  const runtime={guestCases:population.context.guestCases,tasks:population.context.tasks,controls:population.context.controls};
   const model=buildDeeperHouseReadModel(queue,history,events,runtime,tools,population.current,occupied,moments);
   return {...model,currentRelevance:{status:population.sourceEstablished?'ESTABLISHED' as const:'INCOMPLETE' as const,uncertain:population.uncertain.length},patterns:model.patterns.map(row=>({...row,title:`Recent retained history · ${row.title}`,detail:`Recent retained history sample (up to 200 records). ${row.detail}`})),historyCoverage:{scope:"RECENT" as const,limit:200}};
 }

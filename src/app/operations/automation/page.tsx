@@ -91,6 +91,15 @@ const human=(v:string)=>readable(v).toLowerCase().replace(/^./,s=>s.toUpperCase(
 const hasDeadline=(r:ReviewRow)=>Number.isFinite(Date.parse(r.deadline));
 const shortOwner=(v:string)=>v==='Unassigned'?'No owner':v;
 function Outcome({row:r,archive=false}:{row:ReviewRow;archive?:boolean}){
+ if(r.profileSources?.length)return <div className={styles.work}>
+  <div className={styles.workHeading}><b>{r.observation}</b><small className={styles.tag}>Review</small></div>
+  <span>{r.requiredOutcome}</span>
+  <details className={styles.more}><summary>Guest profile checks ({r.profileSources.length})</summary>
+   {r.profileSources.map(source=><Link className={styles.work} href={requirementHref(source.id)} prefetch={false} key={source.id}>
+    <span>{source.label}</span><b>Evidence &amp; history →</b>
+   </Link>)}
+  </details>
+ </div>;
  const tag=r.past?'Past target':r.failed?'Rejected':r.blocked?'Blocked':r.verify?'To verify':r.overdue?'Overdue':r.atRisk?'At risk':human(r.status);
  return <Link className={styles.work} href={requirementHref(r.requirementId)} prefetch={false} aria-label={'Open Requirement '+r.observation}>
   <div className={styles.workHeading}><b>{r.observation||r.requiredOutcome}</b><small className={!archive&&(r.failed||r.atRisk||r.overdue||r.blocked)?styles.risk:styles.tag}>{tag}</small></div>
@@ -144,6 +153,8 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
  const [filter,setFilter]=useState<Filter>("all");
  const rows=model.review?.rows??model.requirements.map(r=>reviewRow(r,true,r.priority==='HIGH'||r.priority==='CRITICAL',model.asOf));
  const {decisions,issues,retiredTargets,other}=managementReview(rows);
+ const grouped=new Set(decisions.flatMap(row=>row.profileSources?.map(s=>s.id)??[]));
+ const departmentRows=other.filter(row=>!grouped.has(row.requirementId));
  const groups={all:decisions,issues,attention:decisions.filter(r=>r.attention),risk:decisions.filter(r=>r.atRisk),
   late:decisions.filter(r=>r.overdue),verify:decisions.filter(r=>r.verify)};
  const shown=groups[filter];
@@ -213,7 +224,7 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
     <p>{model.requirementPopulation.total} records across departments. Original counts include past targets where still open.</p>
    </div>
    {retiredTargets.length>0&&<details className={styles.more}><summary>Past bar targets ({retiredTargets.length})</summary><Outcomes archive rows={retiredTargets}/></details>}
-   {other.length>0&&<details className={styles.more}><summary>Routine and other work ({other.length})</summary><Outcomes archive rows={other}/></details>}
+   {departmentRows.length>0&&<details className={styles.more}><summary>Routine and other work ({departmentRows.length})</summary><Outcomes archive rows={departmentRows}/></details>}
    <h2>Recent changes</h2>
    {model.changes.filter(x=>x.href).map(change=><ChangeRow key={change.id} change={change}/>)}
    {!model.changes.some(x=>x.href)&&<p className={styles.body}>No linked work changes in the recent sample.</p>}
