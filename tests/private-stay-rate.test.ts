@@ -30,6 +30,11 @@ describe('Private stay-night pricing',()=>{
     expect(metrics.find(v=>v.label==='Private RevPAR')?.value).toBe(accommodationMoney(1500,'MXN'));
     expect(pricedAccommodation(raw(a,5,-1500),ledger).private.adr).toBe(1800);
   });
+  it('rounds half-cent yields only after dividing the cent totals by available rooms',()=>{
+    const m=pricedAccommodation(raw(a,5,6000.03),new Map([[a,{sold:5,cents:765003}]]));
+    expect(accommodationPerformanceValues(m).privateRevpar).toBe(1275.01);
+    expect(netPrivateRevpar(m)).toBe(1000.01);
+  });
   it('weights periods by sold nights and keeps sub-cent precision until final display',()=>{
     const m=pricedAccommodation(raw(),ledger),n=pricedAccommodation(raw(b,2,1400),ledger);
     const period=aggregateAccommodationPeriod([m,n],a,b);

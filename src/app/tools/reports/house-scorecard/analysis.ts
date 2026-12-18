@@ -30,9 +30,11 @@ export function compareRooms(days:ComparisonDay[]){
   const stay=stayTotal(days.map(d=>d.privateStay));
   const totals=[0,1].map(i=>{
     const sold=sum(days.map(d=>d.mix?.[i]?.sold)),capacity=sum(days.map(d=>d.mix?.[i]?.capacity)),revenue=sum(days.map(d=>d.mix?.[i]?.revenue));
-    const charges=stay&&(sold===null||sold===stay.sold)?stay.cents/100:null;
-    const adr=rate(charges,stay?.sold??null);
-    return {sold,capacity,revenue,occupancy:pct(sold,capacity),rate:i===1?adr:rate(revenue,sold),rev:rate(i===1?charges:revenue,capacity),netRev:rate(revenue,capacity)};
+    const cents=stay&&(sold===null||sold===stay.sold)?stay.cents:null;
+    const adr=cents!==null&&stay?.sold?cents/(100*stay.sold):null;
+    const rev=cents!==null&&capacity&&capacity>0?cents/(100*capacity):null;
+    const netRev=revenue!==null&&capacity&&capacity>0?Math.round(revenue*100)/(100*capacity):null;
+    return {sold,capacity,revenue,occupancy:pct(sold,capacity),rate:i===1?adr:rate(revenue,sold),rev:i===1?rev:rate(revenue,capacity),netRev};
   });
   const [d,p]=totals;
   return {dorm:d,private:p,values:[rate(occupancy,days.length),d.occupancy,d.sold,d.rate,d.rev,p.occupancy,p.sold,p.rate,p.rev,p.netRev],

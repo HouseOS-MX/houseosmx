@@ -25,7 +25,8 @@ export function privatePricingRevenue(model:AccommodationPerformance|null|undefi
 }
 export function netPrivateRevpar(model:AccommodationPerformance|null|undefined){
  const p=model?.private;
- return p&&finite(p.revenue)&&finite(p.sourceCapacity)&&p.sourceCapacity>0?roundAccommodation(p.revenue/p.sourceCapacity):null;
+ if(!p||!finite(p.revenue)||!finite(p.sourceCapacity)||p.sourceCapacity<=0)return null;
+ return Math.sign(p.revenue)*Math.round(Math.round(Math.abs(p.revenue)*100)/p.sourceCapacity)/100;
 }
 /** Read-only projection of the same filtered category facts used by every consumer. */
 export function accommodationPerformanceValues(model:AccommodationPerformance|null|undefined){
@@ -35,7 +36,8 @@ export function accommodationPerformanceValues(model:AccommodationPerformance|nu
   dormRevPab:availableRevenue(model?.dorm.revenue,model?.dorm.sourceCapacity),
   dormOccupancy:model?.dorm.occupancyPct??null,
   privateAdr:model?.private.adr??null,
-  privateRevpar:availableRevenue(privatePricingRevenue(model),model?.private.sourceCapacity),
+  privateRevpar:model?.private.stay===undefined?availableRevenue(model?.private.revenue,model?.private.sourceCapacity):
+    model.private.stay&&finite(model.private.sourceCapacity)&&model.private.sourceCapacity>0?Math.round(model.private.stay.cents/model.private.sourceCapacity)/100:null,
   privateOccupancy:model?.private.occupancyPct??null,
  };
 }
