@@ -66,9 +66,6 @@ export function TodayContextPanel({operatingDate,pms,pmsFailed,weather,weatherFa
  const booked=birthdayAllowed?(bookedBirthdays??evidence?.bookedBirthdays):undefined;
  const currentBooked=bookedBirthdayRows(booked,birthdayCalendarDate??evidence?.birthdayDate??'',Date.now(),bookedBirthdayFailed).filter(g=>g.phase==='CURRENT');
  if(booked&&birthdayAllowed)birthdayValue=currentBooked.length?`${currentBooked.length} birthday${currentBooked.length===1?'':'s'} during booked stays`:`In-house birthdays today: ${todayCount??'unknown'}`;
- const verifiedEmpty=birthdayAllowed&&countPhase==='CURRENT'&&todayCount===0&&
-  (birthdayAssessment?.verifiedEmptyToday??evidence?.birthdayEvidence?.verifiedEmptyToday);
- if(verifiedEmpty&&!currentBooked.length)birthdayValue='No birthdays today';
  if(retainedCount&&birthdayAllowed)birthdayValue='In-house birthdays today: unknown';
  const dailyCountLine=booked&&!retainedCount?<small>In-house birthdays today: {todayCount??'unknown'}</small>:null;
  const verify=birthdayAllowed&&birthdayPhase!=='RESTRICTED'&&evidence?.birthdayEvidence?.state!=='RESTRICTED'?(birthdayVerification!==undefined?birthdayVerification:evidence?.birthdayVerification):undefined;

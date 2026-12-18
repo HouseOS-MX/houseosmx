@@ -4,7 +4,6 @@ import {readCanonicalDataMany} from '@/server/canonical-data';
 import {readCloudbedsDobSnapshot,reconcileDobGuests,DOB_REFRESH_MS,type CloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
 import {dobGuestKey,extractDobFromPayload} from '@/server/cloudbeds-dob';
 import {isCurrentDobGuest,dobPopulationFromToday,reconcileCurrentDobCoverage,reconcileCurrentDobProfiles,type DobPopulation} from '@/server/cloudbeds-dob-population';
-import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {terminalBirthdayStay} from '@/domain/booked-birthdays';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
@@ -113,42 +112,7 @@ export function projectCurrentDobCoverage(today:CloudbedsTodaySnapshot|null,snap
  const projection=reconcileCurrentDobCoverage({population:membership.population,guests,evidence:{...snapshot?.roster.evidence,...Object.fromEntries(guests.filter(guest=>guest.birthDate).map(guest=>[dobGuestKey(guest),'DOB_PRESENT'] as const))},source:snapshot?{status:failed?'UNAVAILABLE':snapshot.roster.attemptStatus==='COMPLETE'||snapshot.status==='COMPLETE'?snapshot.roster.quality.status:'PARTIAL',populationComplete:snapshot.roster.quality.populationComplete,observedPopulation:failed?null:snapshot.roster.quality.observedPopulation,lastAttemptAt:snapshot.lastAttemptAt,evidenceAsOf:evidenceAt}:undefined});
  projection.coverage.reservationGuestPositions=population?.expectedGuests;
  projection.coverage.duplicateGuestPositions=membership.duplicates;
- const emptyTodayAsOf=verifiedEmptyBirthdayAt(today,snapshot,profiles,profileAsOf,projection);
- return {...projection,emptyTodayAsOf};
-}
-
-// A wider scan may include past stays. Only the exact current roster can
-// independently prove zero today. Never renew a DOB or infer tomorrow's count.
-function verifiedEmptyBirthdayAt(today:CloudbedsTodaySnapshot|null,snapshot:CloudbedsDobSnapshot|null,profiles:GuestSignal[],profileAsOf:string|null,projection:ReturnType<typeof reconcileCurrentDobCoverage>){
- const check=snapshot?.todayCheck,c=projection.coverage;
- if(!today||today.property?.id!==propertyId||!snapshot||snapshot.date!==today.date||check?.date!==today.date||
-    check.scope!=='VERIFIED_CURRENT_GUESTS'||check.status==='FAILED'||!snapshot.refreshSucceeded||snapshot.status==='FAILED'||
-    c.sourceStatus==='UNAVAILABLE'||c.dobCoverageStatus!=='AVAILABLE'||!c.birthdayAlertsComplete||!c.expectedGuests||
-    check.birthdays?.length||check.upcomingBirthdays?.some(g=>g.birthdayInDays===0))return;
- const now=Date.now(),roster=snapshot.roster;
- const stamps=[today.asOf,profileAsOf,check.lastAttemptAt,roster.observedAt];
- const stays=new Map(today.inHouse.map(s=>[s.reservationID,s]));
- const active=profiles.filter(isCurrentDobGuest);
- const current=new Map(active.map(g=>[g.guestID,g]));
- if(current.size!==active.length||current.size!==c.expectedGuests)return;
- const saved=new Map(roster.guests.map(g=>[g.guestID,g]));
- const members=new Set<string>();
- for(const guest of projection.guests){
-  const id=guest.guestID,key=dobGuestKey(guest),stay=stays.get(guest.reservationID),profile=current.get(id),row=saved.get(id);
-  if(!id||members.has(id)||!stay||!profile||!row||profile.reservationID!==stay.reservationID||row.reservationID!==stay.reservationID||
-     !stay.checkIn||!stay.checkOut||profile.checkIn?.slice(0,10)!==stay.checkIn.slice(0,10)||profile.checkOut?.slice(0,10)!==stay.checkOut.slice(0,10)||
-     stay.checkIn.slice(0,10)>today.date||stay.checkOut.slice(0,10)<today.date||
-     roster.departedGuestKeys?.includes(key)||roster.excludedMembershipGuestKeys?.includes(JSON.stringify([stay.reservationID,key]))||
-     roster.evidence?.[key]!=='DOB_PRESENT'||roster.attemptEvidence?.[key]==='DOB_ABSENT_CONFIRMED')return;
-  const dob=extractDobFromPayload({guestID:id,birthDate:row.birthDate},id);
-  if(!dob||dob!==guest.birthDate||profile.birthDate&&profile.birthDate!==dob||dob>today.date||dob.slice(5)===today.date.slice(5))return;
-  stamps.push(roster.observedAtByGuest?.[key]);
-  members.add(id);
- }
- const times=stamps.map(at=>Date.parse(at??''));
- if(members.size!==c.expectedGuests||times.some(at=>!Number.isFinite(at)||at>now||now-at>DOB_REFRESH_MS))return;
- const oldest=new Date(Math.min(...times)).toISOString();
- if(birthdayCalendarDate(oldest)===today.date)return oldest;
+ return projection;
 }
 
 /** Read-only projection used by every live DOB consumer. Never uses a stale
