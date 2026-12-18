@@ -10,8 +10,6 @@ type Value=number|null;
 export type Journey={from:string;through:string;guests:number;reached:number};
 export type Scan={date:string;house:Value;peers:Value[]};
 export type Independent={journey:Journey|null;social:Scan[]|null;openBadge?:Scan|null};
-type ReviewDay={date:string;count:number;totalTenths:number};
-export const journeyGoalPct=5;
 export type RoomMix={sold:Value;capacity:Value;revenue:Value};
 export type ComparisonDay={date:string;rooms:Value[];net:Value;dob:ScoreDay['dob'];mix?:RoomMix[];paid?:Value};
 export type Operations={
@@ -29,7 +27,6 @@ export type ScoreDay={
 export type ScoreSource={
   propertyId:string;from:string;to:string;today:string;created:string;days:ScoreDay[];
   independent:Independent;rating:{date:string;rating:number;freshness:string}|null;
-  weeklyReviews?:ReviewDay[]|null;
   previous?:ComparisonDay[];operations?:Operations[];pending?:Pick<ScoreDay,'date'|'dob'|'activities'>[];
   openSales?:{date:string;at:string;amount:number}|null;
   reviews?:{date:string;count:number}[];signals?:{attention:number;topics:string[]}|null;
@@ -49,17 +46,6 @@ export function closedDates(from:string,to:string,now:Date){
 const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
 const exact=(value:unknown,keys:string[])=>!!value&&typeof value==='object'&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 const valid=(date:string,today:string)=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<today&&Number.isFinite(Date.parse(date))&&shiftServiceDate(date,0)===date;
-// Only saved, closed Apapacho observations. Neither a public rating nor a local
-// preview of PULSE badges supplies evidence of individual new reviews.
-export function readWeeklyReviews(value:unknown,today:string):ReviewDay[]|null{
-  const v=value as {version:number;propertyId:string;through:string;days:ReviewDay[]};
-  if(!exact(v,['propertyId','version','through','days'])||v.version!==1||v.propertyId!==BAR_REPORT_PROPERTY||
-    !valid(v.through,today)||!Array.isArray(v.days)||!v.days.length||v.days.length>31||
-    v.days.some((r,i)=>!exact(r,['date','count','totalTenths'])||!valid(r.date,today)||
-      r.date!==shiftServiceDate(v.through,i+1-v.days.length)||!count(r.count)||!count(r.totalTenths)||
-      r.totalTenths>100*r.count))return null;
-  return v.days;
-}
 // Narrow aggregate contract shared by the private saved reference and local file preview.
 // Never accept a combined CDMX numerator or a precalculated rank/score.
 export function readIndependent(value:unknown,today:string):Independent{
@@ -107,25 +93,21 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   const roomScores=roomRows.map(mean);
   const roomCount=roomRows.flat().filter(known).length;
   const profiles=total(days.map(d=>d.dob?.guests??0)),captured=total(days.map(d=>d.dob?.captured??0));
-  const dob=ratio(captured,profiles),journeys=journey?ratio(journey.reached*100,journey.guests*journeyGoalPct):null;
+  const dob=ratio(captured,profiles),journeys=journey?ratio(journey.reached*10,journey.guests):null;
   const events=days.flatMap(d=>d.activities??[]),filed=events.filter(e=>e.filed).length;
   const required=total(events.map(e=>e.required??0)),logged=total(events.map(e=>e.done??0));
   const promotions=ratio(logged,required),debrief=ratio(filed,events.length);
   const ranks=(social??[]).map(scanRank).filter(r=>r.rank!==null);
   const firsts=ranks.filter(r=>r.rank===1).length,rank=ratio(firsts,ranks.length);
-  const matched=(source.weeklyReviews??[]).filter(day=>social?.some(scan=>scan.date===day.date));
-  const reviewCount=matched.length&&matched.length===social?.length?total(matched.map(d=>d.count)):null;
-  const reviewAverage=reviewCount?total(matched.map(d=>d.totalTenths))/(10*reviewCount):null;
-  const socialScore=combine([rank,reviewAverage]);
   const areas=[
     {name:'Rooms',score:combine(roomScores),partial:roomCount!==7*days.length},
     {name:'Bar',score:combine([sales,game]),partial:knownSales.length!==days.length||covered.length!==misses.length},
     {name:'Front Desk',score:combine([dob,journeys]),partial:days.some(d=>!d.dob||d.dob.partial)},
     {name:'Activities',score:combine([promotions,debrief]),partial:days.some(d=>!d.activities)||events.some(e=>e.required===null)},
-    {name:'Social',score:socialScore,partial:ranks.length!==social?.length||reviewAverage===null}
+    {name:'Social rank',score:rank,partial:ranks.length!==social?.length}
   ];
   const house=combine(areas.map(a=>a.score));
-  return {house,areas,reviewCount,reviewAverage,socialScore,partial:days.length!==selected.length||areas.some(a=>a.partial||a.score===null),
+  return {house,areas,partial:days.length!==selected.length||areas.some(a=>a.partial||a.score===null),
     open:selected.slice(days.length),met,knownSales:knownSales.length,sales,game,gameHits,covered:covered.length,misses:misses.length,
     roomCount,roomScores,profiles,captured,dob,journeys,required,logged,events:events.length,filed,promotions,debrief,firsts,rank,scans:ranks.length};
 }

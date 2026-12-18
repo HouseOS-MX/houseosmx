@@ -1,11 +1,10 @@
 import type {ReactNode} from 'react';
-import {bands,journeyGoalPct,bandPoints,gameMet,target,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
+import {bands,bandPoints,gameMet,target,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
 import {cap,chunks,dateText,day,diff,dow,list,money,number,percent,period,repeat,review,score,short,signed,span,sum,time,words} from './analysis';
 
 type R=ReturnType<typeof review>;
 type Section={s:ScoreSource;r:R};
 const mark=(n:number|null)=>score(n)+' / 10';
-const reviewsText=(a:R['a'])=>a.reviewCount===null?'Review coverage unavailable':a.reviewCount===0?'No new reviews':number(a.reviewAverage,2)+'/10 from '+repeat(a.reviewCount,'review');
 const paired=(n:number,d:number)=>d?n+'/'+d:'—';
 const year=(d:string)=>d.slice(0,4);
 const full=(d:string)=>dateText(d,{day:'numeric',month:'long',year:'numeric'}).replace(/(\w+) (\d+),/,'$2 $1');
@@ -41,12 +40,12 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
   const measures=[
     ['House occupancy  '+score(a.roomScores[0]),'Dorm bed rate  '+score(a.roomScores[2])],
     ['Sales target  '+score(a.sales),'Game counter usage  '+score(a.game)],
-    ['Guest Journeys ('+journeyGoalPct+'%)  '+score(a.journeys),'DOB capture  '+score(a.dob)],
+    ['Guest Journeys  '+score(a.journeys),'DOB capture  '+score(a.dob)],
     ['Promotion tasks  '+score(a.promotions),'Event debriefs  '+score(a.debrief)],
-    ['Social density  '+number(a.rank,2),'Hostelworld  '+number(a.reviewAverage,2)]
+    ['First place  '+score(a.rank),'Ties included']
   ];
   return <>
-    <Strip cells={[[ 'House score',mark(a.house)],['Bar score',mark(a.areas[1].score)],['Social score',mark(a.socialScore)],['Weekly Hostelworld',number(a.reviewAverage,2)+' / 10']]}/>
+    <Strip cells={[[ 'House score',mark(a.house)],['Bar score',mark(a.areas[1].score)],['Social rank',mark(a.rank)],['Hostelworld',mark(s.rating?.rating??null)]]}/>
     <h3>{r.lead}</h3><p>{r.line}</p>
     <h3>Five scores out of 10</h3>
     <Table label="Five scores out of ten" heads={['Area','Score','Measures  /  10','Next action']} widths={[19,11,33,37]} style="sc-summary" rows={order.map(i=>{
@@ -56,10 +55,9 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
     })}/>
     <p className="sc-call"><b>{r.friday} decision</b> {a.misses?'Who will lead the drinking game on slower nights, and how will the team check participation?':a.game===10?'Which parts of the bar routine should we repeat next week?':'Who will confirm the missing results before the review?'}</p>
     <h3>Where to check the numbers</h3>
-    <small>Weekly summary　 /　 1　House and Social　　 2　Rooms and Front Desk　　 3　Bar and Activities　　 4　Handover</small>
+    <small>Weekly summary　 /　 1　House and social rank　　 2　Rooms and Front Desk　　 3　Bar and Activities　　 4　Handover</small>
     <small>Bar rule · If every closed night meets its sales target, counter usage earns 10/10. Otherwise, only missed nights count.</small>
-    <small>Each area counts for 20%. {period(s.days)} closed. DOB records {a.areas[2].partial||!a.profiles?'partial or missing':'matched'}. Apapacho Guest Journeys · {j?span(j.from,j.through)+' '+year(j.through):'unavailable'}.</small>
-    <small>Social · {r.social?period(r.social)+' '+year(r.social[0].date):'dates unavailable'} · 50% density (ties count) and 50% Hostelworld reviews first seen in that period. {reviewsText(a)}.</small>
+    <small>Each area counts for 20%. {period(s.days)} closed. Shared firsts count. {s.rating?'Hostelworld as of '+noteDate(s.rating.date)+' ('+s.rating.freshness.toLowerCase()+') is separate.':'No saved rating.'} DOB records {a.areas[2].partial||!a.profiles?'partial or missing':'matched'}. Apapacho Guest Journeys · {j?span(j.from,j.through)+' '+year(j.through):'unavailable'}. Social rank · {r.social?period(r.social)+' '+year(r.social[0].date):'unavailable'}.</small>
   </>;
 }
 
@@ -70,7 +68,7 @@ function Executive({s,r}:Section){
     paired(a.met,a.knownSales)+' sales targets ('+score(a.sales)+') and '+(a.covered===a.misses?paired(a.gameHits,a.misses):'Incomplete')+' counter goals ('+score(a.game)+') count equally. Each score is 10 × the share meeting the goal. All sales targets met earns full counter credit.',
     'Guest Journeys ('+score(a.journeys)+') and DOB capture ('+score(a.dob)+') count equally. Each earns 10 × actual rate ÷ goal, capped at 10.',
     paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and '+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). Both count equally.',
-    '50% density ('+number(a.rank,2)+') and 50% weekly Hostelworld ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.')
+    a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'. Each first earns 10. Other ranks earn 0.':'No comparable PULSE scans.'
   ];
   return <>
     <Strip cells={[[ 'Occupancy',percent(r.current.values[0])],['Bar sales MXN',money(r.total)],['Bar score',mark(a.areas[1].score)],['To goal MXN',money(r.gap)]]}/>
@@ -78,7 +76,7 @@ function Executive({s,r}:Section){
     <small>Closed results · {period(s.days)} versus {period(s.previous??[])}. Money in MXN. Open days are excluded.</small>
     <h3>Five equally weighted scores · house average {mark(a.house)}</h3>
     <Table label="Calculation" heads={['Area','Score','How to read the score']} widths={[22,12,66]} rows={order.map(i=>[a.areas[i].name,score(a.areas[i].score),explain[i]])}/>
-    <small>Each area contributes 20% before rounding. {reviewsText(a)} first seen {r.social?period(r.social)+' '+year(r.social[0].date):'in the Social window'}. The public rating and complaints carry no points.</small>
+    <small>Each area contributes 20% before rounding. The Hostelworld rating, complaints and handover notes carry no points.</small>
     <h3>Social density · CDMX</h3>
     {!display.length?<p>PULSE history unavailable.</p>:chunks(display,7).map((rows,i)=><Table key={i} style="sc-numeric" label="Social density" heads={['Badge',...rows.map(v=>day(v.date)+(v.open?'*':''))]} rows={[
       ['Apapacho',...rows.map(v=>v.house===null?'—':v.house+'+')],
@@ -123,9 +121,9 @@ function Rooms({s,r}:Section){
     <h3>Front Desk · two measures</h3>
     <p><b>DOB records</b> {[...s.days,...s.pending??[]].map(d=>day(d.date)+' '+(d.dob?d.dob.captured+'/'+d.dob.guests:'—')+(a.open.includes(d.date)?' open':'')).join(' · ')}</p>
     <p><b>DOB capture</b> {a.profiles?a.captured+'/'+a.profiles+' matched profiles had a DOB ('+(a.profiles-a.captured)+' without confirmation). Coverage was '+percent(100*a.captured/a.profiles)+' vs a 100% goal.':'Matched coverage unavailable.'} Prior · {percent(old.dob)}. {a.areas[2].partial?'Rosters are partial. ':''}Entry dates are unknown.</p>
-    <p><b>Guest Journeys</b> {j?j.reached+' of '+j.guests+' Apapacho guests made onward stays ('+percent(j.guests?100*j.reached/j.guests:null)+' vs '+journeyGoalPct+'% goal, '+span(j.from,j.through)+' '+year(j.through)+').':'Apapacho window unavailable. Goal '+journeyGoalPct+'%.'} Apapacho only. A matched stay does not prove a referral.</p>
+    <p><b>Guest Journeys</b> {j?j.reached+' of '+j.guests+' Apapacho guests made onward stays ('+percent(j.guests?100*j.reached/j.guests:null)+' vs 10% goal, '+span(j.from,j.through)+' '+year(j.through)+').':'Apapacho window unavailable. Goal 10%.'} Apapacho only. A matched stay does not prove a referral.</p>
     <h3>Reviews and guest signals</h3>
-    <p><b>Public Hostelworld rating</b> {hw?fmtRating(hw.rating)+' on '+noteDate(hw.date)+' · '+hw.freshness.toLowerCase()+'.':'No saved rating.'} Lifetime reviews · {s.reviews?.map(v=>number(v.count)+' on '+short(v.date)).join(', ')||'—'}. </p>
+    <p><b>Hostelworld</b> {hw?fmtRating(hw.rating)+' on '+noteDate(hw.date)+' · '+hw.freshness.toLowerCase()+'.':'No saved rating.'} Lifetime reviews · {s.reviews?.map(v=>number(v.count)+' on '+short(v.date)).join(', ')||'—'}. These snapshots cannot establish the number of new reviews this week.</p>
     <p><b>{signals?cap(words(signals.attention))+(signals.attention===1?' needs attention':' need attention'):'Guest signals'}</b> {signals?'Currently monitored · '+(signals.topics.join(', ')||'None recorded')+'.':'Unavailable.'} Signals may predate the review.</p>
   </>;
 }

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {BAR_REPORT_PROPERTY as propertyId,emptyBarDay} from '@/domain/bar-performance-report';
-import {closedDates,readWeeklyReviews,readIndependent,reviewWeek,scorecard,scanRank,bandPoints,target,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
+import {closedDates,readIndependent,reviewWeek,scorecard,scanRank,bandPoints,target,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
 import {activitiesOn,paidDrinks,roomValues} from '@/server/house-scorecard';
 import {overnightSales,readOvernightSales} from '@/server/bar-overnight-sales';
 import {archivedBarReportDay} from '@/server/bar-performance-report';
@@ -17,7 +17,7 @@ function fixture():ScoreSource{
     dob:{captured:8,guests:10,partial:false},unlinkedShifts:null,closing:null,
     activities:[{title:'Sample',filed:true,done:2,required:4,revenue:null,participants:null}]
   }));
-  return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent,weeklyReviews:[{date:'2026-01-02',count:2,totalTenths:140},{date:'2026-01-03',count:1,totalTenths:100}]};
+  return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent};
 }
 describe('House Scorecard',()=>{
   it('scores paid overnight products once before and after archive, excluding free drinks and food',()=>{
@@ -65,27 +65,11 @@ describe('House Scorecard',()=>{
   it('gives each area 20% without rounding intermediate marks or counting complaints and rating',()=>{
     const s=fixture(),a=scorecard(s);
     expect(a.game).toBe(5);expect(a.sales).toBeCloseTo(30/7);
-    expect(a.areas.map(x=>x.score)).toEqual([10,(30/7+5)/2,9,7.5,6.5]);
-    expect(a.house).toBeCloseTo((10+(30/7+5)/2+9+7.5+6.5)/5,9);
+    expect(a.areas.map(x=>x.score)).toEqual([10,(30/7+5)/2,6.5,7.5,5]);
+    expect(a.house).toBeCloseTo((10+(30/7+5)/2+6.5+7.5+5)/5,9);
     expect(scorecard({...s,complaints:{count:11,open:11,unplaced:0},rating:{date:from,rating:1,freshness:'AGING'}}).house).toBe(a.house);
     expect(scorecard(s,{journey:{...independent.journey,reached:5},social:null}).journeys).toBe(10);
     expect(scorecard(s,{journey:null,social:null}).house).toBeNull();
-  });
-  it('uses the 5% goal and equally weights density and the review-level mean for the closed PULSE dates',()=>{
-    const s=fixture();
-    s.weeklyReviews!.push({date:'2026-01-04',count:5,totalTenths:500});
-    expect(scorecard(s)).toMatchObject({journeys:10,rank:5,reviewCount:3,reviewAverage:8,socialScore:6.5});
-    expect(scorecard(s,{...independent,journey:{...independent.journey,reached:1}}).journeys).toBe(5);
-    expect(scorecard({...s,weeklyReviews:s.weeklyReviews!.slice(1)})).toMatchObject({reviewCount:null,socialScore:null,house:null});
-    expect(scorecard({...s,weeklyReviews:s.weeklyReviews!.map(d=>({...d,count:0,totalTenths:0}))}))
-      .toMatchObject({reviewCount:0,reviewAverage:null,socialScore:null,house:null});
-  });
-  it('rejects invalid totals, nonconsecutive dates, extra data, open days and other properties',()=>{
-    const days=fixture().weeklyReviews!,v={version:1,propertyId,through:days[1].date,days};
-    expect(readWeeklyReviews(v,today)).toEqual(days);
-    for(const delta of [{propertyId:'other'},{through:today},{days:[days[1],days[1]]},{days:[{...days[1],name:'hidden'}]},
-      {days:[{...days[1],count:0}]},{days:[{...days[1],totalTenths:1.5}]}])
-      expect(readWeeklyReviews({...v,...delta},today)).toBeNull();
   });
   it('scores per missed night by quantity only, including 90%, without capping raw entries',()=>{
     const s=fixture();
