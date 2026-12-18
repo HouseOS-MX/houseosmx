@@ -88,19 +88,27 @@ export function readiness(history:Map<string,Observed[]>,events:Record<string,un
     const id=key(e.roomID,e.workId);
     passes.set(id,Math.min(passes.get(id)??Infinity,clock(pass.verifiedAt)));
   }
-  const seen=new Set<string>();
-  let total=0,met=0;
-  for(const rows of history.values()){
+  const firstSeen=new Map<string,number>();
+  for(const [date,rows] of history){
+    // After midnight the PMS can already list tomorrow's work alongside tonight's
+    // occupied bed. Only the turnover for this operating day belongs in this bucket.
     for(const r of rows){
       if(!r.roomID||!r.workId)return null;
       if(r.occupiedAt==null)continue;
       const at=clock(r.occupiedAt),id=key(r.roomID,r.workId);
-      if(!Number.isFinite(at)||at>now.getTime()||seen.has(id))return null;
-      seen.add(id);
-      total++;
-      if((passes.get(id)??Infinity)<=at)met++;
+      if(!Number.isFinite(at)||at>now.getTime())return null;
+      if(!r.workId.startsWith('turnover-'+date+'-')){
+        const calendarDate=caseReportDay(r.occupiedAt);
+        if(calendarDate!==date&&r.workId.startsWith('turnover-'+calendarDate+'-')&&
+          rows.some(v=>v.roomID===r.roomID&&v.occupiedAt&&v.workId.startsWith('turnover-'+date+'-')))continue;
+        return null;
+      }
+      firstSeen.set(id,Math.min(firstSeen.get(id)??Infinity,at));
     }
   }
+  const total=firstSeen.size;
+  let met=0;
+  for(const [id,at] of firstSeen)if((passes.get(id)??Infinity)<=at)met++;
   return history.size?{met,total,dates:[...history.keys()]}:null;
 }
 
