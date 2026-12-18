@@ -26,7 +26,11 @@ describe('House Scorecard',()=>{
     const early={orders:[order('free',today,'00:00:00',0),order('night',today,'06:59:59',12),order('other',today,'07:00:00',21)],
       items:[line('free',2,0),line('night',1,5),line('night',1,0),line('night',1,7,'Food'),line('other',3,21),{...line('night',3,0),itemStatus:'VOIDED'}]};
     const day={orders:[order('evening',to,'20:30:00',45)],items:[line('evening',9,45)]};
-    const archive=(itemDetail:typeof day)=>({date:itemDetail.orders[0].createdAt.slice(0,10),itemDetail,orders:itemDetail.orders.length,lastSyncAt:now.toISOString()} as ArchivedParrotDay);
+    const archive=(itemDetail:typeof day):ArchivedParrotDay=>({
+      date:itemDetail.orders[0].createdAt.slice(0,10),itemDetail,orders:itemDetail.orders.length,lastSyncAt:now.toISOString(),
+      revenue:itemDetail.orders.reduce((sum,o)=>sum+o.total,0),grossSales:0,discounts:0,itemsSold:0,averageOrder:0,
+      customers:0,orderRows:itemDetail.orders.length,itemRows:itemDetail.items.length,hourlyRevenue:[],revenueThrough:()=>0
+    });
     const saved=overnightSales(today,now.toISOString(),early,true)!;
     expect(JSON.stringify(saved)).not.toContain('orderUuid');
     const read=(receipt:unknown)=>archivedBarReportDay(to,new Map([[to,archive(day)]]),undefined,undefined,readOvernightSales(receipt,today));

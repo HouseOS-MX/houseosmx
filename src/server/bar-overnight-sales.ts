@@ -75,7 +75,7 @@ export function overnightSales(date:string, through:string, detail:Detail, compl
  }
  const orders = finishedOrdersByCreation(date, {orders:overnightOrders,items:detail.items});
  if (!orders) return null;
- const hours = Array.from({length:7}, () => ({net:0,checks:0,positiveChecks:0,zeroChecks:0}));
+ const hours:Hour[] = Array.from({length:7}, () => ({net:0,checks:0,positiveChecks:0,zeroChecks:0}));
  for (const order of orders) {
   if (order.hour >= 7) continue;
   const hour = hours[order.hour];
