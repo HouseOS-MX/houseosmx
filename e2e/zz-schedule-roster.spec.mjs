@@ -30,7 +30,7 @@ test('current responsibility roster persists edits, publishes only the selected 
   return url.pathname==='/api/schedule'&&url.searchParams.get('assignment')===saved.id&&response.request().method()==='GET';
  });
  const [savedResponse,checkedResponse]=await Promise.all([receiptResponse,verifiedShift,measureBrowserStep('Shift end-time edit to saved feedback',async()=>{
-  await page.getByRole('button',{name:'Save shift',exact:true}).click();
+  await page.getByRole('heading',{name:'House schedule',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Occurrence times saved.'})).toBeVisible();
  })]);
  expect(savedResponse.ok()).toBe(true);

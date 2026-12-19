@@ -80,7 +80,7 @@ interface ToolsContextValue{
   closeMaintenanceWithoutVerification:(ticket:MaintenanceTicket)=>Promise<void>;
   addDatedShift:(weekStart:string,slotId:string,date:string,start:string,end:string,personId:string)=>Promise<void>;
   assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
-  changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string,personId?:string)=>Promise<void>;
+  changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
   applyScheduleTemplate:(templateId:string,weekStart:string,propertyId:string)=>Promise<void>;
   overrideTemplateSlot:(snapshotId:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
@@ -211,12 +211,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     applyRecurringStaffing:async(command)=>{await scheduleRequest({mode:'APPLY_RECURRING',...command});},
     addDatedShift:async(weekStart,slotId,date,start,end,personId)=>{await scheduleCommit(s=>addDatedShift(s,weekStart,slotId,date,start,end,personId,()=>id("SCH"),()=>id("RSP")));},
     assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await scheduleCommit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
-    changeResponsibilityTimes:async(weekStart,slotId,date,start,end,personId)=>{
-      await scheduleCommit(s=>{
-        const timed=changeResponsibilityTimes(s,weekStart,slotId,date,start,end);
-        return personId?assignResponsibility(timed,weekStart,slotId,date,personId,()=>id("SCH")):timed;
-      });
-    },
+    changeResponsibilityTimes:async(weekStart,slotId,date,start,end)=>{await scheduleCommit(s=>changeResponsibilityTimes(s,weekStart,slotId,date,start,end));},
     saveScheduleTemplate:async(template)=>{await scheduleCommit(s=>saveScheduleTemplate(s,template));},
     applyScheduleTemplate:async(templateId,weekStart,propertyId)=>{await scheduleCommit(s=>applyScheduleTemplate(s,templateId,weekStart,propertyId,()=>id("STW")));},
     overrideTemplateSlot:async(snapshotId,slotId,date,start,end)=>{await scheduleCommit(s=>editTemplateOccurrenceTimes(s,snapshotId,slotId,date,start,end));},

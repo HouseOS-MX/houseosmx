@@ -37,17 +37,6 @@ it('fills a missing one-day cell in one save, preserving other dates and the sha
  expect(deny(before,{...saved,calendarEvents:[{} as never]})).toBeTruthy();
  expect(sharedToolsDenial(before,saved,{...profile,permissions:['SHIFT_CREATE','SHIFT_EDIT','SCHEDULE_PUBLISH']},{id:'synthetic',userCode:'01',displayName:'Synthetic'},property)).toBeTruthy();
 });
-it.each(['Night','Maintenance'] as const)('adds only the selected %s shift and requires assignment rights',department=>{
- const state=seed();
- state.people=[{...person,functions:[department],primaryFunction:department}];
- const next=addDatedShift(state,week,'EMPTY-'+department,'2026-11-13','21:00','05:00',person.id,()=> 'EXTRA',()=> 'RSP-ONE');
- expect(deny(state,next)).toBeNull();
- expect(next.scheduleAssignments).toMatchObject([{function:department,personId:person.id,date:'2026-11-13',start:'21:00',end:'05:00'}]);
- expect(next.scheduleResponsibilityDefinitions).toMatchObject([{oneDay:true,effectiveFrom:'2026-11-13'}]);
- expect(operatingWeek(next,'2026-11-16').slots.some(slot=>slot.id==='RSP-ONE')).toBe(false);
- expect(sharedToolsDenial(state,next,{...profile,permissions:['SHIFT_CREATE','SHIFT_EDIT','SCHEDULE_PUBLISH']},{id:'synthetic',userCode:'01',displayName:'Synthetic'},property)).toBeTruthy();
- expect(()=>addDatedShift(next,week,'EMPTY-'+department,'2026-11-13','21:00','05:00',person.id,()=> 'DUPLICATE',()=> 'RSP-TWO')).toThrow();
-});
 it('allows a single date for a Bar position without recurring hours',()=>{
  const state=seed();
  state.people=[{...person,functions:['Bar'],primaryFunction:'Bar'}];
