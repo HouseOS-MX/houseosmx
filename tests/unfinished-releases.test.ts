@@ -1,3 +1,4 @@
+import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
 import {roomMoveBlockContext,roomMoveHandledByTurnover} from '@/domain/room-move-handoff';
 import type {GuestCase} from '@/domain/types';
 import type {CloudbedsWorkState} from '@/domain/cloudbeds-work';
@@ -190,4 +191,40 @@ it('requires reliable exact vacancy, even with no previous checkout on file',()=
  }
  Object.assign(today.activity!,{inHouseUnitIds:['A'],inHouseUnits:1});
  expect(project(today)).toHaveLength(0);
+});
+
+it.each([['8 - bed 3','room-8'],['1 PR el aqua melon f1','room-1']])('hands a carried move to the exact inspection once for %s', (label,roomId)=>{
+ vi.useFakeTimers({toFake:['Date']});
+ try{
+  vi.setSystemTime(new Date(asOf));
+  const id='123-3',today=recheckFixture(id,label),previous='2026-12-12';
+  const move={id:'fixture-move',operatingDate:previous,fromPhase:'IN_HOUSE',toPhase:'IN_HOUSE',
+   detectedAt:'2026-12-13T04:50:28Z',removedUnits:[{roomID:id}],addedUnits:[{roomID:'123-9'}]};
+  today.lastOccupiedAt={[id]:'2026-12-13T04:45:00Z'};
+  today.unfinishedReleases=unfinishedReleases(today,[move as never],[]);
+  const row={id:'FD-AUTO-MOVE-R1-123-3-'+previous,reservationID:'R1',category:'Room move turnover',
+   immediateAction:'AUTO_DETECTED · Room move turnover',guest:'Synthetic',time:'2026-12-13T04:50:40Z',severity:'medium',
+   detail:'Cloudbeds assignment moved from '+label+' to Room 25 Bed 6. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.',
+   guestOwner:'Reception',opsOwner:'Cleaning',status:'OPEN',roomId,blockedUnitIds:[id],followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN'} as GuestCase;
+  const before=structuredClone(row),queue=build(today),context=roomMoveBlockContext(queue,{}),item=queue.turnover[0];
+  expect(item).toMatchObject({id:'turnover-'+date+'-'+id+'_prior',houseRoomId:roomId,readinessReason:'PRIOR_RELEASE'});
+  const held=openBedBlockUnitIds([row],context);
+  expect(held.has(id)).toBe(false);
+  expect(verificationBedList(queue,{},held,new Date(asOf),true).map(t=>t.roomID)).toEqual([id]);
+  const map=buildHouseInventoryMap({today,current:true,confirmedAt:asOf,now:Date.parse(asOf),workCurrent:true,holdsKnown:true,
+   holds:held,roomHolds:new Set(),unconfirmed:new Set(),turnover:queue.turnover,training:trainingContextForQueue(queue),
+   work:{},proofs:[],requirementIds:new Map()});
+  expect(map.rooms.flatMap(r=>r.units)[0]).toMatchObject({state:'INSPECTION',houseHold:false,inspectedToday:false});
+  expect(row).toEqual(before);
+  expect(openBedBlockUnitIds([row,{...row,id:'manual'}],context).has(id)).toBe(true);
+  expect(roomMoveHandledByTurnover({...row,cleaningObstruction:{} as never},context)).toBe(false);
+  expect(roomMoveHandledByTurnover({...row,humanAttribution:{updated:{} as never}},context)).toBe(false);
+  expect(roomMoveHandledByTurnover(row,{...context,items:[item,item]})).toBe(false);
+  expect(roomMoveHandledByTurnover(row,{...context,sourceFreshness:'STALE'})).toBe(false);
+  for(const change of [{roomOccupied:true},{confirmedCheckIn:true},{roomBlocked:true},{entryHold:'Service refused'},
+    {workReleased:false},{houseRoomId:'room-17'},{id:item.id.slice(0,-6)},{priorReleaseDate:undefined},
+    {priorReleaseDate:'2026-12-11'},{priorReleaseDate:date},{conditionCheckAfter:asOf},{conditionCheck:'BLOCK_ENDED'}]){
+   expect(roomMoveHandledByTurnover(row,{...context,items:[{...item,...change} as typeof item]})).toBe(false);
+  }
+ }finally{vi.useRealTimers();}
 });
