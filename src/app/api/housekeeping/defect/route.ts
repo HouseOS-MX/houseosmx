@@ -2,15 +2,14 @@ import {withHumanAttribution} from '@/server/human-attribution-context';
 import {createHash,randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
-import {trainingContextForQueue,bedAwaitsInspection} from '@/domain/turnover-training';
+import {trainingContextForQueue,trainingInspectionAllowed} from '@/domain/turnover-training';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord,cloudbedsWorkScope,workLocation,workTitle} from "@/domain/cloudbeds-work";
 import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {appendOperationalEvent,appendOperationalEventOnce,upsertRequirement} from "@/server/binding-store";
-import {getCurrentRequirementPopulation} from "@/server/current-requirement-demand";
-import {getCloudbedsOperationsContext} from "@/server/cloudbeds-operations";
+import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {getRequirementQueue} from "@/server/requirement-engine";
 
@@ -33,11 +32,7 @@ async function saveTicket(ticket:MaintenanceTicket){
   const duplicate=tools.maintenanceTickets.find(existing=>activeMaintenance(existing)&&existing.sourceWorkId===ticket.sourceWorkId&&existing.defectImpact===ticket.defectImpact&&existing.detail.trim().toLowerCase()===ticket.detail.trim().toLowerCase());
   if(duplicate)return duplicate;
   const saved=await saveSharedDocument("tools",{...tools,maintenanceTickets:[...tools.maintenanceTickets,ticket]},doc.revision,"House OS · turnover defect");
-  if(saved.ok){
-   const confirmed=(saved.document.state as ToolsState).maintenanceTickets.find(row=>row.id===ticket.id);
-   if(!confirmed||confirmed.sourceWorkId!==ticket.sourceWorkId||confirmed.defectImpact!==ticket.defectImpact)throw Error("Ticket unconfirmed. Check Maintenance before retrying.");
-   return confirmed;
-  }
+  if(saved.ok)return ticket;
  }
  throw new Error("Maintenance state changed on another device. Try again.");
 }
@@ -57,22 +52,13 @@ async function postHandler(request:Request){
  if(!["SAFETY","SECURITY","SANITATION","ELECTRICAL","SIGNIFICANT_LEAK","ESSENTIAL_FUNCTION","OTHER_BLOCKING","COSMETIC","OTHER_NON_BLOCKING"].includes(problemClass))
   return Response.json({error:"Choose an issue type from the list."},{status:400});
  let defect:ReturnType<typeof validateTurnoverDefect>;try{defect=validateTurnoverDefect({impact,problemClass,detail})}catch(error){return Response.json({error:error instanceof Error?error.message:"Invalid defect classification."},{status:400})}
- const [{queue,today},workDoc]=await Promise.all([getCloudbedsOperationsContext(),getSharedDocument(cloudbedsWorkScope(date))]);
+ const [queue,requirements,workDoc]=await Promise.all([getCloudbedsOperationsQueue(),getRequirementQueue(),getSharedDocument(cloudbedsWorkScope(date))]);
  if(queue.date!==date)return Response.json({error:`Defect is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  const item=queue.turnover.find(candidate=>candidate.id===workId&&candidate.kind==="TURNOVER");if(!item)return Response.json({error:"Active turnover not found."},{status:404});
  const sourceRef=cloudbedsRequirementSourceRef(item);
  if(row.expectedSourceRef!==undefined&&sourceRef!==row.expectedSourceRef)return Response.json({error:'This bed has a new turnover. Refresh and review it before reporting maintenance.'},{status:409});
- const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId]??{status:'OPEN' as const,evidence:[]};
- if(!item.roomID||!item.houseRoomId||item.roomBlocked||item.ownerFunction!=="Cleaning"||
-    !bedAwaitsInspection(item,effectiveCloudbedsWorkState(item,work),trainingContextForQueue(queue),new Date(),false))
-  return Response.json({error:"This unit is no longer available for inspection. Refresh and check its status."},{status:409});
- // Resolve the exact same turnover as inspection sign-off. The dashboard can
- // omit a retained requirement which is still actionable for this physical bed.
- const population=await getCurrentRequirementPopulation({sourceRefs:[sourceRef],queue,today,workDocument:workDoc});
- const turnoverRequirement=population.current.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===sourceRef&&!candidate.policy.creationIssue)
-  ??population.selectedTurnoverActions?.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===sourceRef&&!candidate.policy.creationIssue);
- if(!population.sourceEstablished||!turnoverRequirement||!population.retainedRequirements.some(row=>row.id===turnoverRequirement.id&&row.sourceRef===sourceRef&&row.propertyId===queue.property.id))
-  return Response.json({error:"Current inspection could not be confirmed. Refresh this bed before retrying."},{status:409});
+ const work=normalizeCloudbedsWorkRecord(workDoc?.state)[workId]??{status:'OPEN' as const,evidence:[]};if(effectiveCloudbedsWorkState(item,work).status!=="SUBMITTED"&&!trainingInspectionAllowed(item,effectiveCloudbedsWorkState(item,work),trainingContextForQueue(queue)))return Response.json({error:"A turnover defect may be recorded at the Front Desk verification gate while this bed is eligible for inspection. Refresh and check its status."},{status:409});
+ const turnoverRequirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===sourceRef);if(!turnoverRequirement)return Response.json({error:"Canonical turnover Requirement is unavailable."},{status:409});
  const requestId=row.requestId;
  if(requestId!==undefined&&(typeof requestId!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)))return Response.json({error:"Invalid defect submission reference."},{status:400});
  const key=requestId&&createHash("sha256").update(JSON.stringify([turnoverRequirement.propertyId,user.id,date,workId,requestId])).digest("hex");
@@ -97,7 +83,6 @@ async function postHandler(request:Request){
   discoveredBy:user.displayName,
  };
  let savedTicket:MaintenanceTicket;try{savedTicket=await saveTicket(ticket)}catch(error){return Response.json({error:error instanceof Error?error.message:"Could not create Maintenance work."},{status:409})}
- try{
  const refreshed=await getRequirementQueue();
  let maintenanceRequirement=refreshed.find(candidate=>candidate.source==="MAINTENANCE"&&candidate.sourceRef===savedTicket.id)||null;
  if(maintenanceRequirement&&!maintenanceRequirement.relatedRequirementIds?.includes(turnoverRequirement.id)){
@@ -107,10 +92,6 @@ async function postHandler(request:Request){
  if(key){const id=[key.slice(0,8),key.slice(8,12),"5"+key.slice(13,16),"8"+key.slice(17,20),key.slice(20,32)].join("-");await appendOperationalEventOnce({...event,id},"replayed-operation");}
  else await appendOperationalEvent(event);
  return Response.json({ok:true,ticket:savedTicket,maintenanceRequirement,turnoverRequirement,readyAllowed:defect.impact==="NON_BLOCKING"},{headers:{"cache-control":"no-store"}});
- }catch{
-  // Do not invite a second ticket if follow-up linkage or the audit failed.
-  return Response.json({ok:true,ticket:savedTicket,readyAllowed:false,warning:"Ticket saved, but follow-up or history is unconfirmed. Open the ticket and notify support. Do not file it again."},{headers:{"cache-control":"no-store"}});
- }
 }
 
 export const POST=withHumanAttribution(postHandler);
