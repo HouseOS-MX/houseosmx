@@ -105,7 +105,7 @@ function ManagedSchedulePage(){
  const shiftsByDate=new Map<string,Map<string,ScheduleAssignment[]>>();
  const names=new Map<ScheduleAssignment,string>();
  if(!historical)for(const row of assignments){
-  if(row.function==='Activities'||!dates.includes(row.date))continue;
+  if((row.function==='Activities'&&!row.templateSlotId)||!dates.includes(row.date))continue;
   const slot=responsibilityForAssignment(snapshot,row);
   if(!slot)continue;
   names.set(row,slot.name);
@@ -120,13 +120,16 @@ function ManagedSchedulePage(){
  const visible=assignmentsForDepartment(assignments,department).filter(row=>historical||row.function==='Activities'||responsibilityName(row)!==null);
  const peopleView=historical||view==="PEOPLE";
  const slots=historical?[]:snapshot.slots.filter(slot=>!slot.archived&&(propertyScope||departments.includes(slot.department))&&(department==="ALL"||slot.department===department)).sort((a,b)=>a.order-b.order);
- const columns:ScheduleColumn[]=slots.filter(slot=>slot.department!=='Activities').map(slot=>({key:slot.id,name:slot.name,department:slot.department,slot}));
+ const datedPositions=new Set(state.scheduleResponsibilityDefinitions?.filter(definition=>definition.oneDay).map(definition=>definition.responsibilityId));
+ const columns:ScheduleColumn[]=slots.filter(slot=>slot.department!=='Activities'||datedPositions.has(slot.id)).map(slot=>({key:slot.id,name:slot.name,department:slot.department,slot}));
  if(!historical&&(department==='ALL'||department==='Bar')&&(propertyScope||departments.includes('Bar')))columns.push(...pendingBarResponsibilities(state).map(row=>({key:row.responsibilityId,name:row.slot.name,department:row.slot.department,slot:row.slot,hoursUnset:true})));
  if(!historical&&(department==='ALL'||department==='Activities')&&(propertyScope||departments.includes('Activities')))columns.push({key:'ACTIVITIES',name:'ACTIVITIES',department:'Activities',slot:null});
  if(canCreate&&canEdit)for(const slot of emptyDepartmentSlots(snapshot)){
   if((department==='ALL'||department===slot.department)&&(propertyScope||departments.includes(slot.department)))
    columns.push({key:slot.id,name:slot.name,department:slot.department,slot,hoursUnset:true});
  }
+ // Keep separately scheduled staff posts out of the Calendar activity editor.
+ const eventPosts=new Set(columns.filter(column=>column.slot?.department==='Activities').map(column=>column.key));
  const displayColumns=scheduleColumns(columns,state);
  const groups=scheduleFunctions.map(department=>({department,columns:displayColumns.filter(column=>column.department===department)})).filter(group=>group.columns.length);
  const boardColumns=groups.flatMap(group=>group.columns);
@@ -136,7 +139,7 @@ function ManagedSchedulePage(){
  // Reuse the weekly editors and their permission checks in day view.
  const day=!historical&&!peopleView&&dates.includes(focusDate)?focusDate:"";
  const datedRows=assignmentsForDepartment(assignments,department).filter(row=>row.status!=="ARCHIVED");
- const oneDayIds=new Set(state.scheduleResponsibilityDefinitions?.filter(row=>row.oneDay).map(row=>row.responsibilityId));
+ const oneDayIds=datedPositions;
  const canAddOn=(slot:ScheduleTemplateSlot,date:string)=>canCreate&&canEdit&&slot.department!=="Activities"&&!historical&&
   (date>=today||developmentAmendments&&!oneDayIds.has(slot.id)&&slot.weekdays.length>0);
  const daySlots=day?boardColumns.filter(column=>!column.slot||column.hoursUnset||responsibilityAppliesOnDate(snapshot,columnSlot(column,day)!,day)||canAddOn(column.slot,day)):boardColumns;
@@ -252,7 +255,7 @@ function ManagedSchedulePage(){
      {!day&&<thead><tr className="responsibility-departments"><th scope="col" rowSpan={2}>Date</th>{groups.map(group=><th scope="colgroup" colSpan={group.columns.length} key={group.department}>{departmentLabel(group.department)}</th>)}</tr><tr className="responsibility-headings">{boardColumns.map(column=><th scope="col" key={column.key}><b>{column.name}</b>{column.slot&&<span>{column.byDate?.size?"Hours by date":column.hoursUnset?"Hours not set":column.slot.dailyHours?"Daily hours · set each date":column.slot.weekdayHours?"Recurring weekday hours":column.slot.start+"–"+column.slot.end}</span>}</th>)}</tr></thead>}
      <tbody>{(day?[day]:dates).map(date=><tr key={date}>{!day&&<th scope="row">{dayLabel(date)}</th>}{daySlots.map(column=>{
       const slot=columnSlot(column,date);
-       if(!slot)return <ScheduleActivitiesCell key={column.key} state={activityState} date={date} contextAvailable={!!contextAvailable} canAssign={canAssign&&!protectedDate(date)} canCreate={canCreate&&!protectedDate(date)} canRemove={canRemove&&!protectedDate(date)} writable={writable&&!protectedDate(date)} revision={activityContext?.week===weekStart?activityContext.revision:undefined} canCorrectTime={date>=today&&canEdit&&canAssign&&allowed('EVENT_EDIT')&&allowed('EVENT_PUBLISH')&&!!activityContext?.revision} onCorrectTime={(event,start,end,personId,expectedRevision,notStartedConfirmed)=>run(async()=>{if(!expectedRevision)throw Error('Refresh the dated Activity before editing.');await runtime.correctActivityTime({eventId:event.id,expectedRevision,start,end,personId,notStartedConfirmed});const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store'}),body=await response.json();if(!response.ok||!body.events?.some((row:CalendarEvent)=>row.id===event.id&&row.start===start&&row.end===end))throw new ScheduleSaveError('Correction saved, but dated Activity display is unavailable. Reopen Schedule before another edit; do not repeat this correction.',true);setActivityContext({week:weekStart,events:body.events,revision:body.revision,developmentAmendments:body.developmentAmendments===true});},`${event.title} · ${event.date} · ${start}–${end} · ${state.people.find(person=>person.id===personId)?.name??'Person'} · Activity time and person saved and confirmed.`,true,"Activity correction needs review")} onRemove={remove} onAssign={(event,row,personId,hours)=>run(async()=>{const person=state.people.find(p=>p.id===personId);if(!person)throw Error('Canonical Person is unavailable.');if(row)await runtime.updateScheduleAssignment(row.id,{personId,person:person.name});else if(event)await runtime.addScheduleAssignment(activityScheduleAssignment(event,personId,state,hours));},published?'Activity assignment saved to the shared schedule.':'Activity assignment saved to the draft.')}/>;
+       if(!slot)return <ScheduleActivitiesCell key={column.key} state={activityState} hiddenPosts={eventPosts} date={date} contextAvailable={!!contextAvailable} canAssign={canAssign&&!protectedDate(date)} canCreate={canCreate&&!protectedDate(date)} canRemove={canRemove&&!protectedDate(date)} writable={writable&&!protectedDate(date)} revision={activityContext?.week===weekStart?activityContext.revision:undefined} canCorrectTime={date>=today&&canEdit&&canAssign&&allowed('EVENT_EDIT')&&allowed('EVENT_PUBLISH')&&!!activityContext?.revision} onCorrectTime={(event,start,end,personId,expectedRevision,notStartedConfirmed)=>run(async()=>{if(!expectedRevision)throw Error('Refresh the dated Activity before editing.');await runtime.correctActivityTime({eventId:event.id,expectedRevision,start,end,personId,notStartedConfirmed});const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store'}),body=await response.json();if(!response.ok||!body.events?.some((row:CalendarEvent)=>row.id===event.id&&row.start===start&&row.end===end))throw new ScheduleSaveError('Correction saved, but dated Activity display is unavailable. Reopen Schedule before another edit; do not repeat this correction.',true);setActivityContext({week:weekStart,events:body.events,revision:body.revision,developmentAmendments:body.developmentAmendments===true});},`${event.title} · ${event.date} · ${start}–${end} · ${state.people.find(person=>person.id===personId)?.name??'Person'} · Activity time and person saved and confirmed.`,true,"Activity correction needs review")} onRemove={remove} onAssign={(event,row,personId,hours)=>run(async()=>{const person=state.people.find(p=>p.id===personId);if(!person)throw Error('Canonical Person is unavailable.');if(row)await runtime.updateScheduleAssignment(row.id,{personId,person:person.name});else if(event)await runtime.addScheduleAssignment(activityScheduleAssignment(event,personId,state,hours));},published?'Activity assignment saved to the shared schedule.':'Activity assignment saved to the draft.')}/>;
       if(!responsibilityAppliesOnDate(snapshot,slot,date)){
        const label=column.name+" "+date;
        const editing=canAddOn(slot,date)&&timeEdit?.slotId===slot.id&&timeEdit.date===date;
