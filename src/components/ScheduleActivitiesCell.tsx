@@ -6,10 +6,11 @@ import {SchedulePersonSelect} from './SchedulePersonSelect';
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {activityTimeCorrectionAvailable,scheduleActivitiesForDate} from '@/domain/schedule-activities';
 import {canonicalScheduleAssignment,scheduleTimeLabel,validateScheduleCandidate,weekStartForDate,scheduleDuration} from '@/domain/schedule-roster';
-type Props={state:ToolsState;date:string;contextAvailable:boolean;canAssign:boolean;canCreate:boolean;canRemove:boolean;canCorrectTime?:boolean;revision?:number;writable:boolean;onCorrectTime?:(event:CalendarEvent,start:string,end:string,personId:string,expectedRevision:number,notStartedConfirmed?:boolean)=>Promise<boolean|undefined>;onAssign:(event:CalendarEvent|null,row:ScheduleAssignment|undefined,personId:string,hours?:Pick<ScheduleAssignment,'start'|'end'>)=>Promise<boolean|undefined>;onRemove:(row:ScheduleAssignment)=>Promise<boolean|undefined>};
-export function ScheduleActivitiesCell({state,date,contextAvailable,canAssign,canCreate,canRemove,canCorrectTime,revision,writable,onCorrectTime,onAssign,onRemove}:Props){
+type Props={hiddenPosts?:ReadonlySet<string>;state:ToolsState;date:string;contextAvailable:boolean;canAssign:boolean;canCreate:boolean;canRemove:boolean;canCorrectTime?:boolean;revision?:number;writable:boolean;onCorrectTime?:(event:CalendarEvent,start:string,end:string,personId:string,expectedRevision:number,notStartedConfirmed?:boolean)=>Promise<boolean|undefined>;onAssign:(event:CalendarEvent|null,row:ScheduleAssignment|undefined,personId:string,hours?:Pick<ScheduleAssignment,'start'|'end'>)=>Promise<boolean|undefined>;onRemove:(row:ScheduleAssignment)=>Promise<boolean|undefined>};
+export function ScheduleActivitiesCell({state,hiddenPosts,date,contextAvailable,canAssign,canCreate,canRemove,canCorrectTime,revision,writable,onCorrectTime,onAssign,onRemove}:Props){
  const recovery=useStaffDraft('schedule-activities:'+date);
- const [editing,setEditing]=useState<{key:string;rowId?:string}|null>(null),items=scheduleActivitiesForDate(state,date);
+ const [editing,setEditing]=useState<{key:string;rowId?:string}|null>(null),items=scheduleActivitiesForDate(hiddenPosts?.size?
+   {...state,scheduleAssignments:state.scheduleAssignments.filter(row=>!row.templateSlotId||!hiddenPosts.has(row.templateSlotId))}:state,date);
  const [correction,setCorrection]=staffDraftField<{key:string;start:string;end:string;personId:string;expectedRevision:number}|null>(recovery,'time',null),[error,setError]=useState('');
  const [confirmedEvent,setConfirmedEvent]=useState('');
  const [staffDraft,setStaffDraft]=staffDraftField<{key:string;personId:string;start:string;end:string}|null>(recovery,'assignment',null),[staffBusy,setStaffBusy]=useState(false),staffSaving=useRef(false);
