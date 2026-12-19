@@ -175,3 +175,26 @@ it("retains every old assignment in a separate read-only historical view with it
  expect(view.root.findByProps({"aria-label":"Assignment details"}).findAllByType("input")).toHaveLength(0);
  expect(JSON.stringify(mocks.rows)).toBe(before);
 });
+
+it.each([
+ ["Activities","Tour","Zócalo","Zócalo · Tour"],
+ ["Activities","Event","Rally","Rally · Event"],
+ ["Bar","Terrace","","Terrace 3"],
+ ["Front Desk","Check-in","Party","Party · Check-in"]
+])("creates a dated %s %s post without touching the Calendar or existing shifts",async(dept,duty,name,title)=>{
+ await act(async()=>button(dept).props.onClick());
+ await act(async()=>button("+ Event or terrace shift").props.onClick());
+ const fields=[["Shift duty",duty],["Event name",name],["Responsibility start","15:00"],["Responsibility end","20:00"],["Responsibility effective from","2026-10-02"]];
+ if(duty==="Terrace")fields.push(["Terrace post","3"]);
+ for(const [label,value] of fields)await act(async()=>view.root.findByProps({"aria-label":label}).props.onChange({target:{value}}));
+ expect(mocks.saveDefinition).not.toHaveBeenCalled();
+ mocks.saveDefinition.mockImplementation(async input=>{
+  const next=saveResponsibilityDefinition({scheduleAssignments:mocks.rows,scheduleTemplateWeeks:mocks.weeks,schedulePublications:mocks.publications,scheduleResponsibilityDefinitions:mocks.definitions} as any,input,()=>"RSP-extra");
+  mocks.definitions=JSON.parse(JSON.stringify(next.scheduleResponsibilityDefinitions));
+ });
+ await act(async()=>view.root.findByType("form").props.onSubmit({preventDefault(){}}));
+ expect(mocks.definitions).toMatchObject([{oneDay:true,effectiveFrom:"2026-10-02",slot:{name:title+" · Oct 2",department:dept,start:"15:00",end:"20:00"}}]);
+ expect(view.root.findAllByProps({"aria-label":"Assign "+title+" · Oct 2 2026-10-02"})).toHaveLength(1);
+ expect(mocks.rows).toHaveLength(0);
+ expect(mocks.publish).not.toHaveBeenCalled();
+});
