@@ -88,7 +88,6 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       id,
       kind:mapped?"TURNOVER":"RECONCILE",
       readinessReason:reason,
-      ...(reason==='PRIOR_RELEASE'?{priorReleaseDate:snapshot.unfinishedReleases?.[unit.roomID]?.date}:{}),
       ...(reason==='PRIOR_RELEASE'&&snapshot.unfinishedReleases?.[unit.roomID]?.checkAfter?{
         conditionCheck:snapshot.unfinishedReleases[unit.roomID].checkReason,
         conditionCheckAfter:snapshot.unfinishedReleases[unit.roomID].checkAfter,

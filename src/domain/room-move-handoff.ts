@@ -1,6 +1,5 @@
 import type {CloudbedsWorkQueue,CloudbedsWorkState} from './cloudbeds-work';
 import type {GuestCase} from './types';
-import {operatingDateFor} from './operating-day';
 import {automaticRoomMoveIdentity} from './commissioning-room-move';
 import {routineRoomMoveTurnover} from './room-move-presentation';
 import type {PhysicalBlockContext} from './room-move-physical-reconciliation';
@@ -74,22 +73,15 @@ export function roomMoveHandledByTurnover(row:GuestCase,context:PhysicalBlockCon
  const item=matches[0],changed=Date.parse(item.assignmentChangedAt||''),observed=Date.parse(row.time);
  // The fresh inspection replaces only the automatic move gate, never a
  // separate hold. It does not complete work or certify the bed as ready.
- if(!Number.isFinite(observed)||observed>source)return false;
- // After rollover a physical move becomes ordinary prior-release work. It
- // has a release day, not the timestamp of a block or occupancy recheck.
- const prior=item.priorReleaseDate;
- const recheck=item.readinessReason==='PRIOR_RELEASE'&&identity.sourceDate<context.date&&
-  !row.cleaningObstruction&&!item.entryHold&&!item.confirmedCheckIn&&
-  (item.conditionCheck||item.conditionCheckAfter
-   ? Boolean(item.conditionCheck)&&Date.parse(item.conditionCheckAfter||'')>observed&&Date.parse(item.conditionCheckAfter||'')<=source
-   : !!prior&&prior>=identity.sourceDate&&prior>=operatingDateFor(new Date(observed))&&prior<context.date&&
-     Number.isFinite(Date.parse(prior))&&new Date(prior).toISOString().slice(0,10)===prior);
+ const recheck=item.readinessReason==='PRIOR_RELEASE'&&!!item.conditionCheck&&
+  identity.sourceDate<context.date&&!row.cleaningObstruction&&!item.entryHold&&!item.confirmedCheckIn&&
+  Date.parse(item.conditionCheckAfter||'')>observed&&Date.parse(item.conditionCheckAfter||'')<=source;
  const exactReleasedBed=item.id===`turnover-${context.date}-${identity.unitId}`+(recheck?'_prior':'')&&item.kind==='TURNOVER'&&item.ownerFunction==='Cleaning'
   &&Boolean(item.reservationID)&&item.houseRoomId===row.roomId
   &&['EXACT_ID','EXACT_LABEL'].includes(item.mappingConfidence||'')
   &&item.roomOccupied===false&&item.roomBlocked===false
   &&item.workReleased===true&&item.releaseState==='RELEASED'&&item.sourceObservedAt===context.asOf;
- if(!exactReleasedBed)return false;
+ if(!exactReleasedBed||!Number.isFinite(observed)||observed>source)return false;
  // A newer confirmed checkout of this same physical bed owns the existing
  // Cleaning cycle; an earlier untouched observation is not a second handoff.
  if(recheck||identity.sourceDate<context.date&&item.readinessReason==='DEPARTURE')return true;
