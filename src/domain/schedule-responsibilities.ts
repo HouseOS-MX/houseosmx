@@ -43,8 +43,9 @@ export function responsibilityAppliesOnDate(snapshot: ScheduleTemplateWeek, slot
 /** Match defined operating truth only; an assignment cannot introduce a responsibility. */
 export function responsibilityForAssignment(snapshot: ScheduleTemplateWeek, row: Omit<ScheduleAssignment, "id">): ScheduleTemplateSlot | undefined {
   if (row.location !== (snapshot.propertyId === "8335835769864192" ? "Apapacho" : snapshot.propertyId)) return undefined;
+  if (!scheduleWeekDates(snapshot.weekStart).includes(row.date)) return undefined;
   return snapshot.slots.find(slot => {
-    if (!responsibilityAppliesOnDate(snapshot, slot, row.date) || row.function !== slot.department) return false;
+    if (slot.archived || row.function !== slot.department || !scheduledSlotDay(snapshot,slot,row.date)) return false;
     if (row.templateWeekId) return row.templateWeekId === snapshot.id && row.templateSlotId === slot.id;
     const time = slotOnDate(snapshot, slot, row.date);
     const approvedLegacyAlias = snapshot.templateId === operatingScheduleId &&
@@ -98,10 +99,20 @@ export function assignResponsibility(state: ToolsState, weekStart: string, slotI
     : [...next.scheduleAssignments, canonical]}, weekStart,state.scheduleAssignments);
 }
 
+// Display-only entry points. Persist just the dated position once a shift is saved.
+export function emptyDepartmentSlots(snapshot: ScheduleTemplateWeek): ScheduleTemplateSlot[] {
+  return (["Maintenance","Night"] as const)
+    .filter(department=>!snapshot.slots.some(slot=>!slot.archived&&slot.department===department))
+    .map(department=>({id:"EMPTY-"+department,department,name:department,order:snapshot.slots.length,
+      eligibleFunctions:[department],required:false,severity:"INFORM",archived:false,
+      headcount:1,start:"",end:"",weekdays:[]}));
+}
+
 export function addDatedShift(state: ToolsState, weekStart: string, slotId: string, date: string, start: string, end: string, personId: string, nextId: () => string, nextPositionId?: () => string): ToolsState {
   const snapshot = operatingWeek(state, weekStart);
   const source = snapshot.slots.find(row => row.id === slotId && !row.archived)
-    ?? pendingBarResponsibilities(state).find(row=>row.responsibilityId===slotId)?.slot;
+    ?? pendingBarResponsibilities(state).find(row=>row.responsibilityId===slotId)?.slot
+    ?? emptyDepartmentSlots(snapshot).find(slot=>slot.id===slotId);
   const datedSource = state.scheduleResponsibilityDefinitions?.find(row=>row.responsibilityId===slotId && row.oneDay);
   if (!source || source.department === "Activities" || !scheduleWeekDates(weekStart).includes(date))
     throw new Error("Choose an existing position in this week.");
