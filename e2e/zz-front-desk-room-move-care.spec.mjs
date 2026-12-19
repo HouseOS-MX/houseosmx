@@ -75,7 +75,7 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
    audits.push(route.request().postData());
    return route.fulfill({json:{ok:true,scope:'house',revision:11,state:data.house,updatedAt:at}});
   });
-  const ticket={id:'maint-turnover-abc12345',title:'Turnover defect · Test bed',area:'Test bed',severity:'NORMAL',status:'OPEN',detail:'Mirror needs replacement',problemClass:'COSMETIC',owner:'Maintenance',evidence:[],due:'',reportedAt:at};
+  const ticket={sourceWorkId:item.id,defectImpact:'NON_BLOCKING',id:'maint-turnover-abc12345',title:'Turnover defect · Test bed',area:'Test bed',severity:'NORMAL',status:'OPEN',detail:'Mirror needs replacement',problemClass:'COSMETIC',owner:'Maintenance',evidence:[],due:'',reportedAt:at};
   await page.route('**/api/housekeeping/defect',route=>{
    requests.push(route.request().postDataJSON());
    if(requests.length===1)return route.fulfill({status:409,json:{error:'Review and retry'}});
@@ -87,6 +87,8 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   await check.check({timeout:30000});
   const editor=page.getByRole('form',{name:'Report maintenance'});
   await page.getByRole('button',{name:'Report maintenance · Room unavailable'}).click();
+  await expect(page.getByRole('dialog',{name:/Report maintenance for/})).toBeInViewport();
+  await expect(editor.getByRole('button',{name:'Save maintenance ticket'})).toBeInViewport();
   await expect(editor.locator('option')).toHaveCount(7);
   await editor.getByRole('button',{name:'Cancel'}).click();
   await page.getByRole('button',{name:'Report maintenance · Room usable'}).click();
@@ -104,7 +106,28 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   await expect(check).toBeChecked();
   await expect.poll(()=>audits.length).toBe(1);
   expect(audits[0]).toContain('TURNOVER_DEFECT');expect(audits[0]).toContain(ticket.id);
-  await page.goto(await link.getAttribute('href'));
+  const usableHref=await link.getAttribute('href');
+  // A second report on another bed cannot overwrite the first ticket.
+  const second=data.queue.turnover[1];
+  await page.getByTestId('inspection-summary-'+second.id).click();
+  await page.getByRole('button',{name:'Report maintenance · Room unavailable'}).click();
+  await expect(editor).toContainText(second.roomName);
+  await editor.getByRole('combobox').selectOption('SANITATION');
+  await description.fill('Mattress needs deep cleaning');
+  const stop={...ticket,sourceWorkId:second.id,defectImpact:'BLOCKING',problemClass:'SANITATION',id:'maint-turnover-def56789',title:'Turnover defect · '+second.roomName,detail:'Mattress needs deep cleaning',severity:'CRITICAL'};
+  await page.route('**/api/housekeeping/defect',route=>{
+   expect(route.request().postDataJSON()).toMatchObject({workId:second.id,impact:'BLOCKING',detail:stop.detail,problemClass:'SANITATION'});
+   data.tools.maintenanceTickets.push(stop);
+   return route.fulfill({json:{ok:true,ticket:stop}});
+  });
+  await save.click();
+  const blockedLink=page.getByRole('link',{name:'Open ticket #def56789'});
+  await expect(blockedLink).toBeVisible();
+  await expect(page.getByTestId('turnover-verify-'+second.id)).toBeDisabled();
+  await expect(page.getByTestId('turnover-verify-'+second.id)).toHaveText('Blocked');
+  await expect.poll(()=>audits.length).toBe(2);
+  await page.goto(usableHref);
+  await expect(page.locator('#repair-'+stop.id)).toContainText(stop.detail);
   await expect(page.locator('#repair-'+ticket.id)).toContainText(ticket.detail);
   await page.reload();await expect(page.locator('#repair-'+ticket.id)).toContainText('Ticket #abc12345');
   expect(writes).toEqual([]);expect(errors).toEqual([]);
