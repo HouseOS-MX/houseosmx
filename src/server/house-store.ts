@@ -708,7 +708,6 @@ export async function readPublishedCalendarOwner(eventId:string){return calendar
 
 /** Read physical Tools truth; never persist read-time policy projections. */
 export const readScheduleActivityDocument=calendarOwnerDocument;
-export const readTrainingDocument=calendarOwnerDocument;
 /** Named occurrence results/debrief writer only; existing Tools CAS and audit
  * uniqueness commit together on both storage backends. */
 export async function commitEventSaveDocument(state:ToolsState,expectedRevision:number,user:StoredUser,preserve:((before:unknown,submitted:unknown,attributed:unknown)=>unknown)|undefined,receipt:(state:unknown)=>OperationalEvent){
