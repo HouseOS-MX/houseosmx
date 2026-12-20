@@ -66,13 +66,10 @@ describe('shared static inventory presentation',()=>{
   expect(html).toContain('Bed 3 · State unconfirmed · Synthetic unit proof · House OS hold" data-state="UNKNOWN"');
   expect(html.match(/data-state="BLOCKED"/g)).toHaveLength(1);
  });
- it('uses only filled people and keeps unavailable units text-only in dorms and privates',()=>{
-  const map=fixture();map.rooms[0].units[0].state='UNKNOWN';map.rooms[1].units[0].state='UNKNOWN';
+ it('shows an unconfirmed bed as a hollow figure with a text equivalent',()=>{
+  const map=fixture();map.rooms[0].units[0].state='UNKNOWN';
   const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
-  expect(html.match(/data-state="UNKNOWN"[^>]*><span[^>]*>N\/A<\/span>/g)).toHaveLength(2);
-  expect(html).not.toContain('#hollow');
-  expect(html).toMatch(/data-state="CLEANING"[^>]*><svg[^>]*><use href="[^"]*#solid"/);
-  expect(html).not.toContain('>State unconfirmed<');
+  expect(html).toMatch(/aria-label="Bed 1 · State unconfirmed[^"]*"[^>]*><svg[^>]*><use href="[^"]*#hollow"/);
   expect(html).not.toContain('>?</');
  });
  it('renders the same map with one legend and no focusable, hover-only or operational control',()=>{const html=renderToStaticMarkup(<HouseInventoryMap map={fixture()} now={now}/>);expect(html.match(/aria-label="Map legend"/g)).toHaveLength(1);expect(html).not.toMatch(/<(a|button|details|dialog|input|select)\b|tabindex=| title=|onclick=/i);expect(html.match(/data-room-id=/g)).toHaveLength(27);expect(html.match(/data-unit-id=/g)).toHaveLength(7);expect(html).toContain('Floor 4');expect(html).toContain('Cloudbeds block');expect(html).not.toContain('H · House OS hold')});
@@ -90,5 +87,5 @@ it('uses a visible warning instead of a green outline for assigned beds without 
  const html=renderToStaticMarkup(<HouseInventoryMap map={map} now={now}/>);
  expect(html).not.toContain('Front Desk review');
  expect(html).toContain('Bed 04 · Do Not Disturb · Do not enter');
- expect(html).toMatch(/data-state="UNKNOWN"[^>]*><span[^>]*>Hold<\/span>/);
+ expect(html).toMatch(/data-state="UNKNOWN"[^>]*><svg[^>]*><use/);
 });

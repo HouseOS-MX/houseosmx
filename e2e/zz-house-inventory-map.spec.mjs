@@ -8,7 +8,7 @@ function inventory(date,stamp){return{propertyId:'8335835769864192',date,asOf:st
 for(const width of[1440,1180,820,390])test('common static inventory across all five URLs, refresh and expiry at '+width,async({page,baseURL},testInfo)=>{
  const stamp=new Date().toISOString(),date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp));
  await page.clock.setFixedTime(new Date(stamp));await page.setViewportSize({width,height:1000});
- const glyph=await page.request.get('/icons/house-inventory-person.svg');expect(glyph.ok()).toBe(true);expect(await glyph.text()).not.toContain('id="hollow"');
+ const glyph=await page.request.get('/icons/house-inventory-person.svg');expect(glyph.ok()).toBe(true);expect(await glyph.text()).toContain('id="hollow"');
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});expect(login.ok()).toBe(true);
  const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();await page.context().addCookies([{name:'houseos_session',value:token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
  const map=inventory(date,stamp),queue={ok:true,property:{id:map.propertyId,name:'Synthetic'},date,asOf:stamp,sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:0,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[],arrivalReadiness:[],physicalBlocks:{status:'CURRENT',unitIds:[]},inventoryMap:map};
@@ -40,12 +40,12 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   for(const [room,index] of [['room-2',5],['room-18',0]]){
    const assigned=section.locator('[data-room-id="'+room+'"] [data-unit-id]').nth(index);
    await expect(assigned).toHaveAttribute('aria-label',/State unconfirmed · Do not enter · Do Not Disturb/);
-   await expect(assigned.locator('svg')).toHaveCount(0);
-   await expect(assigned).toContainText('Hold');
+   await expect(assigned.locator('svg use')).toHaveCount(room==='room-18'?2:1);
+   await expect(assigned.locator('svg path')).toHaveCount(0);
    await expect(section.locator('[data-room-id="'+room+'"]')).toContainText('Do Not Disturb');
   }
   const volunteers=section.locator('[data-room-id="room-11"]');
-  const floorTwoFigures=await section.locator(':is([data-room-id="room-10"],[data-room-id="room-11"],[data-room-id="room-12"]) h4 + div > span > :first-child').evaluateAll(figures=>figures.map(figure=>{
+  const floorTwoFigures=await section.locator('[data-room-id="room-10"] svg,[data-room-id="room-11"] svg,[data-room-id="room-12"] svg').evaluateAll(figures=>figures.map(figure=>{
    const icon=figure.getBoundingClientRect();
    const card=figure.closest('article').getBoundingClientRect();
    const number=figure.nextElementSibling.getBoundingClientRect();
@@ -61,7 +61,7 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   expect(await volunteers.locator('[aria-hidden="true"] > span > span').allTextContents()).toEqual(['01','02','03','04','05','06','07','08']);
   for(const room of apapacho.rooms.filter(r=>r.kind==='PRIVATE')){
    const unit=section.locator('[data-room-id="'+room.id+'"] [data-unit-id]');
-   await expect(unit).toHaveCount(1);await expect(unit.locator('svg')).toHaveCount(await unit.getAttribute('data-state')==='UNKNOWN'?0:2);
+   await expect(unit).toHaveCount(1);await expect(unit.locator('svg')).toHaveCount(2);
   }
   const mappedRooms=section.locator('[data-room-id]').filter({has:page.locator('[data-unit-id]')});
   await expect(mappedRooms.getByText(/Cloudbeds block|House OS hold|Inspected today|Vacant · readiness unknown|^Occupied/i)).toHaveCount(0);
@@ -70,8 +70,7 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
   const legend=section.getByLabel('Map legend',{exact:true});
   await expect(legend.getByText(/Front Desk review/)).toHaveCount(0);
   const items=legend.locator(':scope > span');
-  await expect(items).toHaveCount(6);
-  await expect(section.locator('use[href$="#hollow"], [data-state="UNKNOWN"] svg')).toHaveCount(0);
+  await expect(items).toHaveCount(7);
   const columns=await legend.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
   const iconLefts=await items.locator('svg').evaluateAll(icons=>icons.map(icon=>icon.getBoundingClientRect().left));
   for(let i=columns;i<iconLefts.length;i++)expect(Math.abs(iconLefts[i]-iconLefts[i-columns])).toBeLessThan(1);

@@ -6,8 +6,6 @@ import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
 import {bedEntryHold,exactUnitCounts} from '@/domain/room-physical-state';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem} from '@/domain/cloudbeds-work';
 import {housekeepingCalendarDate} from '@/domain/housekeeping-day-view';
-import {turnoverTrainingClock,TURNOVER_TRAINING_INSPECTION_MINUTE} from '@/domain/turnover-training';
-import {TURNOVER_SHEET_MINUTE} from '@/domain/turnover-sheet-time';
 import {operatingDateFor} from '@/domain/operating-day';
 import {physicalInHouseRoomMove,type RoomMoveEvent} from '@/domain/room-move';
 import type {MaintenanceTicket} from '@/domain/tools';
@@ -25,25 +23,7 @@ function workDate(proof:MapInspectionProof){
  return /^\d{4}-\d{2}-\d{2}$/.test(date)&&['','_prior'].some(suffix=>proof.workId===`turnover-${date}-${proof.unitId}${suffix}`)? date:null;
 }
 
-// An earlier move can own the day's work ID even after another guest checks out.
-// Only the saved cleaning list proves an exact release between occupancy and sign-off.
-// Partial sheets can omit other beds. Never infer release from absence or from a label.
-function listedAfterUse(value:unknown,day:string,id:string,occupiedAt:number,verifiedAt:number,today:CloudbedsTodaySnapshot){
- const sheet=value as {date?:string;capturedAt?:string;unitIds?:string[];beds?:string[];review?:{unitId:string}[];condition?:{unitId:string}[]}|undefined;
- if(sheet?.date!==day||typeof sheet.capturedAt!=='string'||!Array.isArray(sheet.unitIds)||!Array.isArray(sheet.beds)||
-    sheet.beds.length!==sheet.unitIds.length||sheet.unitIds.filter(key=>key===id).length!==1||
-    !sheet.beds[sheet.unitIds.indexOf(id)]||![sheet.review,sheet.condition].every(rows=>Array.isArray(rows)&&rows.every(row=>row?.unitId&&row.unitId!==id)))return false;
- const captured=Date.parse(sheet.capturedAt),clock=turnoverTrainingClock(new Date(captured));
- if(!(occupiedAt<captured&&captured<verifiedAt)||clock?.date!==day||clock.minute<TURNOVER_SHEET_MINUTE||
-    clock.minute>=TURNOVER_TRAINING_INSPECTION_MINUTE||operatingDateFor(new Date(occupiedAt))!==day||
-    housekeepingCalendarDate(new Date(verifiedAt))!==day)return false;
- const [bed,duplicate]=today.housekeeping.filter(row=>row.roomID===id);
- return !!bed&&!duplicate&&bed.roomOccupied===false&&bed.occupancyState==='VACANT'&&bed.sourceRoomOccupied!==true&&
-   bed.roomBlocked===false&&!bedEntryHold(bed,today.property.id)&&!today.unfinishedReleases?.[id]&&
-   !!today.turnoverDay&&![today.turnoverDay.due,today.turnoverDay.blocked,today.turnoverDay.unblocked].some(ids=>ids.includes(id));
-}
-
-export function priorInspectionCoversUse(proof:MapInspectionProof,today:CloudbedsTodaySnapshot,uses:Record<string,UnitUse>,moves:RoomMoveEvent[],releaseSheet?:unknown){
+export function priorInspectionCoversUse(proof:MapInspectionProof,today:CloudbedsTodaySnapshot,uses:Record<string,UnitUse>,moves:RoomMoveEvent[]){
  const history=today.mapUseHistory,at=Date.parse(proof.verifiedAt);
  if(!history||!Number.isFinite(at)||at>Date.parse(today.asOf)||proof.propertyId!==today.property.id)return false;
  const day=workDate(proof),id=proof.unitId;
@@ -66,12 +46,11 @@ export function priorInspectionCoversUse(proof:MapInspectionProof,today:Cloudbed
    if(!differentCheckout)return true;
    // Checkout history only records completed stays. A later guest can use the
    // same bed and move out without checking out of the property. Require the
-   // exact move to be the final observed move. Later occupancy also needs a fresh release.
+   // exact move to be the final observed release before this inspection.
    const movedAt=Date.parse(move.detectedAt);
    const occupiedAt=Date.parse(today.lastOccupiedAt?.[id]??'');
    return Boolean(last.stay&&last.segment&&day<=history.through&&move.operatingDate===day&&
-     !proof.workId.endsWith('_prior')&&movedAt<at&&
-     (occupiedAt<=movedAt||occupiedAt>movedAt&&listedAfterUse(releaseSheet,day,id,occupiedAt,at,today))&&
+     !proof.workId.endsWith('_prior')&&occupiedAt<=movedAt&&movedAt<at&&
      Array.isArray(move.toUnits)&&!move.toUnits.some(unit=>unit.roomID===id)&&
      Array.isArray(move.fromUnits)&&move.fromUnits.some(unit=>unit.roomID===id)&&
      relevant.every(row=>row===move||Date.parse(row.detectedAt)<movedAt));
@@ -181,37 +160,27 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
    const unit=workId?.match(/^turnover-\d{4}-\d{2}-\d{2}-(.+?)(?:_prior)?$/)?.[1];
    if(unit&&workId&&activeBlockingTurnoverDefects(tickets,workId).length)blockedUnits.add(unit);
  }
- const sheetScopes=new Map<string,string>();
  const receipts=latest.filter(proof=>{
    const item=currentWork.get(proof.unitId);
    const observed=heldMoves.get(proof.unitId);
    if(observed!==undefined&&(!(Date.parse(proof.verifiedAt)>observed)||
       !Number.isFinite(Date.parse(today.lastOccupiedAt?.[proof.unitId]??''))))return false;
    if(item&&(proof.workId!==item.id||proof.reservationId!==item.reservationID||proof.roomMoveId))return false;
-   if(!candidateIds.has(proof.unitId)||blockedUnits.has(proof.unitId))return false;
-   if(priorInspectionCoversUse(proof,today,uses,moves))return true;
-   const day=workDate(proof),id=proof.unitId;
-   const occupiedAt=Date.parse(today.lastOccupiedAt?.[id]??'');
-   if(!day||!proof.roomMoveId||uses[id]?.date!==day||!uses[id].segment||workUnits.has(id)||
-      !(occupiedAt<Date.parse(proof.verifiedAt))||!moves.some(m=>m.id===proof.roomMoveId&&Date.parse(m.detectedAt)<occupiedAt))return false;
-   sheetScopes.set(id,'front-desk-turnover-sheet-'+day);
-   return true;
+   return candidateIds.has(proof.unitId)&&!blockedUnits.has(proof.unitId)&&priorInspectionCoversUse(proof,today,uses,moves);
  });
  if(!receipts.length)return map;
  const scopes=[...new Set(receipts.map(proof=>cloudbedsWorkScope(workDate(proof)!)))];
  const [requirements,docs]=await Promise.all([
    listRequirementsBySourceRefs({propertyId:today.property.id,source:'CLOUDBEDS',sourceRefs:receipts.map(p=>p.sourceRef),fresh:true}),
-   getSharedDocumentsRaw([...scopes,...new Set(sheetScopes.values())])
+   getSharedDocumentsRaw(scopes)
  ]);
- const states=new Map(scopes.map(key=>[key,normalizeCloudbedsWorkRecord(docs.get(key)?.state)]));
+ const states=new Map([...docs].map(([key,doc])=>[key,normalizeCloudbedsWorkRecord(doc.state)]));
  const ready=new Map<string,string>();
  for(const proof of receipts){
    const work=states.get(cloudbedsWorkScope(workDate(proof)!))?.[proof.workId];
    const moveDate=moveDates.get(proof.unitId);
    if(unconfirmed.has(proof.unitId)&&(!moveDate||workDate(proof)!<=moveDate))continue;
-   const sheet=sheetScopes.get(proof.unitId);
-   if(sheet&&!priorInspectionCoversUse(proof,today,uses,moves,docs.get(sheet)?.state))continue;
-   if((sheet||unconfirmed.has(proof.unitId)||heldMoves.has(proof.unitId))&&
+   if((unconfirmed.has(proof.unitId)||heldMoves.has(proof.unitId))&&
       (!work?.verifier||work.verifier!==work.acceptance?.verifiedBy))continue;
    const requirement=requirements.find(r=>r.id===proof.requirementId&&r.sourceRef===proof.sourceRef);
    if(work?.status==='VERIFIED'&&work.acceptance?.verifiedAt===proof.verifiedAt&&requirement?.status==='VERIFIED'

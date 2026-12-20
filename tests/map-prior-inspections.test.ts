@@ -222,31 +222,6 @@ it('uses the inspected move out after a different checkout on the same day witho
  expect(covers({},moves,{...pms,lastOccupiedAt:{}})).toBe(false);
  expect(covers({},moves,pms,{...last,stay:null,segment:null})).toBe(false);
  expect(covers({},moves,pms,{...last,date:'2026-12-05'})).toBe(false);
-
- // The move happened first. A different checkout left the bed vacant for the
- // morning sheet, then Reception signed off against the original move work ID.
- const checkout={...pms,lastOccupiedAt:{[id]:day+'T16:30:00Z'},turnoverDay:{due:[],overnight:[],blocked:[],unblocked:[]}};
- const sheet={date:day,capturedAt:day+'T17:34:00Z',unitIds:[id],beds:[bed.roomName],review:[],condition:[],partial:true};
- const documents=await db.documents();
- const saveSheet=(value:unknown)=>documents.set('front-desk-turnover-sheet-'+day,{state:value});
- expect(states(await project(checkout))).toEqual(['BLOCKED']);
- for(const change of [{date:'2026-12-03'},{unitIds:['other']},{unitIds:[id,id],beds:['a','b']},{beds:[]},
-   {review:[{unitId:id}]},{condition:[{unitId:id}]},{capturedAt:day+'T16:25:00Z'},{capturedAt:verifiedAt}]){
-   saveSheet({...sheet,...change});
-   expect(states(await project(checkout))).toEqual(['BLOCKED']);
- }
- saveSheet(sheet);
- expect(states(await project(checkout))).toEqual(['VACANT']);
- expect(states(await project({...checkout,activity:{...checkout.activity!,lateArrivalUnitIds:[id]}}))).toEqual(['INCOMING']);
- expect(states(await project({...checkout,lastOccupiedAt:{[id]:day+'T18:00:00Z'}}))).toEqual(['BLOCKED']);
- expect(states(await project({...checkout,lastOccupiedAt:{[id]:day+'T21:00:00Z'}}))).toEqual(['BLOCKED']);
- expect(states(await project({...checkout,turnoverDay:{...checkout.turnoverDay,unblocked:[id]}}))).toEqual(['BLOCKED']);
- expect(states(await project(checkout,[hold,{...hold,id:'manual'}]))).toEqual(['BLOCKED']);
- const vacant={...map,rooms:[{roomId:'room-23',mappingUnknown:false,units:[unit(id,5)]}]};
- const read=()=>carryPriorMapInspections(vacant,checkout,[],new Set(),[]);
- expect(states(await read())).toEqual(['VACANT']);
- db.requirements.mockResolvedValue([]);
- expect(states(await read())).toEqual(['UNKNOWN']);
 });
 it('preserves active turnover, blocks and missing or stale evidence',async()=>{
  expect(states(await carryPriorMapInspections(map,today,[{roomID:'private'} as never],new Set(['bed1']),[]))).toEqual(['UNKNOWN','UNKNOWN','UNKNOWN']);

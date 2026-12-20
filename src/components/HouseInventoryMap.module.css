@@ -1,6 +1,6 @@
 .map {container-type:inline-size;min-width:0;color:var(--ink);font:12px/1.4 var(--mono)}
 .map svg {display:block;fill:currentColor}
-.legend {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 16px;padding:8px 0;margin-bottom:10px;border-block:1px solid var(--line)}
+.legend {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 16px;padding:8px 0;margin-bottom:10px;border-block:1px solid var(--line)}
 @container(max-width:760px){.legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(max-width:290px){.legend{grid-template-columns:1fr}}
 .legendItem {display:inline-flex;align-items:center;gap:5px;font-size:11px}
@@ -27,8 +27,7 @@
 .historical svg {opacity:.55}
 .unit svg {width:min(100%,48px);aspect-ratio:80/84}
 /* Use one figure size across numbered rooms, allowing for eight beds and seven gaps. */
-.unit > svg,.unavailable {width:min(48px,calc((100cqi - 21px) / 8))}
-.unavailable {display:grid;place-items:center;aspect-ratio:80/84;font:600 clamp(8px,4cqi,11px)/1 var(--mono)}
+.unit > svg {width:min(48px,calc((100cqi - 21px) / 8))}
 .privatePair {display:flex;justify-content:center;gap:4px;width:100%}
 .privatePair svg {width:min(calc(50% - 2px),48px)}
 .number {font:600 11px/1.35 var(--mono);color:var(--ink);margin-top:2px}
