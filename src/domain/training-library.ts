@@ -1,4 +1,4 @@
-import type {TrainingProgram,TrainingStandard} from './tools';
+import type {TrainingModule,TrainingProgram,TrainingStandard} from './tools';
 
 export const uploadLimit=4_000_000;
 export const series=(program:TrainingProgram)=>program.seriesId||program.id;
@@ -18,6 +18,19 @@ export function trainingVideo(value:string){
  }catch{return null}
 }
 
+// The original single snapshot remains first for existing published versions.
+export function linkedStandards(lesson:TrainingModule):TrainingStandard[]{
+ return [...(lesson.standard?[lesson.standard]:[]),...(lesson.additionalStandards||[])];
+}
+export function standardReview(lesson:TrainingModule,available?:TrainingStandard[]){
+ const links=linkedStandards(lesson);
+ const changes=available?links.flatMap(link=>{
+  const change=standardChange(link,available);
+  return change?[link.title+' · '+change]:[];
+ }):[];
+ const gap=lesson.standardGap?.trim()||(!links.length?'No published Standard linked. Review this lesson.':'');
+ return {gap,changes,review:!!gap||!!changes.length,linked:links.length>0};
+}
 export function standardForTraining({id,title,version,area,intent,criteria}:TrainingStandard):TrainingStandard{
  return {id,title,version,area,intent,criteria:[...criteria]};
 }
