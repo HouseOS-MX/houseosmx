@@ -31,16 +31,21 @@ export function eventLocalBounds(event:Pick<CalendarEvent,'date'|'start'|'end'>)
 }
 // Event Command uses local wall time. Keep the approved brief, original
 // timestamps and action IDs intact, including older spelling variants.
-function commandTime(row:EventDepartmentWork,date:string){
- if(date<'2026-12-20'||row.scheduledAt!==date+'T23:00')return row;
+type DaySheetEvent=Pick<CalendarEvent,'date'|'start'|'end'|'recurrenceSeriesId'|'recurrenceDate'>;
+function commandTime(row:EventDepartmentWork,event:DaySheetEvent){
+ const {date}=event;
+ if(date<'2026-12-20'||!row.scheduledAt?.endsWith('T23:00')||!scheduledPattern.test(row.scheduledAt))return row;
+ // A recurring brief can carry its template's calendar date in an open action.
+ if(row.scheduledAt!==date+'T23:00'&&
+  (row.status!=='OPEN'||!event.recurrenceSeriesId||event.recurrenceDate!==date))return row;
  const announcement=row.department==='Activities'&&row.phase==='AFTER'&&
   /\b(?:last round|last d?rink call)\b/i.test(row.task)&&/after[- ]party/i.test(row.task);
  const barCall=row.department==='Bar'&&['DURING','AFTER'].includes(row.phase||'')&&
   /^last call (?:is )?announced\b/i.test(row.task)&&/service stopped at agreed time/i.test(row.task);
  return announcement||barCall?{...row,scheduledAt:date+'T23:40'}:row;
 }
-export function buildEventDaySheet(event:Pick<CalendarEvent,'date'|'start'|'end'>,plan:Pick<EventPlan,'departmentWork'>,clock=new Date()):DaySheetModel{
- const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false).map(row=>commandTime(row,event.date)),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
+export function buildEventDaySheet(event:DaySheetEvent,plan:Pick<EventPlan,'departmentWork'>,clock=new Date()):DaySheetModel{
+ const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false).map(row=>commandTime(row,event)),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
  const scheduled=actions.filter(row=>Boolean(row.scheduledAt&&scheduledPattern.test(row.scheduledAt))).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!)||a.id.localeCompare(b.id));
  const unfinishedDue=scheduled.filter(row=>row.status==='OPEN'&&!(row.dependencyIds||[]).some(id=>byId.get(id)?.status!=='DONE')&&row.scheduledAt!<=nowLocal);
  const activeTime=(!bounds||nowLocal<=bounds.end)&&unfinishedDue.length?unfinishedDue[unfinishedDue.length-1].scheduledAt:undefined;
