@@ -22,9 +22,9 @@ it("keeps midnight adjacent coverage valid and rejects a real cross-day overlap"
  expect(validateScheduleCandidate([overnight],[eligible],"2026-10-19",adjacent)).toEqual([]);
  expect(validateScheduleCandidate([overnight],[eligible],"2026-10-19",overlap).some(issue=>issue.kind==="OVERLAP")).toBe(true);
 });
-it("allows active staff from another department and rejects inactive staff",()=>{
+it("requires the canonical Bar function even for active staff, and rejects inactive staff",()=>{
  const state={people:[person],scheduleAssignments:[]} as unknown as ToolsState;
- expect(responsibilityEligibility(state,slot,"2026-10-22","17:00","00:00",person)).toBeNull();
+ expect(responsibilityEligibility(state,slot,"2026-10-22","17:00","00:00",person)).toBe("Requires Bar function");
  const corrected={...person,functions:["Front Desk","Bar"] as RosterPerson["functions"]};
  expect(responsibilityEligibility({...state,people:[corrected]},slot,"2026-10-22","17:00","00:00",corrected)).toBeNull();
  expect(responsibilityEligibility(state,slot,"2026-10-22","17:00","00:00",{...corrected,active:false})).toBe("Inactive");

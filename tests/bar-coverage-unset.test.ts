@@ -51,7 +51,7 @@ it('configures each existing canonical ID via normal versioned setup, with indep
   expect(staffed.scheduleAssignments.map(row=>[row.templateSlotId,row.personId])).toEqual([[ids[0],'bar-person'],[ids[1],'bar-volunteer']]);
   expect(staffed.scheduleAssignments[1].endDate).toBe('2026-11-10');
   expect(denial(second,staffed,profile(['SCHEDULE_TEMPLATE_MANAGE']))).not.toBeNull();
-  expect(assignResponsibility(fresh,week,ids[0],week,'fd-person',()=> 'cross').scheduleAssignments[0]).toMatchObject({function:'Bar',personId:'fd-person'});
+  expect(()=>assignResponsibility(fresh,week,ids[0],week,'fd-person',()=> 'wrong')).toThrow(/eligible/);
 });
 it('preserves planned weeks, published assignments, People and history when configuring the new columns',()=>{
   let before=assignResponsibility(empty(),'2026-11-02','FD-STAFF-AM','2026-11-02','fd-person',()=> 'existing');

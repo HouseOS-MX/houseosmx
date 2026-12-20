@@ -11,7 +11,7 @@ export function scheduleActivitiesForDate(state:Pick<ToolsState,'calendarEvents'
  return [...items,...rows.filter(row=>!linked.has(row.id)).map(row=>({key:row.id,event:null as CalendarEvent|null,assignments:[row]}))];
 }
 export function activityScheduleAssignment(event:CalendarEvent,personId:string,state:Pick<ToolsState,'people'>,hours:Pick<ScheduleAssignment,'start'|'end'>=event):Omit<ScheduleAssignment,'id'>{
- const person=state.people.find(p=>p.id===personId&&p.active);if(!person)throw Error('Select an active person.');
+ const person=state.people.find(p=>p.id===personId&&p.active&&p.functions.includes('Activities'));if(!person)throw Error('Select an active eligible Activities Person.');
  if(scheduleDuration(event)===null||scheduleDuration(hours)===null)throw Error('Valid Calendar context and staff hours are required.');
  return {date:event.date,function:'Activities',position:event.title,person:person.name,personId:person.id,start:hours.start,end:hours.end,location:'Apapacho',activityId:event.id,status:'DRAFT'};
 }

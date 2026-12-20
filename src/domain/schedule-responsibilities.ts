@@ -72,7 +72,7 @@ export function draftOperatingWeek(state: ToolsState, weekStart: string, previou
 
 export function responsibilityEligibility(state: ToolsState, slot: ScheduleTemplateSlot, date: string, start: string, end: string, person: RosterPerson, rowId?: string): string | null {
   if (!person.active) return "Inactive";
-  if (slot.eligibleStaffType && person.staffType !== slot.eligibleStaffType) return `Requires ${slot.eligibleStaffType.toLowerCase()}`;
+  if (!person.functions.includes(slot.department) || !slot.eligibleFunctions.some(fn => person.functions.includes(fn))) return `Requires ${slot.department} function`;
   const candidate = canonicalScheduleAssignment({id: rowId ?? "NEW", date, function: slot.department, position: slot.name,
     person: person.name, personId: person.id, start, end, location: "Apapacho", status: "DRAFT" as const});
   return validateScheduleCandidate(state.scheduleAssignments, state.people, weekStartForDate(date), candidate)[0]?.message ?? null;

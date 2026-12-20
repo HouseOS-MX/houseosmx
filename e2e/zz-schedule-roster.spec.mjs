@@ -8,7 +8,7 @@ async function shared(page){const response=await page.request.get("/api/shared/t
 
 test('current responsibility roster persists edits, publishes only the selected week and remains usable on mobile',async({page,browser,baseURL})=>{
  await page.setViewportSize({width:1440,height:1000});await login(page);
- const fixture=scheduleFixture('E2E-ROSTER',2,true),{week,missing}=fixture;
+ const fixture=scheduleFixture('E2E-ROSTER'),{week,missing}=fixture;
  await page.goto('/tools/schedule');await expect(page.getByRole('heading',{name:'House schedule',exact:true})).toBeVisible();
  await checkUsableScreenBytes(page,'Schedule');
  await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();
@@ -53,7 +53,7 @@ test('current responsibility roster persists edits, publishes only the selected 
  await departments.getByRole('button',{name:'Front Desk',exact:true}).click();await expect(page.getByRole('region',{name:'People schedule',exact:true})).toContainText(missing.person);
  for(const width of [1024,768,390]){await page.setViewportSize({width,height:900});await expect(page.getByRole('region',{name:'People schedule',exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
  await page.reload();await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();expect(await readRow()).toMatchObject({id:saved.id,date:missing.date,start:'07:00',end:'13:30',location:'Apapacho',status:'PUBLISHED'});
- const final=await shared(page);expect(final.state.people.find(person=>person.id===missing.personId)).toMatchObject({primaryFunction:'Night',functions:['Night']});expect(final.state.scheduleAssignments.filter(row=>row.date<week||row.date>new Date(Date.parse(week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10))).toEqual(fixture.beforeOtherWeeks);
+ const final=await shared(page);expect(final.state.scheduleAssignments.filter(row=>row.date<week||row.date>new Date(Date.parse(week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10))).toEqual(fixture.beforeOtherWeeks);
  const created=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic roster reader',userCode:'92',pin:'8652',role:'Reception',permissions:['SCHEDULE_PROPERTY_VIEW'],properties:['8335835769864192']}});
  expect(created.ok()).toBe(true);
  const context=await browser.newContext({baseURL});

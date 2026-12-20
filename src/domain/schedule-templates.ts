@@ -100,7 +100,7 @@ export function slotOnDate(snapshot:ScheduleTemplateWeek,slot:ScheduleTemplateSl
  return {...slot,...slot.weekdayHours?.[new Date(`${date}T12:00:00Z`).getUTCDay()],...snapshot.overrides[slotDayKey(slot.id,date)]};
 }
 export function personEligibleForSlot(person:RosterPerson,slot:ScheduleTemplateSlot){
- return person.active&&(!slot.eligibleStaffType||person.staffType===slot.eligibleStaffType);
+ return person.active&&person.functions.includes(slot.department)&&slot.eligibleFunctions.some(fn=>person.functions.includes(fn))&&(!slot.eligibleStaffType||person.staffType===slot.eligibleStaffType);
 }
 export function templateSlotAssignment(state:ToolsState,snapshotId:string,slotId:string,date:string,seat:number,personId:string):Omit<ScheduleAssignment,"id"> {
  const snapshot=state.scheduleTemplateWeeks?.find(row=>row.id===snapshotId),slot=snapshot?.slots.find(row=>row.id===slotId&&!row.archived);
