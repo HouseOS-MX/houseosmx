@@ -247,6 +247,8 @@ export interface TrainingModule{
   materials?:TrainingFile[];
   video?:string;
   standard?:TrainingStandard;
+  additionalStandards?:TrainingStandard[];
+  standardGap?:string;
   question?:string;
   answer?:string;
   id:string; title:string; outcome:string; content:string[]; evidence:string; assessment:string; source:string;

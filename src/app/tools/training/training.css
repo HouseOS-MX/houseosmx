@@ -29,3 +29,15 @@
  .training-workspace .training-list{max-height:300px;overflow:auto}
  .training-workspace .training-actions .primary{margin-left:0}
 }
+.training-workspace .lesson-links{display:grid;min-width:0;gap:6px;border-block:1px solid var(--line);padding:16px 0}
+.training-workspace .lesson-links .lesson-standard{margin-bottom:6px}
+.training-workspace .lesson-links .training-pair{margin-top:8px}
+.training-workspace .lesson-links select{max-width:100%;min-width:0;width:100%}
+.training-workspace .lesson-links .training-actions .btn{min-height:32px}
+.training-workspace .lesson-warning{display:block;min-width:0;border-left:3px solid var(--orange);padding:10px 12px;background:var(--paper2);font-size:13px;overflow-wrap:anywhere}
+.training-workspace .lesson-warning .btn{margin-top:8px}
+.training-workspace .lesson-warning p{margin:5px 0}
+.training-workspace .lesson-coverage{padding-top:12px;border-top:1px solid var(--line);font-size:13px}
+.training-workspace .lesson-coverage small{flex-basis:100%}
+.training-workspace .training-module:has(>.lesson-warning){grid-template-columns:minmax(0,1fr) minmax(180px,33%)}
+.training-workspace .training-edit .training-actions .btn{max-width:100%;overflow-wrap:anywhere}
