@@ -32,6 +32,20 @@ test('maintenance assignment reports rejection and persists a deliberate retry a
       await expect(row).toContainText(person.name);
       await expect(row).toContainText('ASSIGNED');
     });
+    const goal=row.getByLabel('Required outcome',{exact:false});
+    await expect(goal).toHaveValue('Synthetic repair verified');
+    await goal.fill('');
+    await row.getByRole('button',{name:'Restore saved outcome'}).click();
+    await expect(goal).toHaveValue('Synthetic repair verified');
+    await row.getByLabel(/Completion notes/).fill('Synthetic test completed and checked');
+    await row.getByRole('button',{name:'Add evidence'}).click();
+    await expect(row.getByText('Evidence saved.')).toBeVisible();
+    await row.getByRole('button',{name:'Submit for verification'}).click();
+    await expect(row.getByText('Status saved: SUBMITTED.')).toBeVisible();
+    await page.reload();
+    await expect(row).toContainText('Synthetic test completed and checked');
+    await expect(row).toContainText('Synthetic repair verified');
+    await expect(row).toContainText('SUBMITTED');
     const saved=(await read()).state.maintenanceTickets.filter(x=>x.id===id);expect(saved).toHaveLength(1);expect(saved[0].assignedPersonId).toBe(person.id);
   }finally{
     await page.unroute('**/api/shared/tools'); // Runner uses a fresh disposable local SQLite database; never delete canonical history through the API.

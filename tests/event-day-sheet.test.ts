@@ -7,6 +7,19 @@ import {rolePermissions} from '@/config/access/permissions';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from '@/domain/tools';
 
 const event:CalendarEvent={id:'event-day',title:'Synthetic operating night',type:'EVENT',date:'2026-09-20',start:'19:00',end:'23:45',location:'Rooftop',owner:'Event Lead',status:'PUBLISHED',guestFacing:true};
+it('moves only the 23:00 last-call announcements, including legacy spelling, without editing the saved plan',()=>{
+ const date='2026-12-21',scheduledAt=date+'T23:00';
+ const base:EventDepartmentWork={id:'announce',task:'Announce last round, last rink call, after party location and details through the megaphone',department:'Activities',phase:'AFTER',status:'OPEN',scheduledAt};
+ const plan={departmentWork:[base,{...base,id:'bar',department:'Bar' as const,task:'Last call announced and service stopped at agreed time'},
+  {...base,id:'reset',task:'Reset tables'},{...base,id:'custom',scheduledAt:date+'T23:20'}]};
+ const sheet=(time:string)=>buildEventDaySheet({...event,date},plan,new Date(date+'T'+time+':00-06:00'));
+ expect(sheet('23:30').next.map(r=>r.scheduledAt)).toEqual([date+'T23:40',date+'T23:40']);
+ expect(sheet('23:40').now.map(r=>r.action.id)).toEqual(['announce','bar']);
+ expect(sheet('23:30').rows.map(r=>r.action.id)).toEqual(['reset','custom','announce','bar']);
+ expect(base.scheduledAt).toBe(scheduledAt);
+ const old={...base,scheduledAt:event.date+'T23:00'};
+ expect(buildEventDaySheet(event,{departmentWork:[old]}).rows[0].scheduledAt).toBe(old.scheduledAt);
+});
 const actions:EventDepartmentWork[]=[
  {id:'setup',department:'Operations',task:'Open event floor',owner:'Alex',status:'DONE',phase:'BEFORE',scheduledAt:'2026-09-20T18:30',evidence:'Opening photo'},
  {id:'overdue',department:'Bar',task:'Confirm opening stock',owner:'Sam',status:'OPEN',phase:'BEFORE',scheduledAt:'2026-09-20T19:00'},
