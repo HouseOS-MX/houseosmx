@@ -13,7 +13,6 @@ import {useEffect,useState} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import {pollVisibleSource} from "@/lib/poll-visible-source";
 import type {getDeeperHouseReadModel} from "@/server/deeper-house";
-import {OpsSummary} from "../ops/History";
 import OwnerInterventions from "./OwnerInterventions";
 import styles from "./automation.module.css";
 
@@ -181,7 +180,7 @@ function Review({model,complete,owner,inspections}:{model:Model;complete:boolean
    </div>
    <div className={styles.caption}>Select a count to filter the list. An item can appear in more than one group.</div>
   </section>
-  {owner&&<><OwnerInterventions/><OpsSummary/></>}
+  {owner&&<OwnerInterventions/>}
   <div className={styles.primary}>
    <section className={styles.panel} id="review-list">
     <div className={styles.sectionHead}><h2>Required outcomes</h2>{filter!=='all'&&<button onClick={()=>setFilter('all')}>Show all</button>}</div>
