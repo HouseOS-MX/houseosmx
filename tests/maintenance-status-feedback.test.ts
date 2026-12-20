@@ -8,7 +8,7 @@ vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'verifier',role:'Owner'},profile:fixture.profile})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({sync:{status:'SYNCED'},refreshMaintenanceSteps:vi.fn(),saveMaintenanceStep:vi.fn(),state:{people:[{id:'verifier-person',authUserId:'verifier',active:true,name:'Verifier',functions:[]}],maintenanceTickets:[fixture.ticket]},setMaintenanceStatus:fixture.setStatus})}));
 let renderer:ReactTestRenderer;
-const closeAction=()=>renderer.root.findAllByType('button').find(button=>button.children.join('')==='Close ticket')!;
+const closeAction=()=>renderer.root.findAllByType('button').find(button=>button.children.join('')==='→ CLOSED')!;
 const text=()=>{
  const renderedText=(value:unknown):string=>Array.isArray(value)?value.map(renderedText).join(''):value&&typeof value==='object'?renderedText((value as {children?:unknown}).children):value===null||value===undefined?'':String(value);
  return renderedText(renderer.toJSON());

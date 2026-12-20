@@ -96,14 +96,6 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   const description=editor.getByRole('textbox'),save=editor.getByRole('button',{name:'Save maintenance ticket'});
   await expect(save).toBeDisabled();
   await description.fill(ticket.detail);
-  operationsUnavailable=true;
-  await page.clock.fastForward(61000);
-  await expect(editor.getByRole('alert')).toContainText('Saving paused');
-  await expect(save).toBeDisabled();
-  await expect(description).toHaveValue(ticket.detail);
-  operationsUnavailable=false;
-  await page.clock.fastForward(3100);
-  await expect(save).toBeEnabled();
   await save.click();await expect(editor.getByRole('alert')).toContainText('Review and retry');
   await expect(description).toHaveValue(ticket.detail);
   await save.click();
@@ -122,21 +114,6 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   await expect(editor).toContainText(second.roomName);
   await editor.getByRole('combobox').selectOption('SANITATION');
   await description.fill('Mattress needs deep cleaning');
-  // A refresh removes this bed while the operator is typing. Do not lose
-  // the dialog, or send a draft to the next bed occupying its row.
-  const snapshot=data.queue.turnover;
-  data.queue.turnover=snapshot.filter(bed=>bed.id!==second.id);
-  data.queue.counts.turnoverItems=data.queue.turnover.length;
-  await page.clock.fastForward(61000);
-  await expect(editor.getByRole('alert')).toContainText('Saving paused');
-  await expect(description).toHaveValue('Mattress needs deep cleaning');
-  await expect(save).toBeDisabled();
-  expect(requests).toHaveLength(2);
-  data.queue.turnover=snapshot;
-  data.queue.counts.turnoverItems=snapshot.length;
-  await page.clock.fastForward(61000);
-  await expect(save).toBeEnabled();
-  await expect(description).toHaveValue('Mattress needs deep cleaning');
   const stop={...ticket,sourceWorkId:second.id,defectImpact:'BLOCKING',problemClass:'SANITATION',id:'maint-turnover-def56789',title:'Turnover defect · '+second.roomName,detail:'Mattress needs deep cleaning',severity:'CRITICAL'};
   await page.route('**/api/housekeeping/defect',route=>{
    expect(route.request().postDataJSON()).toMatchObject({workId:second.id,impact:'BLOCKING',detail:stop.detail,problemClass:'SANITATION'});

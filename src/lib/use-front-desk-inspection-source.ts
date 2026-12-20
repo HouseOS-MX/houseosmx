@@ -63,10 +63,7 @@ export function useFrontDeskInspectionSource(date: string, authorityScope: strin
           apply({scope, queue: body, error: '', restricted: false});
         };
         const response=await readFrontDeskSource<CloudbedsWorkQueue>(FRONT_DESK_QUEUE_SOURCE,controller.signal,force,early=>{
-          // A complete, validated queue can restore inspection controls before
-          // the separate inventory map finishes. Never replace a current map
-          // during an ordinary refresh.
-          if(accepted.current.error||!currentInspectionQueue(accepted.current.queue,date,Date.now()))accept(early);
+          if(!accepted.current.queue)accept(early);
         });
         accept(response);
       } catch (error) {

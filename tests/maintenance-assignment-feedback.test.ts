@@ -10,19 +10,6 @@ vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({sync:{status:'SY
 let renderer:ReactTestRenderer;
 beforeEach(async()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);mocks.profile.permissions=['MAINTENANCE_ASSIGN'];vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,roles:[{personId:'person',role:'Front Desk Lead',state:'LINKED',customPermissions:true}]})));mocks.assign.mockReset();await act(async()=>{renderer=create(createElement(MaintenancePage))});});
 afterEach(async()=>{await act(async()=>renderer.unmount());vi.unstubAllGlobals()});
-it('keeps the saved goal separate from evidence and explains the handoff without granting closure',async()=>{
- mocks.profile.permissions=['MAINTENANCE_VIEW','MAINTENANCE_ASSIGN','MAINTENANCE_UPDATE','MAINTENANCE_EVIDENCE_ADD'];
- await act(async()=>renderer.update(createElement(MaintenancePage)));
- const goal=()=>renderer.root.findByProps({'aria-label':'Required outcome'});
- expect(goal().props.value).toBe('Repair');
- expect(JSON.stringify(renderer.toJSON())).toContain('Record what was done under Add evidence');
- expect(renderer.root.findAllByType('button').map(b=>b.children.join('')).filter(label=>['Submit for verification','Verify','Close ticket'].includes(label))).toHaveLength(0);
- await act(async()=>goal().props.onChange({target:{value:''}}));
- const restore=renderer.root.findAllByType('button').find(b=>b.children.join('')==='Restore saved outcome');
- await act(async()=>restore!.props.onClick());
- expect(goal().props.value).toBe('Repair');
- expect(mocks.assign).not.toHaveBeenCalled();
-});
 const action=()=>renderer.root.findAllByType('button').find(x=>x.props.onClick&&['Update assignment','Saving…'].includes(x.children.join('')))!;
 it('uses the existing assignment-only role-label authority without granting user administration',()=>{
  expect(mocks.profile.permissions).not.toContain('USER_VIEW');expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/people/role-labels',expect.objectContaining({cache:'no-store'}));

@@ -17,16 +17,7 @@ export async function GET(request:Request){
  let stop=()=>{},heartbeat:ReturnType<typeof setInterval>,deadline:ReturnType<typeof setTimeout>,closed=false;
  const stream=new ReadableStream<Uint8Array>({
   start(controller){
-    // Reset the normal network backoff on each new connection. Only a
-    // healthy stream reaching its scheduled rotation gets a short retry.
-    let healthy=false,first=true;
-    const send=(event:string,value:unknown)=>{
-     if(closed)return;
-     if(event==='connected')healthy=true;
-     if(['recovering','unavailable','restricted'].includes(event))healthy=false;
-     controller.enqueue(new TextEncoder().encode(`${first?'retry: 3000\n':''}event: ${event}\ndata: ${JSON.stringify(value)}\n\n`));
-     first=false;
-    };
+   const send=(event:string,value:unknown)=>{if(!closed)controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`));};
    const close=()=>{if(closed)return;closed=true;stop();clearInterval(heartbeat);clearTimeout(deadline);request.signal.removeEventListener('abort',close);controller.close();};
    let chain=Promise.resolve();
    stop=watchHousekeeping(date,{
@@ -40,11 +31,7 @@ export async function GET(request:Request){
     error(){send('unavailable',{});},
     status(live){send(live?'connected':'recovering',{});},
    });
-   heartbeat=setInterval(()=>send('heartbeat',{}),15000);
-   deadline=setTimeout(()=>{
-    if(!closed&&healthy)controller.enqueue(new TextEncoder().encode('retry: 250\n\n'));
-    close();
-   },55000);
+   heartbeat=setInterval(()=>send('heartbeat',{}),15000);deadline=setTimeout(close,55000);
    request.signal.addEventListener('abort',close,{once:true});
   },
   cancel(){closed=true;stop();clearInterval(heartbeat);clearTimeout(deadline);},

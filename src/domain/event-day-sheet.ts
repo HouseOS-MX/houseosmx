@@ -29,18 +29,8 @@ export function eventLocalBounds(event:Pick<CalendarEvent,'date'|'start'|'end'>)
  const start=`${event.date}T${event.start}`,endDate=event.end<=event.start?nextDate(event.date):event.date;
  return{start,end:`${endDate}T${event.end}`};
 }
-// Event Command uses local wall time. Keep the approved brief, original
-// timestamps and action IDs intact, including older spelling variants.
-function commandTime(row:EventDepartmentWork,date:string){
- if(date<'2026-12-20'||row.scheduledAt!==date+'T23:00')return row;
- const announcement=row.department==='Activities'&&row.phase==='AFTER'&&
-  /\b(?:last round|last d?rink call)\b/i.test(row.task)&&/after[- ]party/i.test(row.task);
- const barCall=row.department==='Bar'&&['DURING','AFTER'].includes(row.phase||'')&&
-  /^last call (?:is )?announced\b/i.test(row.task)&&/service stopped at agreed time/i.test(row.task);
- return announcement||barCall?{...row,scheduledAt:date+'T23:40'}:row;
-}
 export function buildEventDaySheet(event:Pick<CalendarEvent,'date'|'start'|'end'>,plan:Pick<EventPlan,'departmentWork'>,clock=new Date()):DaySheetModel{
- const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false).map(row=>commandTime(row,event.date)),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
+ const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
  const scheduled=actions.filter(row=>Boolean(row.scheduledAt&&scheduledPattern.test(row.scheduledAt))).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!)||a.id.localeCompare(b.id));
  const unfinishedDue=scheduled.filter(row=>row.status==='OPEN'&&!(row.dependencyIds||[]).some(id=>byId.get(id)?.status!=='DONE')&&row.scheduledAt!<=nowLocal);
  const activeTime=(!bounds||nowLocal<=bounds.end)&&unfinishedDue.length?unfinishedDue[unfinishedDue.length-1].scheduledAt:undefined;
