@@ -17,10 +17,10 @@ beforeEach(()=>{vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);onChange.mockRese
 afterEach(async()=>{if(view)await act(async()=>view.unmount());vi.unstubAllGlobals();});
 it("shows only active eligible people in alphabetical order, including unclassified staff",async()=>{
  await render({showStaffType:true});
- expect(view.root.findAllByType("option").map(node=>node.props.value)).toEqual(["","a","z"]);
+ expect(view.root.findAllByType("option").map(node=>node.props.value)).toEqual(["","a","bar","z"]);
  expect(text(view.root)).toContain("Alpha · type not classified");
  const exclusions=view.root.findByProps({"aria-label":"FD Staff AM person exclusions"});
- expect(text(exclusions)).toContain("Former · Inactive");expect(text(exclusions)).toContain("Bar only · Requires Front Desk function");expect(text(exclusions)).toContain("overlaps");expect(onChange).not.toHaveBeenCalled();
+ expect(text(exclusions)).toContain("Former · Inactive");expect(text(exclusions)).not.toContain("Bar only");expect(text(exclusions)).toContain("overlaps");expect(onChange).not.toHaveBeenCalled();
 });
 it("retains a currently assigned inactive person without making them newly assignable",async()=>{
  await render({value:"former",currentName:"Saved former name"});
@@ -34,7 +34,7 @@ it("retains an assigned person whose canonical record is unavailable without cle
  expect(view.root.findByType("select").props.value).toBe("missing");expect(text(view.root)).toContain("Historical saved name · current assignment · Person record unavailable");expect(onChange).not.toHaveBeenCalled();
 });
 it("reports no eligible people and keeps the explanatory exclusion route",async()=>{
- await render({people:people.filter(person=>["former","bar","busy"].includes(person.id))});
+ await render({people:people.filter(person=>["former","busy"].includes(person.id))});
  expect(view.root.findAllByType("option").map(node=>node.props.value)).toEqual([""]);
  expect(text(view.root.findByProps({role:"status"}))).toBe("No eligible people for these times.");expect(view.root.findAllByType("summary")).toHaveLength(1);
 });

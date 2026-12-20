@@ -54,10 +54,10 @@ it('persists the reviewed 30 shifts, 220 hours, five Apoyo and five unscheduled 
  expect(operatingWeek(out,'2026-11-16').overrides).toEqual({});expect(out.scheduleAssignments.some(r=>r.date>'2026-11-15')).toBe(false);
  expect(out.scheduleTemplateWeeks![0].slots.filter(r=>r.dailyHours)).toHaveLength(5);
 });
-it('refuses assignment before explicit dated hours and rejects ineligible or overlapping People',()=>{
+it('refuses assignment before explicit dated hours and allows Night staff but rejects overlaps',()=>{
  const blank=add(ensureOperatingWeek(seed(),week));expect(()=>assignResponsibility(blank,week,'RSP-HK-0',week,'SYN-P0',()=> 'SYN-shift')).toThrow(/Set this date/);
  const timed=changeResponsibilityTimes(blank,week,'RSP-HK-0',week,'08:00','16:00');
- expect(()=>assignResponsibility({...timed,people:timed.people.map(p=>({...p,functions:['Front Desk']}))},week,'RSP-HK-0',week,'SYN-P0',()=> 'SYN-shift')).toThrow(/eligible/);
+ expect(assignResponsibility({...timed,people:timed.people.map(p=>({...p,primaryFunction:'Night',functions:['Night']}))},week,'RSP-HK-0',week,'SYN-P0',()=> 'SYN-shift').scheduleAssignments).toContainEqual(expect.objectContaining({personId:'SYN-P0',function:'Cleaning'}));
  const assigned=assignResponsibility(timed,week,'RSP-HK-0',week,'SYN-P0',()=> 'SYN-shift');
  const two=changeResponsibilityTimes(add(assigned,1),week,'RSP-HK-1',week,'09:00','17:00');expect(()=>assignResponsibility(two,week,'RSP-HK-1',week,'SYN-P0',()=> 'SYN-other')).toThrow(/overlaps/);
 });
