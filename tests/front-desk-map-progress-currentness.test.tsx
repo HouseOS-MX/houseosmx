@@ -47,7 +47,7 @@ const summaryText=()=>{
 function expectUnknown(){expect(summaryText()).toContain('Awaiting inspection count unconfirmed');expect(card().findAllByProps({role:'progressbar'})).toHaveLength(0);expect(output()).not.toContain('9 / 11 READY');}
 it.each(['LOADING','OFFLINE','CONFLICT','RESTRICTED'])('retains saved records but removes visible and accessible progress during %s',async status=>{
  readinessFixture();await render();expect(summaryText()).toContain('No beds awaiting inspection');expect(card().findAllByProps({role:'progressbar'})).toHaveLength(0);const before=JSON.stringify(m.work);
- m.workStatus=status;await act(async()=>view!.update(<FrontDeskCommand311/>));expectUnknown();expect(summaryText()).toContain('Saved inspection count unavailable');
+ m.workStatus=status;await act(async()=>view!.update(<FrontDeskCommand311/>));expectUnknown();expect(summaryText()).toContain(status==='OFFLINE'?'Last confirmed · ':status==='LOADING'?'Reading saved inspections':'Saved inspection count unavailable');
  m.workStatus='SYNCED';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(summaryText()).toContain('No beds awaiting inspection');expect(JSON.stringify(m.work)).toBe(before);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
 });
 it('failed queue refresh retains receipts but clears the green bar until a current recovery and reopen',async()=>{
@@ -96,7 +96,7 @@ it('does not replace unavailable counts with zero, and saved inspection facts su
  await render();expect(summaryText()).toContain('1 inspection completed today · No beds awaiting inspection');
  m.fail=true;await refresh();expect(summaryText()).toContain('1 inspection completed today · Awaiting inspection count unconfirmed');
  m.workStatus='OFFLINE';await act(async()=>view!.update(<FrontDeskCommand311/>));
- expect(summaryText()).toContain('Saved inspection count unavailable · Awaiting inspection count unconfirmed');
+ expect(summaryText()).toContain('Last confirmed · 1 inspection completed today · Awaiting inspection count unconfirmed');
  m.workStatus='SYNCED';m.fail=false;await refresh();expect(summaryText()).toContain('1 inspection completed today · No beds awaiting inspection');
  m.state.operatingDate='2026-10-20';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(summaryText()).toContain('Saved inspection count unavailable');
 });
