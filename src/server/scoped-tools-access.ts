@@ -147,6 +147,7 @@ export function prepareScopedToolsWrite(value:unknown,submitted:unknown,profile:
     if(prior&&['personId','programId','moduleId'].some(key=>!equal(prior[key],row[key])))return {state:old,denial:'Training assignment identity cannot be changed.'};
     if(prior&&!equal(prior.verifiedBy,row.verifiedBy)&&!any(profile,['TRAINING_COMPETENCY_VERIFY','TRAINING_CERTIFY']))return {state:old,denial:'A trainee cannot forge or change verification.'};
     const program=rows(old.trainingPrograms).find(program=>program.id===row.programId);
+    if(!prior&&program?.seriesId&&program.status!=='PUBLISHED')return {state:old,denial:'Publish the training program before assigning it.'};
     if(!program||!rows(program.modules).some(module=>module.id===row.moduleId))return {state:old,denial:'Training module is not canonical.'};
     if(!['NOT_STARTED','IN_PROGRESS','COMPLETED','OBSERVED','CERTIFIED'].includes(String(row.status)))return {state:old,denial:'Invalid training progress status.'};
     if(row.status==='OBSERVED'&&!hasPermission(profile,'TRAINING_COMPETENCY_VERIFY'))return {state:old,denial:'Competency observation requires TRAINING_COMPETENCY_VERIFY.'};

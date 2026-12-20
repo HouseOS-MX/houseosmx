@@ -241,14 +241,23 @@ export interface StandardTemplateDefinition extends HumanAttributed{
   activityDefinition?:ActivityStandardDefinition;
 }
 
+export interface TrainingFile { id:string; name:string; size:number; type:string }
+export interface TrainingStandard { id:string; version:number; title:string; area:string; intent:string; criteria:string[] }
 export interface TrainingModule{
+  materials?:TrainingFile[];
+  video?:string;
+  standard?:TrainingStandard;
+  question?:string;
+  answer?:string;
   id:string; title:string; outcome:string; content:string[]; evidence:string; assessment:string; source:string;
 }
 export interface TrainingProgram extends HumanAttributed{
+  seriesId?:string; version?:number; previousId?:string; publishedAt?:string; changeNote?:string;
   id:string; title:string; audience:string; status:ToolStatus; owner:string; modules:TrainingModule[];
 }
 export type TrainingProgressStatus="NOT_STARTED"|"IN_PROGRESS"|"COMPLETED"|"OBSERVED"|"CERTIFIED";
 export interface TrainingProgress extends HumanAttributed{
+  dueDate?:string;
   id:string; personId:string; programId:string; moduleId:string; status:TrainingProgressStatus; completedAt?:string; verifiedBy?:string;
 }
 
