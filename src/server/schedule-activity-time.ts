@@ -61,7 +61,7 @@ export function prepareActivityTimeCorrection(document:SharedDocument|null,input
  if(prior&&(prior.status==='ARCHIVED'||prior.date!==event.date||prior.function!=='Activities'||prior.date<clock.date))throw new ActivityTimeError('Historical, archived or incompatible staffing is protected.',409);
  if(!prior&&!hasPermission(profile,'SHIFT_CREATE'))throw new ActivityTimeError('Permission required: SHIFT_CREATE.',403);
  const people=state.people.filter(person=>person.id===input.personId),person=people[0];
- if(people.length!==1||!person.active||!person.functions.includes('Activities'))throw new ActivityTimeError('Select an active canonical eligible Activities Person.');
+ if(people.length!==1||!person.active)throw new ActivityTimeError('Select an active person.');
  if(person&&'propertyId' in person&&person.propertyId!==schedulePropertyId)throw new ActivityTimeError('Person belongs to another property.',403);
  const corrected={...event,start:input.start,end:input.end,endDate:scheduleEndDate({date:event.date,start:input.start,end:input.end}),...(event.recurrenceSeriesId?{recurrenceOverride:true}:{}),humanAttribution:{...event.humanAttribution,updated:actor}};
  const assignment=canonicalScheduleAssignment({...prior,id:prior?.id??`schedule-activity-${randomUUID()}`,date:event.date,function:'Activities' as const,position:event.title,person:person.name,personId:person.id,start:input.start,end:input.end,location:prior?.location||'Apapacho',activityId:event.id,status:prior?.status??'DRAFT' as const,humanAttribution:{...prior?.humanAttribution,[prior?'updated':'created']:actor}});
