@@ -27,7 +27,7 @@ function personScheduleIdentity(value:unknown){
 }
 
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
-export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string,developmentAmendments=false,reviewedPublication?:{week:string;openCoverage?:ScheduleOpenCoverage}):string|null{
+export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string,developmentAmendments=false,reviewedPublication?:{week:string;openCoverage?:ScheduleOpenCoverage},trainingLibraryWrite=false):string|null{
  const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
@@ -72,7 +72,12 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==='trainingProgress'&&!(['TRAINING_COMPLETE','TRAINING_ASSIGN','TRAINING_COMPETENCY_VERIFY','TRAINING_CERTIFY'] as const).some(p=>hasPermission(profile,p)))return 'Training progress authority required.';
   if(key==='trainingPrograms'){
    const previous=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],submitted=Array.isArray(next[key])?(next[key] as unknown[]).map(object):[];
-   if(previous.some(row=>!submitted.some(nextRow=>nextRow.id===row.id))){const denied=need('TRAINING_EDIT');if(denied)return denied;}
+   if(previous.some(row=>!submitted.some(nextRow=>nextRow.id===row.id)))return 'Training history cannot be removed.';
+   if(previous.some(row=>row.status==='PUBLISHED'&&!equal(row,submitted.find(r=>r.id===row.id))))return 'Published training is immutable. Create a new version.';
+   if(!trainingLibraryWrite&&submitted.some(row=>{
+    const prior=previous.find(p=>p.id===row.id);
+    return !equal(row,prior)&&(prior?.seriesId||row.seriesId||row.previousId||Array.isArray(row.modules)&&row.modules.some(m=>object(m).materials||object(m).standard||object(m).video));
+   }))return 'Use the Training Library to change versioned lessons and files.';
    for(const row of submitted){const prior=previous.find(prior=>prior.id===row.id);if(equal(prior,row))continue;const denied=need(prior||!hasPermission(profile,'TRAINING_CREATE')?'TRAINING_EDIT':'TRAINING_CREATE');if(denied)return denied;}
   }
   if(!Array.isArray(next[key]))return`Invalid Tools collection: ${key}.`;
