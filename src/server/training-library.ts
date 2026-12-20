@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {AccessProfile} from '@/config/access/permissions';
 import {hasPermission} from '@/config/access/permissions';
 import type {TrainingProgram,TrainingModule,TrainingProgress,ToolsState} from '@/domain/tools';
-import {latestPublished,series,trainingVideo,standardForTraining,uploadLimit} from '@/domain/training-library';
+import {latestPublished,series,trainingVideo,linkedStandards,standardForTraining,uploadLimit} from '@/domain/training-library';
 import {inspectMaterial,TrainingInputError} from './training-material';
 
 const invalid=(message:string):never=>{throw new TrainingInputError(message)};
@@ -23,7 +23,7 @@ export function assignTraining(state:ToolsState,id:string,personId:string,dueDat
  return {...state,trainingProgress:[...state.trainingProgress,...additions]};
 }
 
-type ModuleInput=Partial<TrainingModule> & {standardId?:string};
+type ModuleInput=Partial<TrainingModule> & {standardId?:string;standardIds?:string[];standardVersions?:number[]};
 export async function buildTraining(state:ToolsState,input:Partial<TrainingProgram>,form:FormData,profile:AccessProfile,actor:string){
  const source=state.trainingPrograms.find(p=>p.id===input.id);
  if(input.id&&!source)invalid('Program unavailable. Refresh before editing.');
@@ -51,18 +51,27 @@ export async function buildTraining(state:ToolsState,input:Partial<TrainingProgr
   if(materials.length>12||new Set(materials.map(f=>f.id)).size!==materials.length)invalid('Use up to 12 distinct files per module.');
   const video=text(m.video,'video link',1100);
   if(video&&!trainingVideo(video))invalid('Use a secure https video link.');
-  const standardId=m.standardId;
-  let standard=prior?.standard;
-  if(standardId&&(!standard||standard.id!==standardId||hasPermission(profile,'STANDARDS_VIEW'))){
-   const linked=state.standards.find(s=>s.id===standardId&&s.status==='PUBLISHED');
-   if(!hasPermission(profile,'STANDARDS_VIEW')||!linked)throw new TrainingInputError('Choose a published Standard you can access.');
-   standard=standardForTraining(linked);
-  }else if(!standardId)standard=undefined;
+  const before=prior?linkedStandards(prior):[];
+  // Older clients may only submit one link. Never silently discard a second link.
+  if(m.standardIds===undefined&&before.length>1)invalid('Reload Training to edit all linked Standards.');
+  const ids=m.standardIds??(m.standardId?[m.standardId]:[]);
+  if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)
+   invalid('Choose each published Standard only once.');
+  const canLink=hasPermission(profile,'STANDARDS_VIEW');
+  if(!canLink&&JSON.stringify(ids)!==JSON.stringify(before.map(s=>s.id)))invalid('Standards access required to change these links.');
+  const links=canLink?ids.map((id,i)=>{
+   const linked=state.standards.find(s=>s.id===id&&s.status==='PUBLISHED');
+   if(!linked)throw new TrainingInputError('Module '+(index+1)+' has an unavailable Standard. Remove or replace it.');
+   if(m.standardVersions&&m.standardVersions[i]!==linked.version)invalid('A Standard changed. Reopen the lesson and review its version.');
+   return standardForTraining(linked);
+  }):before;
+  const [standard,...additionalStandards]=links;
+  const standardGap=text(m.standardGap,'missing Standard note',500);
   const question=text(m.question,'practice question',1000),answer=text(m.answer,'suggested response',3000);
   if(publish&&Boolean(question)!==Boolean(answer))invalid('Include both the practice question and the suggested response.');
   if(publish&&!content.length&&!materials.length&&!video&&!standard)invalid('Add material to module '+(index+1)+' before publishing.');
   modules.push({id:editing&&prior?prior.id:randomUUID(),title:text(m.title,'a title for module '+(index+1),180,true),
-   outcome:text(m.outcome,'the learning objective for module '+(index+1),1200,publish),content,materials,video,standard,
+   outcome:text(m.outcome,'the learning objective for module '+(index+1),1200,publish),content,materials,video,standard,...(additionalStandards.length?{additionalStandards}:{}),...(standardGap?{standardGap}:{}),
    question,answer,evidence:text(m.evidence,'evidence',1200),assessment:text(m.assessment,'assessment',1200),source:text(m.source,'source',500)});
  }
  if(new Set(modules.map(m=>m.id)).size!==modules.length)invalid('Duplicate module. Reopen the program.');
