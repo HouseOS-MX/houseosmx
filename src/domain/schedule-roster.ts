@@ -57,7 +57,8 @@ export function scheduleIssues(assignments:ScheduleAssignment[],people:RosterPer
   if(!row.personId||!row.person?.trim())issue("INCOMPLETE",row,"select a canonical Person.");
   const person=row.personId?peopleById.get(row.personId):undefined;
   if(row.personId&&!person)issue("PERSON",row,"linked Person no longer exists.");
-  if(person&&(!person.active||!person.functions?.includes(row.function)))issue("ELIGIBILITY",row,`${person.name} is not eligible for ${row.function}.`);
+  if(person&&!person.active)issue("ELIGIBILITY",row,`${person.name} is inactive.`);
+  if(!scheduleFunctions.includes(row.function))issue("INCOMPLETE",row,"Select a valid shift department.");
   if(!row.position?.trim()||!row.location?.trim())issue("INCOMPLETE",row,"position and location are required.");
  }
  const relevant=new Set(assignments.map(row=>row.id));
@@ -79,7 +80,7 @@ export function validateScheduleWeek(assignments:ScheduleAssignment[],people:Ros
   if(!rule.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))continue;
   const target=scheduleInterval({date,start:rule.start,end:rule.end});
   if(!target||!Number.isInteger(rule.minimumPeople)||rule.minimumPeople<0||!rule.source.trim()||!["BLOCKER","WARNING","INFORM"].includes(rule.severity)){issues.push({kind:"POLICY",severity:"BLOCKER",message:`Coverage rule ${rule.id} is invalid; correct its governed configuration.`});continue;}
-  const eligible=assignments.filter(row=>row.function===rule.department&&(!rule.requiredPosition||row.position===rule.requiredPosition||rule.allowLegacyTimeMatch&&!row.templateWeekId&&["Shift","Reception"].includes(row.position)&&row.start===rule.start&&row.end===rule.end)&&people.some(p=>p.id===row.personId&&p.active&&p.functions.includes(row.function)&&(!rule.eligibleFunctions?.length||rule.eligibleFunctions.some(fn=>p.functions.includes(fn)))&&(!rule.eligibleStaffType||p.staffType===rule.eligibleStaffType))).flatMap(row=>{const interval=scheduleInterval(row);return interval&&interval.start<target.end&&interval.end>target.start?[{...interval,personId:row.personId}]:[];});
+  const eligible=assignments.filter(row=>row.function===rule.department&&(!rule.requiredPosition||row.position===rule.requiredPosition||rule.allowLegacyTimeMatch&&!row.templateWeekId&&["Shift","Reception"].includes(row.position)&&row.start===rule.start&&row.end===rule.end)&&people.some(p=>p.id===row.personId&&p.active&&(!rule.eligibleStaffType||p.staffType===rule.eligibleStaffType))).flatMap(row=>{const interval=scheduleInterval(row);return interval&&interval.start<target.end&&interval.end>target.start?[{...interval,personId:row.personId}]:[];});
   const points=[...new Set([target.start,target.end,...eligible.flatMap(row=>[Math.max(row.start,target.start),Math.min(row.end,target.end)])])].sort((a,b)=>a-b);
   const gaps=points.slice(0,-1).filter((point,index)=>point<points[index+1]&&new Set(eligible.filter(row=>row.start<=point&&row.end>=points[index+1]).map(row=>row.personId)).size<rule.minimumPeople);
   if(gaps.length)issues.push({kind:"COVERAGE",severity:rule.severity,message:`${date} · ${rule.department} · ${rule.start}–${rule.end}: requires ${rule.minimumPeople} people${rule.requiredPosition?` in ${rule.requiredPosition}`:""} throughout this daypart (${rule.source}).`});
@@ -95,4 +96,5 @@ export function copiedScheduleAssignments(rows:ScheduleAssignment[],days:number)
 export const frontDeskPresets={AM:{start:"07:00",end:"14:00"},PM:{start:"14:00",end:"21:00"}} as const;
 export function frontDeskPreset(person:RosterPerson,date:string,preset:keyof typeof frontDeskPresets):Omit<ScheduleAssignment,"id">{return canonicalScheduleAssignment({date,function:"Front Desk",position:"Reception",person:person.name,personId:person.id,...frontDeskPresets[preset],location:"Apapacho",status:"DRAFT"});}
 export function assignmentsForDepartment(assignments:ScheduleAssignment[],department:ScheduleDepartment){return department==="ALL"?assignments:assignments.filter(row=>row.function===department);}
-export function peopleForDepartment(people:RosterPerson[],department:ScheduleDepartment){return people.filter(person=>person.active&&(department==="ALL"||person.functions.includes(department)));}
+// A shift's department classifies the work. It does not change the person's access or profile.
+export function peopleForDepartment(people:RosterPerson[],_department:ScheduleDepartment){return people.filter(person=>person.active);}
