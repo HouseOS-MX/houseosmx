@@ -3,7 +3,7 @@ import {useEffect,useRef,useSyncExternalStore} from 'react';
 import {getClientSecuritySnapshot,getServerSecuritySnapshot,subscribeClientSecurity} from '@/lib/client-security-context';
 import {operatingDateFor} from '@/domain/operating-day';
 import {apapacho} from '@/config/properties/apapacho';
-import {bedReviewReason, INVENTORY_MAP_PROPERTY, inventoryMapLabels, inventoryMapCurrent, type InventoryMap, type InventoryMapState, type InventoryMapUnit, type InventoryMapRoom} from '@/domain/house-inventory-map-presentation';
+import {bedReviewReason, INVENTORY_MAP_PROPERTY, inventoryMapLabels, inventoryMapCurrent, type InventoryMap, type InventoryMapUnit, type InventoryMapRoom} from '@/domain/house-inventory-map-presentation';
 import styles from './HouseInventoryMap.module.css';
 
 const floorLabels=['','Reception · rooms · bathrooms','Coworking · terrace · storage','Rooms · bathrooms · storage','Rooftop bar · terrace · bathrooms · kitchen'];
@@ -17,15 +17,14 @@ function unitState(unit:InventoryMapUnit,now:number) {
  }
  return unit.inspectionChange && now>=unit.inspectionChange.at ? unit.inspectionChange.state : unit.state;
 }
-function Figure({state}:{state:InventoryMapState}) {
- const hollow=state==='CLEANING'||state==='UNKNOWN';
- return <svg viewBox="0 0 80 84" aria-hidden="true"><use href={'/icons/house-inventory-person.svg#'+(hollow?'hollow':'solid')}/></svg>;
+function Figure() {
+ return <svg viewBox="0 0 80 84" aria-hidden="true"><use href="/icons/house-inventory-person.svg#solid"/></svg>;
 }
 function VolunteerRoom({name}:{name:string}){
  return <article className={styles.room} data-room-id="room-11" aria-label="Room 11 · 8 permanent volunteer places">
   <h4><b>11</b> {name}</h4>
   <div className={styles.units} aria-hidden="true">{Array.from({length:8},(_,index)=>
-   <span className={styles.unit+' '+styles.OCCUPIED} key={index}><Figure state="OCCUPIED"/><span className={styles.number}>{String(index+1).padStart(2,'0')}</span></span>
+   <span className={styles.unit+' '+styles.OCCUPIED} key={index}><Figure/><span className={styles.number}>{String(index+1).padStart(2,'0')}</span></span>
   )}</div>
  </article>;
 }
@@ -38,8 +37,9 @@ function Unit({unit,privateRoom,now,historical=false}:{historical?:boolean;unit:
  const location=privateRoom?'Private room':unit.bedNumber===null?'Bed number unconfirmed':'Bed '+unit.bedNumber;
  const label=[location,historical&&'Last confirmed',inventoryMapLabels[state],bedReviewReason(unit)&&'Do not enter',...(!unit.inspectionChange||now<unit.inspectionChange.at?[unit.reason]:[]),unit.houseHold&&'House OS hold',unit.cloudbedsBlock&&'Cloudbeds block',!historical&&unit.inspectedToday&&'inspected today'].filter(Boolean).join(' · ');
  return <span className={styles.unit+' '+styles[state]+(historical?' '+styles.historical:'')} role="img" aria-label={label} data-state={historical?'LAST_CONFIRMED':state} data-unit-id={unit.unitId}>
-  {privateRoom?<span className={styles.privatePair}><Figure state={state}/><Figure state={state}/></span>:
-   <><Figure state={state}/><span className={styles.number}>{bedNumber(unit)||'—'}</span></>}
+  {state==='UNKNOWN'?<span className={styles.unavailable}>{unit.houseHold||bedReviewReason(unit)?'Hold':'N/A'}</span>:
+   privateRoom?<span className={styles.privatePair}><Figure/><Figure/></span>:<Figure/>}
+  {!privateRoom&&<span className={styles.number}>{bedNumber(unit)||'—'}</span>}
  </span>;
 }
 type RoofArea={name:string;status:string;note:string};
@@ -82,7 +82,7 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
    {!layout&&data?.rooms.filter(r=>r.houseHold||r.units.some(u=>u.houseHold)).map(r=><div className={styles.held} data-room-id={r.roomId} aria-label={r.roomId+' · House OS hold · release prohibited'} key={r.roomId}><b>Room {r.roomId.slice(5).padStart(2,'0')}</b><UnconfirmedRoomHold row={r}/></div>)}
   </div>}
   {layout&&<>
-  <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as (keyof typeof inventoryMapLabels)[]).map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure state={state}/></span>{inventoryMapLabels[state]}</span>)}</div>
+  <div className={styles.legend} aria-label="Map legend">{(Object.keys(inventoryMapLabels) as (keyof typeof inventoryMapLabels)[]).filter(state=>state!=='UNKNOWN').map(state=><span className={styles.legendItem} key={state}><span className={styles[state]}><Figure/></span>{inventoryMapLabels[state]}</span>)}</div>
   <div className={styles.floors}>{[1,2,3].map(floor=><section className={styles.floor} aria-label={'Floor '+floor} key={floor}>
    <header><b>{floor}F</b><span>{floorLabels[floor]}</span></header>
    <div className={styles.rooms}>{apapacho.rooms.filter(r=>r.floor===floor).map(room=>{
