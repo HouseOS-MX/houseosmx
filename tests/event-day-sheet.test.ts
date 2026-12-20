@@ -20,6 +20,21 @@ it('moves only the 23:00 last-call announcements, including legacy spelling, wit
  const old={...base,scheduledAt:event.date+'T23:00'};
  expect(buildEventDaySheet(event,{departmentWork:[old]}).rows[0].scheduledAt).toBe(old.scheduledAt);
 });
+it('shows the occurrence date for open recurring last calls copied from a different night only',()=>{
+ const date='2026-12-23',occurrence={...event,date,recurrenceSeriesId:'weekly',recurrenceDate:date};
+ const inherited:EventDepartmentWork={id:'announce',department:'Activities',phase:'AFTER',status:'OPEN',scheduledAt:'2026-11-11T23:00',task:'Announce last round, last rink call, after party location and details through the megaphone'};
+ const bar:EventDepartmentWork={...inherited,id:'bar',department:'Bar',phase:'DURING',scheduledAt:'2027-02-12T23:00',task:'Last call announced with microphone, Service stopped at agreed time'};
+ const untouched:EventDepartmentWork[]=[{...inherited,id:'other',task:'Clear glasses'},{...bar,id:'custom',scheduledAt:'2026-11-11T23:20'},{...bar,id:'done',status:'DONE'}];
+ const plan={departmentWork:[inherited,bar,...untouched]},saved=JSON.stringify(plan);
+ const clock=new Date(date+'T23:35:00-06:00');
+ const sheet=buildEventDaySheet(occurrence,plan,clock);
+ expect(sheet.next.map(row=>[row.action.id,row.scheduledAt])).toEqual([['announce',date+'T23:40'],['bar',date+'T23:40']]);
+ for(const item of untouched)expect(sheet.rows.find(row=>row.action.id===item.id)?.scheduledAt).toBe(item.scheduledAt);
+ expect(JSON.stringify(plan)).toBe(saved);
+ for(const other of [{...event,date},{...occurrence,recurrenceDate:'2026-12-24'},{...occurrence,date:'2026-12-09',recurrenceDate:'2026-12-09'}]){
+  expect(buildEventDaySheet(other,{departmentWork:[inherited]},clock).rows[0].scheduledAt).toBe(inherited.scheduledAt);
+ }
+});
 const actions:EventDepartmentWork[]=[
  {id:'setup',department:'Operations',task:'Open event floor',owner:'Alex',status:'DONE',phase:'BEFORE',scheduledAt:'2026-09-20T18:30',evidence:'Opening photo'},
  {id:'overdue',department:'Bar',task:'Confirm opening stock',owner:'Sam',status:'OPEN',phase:'BEFORE',scheduledAt:'2026-09-20T19:00'},
