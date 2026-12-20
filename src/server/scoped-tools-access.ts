@@ -71,7 +71,7 @@ export function projectToolsState(value:unknown,profile:AccessProfile,actor:Acto
   const progress=rows(state.trainingProgress).filter(scope.training);
   const programIds=new Set(progress.map(row=>row.programId));
   out.trainingProgress=progress;
-  out.trainingPrograms=rows(state.trainingPrograms).filter(program=>scope.trainingTeam||any(profile,['TRAINING_CREATE','TRAINING_EDIT'])||programIds.has(program.id)).map(program=>scope.trainingTeam||any(profile,['TRAINING_CREATE','TRAINING_EDIT'])?program:{...program,modules:rows(program.modules).filter(module=>progress.some(row=>row.programId===program.id&&row.moduleId===module.id)).map(({standardGap,...lesson})=>lesson)});
+  out.trainingPrograms=rows(state.trainingPrograms).filter(program=>scope.trainingTeam||any(profile,['TRAINING_CREATE','TRAINING_EDIT'])||programIds.has(program.id)).map(program=>scope.trainingTeam||any(profile,['TRAINING_CREATE','TRAINING_EDIT'])?program:{...program,modules:rows(program.modules).filter(module=>progress.some(row=>row.programId===program.id&&row.moduleId===module.id))});
   for(const row of progress)personIds.add(String(row.personId));
   if(hasPermission(profile,'TRAINING_ASSIGN'))for(const person of rows(state.people))if(person.active)personIds.add(String(person.id));
  }

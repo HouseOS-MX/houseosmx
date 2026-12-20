@@ -5,7 +5,7 @@ import {toolsActorScope,trainingReadPermissions} from '@/server/scoped-tools-acc
 import {sharedToolsDenial} from '@/server/shared-tools-authorization';
 import {hasPermission} from '@/config/access/permissions';
 import type {ToolsState} from '@/domain/tools';
-import {linkedStandards,standardForTraining} from '@/domain/training-library';
+import {standardForTraining} from '@/domain/training-library';
 import {assignTraining,buildTraining} from '@/server/training-library';
 import {downloadMaterial,storeMaterial,TrainingInputError} from '@/server/training-material';
 
@@ -77,8 +77,7 @@ export const POST=withHumanAttribution(async(request:Request)=>{
   const found=fresh?.trainingPrograms.find(p=>p.id===programId);
   const expected=next.trainingPrograms.find(p=>p.id===programId)!;
   if(!found||found.status!==expected.status||found.title!==expected.title||found.modules.length!==expected.modules.length||
-    !expected.modules.every(m=>found.modules.some(f=>f.id===m.id&&f.standardGap===m.standardGap&&
-       JSON.stringify(linkedStandards(f).map(standardForTraining))===JSON.stringify(linkedStandards(m).map(standardForTraining))&&m.materials?.every(file=>f.materials?.some(r=>r.id===file.id))!==false)&&
+    !expected.modules.every(m=>found.modules.some(f=>f.id===m.id&&m.materials?.every(file=>f.materials?.some(r=>r.id===file.id))!==false)&&
        (!assigning||fresh.trainingProgress.some(r=>r.programId===programId&&r.moduleId===m.id&&r.personId===personId))))
    return fail('Save unconfirmed. Refresh and check Training before retrying.',503);
   return reply({ok:true,id:programId,revision:saved.document.revision});

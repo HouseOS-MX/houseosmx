@@ -76,7 +76,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(previous.some(row=>row.status==='PUBLISHED'&&!equal(row,submitted.find(r=>r.id===row.id))))return 'Published training is immutable. Create a new version.';
    if(!trainingLibraryWrite&&submitted.some(row=>{
     const prior=previous.find(p=>p.id===row.id);
-    return !equal(row,prior)&&(prior?.seriesId||row.seriesId||row.previousId||Array.isArray(row.modules)&&row.modules.some(m=>object(m).materials||object(m).standard||object(m).additionalStandards||object(m).standardGap||object(m).video));
+    return !equal(row,prior)&&(prior?.seriesId||row.seriesId||row.previousId||Array.isArray(row.modules)&&row.modules.some(m=>object(m).materials||object(m).standard||object(m).video));
    }))return 'Use the Training Library to change versioned lessons and files.';
    for(const row of submitted){const prior=previous.find(prior=>prior.id===row.id);if(equal(prior,row))continue;const denied=need(prior||!hasPermission(profile,'TRAINING_CREATE')?'TRAINING_EDIT':'TRAINING_CREATE');if(denied)return denied;}
   }

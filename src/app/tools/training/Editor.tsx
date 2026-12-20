@@ -1,31 +1,27 @@
 import {useState} from 'react';
-import {uploadLimit,linkedStandards,standardForTraining} from '@/domain/training-library';
+import {uploadLimit} from '@/domain/training-library';
 import type {TrainingProgram,TrainingModule,TrainingStandard} from '@/domain/tools';
-import StandardPicker from './StandardPicker';
+import {StandardContent} from './Lesson';
 
-type LessonDraft=TrainingModule & {links:TrainingStandard[];files?:File[]};
-const blank=():LessonDraft=>({links:[],id:crypto.randomUUID(),title:'',outcome:'',content:[],source:'',evidence:'',assessment:''});
-export default function Editor({base,startAt,ready,standards,canLink,busy,canEdit,save,cancel}:{
- base?:TrainingProgram;startAt?:number;ready:boolean;standards:TrainingStandard[];canLink:boolean;busy:boolean;canEdit:boolean;
+type LessonDraft=TrainingModule & {standardId?:string;files?:File[]};
+const blank=():LessonDraft=>({id:crypto.randomUUID(),title:'',outcome:'',content:[],source:'',evidence:'',assessment:''});
+export default function Editor({base,standards,canLink,busy,canEdit,save,cancel}:{
+ base?:TrainingProgram;standards:TrainingStandard[];canLink:boolean;busy:boolean;canEdit:boolean;
  save:(form:FormData,publish:boolean)=>void;cancel:()=>void;
 }){
  const [title,setTitle]=useState(base?.title||''),[audience,setAudience]=useState(base?.audience||'');
  const [note,setNote]=useState(base?.status==='DRAFT'?base.changeNote||'':'');
- const [modules,setModules]=useState<LessonDraft[]>(()=>base?.modules.map(m=>({...m,links:linkedStandards(m)}))||[blank()]);
- const [active,setActive]=useState(startAt||0),[error,setError]=useState('');
+ const [modules,setModules]=useState<LessonDraft[]>(()=>base?.modules.map(m=>({...m,standardId:m.standard?.id}))||[blank()]);
+ const [active,setActive]=useState(0),[error,setError]=useState('');
  const lesson=modules[active];
  const patch=(changes:Partial<LessonDraft>)=>setModules(old=>old.map((m,i)=>i===active?{...m,...changes}:m));
  const total=modules.flatMap(m=>m.files||[]).reduce((n,f)=>n+f.size,0);
+ const selected=standards.find(s=>s.id===lesson.standardId);
+ const linked=selected||(lesson.standard?.id===lesson.standardId?lesson.standard:undefined);
  function submit(publish:boolean){
   if(!title.trim()||(publish&&!audience.trim()))return setError('Enter the program title'+(publish?' and audience.':'.'));
   for(const [index,m] of modules.entries()){
-   if(canLink&&m.links.some(link=>{
-    const current=standards.find(s=>s.id===link.id);
-    return !current||JSON.stringify(standardForTraining(current))!==JSON.stringify(standardForTraining(link));
-   })){
-    setActive(index);setError('Module '+(index+1)+' has a changed or retired Standard. Review its links before saving.');return;
-   }
-   if(!m.title.trim()||publish&&(!m.outcome.trim()||!(m.content.join('').trim()||m.links.length||m.materials?.length||m.files?.length||m.video?.trim()))){
+   if(!m.title.trim()||publish&&(!m.outcome.trim()||!(m.content.join('').trim()||m.standardId||m.materials?.length||m.files?.length||m.video?.trim()))){
     setActive(index);setError('Module '+(index+1)+(publish?' needs a title, an objective and material.':' needs a title.'));return;
    }
   }
@@ -33,7 +29,7 @@ export default function Editor({base,startAt,ready,standards,canLink,busy,canEdi
   const form=new FormData();
   form.set('action','save');form.set('id',base?.id||'');
   form.set('program',JSON.stringify({title,audience,changeNote:note,status:publish?'PUBLISHED':'DRAFT',
-   modules:modules.map(({files,links,standard,additionalStandards,...m},index)=>{files?.forEach(file=>form.append('file'+index,file));return {...m,standardIds:links.map(s=>s.id),standardVersions:links.map(s=>s.version)}})}));
+   modules:modules.map(({files,standard,...m},index)=>{files?.forEach(file=>form.append('file'+index,file));return m})}));
   save(form,publish);
  }
  return <fieldset className="training-edit" disabled={busy}>
@@ -63,9 +59,12 @@ export default function Editor({base,startAt,ready,standards,canLink,busy,canEdi
     <div><label>Video link<input type="url" placeholder="https://" value={lesson.video||''} onChange={e=>patch({video:e.target.value})}/></label>
      <small>YouTube and Vimeo play here. Other secure links open separately.</small></div>
    </div>
-   {canLink&&<StandardPicker ready={ready} links={lesson.links} available={standards} change={links=>patch({links})}/>}
-   <label>Missing coverage<textarea maxLength={500} rows={2} placeholder="What still needs a Standard? Leave blank if covered." value={lesson.standardGap||''} onChange={e=>patch({standardGap:e.target.value})}/></label>
-   <small>Shown in Training Library for follow-up. Clear this note when the gap is resolved.</small>
+   {canLink&&<label>Link published Standard<select value={lesson.standardId||''} onChange={e=>patch({standardId:e.target.value})}>
+    <option value="">No Standard</option>
+    {lesson.standardId&&!selected&&<option value={lesson.standardId}>Previously linked · check availability</option>}
+    {standards.map(s=><option key={s.id} value={s.id}>{s.area} · {s.title} · v{s.version}</option>)}
+   </select></label>}
+   {linked&&<><StandardContent link={linked}/><small>These instructions will be included in the assigned lesson. Updating the Standard later requires a new training version.</small></>}
    <label>Other reference<input value={lesson.source} onChange={e=>patch({source:e.target.value})}/></label>
    <div className="training-pair">
     <label>Practice question<textarea value={lesson.question||''} onChange={e=>patch({question:e.target.value})}/></label>
@@ -79,8 +78,8 @@ export default function Editor({base,startAt,ready,standards,canLink,busy,canEdi
   {total>uploadLimit&&<p role="alert">Remove some files and save in batches of up to 4 MB.</p>}
   {error&&<p role="alert">{error}</p>}
   <div className="training-actions">
-   {canEdit&&<button className="btn" disabled={total>uploadLimit||canLink&&!ready} onClick={()=>submit(false)}>Save draft</button>}
-   <button className="btn primary" disabled={total>uploadLimit||canLink&&!ready} onClick={()=>submit(true)}>Publish program</button>
+   {canEdit&&<button className="btn" disabled={total>uploadLimit} onClick={()=>submit(false)}>Save draft</button>}
+   <button className="btn primary" disabled={total>uploadLimit} onClick={()=>submit(true)}>Publish program</button>
    <small>Publishing makes a version available for assignment.</small>
   </div>
  </fieldset>

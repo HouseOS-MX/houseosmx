@@ -2,10 +2,9 @@ import {afterAll,beforeAll,expect,it,vi} from 'vitest';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {latestPublished,linkedStandards,standardChange,standardReview,trainingVideo} from '@/domain/training-library';
-import type {AccessProfile} from '@/config/access/permissions';
+import {latestPublished,standardChange,trainingVideo} from '@/domain/training-library';
 import type {ToolsState} from '@/domain/tools';
-import {assignTraining,buildTraining} from '@/server/training-library';
+import {assignTraining} from '@/server/training-library';
 import {inspectMaterial} from '@/server/training-material';
 import {createUser,createSession,readTrainingDocument} from '@/server/house-store';
 import {setUserAccessAssignment} from '@/server/access-assignments';
@@ -86,44 +85,4 @@ it('limits links to secure URLs and embeds known providers',()=>{
 it('rejects mismatched and oversized files',async()=>{
  await expect(inspectMaterial(new File(['wrong'],'Lesson.pdf'))).rejects.toThrow(/matches/);
  await expect(inspectMaterial(new File([new Uint8Array(4000001)],'Lesson.docx'))).rejects.toThrow(/4 MB/);
-});
-const author:AccessProfile={mode:'USER',id:'a',label:'Editor',properties:[property],permissions:['TRAINING_CREATE','TRAINING_EDIT','STANDARDS_VIEW']};
-const noLink:AccessProfile={...author,permissions:['TRAINING_EDIT']};
-const second={...standard,id:'second',title:'Guest welcome',criteria:['Introduce the team']};
-const sources={trainingProgress:[],trainingPrograms:[],standards:[{...standard,status:'PUBLISHED'},{...second,status:'PUBLISHED'},{...standard,id:'retired',status:'ARCHIVED'}]} as unknown as ToolsState;
-function programWith(ids:string[]){
- return {title:'Check-in',status:'PUBLISHED' as const,audience:'Desk',modules:[{id:'one',title:'Arrivals',content:[],source:'',assessment:'',evidence:'',outcome:'Greet arrivals',standardIds:ids,standardGap:'Missing handover procedure',additionalStandards:[{...second,title:'Untrusted'}]}]};
-}
-it('pins each link from the published catalog, checks secondary changes and keeps partial coverage visible',async()=>{
- const v1=await buildTraining(sources,programWith(['s','second']),new FormData(),author,'Test');
- const m=v1.program.modules[0];
- expect(linkedStandards(m)).toEqual([standard,second]);
- expect(standardReview(m,[standard,second])).toMatchObject({linked:true,review:true,gap:'Missing handover procedure',changes:[]});
- expect(standardReview({...m,standardGap:''},[standard,second]).review).toBe(false);
- expect(standardReview(m,[standard]).changes[0]).toMatch(/Guest welcome.*no longer/);
- expect(standardReview(m,[standard,{...second,version:3}]).changes[0]).toMatch(/v3/);
- const v2=await buildTraining(v1.next,{...v1.program,modules:[{...m,standardIds:['second'],standardGap:''} as typeof m]},new FormData(),author,'Test');
- expect(linkedStandards(v2.program.modules[0])).toEqual([second]);
- expect(linkedStandards(v2.next.trainingPrograms[1].modules[0])).toEqual([standard,second]);
- expect(v2.program.modules[0].standardGap).toBeUndefined();
- expect(standardReview({...m,standard:undefined,additionalStandards:undefined,standardGap:''}).review).toBe(true);
-});
-it('rejects duplicate, missing, retired or stale selections and prevents a legacy overwrite',async()=>{
- for(const ids of [['s','s'],['s','missing'],['s','retired']])
-  await expect(buildTraining(sources,programWith(ids),new FormData(),author,'Test')).rejects.toThrow(/Standard/);
- const bad=programWith(['s','second']);
- Object.assign(bad.modules[0],{standardVersions:[1,9]});
- await expect(buildTraining(sources,bad,new FormData(),author,'Test')).rejects.toThrow(/changed/);
- const v1=await buildTraining(sources,programWith(['s','second']),new FormData(),author,'Test');
- await expect(buildTraining(v1.next,v1.program,new FormData(),author,'Test')).rejects.toThrow(/Reload/);
-});
-it('editors without Standards access can retain existing links but cannot add or remove any',async()=>{
- const input=programWith(['s','second']);
- await expect(buildTraining(sources,input,new FormData(),noLink,'Test')).rejects.toThrow(/access/);
- const v1=await buildTraining(sources,input,new FormData(),author,'Test');
- const existing={...input,id:v1.program.id,modules:[{...input.modules[0],id:v1.program.modules[0].id}]};
- const v2=await buildTraining(v1.next,existing,new FormData(),noLink,'Test');
- expect(linkedStandards(v2.program.modules[0])).toEqual([standard,second]);
- existing.modules[0].standardIds=[];
- await expect(buildTraining(v1.next,existing,new FormData(),noLink,'Test')).rejects.toThrow(/access/);
 });

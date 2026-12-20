@@ -8,7 +8,7 @@ import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,type Permission} from '@/config/access/permissions';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import {trainingPhase,trainingSummary,type TrainingPhase} from '@/domain/training-summary';
-import {series,latestPublished,programName,standardReview} from '@/domain/training-library';
+import {series,latestPublished,programName,standardChange} from '@/domain/training-library';
 import type {TrainingProgram,TrainingProgressStatus,TrainingStandard} from '@/domain/tools';
 import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
 import Editor from './Editor';
@@ -28,8 +28,7 @@ export default function TrainingPage(){
  const view=views.includes(tab)?tab:views[0],mine=view==='My Training',catalog=view==='Training Library';
  const [selection,select]=useState(''),[personId,choose]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [due,setDue]=useState(''),[history,setHistory]=useState(false),[filter,setFilter]=useState<TrainingPhase|'all'>('all');
- const [reviewOnly,setReviewOnly]=useState(false);
- const [editor,setEditor]=useState<{base?:TrainingProgram;startAt?:number}|null>(null);
+ const [editor,setEditor]=useState<{base?:TrainingProgram}|null>(null);
  const [standards,setStandards]=useState<TrainingStandard[]>([]),[unavailable,setUnavailable]=useState(false),[loaded,setLoaded]=useState(false);
  useEffect(()=>{
   if(!canLink)return;
@@ -53,16 +52,11 @@ export default function TrainingPage(){
  const trainedEarlier=(id:string)=>program&&all.some(p=>series(p)===series(program)&&p.id!==program.id&&p.status==='PUBLISHED'&&assigned(p.id,id).length);
  const records=program&&person?assigned(program.id,person.id):[];
  const modules=program?.modules.filter(m=>!mine||records.some(r=>r.moduleId===m.id))||[];
- const available=loaded&&canLink&&!unavailable?standards:undefined;
- const reviewCounts=(p:TrainingProgram)=>{
-  const checks=p.modules.map(m=>standardReview(m,available));
-  return {linked:checks.filter(c=>c.linked).length,review:checks.filter(c=>c.review).length};
- };
  const rowFor=(id:string)=>records.find(r=>r.moduleId===id);
  const totals=trainingSummary(modules.map(m=>rowFor(m.id)?.status));
  const statuses:TrainingProgressStatus[]=['NOT_STARTED','IN_PROGRESS','COMPLETED',...(allowed('TRAINING_COMPETENCY_VERIFY')?['OBSERVED' as const]:[]),...(allowed('TRAINING_CERTIFY')?['CERTIFIED' as const]:[])];
  const writable=!busy&&sync.status==='SYNCED';
- const reset=()=>{setReviewOnly(false);setFilter('all');setError('');setNotice('');setDue('')};
+ const reset=()=>{setFilter('all');setError('');setNotice('');setDue('')};
  const open=(p:TrainingProgram,next:View)=>{reset();select(p.id);setTab(next)};
  async function run(action:()=>Promise<void>,success:string){
   if(!writable)return;setBusy(true);setError('');setNotice('');
@@ -71,7 +65,6 @@ export default function TrainingPage(){
   finally{setBusy(false)}
  }
  async function submit(form:FormData){
-  const assigning=form.get("action")==="assign";
   const authority=getClientSecuritySnapshot();
   form.set('revision',String(sync.revision));
   const result=await fetch('/api/training',{method:'POST',headers:{'x-house-training':'1'},body:form});
@@ -79,8 +72,7 @@ export default function TrainingPage(){
   if(!result.ok||!data?.ok)throw Error(data?.error||'Save unconfirmed. Refresh and check before retrying.');
   if(!isClientSecurityCurrent(authority))throw Error('Access changed. Reload to view saved work.');
   try{await refreshToolsConfirmed()}catch{throw Error('Saved. Reload Training to see the latest version before continuing.')}
-  select(data.id);setReviewOnly(false);setFilter('all');setDue('');setEditor(null);
-  if(!assigning)window.scrollTo(0,0);
+  select(data.id);setFilter('all');setDue('');setEditor(null);
  }
  const save=(form:FormData,publish:boolean)=>void run(async()=>{
   if(editor?.base&&JSON.stringify(editor.base)!==JSON.stringify(all.find(p=>p.id===editor.base?.id)))throw Error('The saved version changed. Reopen it before editing.');
@@ -101,7 +93,7 @@ export default function TrainingPage(){
   {sync.message&&<p role="alert">{sync.message}</p>}
   {unavailable&&canLink&&<p role="alert">Published Standards unavailable. Refresh before updating links.</p>}
   {sync.status==='LOADING'?<p>Loading training…</p>:editor&&catalog&&author?
-   <section className="card training-panel"><Editor base={editor.base} startAt={editor.startAt} ready={!!available} standards={standards} canLink={canLink} busy={!writable} canEdit={edit} save={save} cancel={()=>{setEditor(null);reset()}}/>{message}</section>:
+   <section className="card training-panel"><Editor base={editor.base} standards={standards} canLink={canLink} busy={!writable} canEdit={edit} save={save} cancel={()=>{setEditor(null);reset()}}/>{message}</section>:
    <>
     {message}
     {mine&&!person?<section className="card training-panel">No active staff profile is linked to this account.</section>:
@@ -117,7 +109,6 @@ export default function TrainingPage(){
          <small>v{p.version||1} · {p.status==='DRAFT'?'Draft':latestPublished(all,p)?'Published':'History'}</small>
          <strong>{p.title}</strong>
          <span>{mine?stats.finished+' of '+stats.assigned+' completed':p.modules.length+(p.modules.length===1?' module':' modules')+(team?' · '+count+' assigned':'')}</span>
-         {catalog&&<span>{reviewCounts(p).linked} linked · {reviewCounts(p).review} to review</span>}
         </button>
        })}
       </aside>
@@ -127,12 +118,6 @@ export default function TrainingPage(){
        {catalog&&<div className="training-actions">
         {edit&&(current||program.status==='DRAFT')&&<button className="btn" disabled={!writable} onClick={()=>{reset();setEditor({base:draft||program})}}>{draft?'Edit draft':'Edit as new version'}</button>}
         {team&&current&&<button className="btn primary" disabled={busy} onClick={()=>open(program,'Team Progress')}>{allowed('TRAINING_ASSIGN')?'Assign or review':'Review progress'}</button>}
-       </div>}
-       {catalog&&<div className="training-actions lesson-coverage">
-        <strong>{reviewCounts(program).linked} of {program.modules.length} modules linked</strong>
-        <button className="btn" aria-pressed={reviewOnly} disabled={!reviewOnly&&!reviewCounts(program).review}
-         onClick={()=>setReviewOnly(!reviewOnly)}>{reviewOnly?'Show all modules':'Needs review ('+reviewCounts(program).review+')'}</button>
-        <small>Linked modules can still have gaps. {canLink&&!available?'Standard updates have not been checked.':''}</small>
        </div>}
        {view==='Team Progress'&&<>
         <div className="training-pair">
@@ -167,18 +152,10 @@ export default function TrainingPage(){
        {(catalog||person)&&modules.filter(m=>filter==='all'||trainingPhase(rowFor(m.id)?.status)===filter).map(m=>{
         const record=rowFor(m.id),status=record?.status;
         const canComplete=allowed('TRAINING_COMPLETE')&&person?.id===self?.id&&status!=='OBSERVED'&&status!=='CERTIFIED';
-        const review=standardReview(m,available);
-        if(catalog&&reviewOnly&&!review.review)return null;
+        const change=catalog&&canLink&&m.standard&&loaded&&!unavailable?standardChange(m.standard,standards):'';
         return <article className="training-module" key={m.id}>
          <Lesson lesson={m} program={program.id}/>
-         {catalog?review.review&&<div className="lesson-warning">
-          {review.gap&&<><strong>{review.linked?'Partial coverage':'Standard missing'}</strong><p>{review.gap}</p></>}
-          {review.changes.map((change,i)=><p key={i}>{change}</p>)}
-          {edit&&(current&&!draft||program.status==='DRAFT')&&<button className="btn" disabled={!writable} onClick={()=>{
-           reset();setEditor({base:program,startAt:program.modules.indexOf(m)});
-           window.scrollTo(0,0);
-          }}>Review links</button>}
-         </div>:
+         {catalog?change&&<p className="training-notice">{change}. Edit a new version to refresh the link.</p>:
           <div className="training-state">
            <span className="lesson-status" data-phase={trainingPhase(status)}>{status?status.replaceAll('_',' '):'Not assigned'}</span>
            {record?.dueDate&&<small>Due {record.dueDate}</small>}
