@@ -8,7 +8,7 @@ export const apapachoBarRevenuePaceStandardV1:StandardTemplateDefinition={
   version:1,
   status:"PUBLISHED",
   owner:"Bar",
-  intent:"Finished-order Parrot net sales recover from AT RISK to at least WATCH before the current service day closes and finish at or above MX$17,000.",
+  intent:"Finished-order Parrot net sales recover from AT RISK to at least WATCH before the current service day closes and finish at or above the Bar sales goal for that date.",
   criteria:[
     "Revenue authority is Parrot finished-order net sales after discounts.",
     "Before 20:00 America/Mexico_City, pace is observed but does not create an underperformance Requirement.",
