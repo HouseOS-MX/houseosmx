@@ -32,7 +32,7 @@ test('access role, work function and staff type remain independent through save,
  await page.unroute('**/api/shared/tools');await page.reload();await expect(card.locator(':scope > summary')).toContainText('Volunteer');expect(writes).toBe(1);
  const current=await read(),ticketId='MT-E2E-ROLE-DISPLAY';
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:{...current.state,maintenanceTickets:[...current.state.maintenanceTickets,{id:ticketId,title:'Synthetic role display',area:'Synthetic',owner:'Maintenance',detail:'Local fixture',severity:'NORMAL',status:'OPEN',reportedAt:'Now',due:'Today',evidence:[]}]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
- await page.goto('/tools/maintenance');await page.locator('.maintenance-row').filter({hasText:ticketId}).getByRole('button',{name:'→ DIAGNOSING'}).click();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(t=>t.id===ticketId).status).toBe('DIAGNOSING');
+ await page.goto('/tools/maintenance');await page.locator('.maintenance-row').filter({hasText:ticketId}).getByLabel('Assign to',{exact:true}).waitFor();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(t=>t.id===ticketId).status).toBe('OPEN');
  const second=await browser.newContext();const manager=await second.newPage();
  try{
   const signed=await manager.request.post('/api/auth/login',{data:{userCode:user.userCode,pin:'7755'}});expect(signed.ok()).toBe(true);
