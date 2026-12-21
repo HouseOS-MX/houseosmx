@@ -1,5 +1,4 @@
-import {barDailyGoal,barPeriodGoal} from '@/domain/bar-goals';
-import {bands,bandPoints,gameMet,scanRank,scorecard,type ComparisonDay,type ScoreSource,type Independent} from '@/domain/house-scorecard';
+import {bands,bandPoints,gameMet,scanRank,scorecard,target,type ComparisonDay,type ScoreSource,type Independent} from '@/domain/house-scorecard';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {stayTotal} from '@/domain/private-stay-rate';
 
@@ -50,12 +49,12 @@ export function review(s:ScoreSource,file:Independent|null){
   const a=scorecard(s,{journey,social});
   const firsts=scans.filter(r=>r.rank===1),ties=firsts.filter(r=>r.tie).length;
   const total=sum(days.map(d=>d.net)),prior=sum(previous.map(d=>d.net));
-  const goal=barPeriodGoal([...days.map(d=>d.date),...a.open]),gap=total==null?null:Math.max(0,goal-total);
+  const goal=target*(days.length+a.open.length),gap=total==null?null:Math.max(0,goal-total);
   const old=compareRooms(previous),current=compareRooms(days);
-  const misses=days.filter(d=>d.net!=null&&d.net<barDailyGoal(d.date));
+  const misses=days.filter(d=>d.net!=null&&d.net<target);
   const counterMiss=misses.filter(d=>gameMet(d)===false);
   const streaks=days.reduce<string[][]>((acc,d)=>{
-    if(d.net!=null&&d.net<barDailyGoal(d.date))acc[acc.length-1].push(d.date);
+    if(d.net!=null&&d.net<target)acc[acc.length-1].push(d.date);
     else acc.push([]);
     return acc;
   },[[]]);
@@ -81,7 +80,7 @@ export function review(s:ScoreSource,file:Independent|null){
     !social?'Load PULSE history for the review.':a.reviewCount===null?'Check Hostelworld coverage for these dates.':a.reviewCount===0?'No reviews first seen in this period.':lag.length&&lag.length<3?'Compare '+daysText(lag.map(v=>v.date))+' with first-place days.':'Compare social rank with bar results.'
   ];
   const delta=diff(total,prior);
-  const grouped=[days.filter(d=>d.net!=null&&d.net>=barDailyGoal(d.date)),misses].map(group=>{
+  const grouped=[days.filter(d=>d.net!=null&&d.net>=target),misses].map(group=>{
     const shift=sum(group.map(d=>diff(d.net,previous[days.indexOf(d)]?.net)));
     return shift==null||!group.length?'':(group.length<=2?daysText(group.map(d=>d.date)):shiftServiceDate(group[0].date,group.length-1)===group.at(-1)?.date&&days.length<=7?dow(group[0].date)+' through '+dow(group.at(-1)!.date):repeat(group.length,'night'))+
       (shift>=0?' gained ':' lost ')+'MX$'+money(Math.abs(shift))+'.';

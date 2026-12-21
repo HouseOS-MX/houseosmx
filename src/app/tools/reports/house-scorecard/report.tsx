@@ -1,7 +1,6 @@
-import {barDailyGoal,barPeriodGoal} from '@/domain/bar-goals';
 import {reviewSpread} from '@/domain/scorecard-service';
 import type {ReactNode} from 'react';
-import {bands,journeyGoalPct,bandPoints,gameMet,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
+import {bands,journeyGoalPct,bandPoints,gameMet,target,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
 import {cap,chunks,dateText,day,diff,dow,list,money,number,percent,period,repeat,review,score,short,signed,span,sum,time,words} from './analysis';
 
 type R=ReturnType<typeof review>;
@@ -169,33 +168,33 @@ function Rooms({s,r}:Section){
 const fmtRating=(n:number)=>number(n,1)+'/10';
 function Chart({s,r}:Section){
   const xs=s.days,prev=s.previous??[],w=610/Math.max(1,xs.length);
-  const max=Math.ceil(Math.max(1,...xs.map(d=>barDailyGoal(d.date)),...[...xs,...prev].map(d=>d.net??0))/10000)*10000;
+  const max=Math.ceil(Math.max(target,...[...xs,...prev].map(d=>d.net??0))/10000)*10000;
   const y=(n:number)=>124-n/max*95;
   const left=r.weekly?period(prev):'Previous',right=r.weekly?period(xs):'Selected';
   return <svg className="sc-chart" viewBox="0 0 720 148" role="img" aria-label="Net sales by service night, MXN. Values are in the table below.">
     <rect width="720" height="148" fill="#f7f5ef"/>
     <text x="12" y="16" fontWeight="bold">Net sales by service night in MXN</text>
-    {[[left,'#147565'],[right,'#1b1b19'],['Daily target','#ee572b']].map(([label,color],i)=><g key={label} transform={'translate('+(330+i*121)+' 12)'}>
+    {[[left,'#147565'],[right,'#1b1b19'],[number(target)+' target','#ee572b']].map(([label,color],i)=><g key={label} transform={'translate('+(330+i*121)+' 12)'}>
       <line x2="18" stroke={color} strokeWidth="5"/><text x="24" y="4">{label}</text></g>)}
     {[0,1,2,3,4].map(tick=><g key={tick} transform={'translate(0 '+y(max*tick/4)+')'}><line x1="72" x2="705" stroke="#dedbd2"/><text textAnchor="end" x="65" y="4">{number(max*tick/4)}</text></g>)}
     {xs.map((d,i)=><g key={d.date} transform={'translate('+(82+(i+.5)*w)+' 0)'}>
       {[prev[i]?.net,d.net].map((n,j)=>n!=null&&n>=0?<rect key={j} x={j===0?-w*.31:w*.01} y={y(n)} height={124-y(n)} width={w*.30} fill={j?'#1b1b19':'#147565'}/>:null)}
       <text x="0" y="140" textAnchor="middle">{xs.length>10?Number(d.date.slice(8)):dow(d.date).slice(0,3)}</text>
     </g>)}
-    {xs.map((d,i)=><line key={d.date} x1={82+i*w} x2={82+(i+1)*w} y1={y(barDailyGoal(d.date))} y2={y(barDailyGoal(d.date))} stroke="#ff5a2c" strokeWidth="2" strokeDasharray="6 4"/>)}
+    <line x1="72" x2="705" y1={y(target)} y2={y(target)} stroke="#ff5a2c" strokeWidth="2" strokeDasharray="6 4"/>
   </svg>;
 }
 function Bar({s,r}:Section){
   const {days,previous=[]}=s,{a,misses}=r,all=[...days,...s.pending??[]];
   const drinks=sum(misses.map(d=>d.drinks)),entries=sum(misses.map(d=>d.entries));
-  const totalGoal=barPeriodGoal(days.map(d=>d.date));
+  const variance=(n:number|null)=>n===null?'—':signed(n-target);
   return <>
     <Chart s={s} r={r}/>
-    <Table label="Bar sales" style="sc-numeric sc-totals" widths={[14,18,18,16,16,18]} heads={['Night',r.weekly?'Last week':'Previous',r.weekly?'This week':'Selected','Target','Gap','Paid checks']}
-      rows={[...days.map((d,i)=>[day(d.date),money(previous[i]?.net),money(d.net),money(barDailyGoal(d.date)),signed(diff(d.net,barDailyGoal(d.date))),number(d.paid)]),
-        [repeat(days.length,'night'),money(r.prior),money(r.total),money(totalGoal),signed(diff(r.total,totalGoal)),number(sum(days.map(d=>d.paid)))]]}/>
+    <Table label="Bar sales" style="sc-numeric sc-totals" widths={[17,20,21,21,21]} heads={['Night',r.weekly?'Last week':'Previous',r.weekly?'This week':'Selected','vs '+number(target),'Paid checks']}
+      rows={[...days.map((d,i)=>[day(d.date),money(previous[i]?.net),money(d.net),variance(d.net),number(d.paid)]),
+        [repeat(days.length,'night'),money(r.prior),money(r.total),signed(diff(r.total,target*days.length)),number(sum(days.map(d=>d.paid)))]]}/>
     <small>Parrot · MXN by service night from 07:00 to 06:59 CDMX. Paid checks are orders with a positive total.</small>
-    <p><b>Sales target · {mark(a.sales)}</b> {a.knownSales?paired(a.met,a.knownSales)+' nights met their goal.':'No confirmed sales.'} {a.misses?repeat(a.misses,'night')+' below target.':''} {r.a.open.length?'Full period goal · MX$'+number(r.goal)+'.':''}</p>
+    <p><b>Sales target · {mark(a.sales)}</b> {a.knownSales?paired(a.met,a.knownSales)+' nights reached MX$'+number(target)+'.':'No confirmed sales.'} {a.misses?repeat(a.misses,'night')+' below target.':''} {r.a.open.length?'Full period goal · MX$'+number(r.goal)+'.':''}</p>
     <h3>Drinking game counter usage · {mark(a.game)}</h3>
     {misses.length>0&&<Table label="Counter on missed nights" style="sc-numeric sc-totals" widths={[19,20,17,23,21]} heads={['Night','Drinks sold','Entries','Entries / sold','90% goal']}
       rows={[...misses.map(d=>[day(d.date),number(d.drinks),number(d.entries),percent(d.drinks&&d.entries!==null?100*d.entries/d.drinks:null,1),gameMet(d)===null?'—':gameMet(d)?'Met':'Missed']),

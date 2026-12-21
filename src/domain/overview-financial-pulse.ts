@@ -6,7 +6,6 @@ export type OverviewPaceState="ON_PACE"|"WATCH"|"AT_RISK"|"NOT_ESTABLISHED";
 
 export type OverviewSeriesPoint={date:string;value:number|null;state:OverviewSourceState};
 export type OverviewRevenuePeriod={
-  barDate?:string;
   key:"TODAY"|"WEEK"|"MONTH";
   label:string;
   amount:number|null;

@@ -3,7 +3,7 @@ import {OverviewCardSlot} from './OverviewCardSlot';
 
 import {type CSSProperties,type ReactNode} from "react";
 import {combineWeeklyRevenueStates} from "@/domain/overview-financial-pulse";
-import {barDailyGoal,barWeeklyGoal,LEGACY_BAR_GOAL} from "@/domain/bar-goals";
+import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
 import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent} from "@/domain/overview-financial-pulse";
 import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceResult} from "@/domain/overview-source-result";
 import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
@@ -61,7 +61,7 @@ function BedPeriodCell({period,weekly}:{period:OverviewRevenuePeriod;weekly?:Wee
     <div><dt>STATUS</dt><dd className={today?styles.neutral:tone}>{today?period.amount===null?"SOURCE UNAVAILABLE":"LIVE DAY":stateLabel(state)}</dd></div>
   </>}>
     {period.series.length>0&&<Sparkline points={period.series} label={`Bed daily revenue for ${period.label}. Gaps are not connected.`}/>}
-    <p>{today?"Current room revenue · unfinished day":`${week?"WTD":"MTD"} total${period.series.some(point=>point.state==="LIVE"&&point.value!==null)?" includes today":""} · pace and average goal use confirmed completed days only`}</p>
+    <p>{today?"Current room revenue · unfinished day":`${week?"WTD":"MTD"} total${period.series.some(point=>point.state==="LIVE"&&point.value!==null)?" includes today":""} · pace uses completed days only`}</p>
     <p>{period.source}</p>
     <p>{week?weekly?.basis??period.basis:period.basis}</p>
     <p>{week?weekly?.reason??period.pace.label:period.pace.label}</p>
@@ -79,7 +79,7 @@ function BarPeriodCell({period}:{period:OverviewRevenuePeriod}){
         <div><dt>COMPLETED DAYS</dt><dd>{pace?.completedDays??"N/A"}</dd></div>
         <div><dt>AVG / DAY</dt><dd>{format(pace?.averagePerDay??null)}</dd></div>
       </>}
-      <div><dt>TARGET / DAY</dt><dd>{format(today?(period.barDate?barDailyGoal(period.barDate):LEGACY_BAR_GOAL):pace?.targetPerDay??null)}</dd></div>
+      <div><dt>TARGET / DAY</dt><dd>{format(BAR_DAILY_AVERAGE_TARGET_MXN)}</dd></div>
       {period.key==="WEEK"&&<div><dt>TARGET THROUGH COMPLETED DAYS</dt><dd>{format(pace?pace.completedDays*pace.targetPerDay:null)}</dd></div>}
       {!today&&<div><dt>PACE</dt><dd>{pace?.percent===null||pace?.percent===undefined?"N/A":`${pace.percent.toFixed(1)}%`}</dd></div>}
       <div><dt>STATUS</dt><dd className={today?styles.neutral:tone}>{today?"LIVE DAY":pace?.status?stateLabel(pace.status):"N/A"}</dd></div>
@@ -90,7 +90,7 @@ function BarPeriodCell({period}:{period:OverviewRevenuePeriod}){
         <p>PACE SOURCE {pace?.sourceState??"UNAVAILABLE"}{pace&&pace.missingCompletedDays>0?` · ${pace.completedDays} of ${pace.requiredCompletedDays} completed days confirmed · ${pace.missingCompletedDays} missing completed day${pace.missingCompletedDays===1?"":"s"} excluded`:pace?.completedDays===0?" · no accepted completed days yet":""}. Today excluded from pace.</p>
       </>}
       {period.amount===null&&<p>N/A · {period.key==="MONTH"?"month-to-date":period.key==="WEEK"?"week-to-date":"current-day"} source unavailable.</p>}
-      {period.key==="WEEK"&&<p>FULL WEEK TARGET · {format(barWeeklyGoal(period.barDate??period.series[0]?.date??""))}</p>}
+      {period.key==="WEEK"&&<p>FULL WEEK TARGET · {format(BAR_WEEKLY_TARGET_MXN)}</p>}
       {period.comparison.value!==null&&<p>{period.comparison.label} · {format(period.comparison.value)}</p>}
       <p>{period.source}</p>
   </PeriodFrame>;

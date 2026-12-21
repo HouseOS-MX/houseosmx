@@ -1,12 +1,11 @@
 import {describe,it,expect} from 'vitest';
 import {BAR_REPORT_PROPERTY as propertyId,emptyBarDay} from '@/domain/bar-performance-report';
-import {closedDates,readWeeklyReviews,readIndependent,reviewWeek,scorecard,scanRank,bandPoints,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
+import {closedDates,readWeeklyReviews,readIndependent,reviewWeek,scorecard,scanRank,bandPoints,target,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
 import {activitiesOn,paidDrinks,roomValues} from '@/server/house-scorecard';
 import {overnightSales,readOvernightSales} from '@/server/bar-overnight-sales';
 import {archivedBarReportDay} from '@/server/bar-performance-report';
 import type {ArchivedParrotDay} from '@/server/parrot-history-read';
 
-const target=17_000; // Historical March fixture.
 const from='2026-03-06',to='2026-03-12',today='2026-03-13',now=new Date('2026-03-13T16:00:00Z');
 const independent={journey:{from:'2026-02-01',through:'2026-02-28',guests:40,reached:2},social:[
   {date:'2026-01-02',house:50,peers:[50,40,30,20,10,null,null,null,null]},
@@ -21,19 +20,6 @@ function fixture():ScoreSource{
   return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent,weeklyReviews:days.map(({date},i)=>({date,count:[2,1][i]??0,totalTenths:[140,100][i]??0}))};
 }
 describe('House Scorecard',()=>{
-  it('uses the goal of each service night across a Friday–Thursday policy change',async()=>{
-    const {review}=await import('@/app/tools/reports/house-scorecard/analysis');
-    const s=fixture();
-    s.from='2026-12-18';s.to='2026-12-24';s.today='2026-12-25';
-    const dates=closedDates(s.from,s.to,new Date('2026-12-25T18:00:00Z'));
-    s.days.forEach((d,i)=>{d.date=dates[i];d.net=[17000,17000,17000,15000,15000,17999,24000][i]});
-    const result=review(s,null);
-    expect(result.goal).toBe(123000);
-    expect(result.misses.map(d=>d.date)).toEqual(['2026-12-23']);
-    expect(result.a.met).toBe(6);
-    s.days.pop();
-    expect(review(s,null).goal).toBe(123000);
-  });
   it('keeps reporting, service evidence and missing service sources outside all five scores',()=>{
     const s=fixture(),before=scorecard(s);
     expect(before.house).not.toBeNull();

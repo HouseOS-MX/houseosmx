@@ -1,10 +1,10 @@
 import {shiftServiceDate} from './reporting-period';
 import type {StayCharges} from './private-stay-rate';
-import {barDailyGoal} from './bar-goals';
+import {BAR_DAILY_AVERAGE_TARGET_MXN} from './bar-performance';
 import {barReportDates,BAR_REPORT_PROPERTY} from './bar-performance-report';
 
 import {ACCOMMODATION_DISPLAY_BANDS as thresholds} from './overview-kpi-performance';
-
+export const target=BAR_DAILY_AVERAGE_TARGET_MXN;
 export const bands=(['Occupancy','Dorm occupancy','Dorm ABR','Dorm RevPAB','Private occupancy','Private ADR','Private RevPAR'] as const)
   .map(k=>[k,thresholds[k].lower,thresholds[k].upper] as const);
 type Value=number|null;
@@ -98,12 +98,12 @@ export function bandPoints(value:Value,i:number){
   return !known(value)?null:value>high?10:value>=low?5:0;
 }
 export function gameMet(day:ScoreDay){
-  return day.net===null||day.net>=barDailyGoal(day.date)||!day.drinks||day.entries===null?null:day.entries*10>=day.drinks*9;
+  return day.net===null||day.net>=target||!day.drinks||day.entries===null?null:day.entries*10>=day.drinks*9;
 }
 export function scorecard(source:ScoreSource,independent=source.independent){
   const {days}=source,{journey,social}=independent;
   const selected=barReportDates(source.from,source.to,source.today);
-  const knownSales=days.filter(d=>known(d.net)),misses=knownSales.filter(d=>d.net!<barDailyGoal(d.date));
+  const knownSales=days.filter(d=>known(d.net)),misses=knownSales.filter(d=>d.net!<target);
   const met=knownSales.length-misses.length,covered=misses.filter(d=>gameMet(d)!==null);
   const sales=ratio(met,knownSales.length),gameHits=covered.filter(d=>gameMet(d)).length;
   // The counter denominator is every missed night. Missing evidence cannot narrow it.

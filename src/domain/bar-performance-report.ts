@@ -1,4 +1,3 @@
-import {barDailyGoal} from './bar-goals';
 import {shiftServiceDate} from '@/domain/reporting-period';
 export {BAR_REPORT_PROPERTY,BAR_REPORT_PERMISSIONS,canReadBarPerformance} from './bar-performance-access';
 export type BarProduct={name:string;category:string|null;sku?:string;units:number;net:number;zeroUnits:number};
@@ -7,7 +6,7 @@ export type BarRosterRow={date:string;start:string;end:string;endDate:string;per
 export type BarCountry={code:string;name:string;nationality:number;represented:number;residenceFallback:number;taps:number|null};
 export type BarReportEvent={result?:{participants:number|null;barRevenue:number|null;basis?:string};lead?:string;id:string|null;title:string;type:string;start:string;end:string;status:string;unique:number|null;peak:number|null;average:number|null;notes:string;facts:Array<{metric:string;value:unknown;source:unknown;verification:unknown;at?:string;salesBasis?:string}>;invitationTasks:Array<{task:string;status:string;department:string;scheduledAt?:string}>;doneInvites:number;allInvites:number};
 export type BarReportDay={gameRevision?:number;gameTeams?:Array<{code:string;taps:number}>;weatherReadAt?:string;date:string;basis:'SAVED_ARCHIVE'|'SAVED_OVERNIGHT'|'RETAINED_STUDY'|'UNAVAILABLE';sourceAt:string|null;contextAt:string|null;contextNote?:string;calendarNet:number|null;net:number|null;checks:number|null;units:number|null;discounts:number|null;guestAt:string|null;occupancy:number|null;guests:number|null;arrivals:number|null;taps:number|null;countries:BarCountry[]|null;unknownNationality:number|null;unknownCountry:number|null;roster:BarRosterRow[]|null;events:BarReportEvent[]|null;hours:BarReportHour[];referenceNet:number|null;referenceDifference:number|null;limitation:string};
-export type BarPerformancePeriod={counter?:ReturnType<typeof import('./bar-counter').assessCounter>;propertyId:string;propertyName:'Apapacho';currency:'MXN';startDate:string;endDate:string;generatedAt:string;reference:{startDate:string;endDate:string;capturedAt:string;weatherCapturedAt:string;toolsRevision:number;gameRevision:number;sourceSheet:string;sourceHash:string};days:BarReportDay[];comparisons:BarReportDay[];archiveRead:'AVAILABLE'|'UNAVAILABLE';target:{amount:number|null;byDate?:Record<string,number>;basis:'DATED_CALENDAR_DAY'|'CURRENT_RULE_CALENDAR_DAY';historicalEffectiveDatesVerified:boolean};};
+export type BarPerformancePeriod={counter?:ReturnType<typeof import('./bar-counter').assessCounter>;propertyId:string;propertyName:'Apapacho';currency:'MXN';startDate:string;endDate:string;generatedAt:string;reference:{startDate:string;endDate:string;capturedAt:string;weatherCapturedAt:string;toolsRevision:number;gameRevision:number;sourceSheet:string;sourceHash:string};days:BarReportDay[];comparisons:BarReportDay[];archiveRead:'AVAILABLE'|'UNAVAILABLE';target:{amount:number;basis:'CURRENT_RULE_CALENDAR_DAY';historicalEffectiveDatesVerified:false};};
 export type BarPerformanceReport=BarPerformancePeriod&{comparison?:BarPerformancePeriod;weekdayBaseline?:BarPerformancePeriod|null};
 
 // Match each date once, with the closest earlier block of the same weekdays.
@@ -37,9 +36,9 @@ export function barHourPeers(day:BarReportDay,hour:number,candidates:BarReportDa
 export function barLargestHourGaps(day:BarReportDay,candidates:BarReportDay[]){
  return day.hours.flatMap(h=>{const peers=barHourPeers(day,h.hour,candidates),median=barMedian(peers);return h.net===null||median===null||h.net>=median?[]:[{hour:h.hour,net:h.net,median,gap:barRound(h.net-median),sample:peers.length}]}).sort((a,b)=>a.gap-b.gap).slice(0,3);
 }
-export function barGoalStreak(date:string,days:BarReportDay[],target?:number){
+export function barGoalStreak(date:string,days:BarReportDay[],target:number){
  let count=0,current=date;const byDate=new Map(days.map(d=>[d.date,d]));
- for(let i=0;i<62;i++){const value=byDate.get(current)?.calendarNet;if(value==null)return{count,complete:false};if(value>=(target??barDailyGoal(current)))return{count,complete:true};count++;current=shiftServiceDate(current,-1);}
+ for(let i=0;i<62;i++){const value=byDate.get(current)?.calendarNet;if(value==null)return{count,complete:false};if(value>=target)return{count,complete:true};count++;current=shiftServiceDate(current,-1);}
  return{count,complete:false};
 }
 export function barObservation(day:BarReportDay,peers:BarReportDay[]){

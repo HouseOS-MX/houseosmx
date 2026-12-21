@@ -7,13 +7,6 @@ const model:BarPaceModel={basis:"GENERAL_COMPLETED_PARROT_DAYS",sampleDays:7,fir
 const evaluation=(patch:Partial<Parameters<typeof evaluateBarRevenueThreeS>[0]>={})=>evaluateBarRevenueThreeS({serviceDate:"2026-09-25",sourceState:"LIVE",sourceTimestamp:"2026-09-26T02:00:00Z",revenue:1_000,localTime:"20:00",paceModel:model,weeklyRevenue:20_000,weeklyAvailable:2,weeklyRequired:5,calculatedAt:"2026-09-26T02:00:00Z",...patch});
 
 describe("Three-S Bar Revenue Pace policy",()=>{
-  it("uses the service date across the cutover for alerts, closed results and weekly context",()=>{
-    const low=evaluation({serviceDate:"2026-12-26",revenue:10000});
-    expect(low).toMatchObject({dailyTarget:29000,weeklyTarget:139000,amountRemaining:19000,expectedRevenue:14500,paceState:"AT_RISK",requirementProjection:"CREATE_OR_UPDATE"});
-    const close={sourceState:"CLOSED" as const,revenue:15000};
-    expect(evaluation({...close,serviceDate:"2026-12-20"})).toMatchObject({weeklyTarget:119000,dailyTarget:17000,auditResult:"NON_COMPLIANT"});
-    expect(evaluation({...close,serviceDate:"2026-12-21"})).toMatchObject({dailyTarget:15000,amountRemaining:0,auditResult:"COMPLIANT"});
-  });
   it("pins the exact Standard, Signal, target, source and net-revenue basis",()=>{const e=evaluation();expect(BAR_REVENUE_STANDARD_KEY).toBe("std-bar-revenue-pace");expect(BAR_REVENUE_SIGNAL_KEY).toBe("bar-revenue-pace");expect(BAR_REVENUE_BASIS).toBe("PARROT_FINISHED_ORDER_NET_SALES_AFTER_DISCOUNTS");expect(e).toMatchObject({dailyTarget:17_000,weeklyTarget:119_000,revenue:1_000,source:"PARROT"});expect(apapachoBarRevenuePaceStandardV1).toMatchObject({version:1,owner:"Bar",execution:{trigger:"PARROT_BAR_REVENUE_PACE",ownerFunction:"Bar",automaticAssignment:false,verificationPolicy:"SYSTEM · PARROT",deadline:{source:"SOURCE"},escalation:[]}})});
   it("does not create a Requirement before 20:00 even when AT RISK",()=>{const e=evaluation({localTime:"19:59"});expect(e.paceState).toBe("AT_RISK");expect(e.requirementProjection).toBe("NONE");expect(projectBarRequirement(e)).toBeNull()});
   it("creates one NORMAL Bar Requirement at or after 20:00 when AT RISK",()=>{const e=evaluation(),row=projectBarRequirement(e)!;expect(e.requirementProjection).toBe("CREATE_OR_UPDATE");expect(row).toMatchObject({status:"OPEN",priority:"NORMAL",ownerFunction:"Bar",deadline:"2026-09-26T05:59:59.000Z",policy:{standardId:BAR_REVENUE_STANDARD_KEY,standardVersion:1,verificationPolicy:"SYSTEM · PARROT",deadlinePolicy:"SOURCE",escalationPolicy:[],signalKey:BAR_REVENUE_SIGNAL_KEY}});expect(row.assignedPersonId).toBeUndefined()});

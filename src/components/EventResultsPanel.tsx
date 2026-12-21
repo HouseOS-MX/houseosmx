@@ -5,7 +5,7 @@ import type {CalendarEvent,EventActualFact,EventActualVerification,EventDebrief,
 import {debriefQuestions as learningLabels} from '@/domain/event-closeout';
 import {eventResultBasis,formatMeasureValue,labelBasis,measureActual,measureActualFact,measureResultState,measureSourceDescription,measureVariance,updateResultMeasure} from '@/domain/event-execution-plan';
 import {eventNightPerformance,type EventNightBarRevenue} from '@/domain/event-night-bar-revenue';
-import {barDailyGoal,LEGACY_BAR_GOAL} from '@/domain/bar-goals';
+import {BAR_DAILY_AVERAGE_TARGET_MXN} from '@/domain/bar-performance';
 import {EMPTY_EVENT_DEBRIEF,standardRevisionRequested,type PriorOccurrenceLearning} from '@/domain/event-debrief';
 import {eventFactInputId} from '@/domain/event-results-feedback';
 
@@ -22,9 +22,7 @@ const numberValue=(value:string)=>value===''?undefined:Number(value);
 const emptyFact=():EventActualFact=>({verification:'UNKNOWN'});
 const verificationLabel=(value:EventActualVerification)=>value.replaceAll('_',' ');
 
-export function EventResultsPanel({plan,nightBarRevenue,eventDate,eventType,people=[],priorLearning,actorName='Authorized Event Command operator',onChange,editable,debriefEditable=editable}:{plan:EventPlan;nightBarRevenue?:EventNightBarRevenue;eventDate?:string;eventType?:CalendarEvent['type'];people?:RosterPerson[];priorLearning?:PriorOccurrenceLearning|null;actorName?:string;onChange?:(plan:EventPlan)=>void;editable:boolean;debriefEditable?:boolean}){
- const date=nightBarRevenue?.serviceDate||eventDate;
- const goal=date?barDailyGoal(date):LEGACY_BAR_GOAL;
+export function EventResultsPanel({plan,nightBarRevenue,eventType,people=[],priorLearning,actorName='Authorized Event Command operator',onChange,editable,debriefEditable=editable}:{plan:EventPlan;nightBarRevenue?:EventNightBarRevenue;eventType?:CalendarEvent['type'];people?:RosterPerson[];priorLearning?:PriorOccurrenceLearning|null;actorName?:string;onChange?:(plan:EventPlan)=>void;editable:boolean;debriefEditable?:boolean}){
  const recordedPerformance=plan.performance||{};
  const performance=eventNightPerformance(recordedPerformance,nightBarRevenue);
  const sourceNight=nightBarRevenue?.state==='VERIFIED_SOURCE'&&Boolean(nightBarRevenue.fact);
@@ -56,7 +54,7 @@ export function EventResultsPanel({plan,nightBarRevenue,eventDate,eventType,peop
    return <article className="event-result" key={key} aria-label={`${label} occurrence fact`}><header><div><span className="eyebrow">{nightly?'FULL-NIGHT BAR REVENUE':'Occurrence fact'}</span><h5>{label}</h5></div><span className={`event-result-state state-${actualFact.verification==='UNKNOWN'?'unknown':'met'}`}>{verificationLabel(actualFact.verification)}</span></header>
     {revenue&&<div className="event-result-values"><b>{formatMeasureValue(actual,'MXN')}</b></div>}
     {nightly&&<section aria-label="Whole-night Bar performance">
-     <div className="event-result-values"><div><span>Overall nightly Bar target</span><b>{formatMeasureValue(goal,'MXN')}</b></div><div><span>Whole-night net sales</span><b>{formatMeasureValue(actual,'MXN')}</b></div><div><span>Variance vs nightly target</span><b>{actual===undefined?'Unknown':formatMeasureValue(actual-goal,'MXN',{signed:true})}</b></div></div>
+     <div className="event-result-values"><div><span>Overall nightly Bar target</span><b>{formatMeasureValue(BAR_DAILY_AVERAGE_TARGET_MXN,'MXN')}</b></div><div><span>Whole-night net sales</span><b>{formatMeasureValue(actual,'MXN')}</b></div><div><span>Variance vs nightly target</span><b>{actual===undefined?'Unknown':formatMeasureValue(actual-BAR_DAILY_AVERAGE_TARGET_MXN,'MXN',{signed:true})}</b></div></div>
      <p className="policy">Existing Bar daily target · whole-night sales are not attributed to this Activity/Event. Saved planning targets below remain separate and unchanged.</p>
     </section>}
     <p>{definition}</p>

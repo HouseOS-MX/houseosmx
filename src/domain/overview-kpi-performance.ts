@@ -1,4 +1,4 @@
-import {barDailyGoal,BAR_GOALS_FROM} from "./bar-goals";
+import {BAR_DAILY_AVERAGE_TARGET_MXN} from "@/domain/bar-performance";
 import type {OverviewFinancialPulse} from "@/domain/overview-financial-pulse";
 import type {OverviewSourceResult} from "@/domain/overview-source-result";
 import {privatePricingRevenue,accommodationPerformanceValues,type AccommodationPerformance} from "@/domain/accommodation-performance";
@@ -107,7 +107,7 @@ export function assessOverviewAccommodationKpis(model:AccommodationPerformance|u
 
 type BarSnapshot={date:string;asOf:string;freshness:string;summary:{revenue:number};coverage?:{truncated:boolean}};
 const barScope=(date:string):KpiScope=>({propertyId:KPI_PROPERTY,metric:"barNetSales",department:"Bar",segment:"FINISHED_ORDER_NET_SALES",unit:"MXN",date});
-const barTarget=(date:string):KpiTarget=>({scope:((({date:_,...scope})=>scope)(barScope(date))),value:barDailyGoal(date),direction:"HIGHER",warningBoundary:null,source:"Apapacho Bar Revenue Pace Standard v1",effectiveFrom:date>=BAR_GOALS_FROM?BAR_GOALS_FROM:"2026-09-25",freshness:"CURRENT",phase:"CLOSED"});
+const barTarget=(date:string):KpiTarget=>({scope:((({date:_,...scope})=>scope)(barScope(date))),value:BAR_DAILY_AVERAGE_TARGET_MXN,direction:"HIGHER",warningBoundary:null,source:"Apapacho Bar Revenue Pace Standard v1",effectiveFrom:"2026-09-25",freshness:"CURRENT",phase:"CLOSED"});
 
 export function assessClosedBarKpi(snapshot:BarSnapshot|null,date:string,sourceState:string,now=new Date()):KpiAssessment{
  const scope=barScope(date),captured=snapshot?kpiCalendarDate(snapshot.asOf):null,today=kpiCalendarDate(now);
