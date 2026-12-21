@@ -7,3 +7,14 @@
 @media(max-width:900px){.statusRow{grid-template-columns:1fr}.pace{justify-self:start}.livePaceBlock{grid-template-columns:repeat(2,minmax(0,1fr))}.dayRow{grid-template-columns:34px 1fr}.daySales,.dayCompare{grid-column:2;text-align:left}.weekCard{grid-column:span 12}}
 
 .statusRow .pace{background:var(--paper2);white-space:normal;line-height:1.4}.progressHead{align-items:center;flex-wrap:wrap}.progressHead b{line-height:1.5}.progressTrack{min-width:0}@media(prefers-reduced-motion:reduce){.progressFill{transition:none}}
+
+.todayAmounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.todayAmounts span {
+  font-size: 10px;
+  margin: 0 0 2px;
+  text-transform: uppercase;
+}
