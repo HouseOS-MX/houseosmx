@@ -9,119 +9,97 @@ const codeFor=(code:string|null)=>code?.toUpperCase()??"";
 const guests=(count:number)=>`${count} guest${count===1?"":"s"}`;
 type CountryRow=WorldGuestMapSummary["countries"][number];
 type CountryShape=typeof countries[number];
-type Mapped={row:CountryRow;shape:CountryShape};
+type MapCallout={row:CountryRow;shape:CountryShape;x:number;y:number;width:number};
 type Point=readonly number[];
-type MapCallout=Mapped & {x:number;y:number;width:number;height:number;end:Point};
-const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value));
-const distance=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-const pointToLine=([x,y]:Point,a:Point,b:Point)=>{
- const dx=b[0]-a[0],dy=b[1]-a[1];
- const t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);
- return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);
+const calloutHeight=34,calloutGap=8;
+const labelWidth=(row:CountryRow)=>Math.max(80,row.name.length*6.8+12);
+const verticalLeader=({shape,x,width}:MapCallout)=>shape.anchor[0]>=x&&shape.anchor[0]<=x+width;
+const leader=(label:MapCallout):Point[]=>{
+ const [anchorX,anchorY]=label.shape.anchor,endX=anchorX<label.x+label.width/2?label.x:label.x+label.width,endY=label.y+11;
+ if(verticalLeader(label)){
+  const edgeY=anchorY<label.y?label.y-3:label.y+calloutHeight+3;
+  const x=Math.max(label.x+6,Math.min(label.x+label.width-6,anchorX));
+  return [[anchorX,anchorY],[x,(anchorY+edgeY)/2],[x,edgeY]];
+ }
+ return [[anchorX,anchorY],[endX+(anchorX<endX?-12:12),endY],[endX,endY]];
 };
-const turn=(a:Point,b:Point,c:Point)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-const linesMeet=(a:Point,b:Point,c:Point,d:Point)=>
- (turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0)||
- pointToLine(a,c,d)<1||pointToLine(b,c,d)<1||pointToLine(c,a,b)<1||pointToLine(d,a,b)<1;
+const intersects=(a:Point,b:Point,c:Point,d:Point)=>{
+ const turn=(p:Point,q:Point,r:Point)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+ return turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0;
+};
+const crosses=(a:MapCallout,b:MapCallout)=>{const p=leader(a),q=leader(b);return p.slice(1).some((end,i)=>q.slice(1).some((other,j)=>intersects(p[i],end,q[j],other)))};
+const overlaps=(a:MapCallout,b:MapCallout)=>a.x<b.x+b.width+calloutGap&&a.x+a.width+calloutGap>b.x&&a.y<b.y+calloutHeight+calloutGap&&a.y+calloutHeight+calloutGap>b.y;
+const covers=(label:MapCallout,[x,y]:Point)=>x>=label.x-5&&x<=label.x+label.width+5&&y>=label.y-5&&y<=label.y+calloutHeight+5;
+const crossesText=(a:MapCallout,b:MapCallout)=>{
+ const p=leader(a),corners=[[b.x-3,b.y-3],[b.x+b.width+3,b.y-3],[b.x+b.width+3,b.y+calloutHeight+3],[b.x-3,b.y+calloutHeight+3]];
+ return p.slice(1).some((end,i)=>corners.some((corner,j)=>intersects(p[i],end,corner,corners[(j+1)%4])));
+};
 
-// Clip the segment against a padded text box, including grazing an edge.
-function hitsBox(a:Point,b:Point,box:MapCallout,pad:number){
- let start=0,stop=1;
- for(let axis=0;axis<2;axis++){
-  const min=(axis?box.y:box.x)-pad,max=min+(axis?box.height:box.width)+2*pad;
-  const delta=b[axis]-a[axis];
-  if(!delta){if(a[axis]<min||a[axis]>max)return false;continue;}
-  const t=(min-a[axis])/delta,u=(max-a[axis])/delta;
-  start=Math.max(start,Math.min(t,u));stop=Math.min(stop,Math.max(t,u));
-  if(start>stop)return false;
- }
- return true;
-}
-function conflicts(a:MapCallout,b:MapCallout){
- return (a.x<b.x+b.width+4&&a.x+a.width+4>b.x&&a.y<b.y+b.height+4&&a.y+a.height+4>b.y)||
-  hitsBox(a.shape.anchor,a.end,b,3)||hitsBox(b.shape.anchor,b.end,a,3)||
-  linesMeet(a.shape.anchor,a.end,b.shape.anchor,b.end);
-}
-
-// Project to the facing edge. The drawn segment is exactly the one checked below.
-function place(item:Mapped,x:number,y:number,width:number,height:number):MapCallout{
- const [ax,ay]=item.shape.anchor;
- const end=ax<x||ax>x+width
-  ?[ax<x?x:x+width,clamp(ay,y+7,y+height-7)]
-  :[clamp(ax,x+5,x+width-5),ay<y?y:y+height];
- return {...item,x,y,width,height,end};
-}
-
-// SVG coordinates on the fixed 900 × 390 map. No placement can bypass this limit.
-const maxLeader=112,rowPitch=23;
-function options(item:Mapped,mapped:Mapped[],clearance=2.25){
- const [ax,ay]=item.shape.anchor,choices:{label:MapCallout;cost:number}[]=[];
- const textWidth=Math.max(28,Math.ceil(item.row.name.toUpperCase().length*7.2)+10);
- const height=18,width=textWidth+String(item.row.count).length*11+6;
- for(let y=6;y+height<=385;y+=rowPitch)for(let x=6;x<895-width;x+=8){
-   if(y>ay+maxLeader||y+height<ay-maxLeader||x>ax+maxLeader||x+width<ax-maxLeader)continue;
-
-   const label=place(item,x,y,width,height),len=distance(item.shape.anchor,label.end);
-   if(len>maxLeader||mapped.some(({shape})=>hitsBox(shape.anchor,shape.anchor,label,6)||
-     (shape!==item.shape&&pointToLine(shape.anchor,item.shape.anchor,label.end)<Math.min(clearance,distance(shape.anchor,item.shape.anchor)*.95))))continue;
-   // Leave other markers room to escape a tight cluster.
-   const crowd=mapped.reduce((sum,{shape})=>{
-    if(shape===item.shape)return sum;
-    const [cx,cy]=shape.anchor;
-    return sum+Math.max(0,55-Math.hypot(cx-clamp(cx,x,x+width),cy-clamp(cy,y,y+height)));
-   },0);
-   choices.push({label,cost:len+crowd*.55+Math.abs(y+height/2-ay)*.08+Math.abs(x+width/2-ax)*.15});
- }
- return choices.sort((a,b)=>a.cost-b.cost).map(c=>c.label);
-}
-
-function layoutCallouts(rows:CountryRow[]){
- const mapped=rows.flatMap(row=>{const shape=shapes.get(codeFor(row.code));return shape?[{row,shape}]:[]});
- const all=mapped.map(item=>({item,slots:options(item,mapped),priority:0}));
- let best:MapCallout[]=[];
- // Retry with previously blocked markers first. Bound the effort on very large rosters.
- for(let pass=0;pass<(mapped.length>50?1:6);pass++){
-  const candidates=all.map(source=>({...source,source}));
-  const labels:MapCallout[]=[];
-  // Give the most constrained markers first choice and remove unusable slots.
-  while(candidates.length){
-   candidates.sort((a,b)=>b.priority-a.priority||a.slots.length-b.slots.length||a.item.shape.code.localeCompare(b.item.shape.code));
-   const current=candidates.shift()!,next=current.slots[0];
-   if(!next){current.source.priority++;continue;}
-   labels.push(next);
-   for(const other of candidates){
-    if(other.slots.length&&distance(next.shape.anchor,other.item.shape.anchor)<next.width+other.slots[0].width+2*(maxLeader+rowPitch))
-     other.slots=other.slots.filter(label=>!conflicts(label,next));
-   }
+function layoutCallouts(rows:CountryRow[]):MapCallout[]{
+ const mapped=rows.flatMap(row=>{const shape=shapes.get(codeFor(row.code));return shape?[{row,shape}]:[]}),labels:MapCallout[]=[];
+ // Editorial label lanes use SVG layout space only. Geographic anchors stay untouched.
+ const coversMarker=(label:MapCallout)=>mapped.some(other=>covers(label,other.shape.anchor));
+ const denseCluster=mapped.filter(({shape})=>shape.anchor[0]>400&&shape.anchor[0]<550&&shape.anchor[1]<145);
+ for(const west of [true,false]){
+  let group=denseCluster.filter(({shape})=>(shape.anchor[0]<470)===west).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
+  const makeLane=(edge:number)=>{
+   const start=Math.max(8,group.reduce((sum,item)=>sum+item.shape.anchor[1],0)/Math.max(1,group.length)-(group.length-1)*22-12);
+   return group.map((item,index)=>({...item,width:labelWidth(item.row),x:west?edge-labelWidth(item.row):edge,y:start+index*44}));
+  };
+  let lane=makeLane(west?410:540);
+  // A fixed column can cover markers just outside the cluster. Give them
+  // their own slots and move the column clear of the expanded group.
+  const neighbors=mapped.filter(item=>!denseCluster.includes(item)&&lane.some(label=>covers(label,item.shape.anchor)));
+  if(neighbors.length){
+   group=[...group,...neighbors].sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
+   const anchors=group.map(item=>item.shape.anchor[0]);
+   lane=makeLane(west?Math.min(...anchors)-20:Math.max(...anchors)+20);
   }
-  if(labels.length>best.length)best=labels;
-  if(best.length===mapped.length)break;
+  // Uncross dense fans by exchanging label slots, without moving any country anchor.
+  for(let pass=0;pass<lane.length;pass++)for(let i=0;i<lane.length;i++)for(let j=i+1;j<lane.length;j++)if(crosses(lane[i],lane[j])){const y=lane[i].y;lane[i].y=lane[j].y;lane[j].y=y;}
+  // Reposition distant or obstructed slots in the normal map search below.
+  labels.push(...lane.filter(label=>{
+   const [ax,ay]=label.shape.anchor,[ex,ey]=leader(label)[1];
+   return !coversMarker(label)&&Math.hypot(ax-ex,ay-ey)<190;
+  }));
  }
- // If a cluster is physically too dense, keep every country in the ranking.
- // Selecting a crowded-out country swaps only the labels blocking its local slot.
- const preferred=new Map(all.map(({item,slots})=>[item.shape,slots[0]??options(item,mapped,.5)[0]]));
- return {preferred,labels:best.sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1])};
+ for(const item of mapped.filter(item=>!labels.some(label=>label.shape===item.shape)).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1])){
+  const width=labelWidth(item.row),[ax,ay]=item.shape.anchor,candidates:MapCallout[]=[];
+  for(const dy of [-24,20,-68,64,-112,108])for(const dx of [-width-20,20])candidates.push({...item,width,x:Math.max(8,Math.min(892-width,ax+dx)),y:Math.max(8,Math.min(348,ay+dy))});
+  // Search remaining map space rather than silently dropping a country annotation.
+  for(let y=8;y<=348;y+=20)for(let x=8;x+width<=892;x+=24)candidates.push({...item,width,x,y});
+  const score=(label:MapCallout)=>{const end=leader(label)[1];return Math.hypot(ax-end[0],ay-end[1])+(verticalLeader(label)?25:0)+labels.filter(other=>crosses(label,other)).length*1000};
+  const available=candidates.filter(label=>!labels.some(other=>overlaps(label,other)||crossesText(label,other)||crossesText(other,label))&&!coversMarker(label));
+  let chosen:MapCallout|undefined,best=Infinity;
+  for(const candidate of available){
+   const cost=score(candidate);
+   if(cost<best){chosen=candidate;best=cost;}
+  }
+  // An unusually crowded future projection gets additional annotation space, never a top-N cap.
+  if(!chosen){const bottom=Math.max(390,...labels.map(label=>label.y+calloutHeight+calloutGap));chosen={...item,width,x:Math.max(8,Math.min(892-width,ax+width+20<=892?ax+20:ax-width-20)),y:bottom};}
+  labels.push(chosen);
+ }
+ return labels;
 }
 
 function CountryCallout({label,kind,active}:{label:MapCallout;kind:"country"|"compact";active:boolean}){
- const {row,shape,x,y,end,width,height}=label,[anchorX,anchorY]=shape.anchor;
+ const {row,shape,x,y}=label,[anchorX,anchorY]=shape.anchor;
  return <g className={`${styles.callout} ${kind==="compact"?styles.compactCallout:styles.desktopCallout} ${active?styles.activeCallout:""}`} data-map-callout={kind==="compact"?undefined:shape.code} data-callout-kind={kind} aria-hidden="true" pointerEvents="none">
-  <path d={[shape.anchor,[(anchorX+end[0])/2,(anchorY+end[1])/2],end].map((point,index)=>`${index?"L":"M"}${point.join(",")}`).join("")}/>
+  <path d={leader(label).map((point,index)=>`${index?"L":"M"}${point.join(",")}`).join("")}/>
   <circle cx={anchorX} cy={anchorY} r="2.5"/>
-  <rect x={x} y={y} width={width} height={height} rx="3"/>
-  <text data-callout-name x={x+4} y={y+13}>{row.name}</text>
-  <text className={styles.calloutCount} data-callout-count x={x+width-4} textAnchor="end" y={y+14}>{row.count}</text>
+  <rect x={x} y={y} width={label.width} height={calloutHeight} rx="3"/>
+  <text data-callout-name x={x+4} y={y+11}>{row.name}</text>
+  <text className={styles.calloutCount} data-callout-count x={x+4} y={y+29}>{kind==="compact"?guests(row.count):row.count}</text>
  </g>;
 }
 
 export function WorldGuestMapGeometry({id,ranked,active,activate,rows}:MapGeometryProps){
  const represented=new Map(ranked.filter(row=>row.code).map(row=>[codeFor(row.code),row]));
  const shape=active?shapes.get(codeFor(active.code)):undefined;
- const {preferred,labels}=useMemo(()=>layoutCallouts(rows??[]),[rows]);
- const selected=shape&&preferred.get(shape);
- const annotations=selected&&!labels.some(label=>label.shape===shape)
-  ?[...labels.filter(label=>!conflicts(label,selected)),selected]:labels;
- const annotationHeight=390;
+ const labelX=shape?Math.min(710,Math.max(18,shape.anchor[0]+(shape.anchor[0]>650?-170:28))):0;
+ const labelY=shape?Math.min(340,Math.max(28,shape.anchor[1]-34)):0;
+ const annotations=useMemo(()=>layoutCallouts(rows??[]),[rows]);
+ const annotationHeight=Math.max(390,...annotations.map(label=>label.y+calloutHeight+8));
  return (
     <svg className={styles.map} viewBox={`0 0 900 ${annotationHeight}`} role="group" aria-labelledby={`${id}-title ${id}-description`}>
      <title id={`${id}-title`}>Countries represented by current guests</title>
@@ -151,7 +129,7 @@ export function WorldGuestMapGeometry({id,ranked,active,activate,rows}:MapGeomet
       return <circle key={country.code} data-territory-marker={country.code} cx={country.anchor[0]} cy={country.anchor[1]} r="4" onMouseEnter={()=>activate(country.code)} onClick={()=>activate(country.code)}/>;
      })}</g>
      {annotations.map(label=><CountryCallout key={label.shape.code} label={label} kind="country" active={label.row===active}/>)}
-     {selected&&<CountryCallout label={selected} kind="compact" active/>}
+     {shape&&active&&<CountryCallout label={{row:active,shape,x:labelX,y:labelY,width:154}} kind="compact" active/>}
     </svg>
  );
 }
