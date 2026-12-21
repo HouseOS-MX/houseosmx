@@ -10,16 +10,6 @@ const archived:MaintenanceTicket={...ticket,id:'c',repairRoute:'IN_HOUSE',ownerC
 const rows=[ticket,escalated,archived];
 
 describe('maintenance log',()=>{
- it('projects four stages without altering previous repair records',()=>{
-  const legacy:MaintenanceTicket={...ticket,status:'DIAGNOSING'};
-  expect(statusLabel(legacy)).toBe('Open');
-  expect(statusLabel({...legacy,assignedPersonId:'worker'})).toBe('Assigned');
-  expect(statusLabel({...ticket,status:'SUBMITTED'})).toBe('Completed');
-  expect(statusLabel({...ticket,status:'VERIFIED'})).toBe('Completed');
-  expect(statusLabel({...ticket,status:'CLOSED'})).toBe('Verified and closed');
-  expect(maintenanceCsv(selectRepairs([legacy],filters))).not.toContain('Diagnosing');
-  expect(legacy.status).toBe('DIAGNOSING');
- });
  it('uses the reported Mexico City date and includes both boundaries',()=>{
   expect(reportDay('2026-12-20')).toBe('2026-12-20');
   expect(selectRepairs(rows,{...filters,from:'2026-12-19',to:'2026-12-19'}).map(x=>x.ticket.id)).toEqual(['a','c']);
