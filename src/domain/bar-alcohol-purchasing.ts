@@ -14,8 +14,8 @@ const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 export const unavailableAlcoholPurchases=(period:string):PurchasingFact=>({amount:null,period,status:'UNAVAILABLE',source:'NONE',reason:'No complete authoritative alcohol-purchase ledger is connected. Payment requests, payments, inventory depletion and sales are not added to purchasing totals.'});
 /** Consume supply UUIDs, presentation quantities/prices and saved PAR only.
  * No name matching, pack-size guessing, policy mutation or inventory writes. */
-export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',truncated=false){
- const rows:AlcoholReplenishmentRow[]=items.filter(item=>alcoholCategories.has(normalize(item.category||''))||isMadrilenaReplenishment(item)).map(item=>{
+export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',truncated=false,allSupplies=false){
+ const rows:AlcoholReplenishmentRow[]=items.filter(item=>allSupplies||alcoholCategories.has(normalize(item.category||''))||isMadrilenaReplenishment(item)).map(item=>{
   const matches=thresholds.filter(t=>t.supplyUuid===item.uuid),threshold=matches.length===1?matches[0]:undefined;
   const confirmation=barConfirmedUnit(item,threshold),unit=confirmation?barUnitLabel(confirmation.unit):item.presentationName||item.presentationUnit,par=threshold?.ideal??null;
   const quote=barConfirmedBottleQuote(item,threshold),costUnitConfirmed=Boolean(quote||confirmation?.pricePerUnitConfirmed);

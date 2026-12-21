@@ -1,4 +1,4 @@
-import {barOrderLines, emptyBarOrderIndex, type BarOrderLine, type BarSupply, type BarSalesContext} from './bar-replenishment';
+import {barOrderLines, emptyBarOrderIndex, type BarOrderLine, type BarSupply, type BarSalesContext, type ParrotRecipe, type RecipeIngredient, type BarOrderIndex} from './bar-replenishment';
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 
 export type SoldProduct = {name:string;category:string|null;quantity:number};
@@ -12,8 +12,27 @@ export function sumSoldProducts(products:SoldProduct[]):SoldProduct[] {
  return [...result.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 const normalize=(name:string)=>name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+export const sameProduct=(a:Pick<SoldProduct,'name'|'category'>,b:Pick<SoldProduct,'name'|'category'>)=>a.name===b.name&&a.category===b.category;
+
+// An aggregated POS row can only use one confirmed recipe for the entire period.
+// Never substitute a similar label, a generic spirit, or a guessed pour.
+export function validIngredients(parts:RecipeIngredient[],items:BarSupply[]){
+ return Array.isArray(parts)&&parts.length>0&&parts.length<=50&&
+  parts.every((part,i)=>{
+   if(!part?.uuid||!part.supplyId||!part.unit||parts.findIndex(p=>p?.uuid===part.uuid)!==i)return false;
+   const sources=items.filter(item=>item.uuid===part.uuid);
+   return sources.length===1&&sources[0].supplyId===part.supplyId&&sources[0].recipeUnit===part.unit&&
+    Number.isFinite(part.amount)&&part.amount>0&&part.amount<=100000&&
+    Number.isFinite(sources[0].presentationToRecipeMultiplier)&&Number(sources[0].presentationToRecipeMultiplier)>0;
+  });
+}
+export function attachRecipes(sales:BarSalesContext,recipes:ParrotRecipe[]=[]):BarSalesContext{
+ const applicable=recipes.filter(recipe=>recipe.from<=sales.startDate&&sales.products?.some(p=>sameProduct(p,recipe)));
+ return applicable.length?{...sales,recipes:applicable}:sales;
+}
+
 export function weeklyReplacement(items:BarSupply[], thresholds:BarInventoryThreshold[], sales:BarSalesContext){
- const catalog=barOrderLines(items,thresholds,'LIVE',emptyBarOrderIndex(),'PARROT_STOCK_TO_PAR');
+ const catalog=barOrderLines(items,thresholds,'LIVE',emptyBarOrderIndex(),'PARROT_STOCK_TO_PAR',true);
  const beers=catalog.filter(row=>{
   const ingredientUnit=row.presentation?.recipeUnit;
   const source=items.find(item=>item.uuid===row.uuid);
@@ -22,21 +41,33 @@ export function weeklyReplacement(items:BarSupply[], thresholds:BarInventoryThre
    ['bottle','botella','can','lata'].includes(normalize(row.presentation?.name??''))&&row.presentation?.multiplier===1;
  });
  const sold=new Map<string,number>(), unmatched:SoldProduct[]=[];
+ const add=(id:string,n:number)=>sold.set(id,(sold.get(id)??0)+n);
  for(const product of sales.products??[]){
+  if(!Number.isFinite(product.quantity)||product.quantity<=0){unmatched.push(product);continue;}
+  const recipes=sales.recipes?.filter(r=>sameProduct(r,product))??[];
+  if(recipes.length){
+   const recipe=recipes[0];
+   if(recipes.length!==1||recipe.from>sales.startDate||!validIngredients(recipe.ingredients,items)){
+    unmatched.push(product);continue;
+   }
+   for(const ingredient of recipe.ingredients)add(ingredient.uuid,ingredient.amount*product.quantity);
+   continue;
+  }
   const matches=['beer-wine','beer','cerveza'].includes(normalize(product.category??''))?beers.filter(row=>
    normalize(row.name).replace(/^cerveza\s+/,'')===normalize(product.name)): [];
   if(matches.length!==1){unmatched.push(product);continue;}
-  const id=matches[0].uuid;
-  sold.set(id,(sold.get(id)??0)+product.quantity);
+  add(matches[0].uuid,product.quantity);
  }
  const lines=catalog.filter(row=>sold.has(row.uuid)).map(row=>{
   const units=sold.get(row.uuid)!, size=row.presentation?.multiplier;
-  const packs=size && Number.isSafeInteger(size) && size>0 ? units/size : null;
-  const count=packs===null?null:Math.ceil(packs);
+  const usageUnit=row.presentation?.recipeUnit??undefined;
+  const ratio=size&&size>0&&(usageUnit!=='UNIT'||Number.isSafeInteger(size))?units/size:NaN;
+  const packs=row.purchaseUnit&&Number.isFinite(size)&&Number.isFinite(ratio)&&ratio>0&&ratio<=Number.MAX_SAFE_INTEGER?ratio:null;
+  const count=packs===null?null:Math.max(1,Math.ceil(Number(packs.toPrecision(14))));
   const cost=count!==null&&row.unitCost!==null&&row.costUnitConfirmed!==false?Math.round(count*row.unitCost*100)/100:null;
-  return {...row,soldUnits:units,quantity:packs,purchaseQuantity:count,purchaseAmount:cost,
+  return {...row,soldUnits:units,usageUnit,quantity:packs,purchaseQuantity:count,purchaseAmount:cost,
    suggestedQuantity:count,estimatedAmount:cost,outstanding:0,warnings:[],reason:null,
-   purchaseWarning:packs===null?'Units per box unavailable':cost===null?'Box price unavailable':null};
+   purchaseWarning:packs===null?'Buying unit or size unavailable':cost===null?'Price per buying unit unavailable':null};
  });
  const costs=lines.flatMap(line=>line.purchaseAmount===null?[]:[line.purchaseAmount]);
  const subtotal=costs.length?Math.round(costs.reduce((a,b)=>a+b,0)*100)/100:
@@ -44,9 +75,23 @@ export function weeklyReplacement(items:BarSupply[], thresholds:BarInventoryThre
  return {lines,unmatched,subtotal};
 }
 
+// A PAR gap describes today's shelves. Sales already depleted that stock.
+export function compareWeeklyStock(items:BarSupply[],thresholds:BarInventoryThreshold[],index:BarOrderIndex,lines:BarOrderLine[],current:boolean){
+ return barOrderLines(items,thresholds,current?'LIVE':'STALE',index,undefined,true).map(row=>{
+  const saved=lines.find(line=>line.uuid===row.uuid);
+  const item=items.find(i=>i.uuid===row.uuid)!;
+  const reliable=item.stockConfirmed===true&&row.current>=0&&items.filter(i=>i.uuid===row.uuid).length===1&&
+   !thresholds.some(t=>t.supplyUuid===item.uuid&&t.supplyId&&t.supplyId!==item.supplyId);
+  const gap=reliable&&row.quantity!==null&&row.purchaseUnit?Math.ceil(row.quantity):null;
+  const warning=!reliable?'Check stock and identity':!current?'Last reading only':row.purchaseWarning||
+    (row.outstanding?'Check outstanding order':!item.lastCountDate?'Count required':row.reason);
+  return {row,saved,gap,warning};
+ }).sort((a,b)=>Number((b.gap??0)>0)-Number((a.gap??0)>0)||a.row.name.localeCompare(b.row.name));
+}
+
 export type ReplenishmentWeek = BarSalesContext & {
  deliveryDate?:string;
- savedLines?:(Pick<BarOrderLine,'uuid'|'name'|'purchaseQuantity'|'purchaseUnit'|'purchaseAmount'>&{soldUnits?:number})[];
+ savedLines?:(Pick<BarOrderLine,'uuid'|'name'|'purchaseQuantity'|'purchaseUnit'|'purchaseAmount'>&{soldUnits?:number;usageUnit?:string})[];
 };
 
 export function savedReplacement(week:ReplenishmentWeek){
