@@ -4,13 +4,16 @@ import type {HumanActorAttribution} from './human-attribution';
 import {barConfirmedUnit,barUnitLabel} from './bar-count-units';
 
 export type BarSupply=AlcoholReplenishmentSupply&{lastPurchaseAt?:string|null;stockConfirmed?:boolean;supplier?:string|null;supplierUuid?:string|null;supplyId?:string|null;recipeUnit?:string|null;presentationToRecipeMultiplier?:number|null};
-export type BarOrderLine=AlcoholReplenishmentRow&{purchaseQuantity:number|null;purchaseUnit:string|null;outstanding:number;purchaseAmount:number|null;purchaseWarning:string|null;supplier?:{uuid:string|null;name:string|null};presentation?:{name:string|null;unit:string|null;recipeUnit:string|null;multiplier:number|null};supplyId?:string|null};
-export type BarSalesContext={startDate:string;endDate:string;confirmedDays:number;requiredDays:number;units:number|null;asOf:string|null;warning:string;products?:Array<{name:string;category:string|null;quantity:number}>;sourceDays?:Array<{date:string;asOf:string;complete:boolean}>;missingDates?:string[];unmappedProducts?:string[];consumption?:'UNAVAILABLE'};
+export type RecipeIngredient={uuid:string;supplyId:string;unit:string;amount:number};
+export type ShotOption={name:string;sku:string};
+export type ParrotRecipe={option?:ShotOption|null;through?:string;name:string;category:string|null;ingredients:RecipeIngredient[];from:string};
+export type BarOrderLine=AlcoholReplenishmentRow&{soldUnits?:number;usageUnit?:string;purchaseQuantity:number|null;purchaseUnit:string|null;outstanding:number;purchaseAmount:number|null;purchaseWarning:string|null;supplier?:{uuid:string|null;name:string|null};presentation?:{name:string|null;unit:string|null;recipeUnit:string|null;multiplier:number|null};supplyId?:string|null};
+export type BarSalesContext={recipes?:ParrotRecipe[];startDate:string;endDate:string;confirmedDays:number;requiredDays:number;units:number|null;asOf:string|null;warning:string;products?:Array<{option?:ShotOption|null;name:string;category:string|null;quantity:number}>;sourceDays?:Array<{date:string;asOf:string;complete:boolean}>;missingDates?:string[];unmappedProducts?:string[];consumption?:'UNAVAILABLE'};
 export type BarOrder={id:string;deliveryDate:string;status:'DRAFT'|'ORDERED'|'PART_RECEIVED'|'RECEIVED'|'SHORT_DELIVERY';sourceAsOf:string;sourceFreshness:'LIVE'|'STALE';standardRevision:number;lines:BarOrderLine[];sales:BarSalesContext;createdAt:string;history:Array<BarOrderEvent|BarAutomaticDraftEvent>;calculationBasis?:'PARROT_STOCK_TO_PAR'|'WEEKLY_SALES';automaticReview?:{operationId:string;scheduledFor:string;preparedAt:string}};
 export type BarOrderEvent={operationId:string;intent:string;type:'GENERATE'|'ORDER'|'RECEIVE';at:string;actor:HumanActorAttribution;quantities?:Record<string,number>;note?:string;previousReview?:Pick<BarOrder,'sourceAsOf'|'sourceFreshness'|'standardRevision'|'lines'|'sales'>};
 export type BarAutomaticDraftEvent={operationId:string;intent:string;type:'AUTO_GENERATE';at:string;actor:{actorName:string;kind:'SYSTEM';actorUserId?:never};note?:undefined;previousReview?:Pick<BarOrder,'sourceAsOf'|'sourceFreshness'|'standardRevision'|'lines'|'sales'>};
 export type BarOutstanding={id:string;deliveryDate:string;lines:Array<{uuid:string;unit:string;quantity:number;received:number}>};
-export type BarOrderIndex={schemaVersion:1;open:BarOutstanding[];receipts:Array<{uuid:string;at:string;orderId:string}>};
+export type BarOrderIndex={recipes?:ParrotRecipe[];schemaVersion:1;open:BarOutstanding[];receipts:Array<{uuid:string;at:string;orderId:string}>};
 export const emptyBarOrderIndex=():BarOrderIndex=>({schemaVersion:1,open:[],receipts:[]});
 export type BarDraftSource={items:BarSupply[];thresholds:BarInventoryThreshold[];asOf:string;freshness:'LIVE'|'STALE';truncated:boolean;standardRevision:number;index:BarOrderIndex;indexRevision:number};
 /** A draft is a view of saved stock and policy. Only explicit confirmation freezes it. */
@@ -35,8 +38,8 @@ export function barPurchaseUnit(item:BarSupply,threshold?:BarInventoryThreshold)
 }
 const cents=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
 const later=(a:string|null|undefined,b:string)=>Boolean(a&&Number.isFinite(Date.parse(a))&&Date.parse(a)<=Date.now()&&Date.parse(a)>=Date.parse(b));
-export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',index:BarOrderIndex,basis?:BarOrder['calculationBasis']){
- const base=alcoholParReplenishment(items,thresholds,freshness),sources=new Map(items.map(row=>[row.uuid,row]));
+export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',index:BarOrderIndex,basis?:BarOrder['calculationBasis'],allSupplies=false){
+ const base=alcoholParReplenishment(items,thresholds,freshness,false,allSupplies),sources=new Map(items.map(row=>[row.uuid,row]));
  return base.rows.map((row):BarOrderLine=>{
   const source=sources.get(row.uuid)!,purchaseUnit=barPurchaseUnit(source,thresholds.find(t=>t.supplyUuid===row.uuid));
   const pending=index.open.flatMap(order=>order.lines.filter(line=>line.uuid===row.uuid));
