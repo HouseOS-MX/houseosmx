@@ -1,4 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
+import {cloudbedsActivity} from '@/domain/cloudbeds-activity';
 import {buildHouseInventoryMap,bedReviewReason} from '@/domain/house-inventory-map';
 import {buildCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
 import {caseRow} from './helpers/commissioning-room-move-fixture';
@@ -44,6 +45,11 @@ it('retains the inspected previous release for a late arrival across midnight un
  db.documents.mockResolvedValue(new Map([['housekeeping-2026-12-07',{state:{[workId]:{status:'VERIFIED',acceptance}}}]]));
  expect(states(await render(pms))[0]).toBe('INCOMING');
  expect(states(await render({...pms,lastOccupiedAt:{private:'2026-12-08T08:00:00Z'}}))[0]).toBe('UNKNOWN');
+});
+it('preserves prior passes for a mixed group with one unassigned segment and no evidence for bed2',async()=>{
+ const rooms=['bed1',null].map((roomID,i)=>({reservationRoomID:String(i),roomID,roomCheckIn:today.date,roomCheckOut:'2026-12-10',roomStatus:'not_checked_in',adults:1,children:0}));
+ const activity=cloudbedsActivity(today.date,[{reservationID:'mixed',status:'confirmed',rooms}],[],[],[]);
+ expect(states(await render({...today,activity}))).toEqual(['VACANT','INCOMING','UNKNOWN']);
 });
 it('keeps the inspected private room ready and the inspected dorm bed ready for its arrival after four days',async()=>{
  const result=await render();

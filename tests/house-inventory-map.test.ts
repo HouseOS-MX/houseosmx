@@ -31,6 +31,57 @@ it('shows cleaning for an overnight checkout and requires exact inspection proof
  expect(first(f).state).toBe('BLOCKED');
 });
 const first=(f:ReturnType<typeof fixture>)=>buildHouseInventoryMap(f).rooms.find(r=>r.roomId==='room-2')!.units[0];
+const segment=(key:string,roomID:string|null,roomCheckIn=date)=>({reservationRoomID:key,roomID,roomCheckIn,roomCheckOut:'2026-12-05',roomStatus:'not_checked_in',adults:1,children:0});
+const arrivalGroup=(...rooms:ReturnType<typeof segment>[])=>({reservationID:'mixed',status:'confirmed',rooms});
+it('retains the inspected bed and every arrival when one of 19 pending segments is unassigned',()=>{
+ const f=fixture();
+ const rooms=Array.from({length:18},(_,i)=>segment(String(i),'another-'+i));
+ const project=()=>cloudbedsActivity(date,[arrivalGroup(...rooms,segment('unplaced',null))],[],[],[]);
+ f.today.activity=project();
+ expect(f.today.activity).toMatchObject({pendingArrivalUnits:19,pendingArrivalGuests:19,unassignedPendingArrivalUnits:1});
+ expect(first(f)).toMatchObject({state:'VACANT',pendingArrivalCount:0,inspectedToday:true});
+ rooms[0].roomID=unitId;
+ f.today.activity=project();
+ expect(first(f)).toMatchObject({state:'INCOMING',pendingArrivalCount:1});
+ rooms[1].roomID=unitId;
+ f.today.activity=project();
+ expect(first(f).state).toBe('UNKNOWN');
+ f.today.activity=cloudbedsActivity(date,[arrivalGroup(segment('only',null))],[],[],[]);
+ expect(first(f).state).toBe('VACANT');
+ f.today.housekeeping[0].roomBlocked=true;
+ expect(first(f).state).toBe('BLOCKED');
+ f.today.housekeeping[0].roomBlocked=false;
+ f.holds.add(unitId);
+ expect(first(f).state).toBe('BLOCKED');
+ f.holds.clear();
+ f.proofs=[];
+ expect(first(f).state).toBe('UNKNOWN');
+});
+it('does not drop a late assignment when a second late arrival is unassigned',()=>{
+ const f=fixture();
+ f.today.activity=cloudbedsActivity(date,[],[],[],[arrivalGroup(segment('late',unitId,'2026-12-02'),segment('other',null,'2026-12-02'))]);
+ expect(first(f).state).toBe('INCOMING');
+ f.today.activity=cloudbedsActivity(date,[],[],[],[arrivalGroup(segment('late',null,'2026-12-02')),{status:'confirmed',reservationID:'missing-rooms'}]);
+ expect(first(f).state).toBe('UNKNOWN');
+});
+it('does not manufacture coverage from missing, conflicting or truncated segments',()=>{
+ const f=fixture();
+ const group=arrivalGroup(segment('placed',unitId),segment('not-placed',null));
+ const complete=cloudbedsActivity(date,[group],[],[],[]);
+ for(const partial of [
+  {...complete,pendingArrivalUnitIds:null},
+  {...complete,pendingArrivalUnitIds:[]},
+  {...complete,unassignedPendingArrivalUnits:undefined},
+  {...complete,unassignedPendingArrivalUnits:2,pendingArrivalUnitIds:[]},
+  cloudbedsActivity(date,[group,{}],[],[],[]),
+  cloudbedsActivity(date,[group,arrivalGroup(segment('placed','conflict'))],[],[],[]),
+  cloudbedsActivity(date,[arrivalGroup(segment('bad',' '))],[],[],[]),
+  cloudbedsActivity(date,[arrivalGroup({...segment('bad',null),roomCheckOut:date})],[],[],[])
+ ]){
+  f.today.activity=partial;
+  expect(first(f).state).toBe('UNKNOWN');
+ }
+});
 it('keeps released work visible during linkage recovery without declaring readiness',()=>{
  const f=fixture(),project=()=>buildHouseInventoryMap({...f,governanceIssues:new Set([workId])}).rooms[1].units[0];
  expect(project().state).toBe('UNKNOWN');
@@ -137,7 +188,8 @@ describe('common inventory exact-unit evidence',()=>{
   f.today.arrivals[0]=stay('incoming','confirmed','other-c');
   expect(project().state).toBe('VACANT');
   raw[1].rooms[1].roomID='';
-  expect(project().state).toBe('UNKNOWN');
+  expect(project()).toMatchObject({state:'VACANT',pendingArrivalCount:0,inspectedToday:true});
+  expect(f.today.activity).toMatchObject({pendingArrivalUnits:2,unassignedPendingArrivalUnits:1});
  });
  it('renders inspected free only with matching current turnover, original audit and last-use identity',()=>{const f=fixture(),before=JSON.stringify(f);expect(first(f).state).toBe('VACANT');expect(first(f).inspectedToday).toBe(true);expect(JSON.stringify(f)).toBe(before)});
  it('uses exact active incoming unit only after inspection',()=>{const f=fixture();f.today.arrivals=[stay('incoming','confirmed')];f.today.activity!.pendingArrivalUnits=1;expect(first(f).state).toBe('INCOMING');f.today.arrivals[0].assignedRooms=[{roomID:'other-unit',roomName:'2 - bed 2'}];expect(first(f).state).toBe('VACANT')});
