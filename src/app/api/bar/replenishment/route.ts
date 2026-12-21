@@ -4,7 +4,7 @@ import {sessionUser} from '@/server/house-store';
 import {resolvedAccessProfileForUser} from '@/server/access-control';
 import {withHumanAttribution,currentHumanAttribution} from '@/server/human-attribution-context';
 import {inventoryProperty} from '@/server/bar-inventory-standard';
-import {barReplenishmentAuthority,readReplenishmentWeek,readBarReplenishment,readBarPurchaseMonth,changeBarReplenishment,recordBarPurchaseTotal,BarOrderError} from '@/server/bar-replenishment';
+import {barReplenishmentAuthority,readWeeklyCard,readBarReplenishment,readBarPurchaseMonth,changeBarReplenishment,recordBarPurchaseTotal,BarOrderError} from '@/server/bar-replenishment';
 import {withPurchaseExpenseCoverage} from '@/server/accounting-expenses';
 
 export const runtime='nodejs',dynamic='force-dynamic';
@@ -19,7 +19,7 @@ async function access(request:Request){
 }
 export async function GET(request:Request){try{const auth=await access(request);const params=new URL(request.url).searchParams;if(params.get('view')==='week'){
  if(!canReadPurchasingSales(auth.profile))throw new BarOrderError('Bar sales access required.',403);
- return Response.json(await readReplenishmentWeek(auth.propertyId),{headers});
+ return Response.json(await readWeeklyCard(auth.propertyId),{headers});
  }const saved=params.get('view')==='purchases'?await readBarPurchaseMonth(auth.propertyId,params.get('purchaseMonth')||undefined):await readBarReplenishment(auth.propertyId,params.get('deliveryDate')||undefined,params.get('purchaseMonth')||undefined);const view=await withPurchaseExpenseCoverage(saved,auth.profile);return Response.json({...view,permissions:auth.permissions},{headers});}catch(error){return failure(error);}}
 async function post(request:Request){try{
  const auth=await access(request);if(!auth.permissions.manage)throw new BarOrderError('BAR_STOCK_COUNT is required.',403);
