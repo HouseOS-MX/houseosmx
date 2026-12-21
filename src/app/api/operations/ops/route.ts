@@ -1,7 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
 import {BUSINESS_PLAN_PROPERTY as property,canReadBusinessPlan} from '@/domain/business-plan';
-import {operatingDateFor} from '@/domain/operating-day';
-import {dailyScope,dailyView,markDaily,isDay,type DailyLog} from '@/domain/ops-day';
 import {dayInMexico} from '@/domain/owner-interventions';
 import {identifyManager,managers,personal,updateVisit,VisitError,type Log} from '@/domain/ops-visits';
 import {authorizeDataAccess} from '@/server/data-access';
@@ -44,27 +42,6 @@ async function handle(request:Request,write:boolean){
    return log;
   });
   const now=new Date();
-  if(url.searchParams.has('day')){
-   const date=url.searchParams.get('day')||operatingDateFor(now);
-   if(!isDay(date)||date>operatingDateFor(now))return reply(400);
-   const key=dailyScope(property,date);
-   const doc=await getSharedDocumentRaw(key);
-   const log:DailyLog=doc?doc.state as DailyLog:{version:1,date,changes:[]};
-   if(log.version!==1||log.date!==date||!Array.isArray(log.changes))throw Error();
-   if(!write)return reply(200,dailyView(log,logs,now));
-   if(!manager||request.headers.get('x-ops-user')!==user.id)return reply(403);
-   if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return reply(415);
-   if(Number(request.headers.get('content-length'))>2048)return reply(413);
-   const body=await request.json().catch(()=>null);
-   if(!body||typeof body!=='object')return reply(400);
-   const next=markDaily(log,manager,user.id,body,now);
-   const expected=doc?.revision??0;
-   const result=await saveSharedDocument(key,next,expected,user.id);
-   if(!result.ok)return reply(409);
-   const confirmed=await getSharedDocumentRaw(key);
-   if(confirmed?.revision!==expected+1||!isDeepStrictEqual(confirmed.state,next))return reply(409);
-   return reply(200,dailyView(next,logs,now));
-  }
   const revision=(id:string)=>docs.get(scope(id))?.revision??0;
   if(!write&&url.searchParams.has('photo')){
    const visit=logs.flatMap(l=>l.visits).find(v=>v.id===url.searchParams.get('photo'));

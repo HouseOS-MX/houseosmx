@@ -1,9 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
-import {Daily} from './Daily';
-import ui from '../operations-review.module.css';
-import day from '../house-manager/day.module.css';
+import {PageHeader} from '@/components/Primitives';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {opsUrl} from '@/lib/use-ops-tab';
 import {managers,choices,nameOf,type Visit,type Personal,type Check,totalMinutes,duration} from '@/domain/ops-visits';
@@ -80,27 +78,23 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
  }
  const completed=view?.visits.filter(v=>v.end)||[];
  const missing=visit?.checks.filter(c=>!c.status||c.status==='Needs attention'&&(!c.action.trim()||!c.fixed&&!c.due)).length||0;
- return <div className={ui.page+' '+day.page+' '+s.page}>
-  {(preview||manager)&&!denied&&<Daily owner={owner} userId={userId} manager={manager?.personId} revision={view?.revision}>
-   {manager&&<section className={s.arrival}>
-    <div><strong>{manager.name} · {manager.role}</strong>
-     <p>{visit?'Checked in · '+stamp(visit.start)+' · Save progress before leaving this page.':'Check in on arrival and check out when you leave. The owner sees your times and duration. No location tracking.'}</p>
-    </div>
-    {!visit?<button className="btn primary" disabled={busy} onClick={()=>void send('start')}>Check in</button>:<a className="btn" href="#visit-end">Go to checkout ↓</a>}
-   </section>}
-  </Daily>}
-  <div id="walkthroughs" className={s.anchor}/>
+ return <div className={'page '+s.page}>
+  <PageHeader eyebrow="Apapacho · Mexico City" title="ops" right={manager?manager.name+' · '+manager.role:''}/>
   {message&&<p className={problem?s.error:s.notice} role={problem?'alert':'status'}>{message}</p>}
   {draft.error&&<p role="alert">{draft.error}</p>}
   {problem&&<button disabled={busy} onClick={()=>void send()}>Refresh visits</button>}
-  {preview&&<section className={day.form}><h2>Walkthroughs</h2><p>Each manager records their own visit. Review visit times, notes and follow-ups in <a href="/operations/automation">Deeper House</a>.</p>
-    {managers.map(m=><details key={m.personId} className={day.group}><summary><strong>{m.name} · {m.role}</strong></summary><ol>{m.items.map(item=><li key={item}>{item}</li>)}</ol></details>)}</section>}
+  {preview&&<section className={s.box}><h2>Walkthroughs</h2><p>Only managers can start their own visits. Your private visit summary is in <a href="/operations/automation">Deeper House</a>.</p>
+    {managers.map(m=><details key={m.personId} className={s.record}><summary>{m.name} · {m.role}</summary><ol>{m.items.map(item=><li key={item}>{item}</li>)}</ol></details>)}</section>}
   {manager&&view&&!denied&&<>
-   <h2>{visit?'My visit · '+stamp(visit.start):'Check in above to start your walkthrough'}</h2>
-   <small>The team sees shared checks and saved walkthrough counts. Only you and the owner see your visit times, notes and photos. The assigned manager sees the follow-up action and due date.</small>
+   <section className={s.hero}>
+    <div><small>{manager.name} · {manager.role}</small><h2>{visit?'Checked in · '+stamp(visit.start):'Start a visit'}</h2>
+    <p>{visit?'Save progress before leaving this page. Check out when you leave the hostel.':'Use Check in when you arrive. Times are recorded when you tap. No location tracking.'}</p></div>
+    {!visit?<button disabled={busy} onClick={()=>void send('start')}>Check in</button>:<a href="#visit-end">Go to checkout ↓</a>}
+   </section>
+   <small>Your visits are visible to you and the owner. Assigned managers receive only their follow-up details.</small>
    {conflict&&<div role="alert" className={s.box}>Another save changed this visit. Copy any unsaved notes below before loading the saved version. <button onClick={()=>draft.clear()}>Discard this draft and load saved visit</button></div>}
    {visit&&<fieldset className={s.box} disabled={busy||conflict}>
-    <div className={s.row}><h2>{manager.role} walkthrough</h2><b>{visit.checks.length-missing} / {visit.checks.length} ready</b></div>
+    <div className={s.row}><h2>Walkthrough</h2><b>{visit.checks.length-missing} / {visit.checks.length} ready</b></div>
     <p>For issues, record what you fixed or assign a next step. Keep guest and payment details out of notes and photos.</p>
     {visit.checks.map((c,i)=><section key={i} className={s.line}>
      <div className={s.check}><b id={'item'+i}>{i+1}. {c.label}</b>
@@ -130,7 +124,7 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
      <button className={s.primary} disabled={missing>0} onClick={()=>void send('finish')}>Check out</button>
     </div>
    </fieldset>}
-   <section id="actions" className={s.box}><div className={s.row}><h2>My follow-ups · {view.tasks.length}</h2><button disabled={busy} onClick={()=>void send()}>Refresh follow-ups</button></div>
+   <section className={s.box}><div className={s.row}><h2>My follow-ups · {view.tasks.length}</h2><button disabled={busy} onClick={()=>void send()}>Refresh</button></div>
     {!view.tasks.length&&<p>No open actions assigned to you.</p>}
     {view.tasks.map(t=>{const key=t.visit+':'+t.index;return <div className={s.line} key={key}>
      <small>{t.due<view.today?'Overdue':'Due'} {t.due} · From {nameOf(t.from)}</small><p><strong>{t.action}</strong></p>
