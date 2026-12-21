@@ -15,12 +15,12 @@ test('maintenance assignment reports rejection and persists a deliberate retry a
   const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:{...before.state,maintenanceTickets:[...before.state.maintenanceTickets,fixture]}}});expect(seeded.ok(),`seed status ${seeded.status()}: ${await seeded.text()}`).toBe(true);
   try{
     await page.setViewportSize({width:390,height:844});await page.reload();
-    const row=page.locator('.maintenance-row').filter({hasText:id});await expect(row).toBeVisible();await row.getByRole('button',{name:'→ DIAGNOSING'}).click();await expect(row.locator('select')).toBeVisible();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(x=>x.id===id).status).toBe('DIAGNOSING');
+    const row=page.locator('.maintenance-row').filter({hasText:id});await expect(row).toBeVisible();await expect(row.getByRole('button',{name:/diagnosing|accept work/i})).toHaveCount(0);await expect(row.locator('select')).toBeVisible();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(x=>x.id===id).status).toBe('OPEN');
     await row.locator('select').selectOption(person.id);await row.getByPlaceholder('Required outcome — what must be true?').fill('Synthetic repair verified');await row.getByPlaceholder('Due commitment').fill('Tomorrow');
     expect(await row.getByRole('button',{name:'Assign',exact:true}).evaluate(el=>el.getBoundingClientRect().right<=innerWidth)).toBe(true);
     let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic provider unavailable'})})}else await route.continue()});
     await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('alert')).toBeVisible();await expect(row.getByRole('status').filter({hasText:'Assignment saved.'})).toHaveCount(0);expect(writes).toBe(1);
-    expect((await read()).state.maintenanceTickets.find(x=>x.id===id).status).toBe('DIAGNOSING');
+    expect((await read()).state.maintenanceTickets.find(x=>x.id===id).status).toBe('OPEN');
     await page.unroute('**/api/shared/tools');
     await measureBrowserStep('Maintenance assignment to saved feedback',async()=>{
       await row.getByRole('button',{name:'Assign',exact:true}).click();
@@ -30,7 +30,8 @@ test('maintenance assignment reports rejection and persists a deliberate retry a
       await page.reload({waitUntil:'domcontentloaded'});
       await expect(row).toContainText('Synthetic repair verified');
       await expect(row).toContainText(person.name);
-      await expect(row).toContainText('ASSIGNED');
+      await expect(row.locator('.tool-status')).toHaveText('Assigned');
+      await expect(row.getByRole('button',{name:/accept work|diagnosing/i})).toHaveCount(0);
     });
     const goal=row.getByLabel('Required outcome',{exact:false});
     await expect(goal).toHaveValue('Synthetic repair verified');
@@ -40,12 +41,12 @@ test('maintenance assignment reports rejection and persists a deliberate retry a
     await row.getByLabel(/Completion notes/).fill('Synthetic test completed and checked');
     await row.getByRole('button',{name:'Add evidence'}).click();
     await expect(row.getByText('Evidence saved.')).toBeVisible();
-    await row.getByRole('button',{name:'Submit for verification'}).click();
-    await expect(row.getByText('Status saved: SUBMITTED.')).toBeVisible();
+    await row.getByRole('button',{name:'Mark completed'}).click();
+    await expect(row.getByText('Completed. Awaiting independent verification.')).toBeVisible();
     await page.reload();
     await expect(row).toContainText('Synthetic test completed and checked');
     await expect(row).toContainText('Synthetic repair verified');
-    await expect(row).toContainText('SUBMITTED');
+    await expect(row.locator('.tool-status')).toHaveText('Completed');
     const saved=(await read()).state.maintenanceTickets.filter(x=>x.id===id);expect(saved).toHaveLength(1);expect(saved[0].assignedPersonId).toBe(person.id);
   }finally{
     await page.unroute('**/api/shared/tools'); // Runner uses a fresh disposable local SQLite database; never delete canonical history through the API.
