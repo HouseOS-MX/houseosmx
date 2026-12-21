@@ -2,7 +2,7 @@ import {useState,type ReactNode} from 'react';
 import {useToolsRuntime} from '@/components/ToolsRuntime';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission} from '@/config/access/permissions';
-import {canReadMaintenanceLog,maintenanceCsv,selectRepairs,reportDay,isClosed,routeLabel,statusLabel,type LogFilter} from '@/domain/maintenance-log';
+import {canReadMaintenanceLog,maintenanceCsv,selectRepairs,isClosed,routeLabel,statusLabel,type LogFilter} from '@/domain/maintenance-log';
 import styles from './maintenance-log.module.css';
 
 const initial:LogFilter={from:'',to:'',status:'ALL',route:'ALL'};
@@ -12,6 +12,8 @@ export function MaintenanceLog({selector}:{selector:ReactNode}){
  const [filters,set]=useState(initial);
  if(!profile||!canReadMaintenanceLog(profile))return <section className="card tool-full">{selector}<p>Maintenance log access required.</p></section>;
  const invalid=!!filters.to&&filters.from>filters.to;
+ const byClosure=filters.status==='CLOSED';
+ const dateLabel=byClosure?'Closed':'Reported';
  const ready=sync.status==='SYNCED'&&!invalid;
  const rows=ready?selectRepairs(state.maintenanceTickets,filters):[];
  const open=rows.filter(({ticket})=>!isClosed(ticket));
@@ -27,7 +29,7 @@ export function MaintenanceLog({selector}:{selector:ReactNode}){
  return <section className={'card tool-full '+styles.log}>
   <div className={styles.controls}>
    {selector}
-   <label>Reported from<input type="date" value={filters.from} onChange={e=>set({...filters,from:e.target.value})}/></label>
+   <label>{dateLabel} from<input type="date" value={filters.from} onChange={e=>set({...filters,from:e.target.value})}/></label>
    <label>Through<input type="date" value={filters.to} onChange={e=>set({...filters,to:e.target.value})}/></label>
    <label>Status<select aria-label="Status" value={filters.status} onChange={e=>set({...filters,status:e.target.value as LogFilter['status']})}>
     <option value="ALL">All tickets</option><option value="OPEN">Open</option><option value="CLOSED">Closed</option>
@@ -38,21 +40,22 @@ export function MaintenanceLog({selector}:{selector:ReactNode}){
    <button className="btn" onClick={()=>set(initial)}>Reset</button>
    {hasPermission(profile,'REPORT_EXPORT')&&<button className="btn primary" disabled={!rows.length} onClick={download}>Download CSV</button>}
   </div>
-  <div className="cardhead"><h2>Maintenance log</h2><span>Apapacho · Reported date in Mexico City</span></div>
+  <div className="cardhead"><h2>Maintenance log</h2><span>Apapacho · {byClosure?'Closure':'Reported'} date in Mexico City</span></div>
   {!ready?<p role="status">{invalid?'Choose an end date on or after the start date.':'Waiting for the latest maintenance records. '+sync.status}</p>:<>
    <p role="status">Tickets {rows.length} · Open {open.length} · Escalated and open {escalated.length} · Closed {rows.length-open.length}</p>
    {!rows.length?<p>No matching tickets.</p>:<div className={styles.list}>
-    <div aria-hidden className={styles.head}><span>Reported</span><span>Repair / location</span><span>Handling</span><span>Assigned to / due</span><span>Current status</span></div>
-    {rows.map(({ticket:t,day})=><article key={t.id}>
+    <div aria-hidden className={styles.head}><span>{dateLabel}</span><span>Repair / location</span><span>Handling</span><span>Assigned to / due</span><span>Current status</span></div>
+    {rows.map(({ticket:t,day,reportedDay,closedDay})=><article key={t.id}>
      <div className={styles.row}>
-      <div>{day||'Date unknown'}<small>{t.severity}</small></div>
+      <div>{day||(byClosure?'Closure date unknown':'Date unknown')}<small>{t.severity}</small></div>
       <div><strong>{t.title}</strong><small>{t.area}</small></div>
       <div><b className={!isClosed(t)&&t.repairRoute==='ESCALATE'?styles.escalate:undefined}>{routeLabel(t)}</b></div>
       <div>{t.assignedPersonName||'Unassigned'}<small>{t.assignmentDue||t.due||'Due date missing'}</small></div>
-      <div>{statusLabel(t)}{isClosed(t)&&<small>{reportDay(t.closedAt??t.ownerClosure?.at)||'Closure date unknown'}</small>}</div>
+      <div>{statusLabel(t)}{!byClosure&&isClosed(t)&&<small>{closedDay||'Closure date unknown'}</small>}</div>
      </div>
      <details><summary>Ticket details</summary>
       <p>{t.id} · {t.problemClass} · {t.owner}</p>
+      {byClosure&&<p>Reported · {reportedDay||'Date unknown'}</p>}
       {t.detail!==t.title&&<p>{t.detail}</p>}
       {t.requiredOutcome&&<p><b>Expected result</b> · {t.requiredOutcome}</p>}
       {t.evidence.map((entry,i)=><p key={i}><b>Work recorded</b> · {entry}</p>)}
