@@ -109,10 +109,8 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   // The counter denominator is every missed night. Missing evidence cannot narrow it.
   const game=!days.length||knownSales.length!==days.length||covered.length!==misses.length?null:
     misses.length?ratio(gameHits,misses.length):10;
-  // A confirmed unsold night has no ADR. Missing evidence on a sold night
-  // must never narrow the denominator and award a partial-period score.
-  const roomRows=bands.map((_,i)=>days.flatMap(d=>i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0?[]:[bandPoints(d.rooms[i],i)]));
-  const roomScores=roomRows.map(combine);
+  const roomRows=bands.map((_,i)=>days.map(d=>bandPoints(d.rooms[i],i)));
+  const roomScores=roomRows.map(mean);
   const roomCount=roomRows.flat().filter(known).length;
   const profiles=total(days.map(d=>d.dob?.guests??0)),captured=total(days.map(d=>d.dob?.captured??0));
   const dob=ratio(captured,profiles),journeys=journey?ratio(journey.reached*100,journey.guests*journeyGoalPct):null;
@@ -132,7 +130,7 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   const reviewAverage=reviewCount?total(matched.map(d=>d.totalTenths))/(10*reviewCount):null;
   const socialScore=combine([rank,reviewAverage]);
   const areas=[
-    {name:'Rooms',score:combine(roomScores),partial:roomScores.some(x=>x===null)},
+    {name:'Rooms',score:combine(roomScores),partial:roomCount!==7*days.length},
     {name:'Bar',score:combine([sales,game]),partial:knownSales.length!==days.length||covered.length!==misses.length},
     {name:'Front Desk',score:combine([dob,journeys]),partial:days.some(d=>!d.dob||d.dob.partial)},
     {name:'Activities',score:combine([promotions,debrief]),partial:days.some(d=>!d.activities)||events.some(e=>e.required===null)},
