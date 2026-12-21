@@ -271,8 +271,6 @@ export interface MessageTemplate{
 export type MaintenanceSeverity="CRITICAL"|"URGENT"|"NORMAL"|"PREVENTIVE";
 export type MaintenanceStatus="OPEN"|"DIAGNOSING"|"ASSIGNED"|"SUBMITTED"|"VERIFIED"|"CLOSED";
 export interface MaintenanceTicket extends HumanAttributed{
-  /** Absent on older tickets and issues reported before triage. */
-  repairRoute?:'IN_HOUSE'|'ESCALATE';
   id:string;
   title:string;
   area:string;
