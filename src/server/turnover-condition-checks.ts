@@ -1,5 +1,5 @@
 import type {CloudbedsTodaySnapshot as Snapshot} from './cloudbeds';
-import {bedEntryHold,exactUnitCounts,pendingArrivalCounts} from '@/domain/room-physical-state';
+import {bedEntryHold,exactUnitCounts} from '@/domain/room-physical-state';
 import {operatingDateFor} from '@/domain/operating-day';
 import {useTag} from './map-unit-use';
 
@@ -13,7 +13,7 @@ export function conditionToken(id:string,date:string){
 export function withConditionChecks(today:Snapshot):Snapshot{
  const {activity,mapUseHistory:history,turnoverDay:trace,unfinishedReleases:prior}=today;
  const occupied=exactUnitCounts(activity?.inHouseUnitIds,activity?.inHouseUnits);
- const pending=pendingArrivalCounts(activity);
+ const pending=exactUnitCounts(activity?.pendingArrivalUnitIds,activity?.pendingArrivalUnits);
  const source=Date.parse(today.asOf);
  if(!prior||!trace||!history||!today.completedMapUses||!today.lastOccupiedAt||!occupied||!pending||
     !Number.isFinite(source)||!today.counts.housekeepingAvailable||today.property.id!=='8335835769864192')return today;

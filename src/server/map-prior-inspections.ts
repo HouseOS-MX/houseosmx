@@ -3,7 +3,7 @@ import {vacantDespiteAssignment} from '@/domain/house-inventory-map';
 import type {GuestCase} from '@/domain/types';
 import {automaticMoveObservation} from '@/domain/inspected-moves';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
-import {bedEntryHold,exactUnitCounts,pendingArrivalCounts} from '@/domain/room-physical-state';
+import {bedEntryHold,exactUnitCounts} from '@/domain/room-physical-state';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem} from '@/domain/cloudbeds-work';
 import {housekeepingCalendarDate} from '@/domain/housekeeping-day-view';
 import {turnoverTrainingClock,TURNOVER_TRAINING_INSPECTION_MINUTE} from '@/domain/turnover-training';
@@ -112,7 +112,7 @@ export async function carryPriorMapInspections(map:InventoryMap,today:CloudbedsT
  if(!map.current||!history||history.through!==new Date(Date.parse(today.date)-86400000).toISOString().slice(0,10)
     ||!today.completedMapUses||!today.lastOccupiedAt||!activity||!Array.isArray(activity.lateArrivalUnitIds))return map;
  const occupied=exactUnitCounts(activity.inHouseUnitIds,activity.inHouseUnits);
- const incoming=pendingArrivalCounts(activity);
+ const incoming=exactUnitCounts(activity.pendingArrivalUnitIds,activity.pendingArrivalUnits);
  if(!occupied||!incoming)return map;
  for(const id of activity.lateArrivalUnitIds)incoming.set(id,(incoming.get(id)??0)+1);
  // A reservation-wide reconciliation reminder is not another physical use.

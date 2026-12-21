@@ -7,7 +7,7 @@ import {turnoverAcceptanceRecord} from './turnover-acceptance';
 import {bedAwaitsInspection,nextTurnoverTrainingBoundary,type TurnoverTrainingContext} from './turnover-training';
 import {canonicalHousekeepingActionDateAllowed} from './housekeeping-day-view';
 import {operatingDateFor} from './operating-day';
-import {bedEntryHold,currentBedOccupancy,exactUnitCounts,pendingArrivalCounts} from './room-physical-state';
+import {bedEntryHold,currentBedOccupancy,exactUnitCounts} from './room-physical-state';
 import {cloudbedsRequirementSourceRef} from './cloudbeds-work';
 
 export * from './house-inventory-map-presentation';
@@ -26,12 +26,11 @@ const date=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Numb
 export function vacantDespiteAssignment(p:CloudbedsTodaySnapshot,id:string){
  const a=p.activity;
  if(!a||!p.counts.housekeepingAvailable||!id||p.property.id!==INVENTORY_MAP_PROPERTY||
-    ![a.diagnostics?.inHouse,a.diagnostics?.departures].every(d=>d?.state==='COMPLETE'&&d.unassignedUnits===0)||
-    a.diagnostics?.arrivals?.state!=='COMPLETE'||a.diagnostics.arrivals.unassignedUnits!==(a.unassignedPendingArrivalUnits??0)||
+    ![a.diagnostics?.inHouse,a.diagnostics?.departures,a.diagnostics?.arrivals].every(d=>d?.state==='COMPLETE'&&d.unassignedUnits===0)||
     !Array.isArray(a.checkoutUnitIds)||a.checkoutUnitIds.includes(id)||a.unusedDepartureUnitIds?.includes(id)||
     !Array.isArray(a.lateArrivalUnitIds))return false;
  const occupied=exactUnitCounts(a.inHouseUnitIds,a.inHouseUnits);
- const pending=pendingArrivalCounts(a);
+ const pending=exactUnitCounts(a.pendingArrivalUnitIds,a.pendingArrivalUnits);
  if(!occupied||occupied.has(id)||!pending||(pending.get(id)??0)+a.lateArrivalUnitIds.filter(x=>x===id).length>1)return false;
  const [u,duplicate]=p.housekeeping.filter(row=>row.roomID===id);
  if(!u||duplicate||u.roomBlocked!==false||bedEntryHold(u,p.property.id))return false;
@@ -54,7 +53,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
  // New snapshots carry the physical units counted by the PMS activity calculation.
  // A reservation can be checked in while another bed on it is still awaiting arrival.
  const segmentIds=p?.activity?.pendingArrivalUnitIds;
- const todayCounts=pendingArrivalCounts(p?.activity);
+ const todayCounts=exactUnitCounts(segmentIds,expected);
  const lateIds=p?.activity?.lateArrivalUnitIds;
  const segmentCounts=todayCounts&&lateIds!==null?new Map(todayCounts):null;
  if(segmentCounts)for(const id of lateIds??[])segmentCounts.set(id,(segmentCounts.get(id)??0)+1);

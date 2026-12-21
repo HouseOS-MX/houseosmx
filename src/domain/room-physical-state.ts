@@ -1,5 +1,3 @@
-import type {CloudbedsActivity} from './cloudbeds-activity';
-
 export type PhysicalUnitLike={
  roomOccupied:boolean;
  roomCondition:string;
@@ -30,17 +28,6 @@ export function exactUnitCounts(ids:unknown,total:unknown){
  const counts=new Map<string,number>();
  for(const id of ids)counts.set(id,(counts.get(id)??0)+1);
  return counts;
-}
-
-// Count only known physical assignments. Never infer unassigned segments from a
-// short or missing ID list, or from the broader all-arrivals diagnostic alone.
-export function pendingArrivalCounts(activity?:CloudbedsActivity|null){
- const total=activity?.pendingArrivalUnits;
- if(total==null||!Number.isSafeInteger(total))return null;
- const unassigned=activity?.unassignedPendingArrivalUnits??0;
- if(!Number.isSafeInteger(unassigned)||unassigned<0||
-    unassigned>(activity?.diagnostics?.arrivals?.unassignedUnits??0))return null;
- return exactUnitCounts(activity?.pendingArrivalUnitIds,total-unassigned);
 }
 
 export function currentBedOccupancy(unit:PhysicalUnitLike&{occupancyBasis?:string},activeSegments:number){

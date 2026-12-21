@@ -1,6 +1,6 @@
 import {withConditionChecks} from './turnover-condition-checks';
 import {turnoverObservations} from './turnover-observations';
-import {exactUnitCounts,pendingArrivalCounts} from '@/domain/room-physical-state';
+import {exactUnitCounts} from '@/domain/room-physical-state';
 import {mergeUnitUses,useTag} from './map-unit-use';
 import {reconcileDepartureSubjects,type DepartureSubjectState} from "@/domain/front-desk-controls";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -50,7 +50,7 @@ function releasedSegments(snapshot:DepartureSnapshot){
 export function sameBedExtensions(snapshot:DepartureSnapshot){
  const result=new Map<string,CloudbedsStay>();
  const {date,activity,arrivals,departures,housekeeping}=snapshot;
- const pending=pendingArrivalCounts(activity);
+ const pending=exactUnitCounts(activity?.pendingArrivalUnitIds,activity?.pendingArrivalUnits);
  const occupied=exactUnitCounts(activity?.inHouseUnitIds,activity?.inHouseUnits);
  if(!pending||!occupied||!arrivals||!housekeeping||!snapshot.counts?.housekeepingAvailable||
     !activity?.checkoutUnitIds||!snapshot.completedMapUses||activity.diagnostics?.departures?.state==='INCOMPLETE'||
@@ -133,7 +133,7 @@ export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot)
  }
  const confirmedDepartureUnits=new Set(subjects.filter(subject=>subject.state==="DEPARTED"&&checkedOut(subject.sourceStatus)).map(subject=>subject.stay.roomID).filter((id):id is string=>Boolean(id)));
  const exact=exactUnitCounts(snapshot.activity?.inHouseUnitIds,snapshot.activity?.inHouseUnits);
- const pending=pendingArrivalCounts(snapshot.activity);
+ const pending=exactUnitCounts(snapshot.activity?.pendingArrivalUnitIds,snapshot.activity?.pendingArrivalUnits);
  const housekeeping=snapshot.housekeeping.map(unit=>{
   if(released.has(unit.roomID))return{...unit,sourceRoomOccupied:false,roomOccupied:false,occupancyState:'VACANT' as const,occupancyBasis:'CONFIRMED_CHECKOUT' as const,currentGuestName:null};
   const current=[...(currentByUnit.get(unit.roomID)?.values()??[])];

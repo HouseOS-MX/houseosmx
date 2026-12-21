@@ -4,10 +4,8 @@ export type CloudbedsActivity={
  /** Exact physical segments due today, excluding continuations and unused allocations. */
  checkoutUnitIds?:string[];
  unusedDepartureUnitIds?:string[];
- /** One physical ID per assigned pending segment. Repeated IDs indicate competing assignments. */
+ /** One physical ID per pending accommodation segment. Repeated IDs indicate competing assignments. */
  pendingArrivalUnitIds?:string[]|null;
- /** Explicitly unassigned pending segments still count towards pendingArrivalUnits. */
- unassignedPendingArrivalUnits?:number;
  /** Confirmed arrivals from earlier dates whose assigned room stay is still open. */
  lateArrivalUnitIds?:string[]|null;
  /** Current in-house segments by physical unit. A repeated ID retains a possible double assignment. */
@@ -92,17 +90,15 @@ export function cloudbedsActivity(today:string,arrivals:unknown[],departures:unk
  const departureComplete=departure.diagnostics.state==="COMPLETE"&&current.diagnostics.state==="COMPLETE";
  const pendingArrivals=arrival.segments.filter(segment=>pending("arrival",segment.status));
  const assignedIds=pendingArrivals.flatMap(segment=>segment.roomID?.trim()&&segment.end>today?[segment.roomID]:[]);
- const unassignedPending=pendingArrivals.filter(segment=>segment.roomID===null&&segment.end>today).length;
  const inHouseIds=current.segments.flatMap(segment=>segment.roomID?.trim()?[segment.roomID]:[]);
  const late=lateReservations?population([...lateReservations,...inHouse],today,"lateArrival"):null;
- const lateIds=late?.segments.flatMap(segment=>segment.roomID?.trim()?[segment.roomID]:[]);
+ const lateIds=late?.segments.flatMap(segment=>segment.roomID?[segment.roomID]:[]);
  return{
   checkoutUnitIds:[...remaining,...departure.segments.filter(s=>s.status==="checked_out")].flatMap(s=>s.roomID?[s.roomID]:[]),
   unusedDepartureUnitIds:departure.segments.flatMap(s=>s.roomID&&s.status==="not_checked_in"&&s.start<today?[s.roomID]:[]),
-  ...(lateReservations!==undefined&&{lateArrivalUnitIds:late&&lateIds&&lateIds.length+late.diagnostics.unassignedUnits===late.units?lateIds:null}),
+  ...(lateReservations!==undefined&&{lateArrivalUnitIds:lateIds&&lateIds.length===late?.units?lateIds:null}),
   inHouseUnitIds:inHouseIds.length===current.units?inHouseIds:null,
-  pendingArrivalUnitIds:assignedIds.length+unassignedPending===arrival.pendingUnits?assignedIds:null,
-  ...(unassignedPending>0&&{unassignedPendingArrivalUnits:unassignedPending}),
+  pendingArrivalUnitIds:assignedIds.length===arrival.pendingUnits?assignedIds:null,
   arrivalGuests:arrival.guests,pendingArrivalGuests:arrival.pendingGuests,departureGuests:departure.guests,
   pendingDepartureGuests:departureComplete?remaining.reduce((sum,segment)=>sum+(segment.guests??0),0):null,
   arrivalUnits:arrival.units,pendingArrivalUnits:arrival.pendingUnits,departureUnits:departure.units,pendingDepartureUnits:departureComplete?remaining.length:null,
