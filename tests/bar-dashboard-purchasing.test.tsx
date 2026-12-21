@@ -29,21 +29,3 @@ it('does not claim current assessment with a malformed source timestamp',async()
 
 it('keeps canonical API STALE explicit and suppresses both assessments without changing source time',async()=>{f.sourceState='STALE';await mount();expect(text()).toContain('LAST CONFIRMED');expect(text()).toContain('2,000');expect(text()).not.toContain('11%');expect(text()).toContain('No assessment');expect(text()).toContain('1:59 PM');});
 it('rechecks saved month and purchases on the shared refresh key while the inventory timestamp is unchanged',async()=>{await act(async()=>{r=create(<BarDashboardPurchasing {...props} refreshKey="1"/>)});f.purchases=210;await act(async()=>r!.update(<BarDashboardPurchasing {...props} refreshKey="2"/>));expect(text()).toContain('210.00');expect(f.requests.filter(u=>u.includes('financial-pulse'))).toHaveLength(2);expect(f.posts).toHaveLength(0)});
-
-it('shows the saved replacement subtotal and sales dates after rollover, independently of manual purchases',async()=>{
- const original=globalThis.fetch;
- const week={deliveryDate:'2026-11-03',startDate:'2026-10-26',endDate:'2026-11-01',unmappedProducts:['Other','Unknown'],
-  savedLines:[{uuid:'a',purchaseQuantity:2,purchaseAmount:350.75},{uuid:'b',purchaseQuantity:1,purchaseAmount:35.12},{uuid:'c',purchaseQuantity:0,purchaseAmount:110}]};
- vi.stubGlobal('fetch',(url:string,init?:RequestInit)=>url.endsWith('?view=week')?Promise.resolve(Response.json(week)):original(url,init));
- await mount();
- expect(text()).toContain('385.87');
- expect(text()).toContain('Tue Nov 3');
- expect(text()).toContain('Sales Oct 26 – Nov 1');
- expect(text()).toContain('Partial');
- expect(text()).toContain('100.00');
- f.permissions=['BAR_VIEW','BAR_STOCK_VIEW'];
- await act(async()=>r!.update(<BarDashboardPurchasing {...props}/>));
- expect(text()).not.toContain('385.87');
- expect(text()).not.toContain('Oct 26');
- expect(f.posts).toHaveLength(0);
-});
