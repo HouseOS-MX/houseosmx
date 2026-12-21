@@ -92,6 +92,15 @@ export function weeklyReplacement(items:BarSupply[], thresholds:BarInventoryThre
  return {lines,unmatched,subtotal};
 }
 
+export function parSalesCheck(total:number|null,week:ReplenishmentWeek|null){
+ const net=week?.closedNet;
+ if(total===null||!Number.isFinite(total)||total<0||typeof net!=='number'||!Number.isFinite(net)||net<=0||
+    !week||week.requiredDays!==8||week.confirmedDays!==8||week.missingDates?.length)return null;
+ const costCents=Math.round(total*100),netCents=Math.round(net*100);
+ if(!netCents)return null;
+ return {percent:Math.round(costCents*10000/netCents)/100,above:costCents*10>netCents*3};
+}
+
 // A PAR gap describes today's shelves. Sales already depleted that stock.
 export function compareWeeklyStock(items:BarSupply[],thresholds:BarInventoryThreshold[],index:BarOrderIndex,lines:BarOrderLine[],current:boolean){
  return barOrderLines(items,thresholds,current?'LIVE':'STALE',index,undefined,true).map(row=>{
@@ -107,6 +116,7 @@ export function compareWeeklyStock(items:BarSupply[],thresholds:BarInventoryThre
 }
 
 export type ReplenishmentWeek = BarSalesContext & {
+ closedNet?:number|null;
  deliveryDate?:string;
  savedLines?:(Pick<BarOrderLine,'uuid'|'name'|'purchaseQuantity'|'purchaseUnit'|'purchaseAmount'>&{soldUnits?:number;usageUnit?:string})[];
 };

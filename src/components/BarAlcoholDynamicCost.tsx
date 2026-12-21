@@ -4,7 +4,7 @@ import {alcoholPurchaseRatio,unavailableAlcoholPurchases,type AlcoholReplenishme
 import table from './BarInventoryThresholdPanel.module.css';
 import {barParReviewEstimate} from '@/domain/bar-replenishment';
 import {isMadrilenaReplenishment} from '@/domain/bar-alcohol-purchasing';
-import {weeklyReplacement,savedReplacement,type ReplenishmentWeek} from '@/domain/bar-weekly-replacement';
+import {parSalesCheck,weeklyReplacement,savedReplacement,type ReplenishmentWeek} from '@/domain/bar-weekly-replacement';
 import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
 import type {OverviewFinancialPulse,OverviewRevenuePeriod} from '@/domain/overview-financial-pulse';
 import {monthlyDiscountRateLabel} from '@/domain/bar-monthly-discounts';
@@ -33,6 +33,7 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
  },[canReadSales,refreshKey]);
  const saved=canReadSales&&week?savedReplacement(week):null;
  const replacement=saved??(canReadSales&&week?weeklyReplacement(items,thresholds,week):null);
+ const check=parSalesCheck(replenishment.total,canReadSales?week:null);
  const [read,setRead]=useState<{period:string;month?:OverviewRevenuePeriod;confirmedAt?:string;error?:string}>({period});
  useEffect(()=>{if(!canReadSales)return;let active=true,loading=false;const controller=new AbortController();const load=async()=>{if(loading)return;loading=true;try{const response=await fetch('/api/operations/overview-financial-pulse?section=bar',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});if(!response.ok)throw new Error('Canonical Bar month source unavailable or restricted');const payload=await response.json() as OverviewFinancialPulse;if(active)setRead({period,month:payload.bar?.periods.find(p=>p.key==='MONTH'),confirmedAt:payload.bar?.confirmedAt})}catch(error){if(active)setRead(previous=>({...previous,error:error instanceof Error?error.message:'Bar sales unavailable'}))}finally{loading=false}};void load();const timer=compact?undefined:window.setInterval(()=>void load(),60_000);return()=>{active=false;controller.abort();if(timer!==undefined)window.clearInterval(timer)}},[period,canReadSales,compact,refreshKey]);
  const month=canReadSales&&read.period===period?read.month:undefined;
@@ -59,12 +60,11 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
   <div><span>Recorded purchases / Bar sales</span><b>{ratio===null?'Unavailable':`${ratio}%`}</b><small>Recorded purchases only; denominator requires complete month-to-date sales</small></div>
   <div>
    <span>Next replenishment{week?.deliveryDate&&canReadSales?' · Tue '+displayDate(week.deliveryDate):''}</span>
-   <b>{money(truncated&&!saved?null:replacement?.subtotal??null)}</b>
-   <small>{week&&canReadSales
-    ? 'Sales '+displayDate(week.startDate)+' – '+displayDate(week.endDate)+' · '+(saved?'saved order estimate':'whole buying units at replacement cost')
-    : canReadSales?'Awaiting sales':'Sales restricted'}</small>
-   {replacement&&Boolean(replacement.unmatched.length||week?.missingDates?.length||replacement.lines.some(row=>row.purchaseQuantity===null||row.purchaseAmount===null))&&
-    <small>Partial · matched and priced sales only{replacement.unmatched.length>0&&<> · {replacement.unmatched.length} products excluded</>}</small>}
+   <b>{money(canReadSales?replenishment.total:null)}</b>
+   <small>Whole units to PAR · before open deliveries{replenishment.status!=='COMPLETE'?' · partial or unavailable':''}</small>
+   {week&&canReadSales?<><small>{'Sales '+displayDate(week.startDate)+' – '+displayDate(week.endDate)} · {week.units??'Unknown'} units · {money(week.closedNet??null)}</small>
+    <small className={check?.above?styles.discountAlert:undefined}>{check?(check.above?'Review · above 30%':'Within 30%')+' · '+check.percent+'% of sales':'30% check unavailable · needs complete stock and a closed sales week'}</small>
+    <small>Sales comparison only · {money(replacement?.subtotal??null)} in matched replacements{replacement?.unmatched.length?' · Partial · '+replacement.unmatched.length+' unlinked products':''}</small></>:<small>{canReadSales?'Awaiting sales or comparison unavailable':'Sales restricted'}</small>}
    {compact&&<a href="/operations/inventory#weekly-order">Open Inventory</a>}
   </div>
   <div><span>Total monthly discounts{lastConfirmed?' · last confirmed':discounts?.state==='PARTIAL'?' · known subtotal':''}</span><b className={discountAlert?styles.discountAlert:undefined}>{money(discounts?.amount??null)}</b><small>Same month · finished-order discounts · MXN{discounts&&` · ${discounts.availableDays}/${discounts.requiredDays} dates`}</small></div>

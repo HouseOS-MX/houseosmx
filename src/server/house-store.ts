@@ -114,7 +114,8 @@ export async function commitBarOrderDocuments(propertyId:string,writes:Array<{sc
 export function validBarTransaction(propertyId:string,writes:Array<{scope:string;assertOnly?:boolean}>,audit:OperationalEvent){
  const month=typeof audit.payload.purchaseDate==='string'?audit.payload.purchaseDate.slice(0,7):null,purchase=month&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month)?`bar-purchases:${propertyId}:${month}`:null;
  const mutable=writes.filter(w=>!w.assertOnly),assertions=writes.filter(w=>w.assertOnly),allowed=new Set([`bar-order-index:${propertyId}`,`bar-order:${propertyId}:${audit.entityId}`,...(purchase?[purchase]:[])]);
- return propertyId==='8335835769864192'&&audit.propertyId===propertyId&&audit.entityType==='BAR_REPLENISHMENT'&&/^\d{4}-\d{2}-\d{2}$/.test(audit.entityId)&&writes.length>=2&&writes.length<=4&&new Set(writes.map(w=>w.scope)).size===writes.length&&mutable.length>=2&&mutable[0].scope===`bar-order-index:${propertyId}`&&mutable.every(w=>allowed.has(w.scope))&&assertions.length<=1&&assertions.every(w=>w.scope==='parrot-inventory-apapacho');
+ return propertyId==='8335835769864192'&&audit.propertyId===propertyId&&audit.entityType==='BAR_REPLENISHMENT'&&/^\d{4}-\d{2}-\d{2}$/.test(audit.entityId)&&writes.length>=2&&writes.length<=4&&new Set(writes.map(w=>w.scope)).size===writes.length&&mutable.length>=2&&mutable[0].scope===`bar-order-index:${propertyId}`&&mutable.every(w=>allowed.has(w.scope))&&(assertions.length<=1&&assertions.every(w=>w.scope==='parrot-inventory-apapacho')||
+  audit.eventType==='BAR_ORDER_ORDER'&&!purchase&&assertions.length===2&&assertions[0].scope==='parrot-inventory-apapacho'&&assertions[1].scope==='bar-inventory-standard:'+propertyId);
 }
 /** Only the governed producer can prepare one review draft. Existing Bar writes
  * and their validators remain unchanged; all three source revisions are asserted. */
