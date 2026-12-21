@@ -1,18 +1,19 @@
-import {barOrderLines, emptyBarOrderIndex, type BarOrderLine, type BarSupply, type BarSalesContext, type ParrotRecipe, type RecipeIngredient, type BarOrderIndex} from './bar-replenishment';
+import {barOrderLines, emptyBarOrderIndex, type BarOrderLine, type BarSupply, type BarSalesContext, type ParrotRecipe, type RecipeIngredient, type BarOrderIndex, type ShotOption} from './bar-replenishment';
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 
-export type SoldProduct = {name:string;category:string|null;quantity:number};
+export type SoldProduct = {option?:ShotOption|null;name:string;category:string|null;quantity:number};
 export function sumSoldProducts(products:SoldProduct[]):SoldProduct[] {
  const result=new Map<string,SoldProduct>();
  for(const product of products){
-  const key=JSON.stringify([product.name,product.category]), prior=result.get(key);
+  const key=JSON.stringify([product.name,product.category,product.option?.sku,product.option?.name]), prior=result.get(key);
   if(prior)prior.quantity+=product.quantity;
   else result.set(key,{...product});
  }
  return [...result.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 const normalize=(name:string)=>name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-export const sameProduct=(a:Pick<SoldProduct,'name'|'category'>,b:Pick<SoldProduct,'name'|'category'>)=>a.name===b.name&&a.category===b.category;
+type ProductKey=Omit<SoldProduct,'quantity'>;
+export const sameProduct=(a:ProductKey,b:ProductKey)=>a.name===b.name&&a.category===b.category&&a.option?.sku===b.option?.sku&&a.option?.name===b.option?.name;
 
 // An aggregated POS row can only use one confirmed recipe for the entire period.
 // Never substitute a similar label, a generic spirit, or a guessed pour.
@@ -26,8 +27,24 @@ export function validIngredients(parts:RecipeIngredient[],items:BarSupply[]){
     Number.isFinite(sources[0].presentationToRecipeMultiplier)&&Number(sources[0].presentationToRecipeMultiplier)>0;
   });
 }
+// A priced shot is identified by the active POS selection, not the generic
+// button. Use the per-sale measure only for the corresponding stock identity.
+// Unknown selections stay visible for review.
+const shotLinks=[
+ ['Mezcal Shots','AR-1761848738439','Mezcal Union 60ml','a1adbb25-7f18-491a-896b-115c426d957f','IN-1793224329523'],
+ ['Tequila shots','AR-1761848299160','Tequila Don Julio','1a139bef-7b91-427f-b7d7-d8c4c337ef34','IN-1793224639622'],
+ ['Shots 60mL','AR-1747773232817','Vodka 60mL','5948da28-eb23-43c1-b166-a78ac1c3b0c1','IN-1793224231206'],
+ ['Shots 60mL','AR-1747773232854','Gin 60mL','27c94cac-17a6-416d-b28a-aa9afda7348c','IN-1793224406330'],
+ ['Shots 60mL','AR-1747773232873','Rum blanco 60mL','013d9140-2f80-4251-a726-452b228d5597','IN-1793223891877']
+];
 export function attachRecipes(sales:BarSalesContext,recipes:ParrotRecipe[]=[]):BarSalesContext{
- const applicable=recipes.filter(recipe=>recipe.from<=sales.startDate&&sales.products?.some(p=>sameProduct(p,recipe)));
+ const applicable=recipes.filter(recipe=>recipe.from<=sales.startDate&&(!recipe.through||recipe.through>=sales.endDate)&&sales.products?.some(p=>sameProduct(p,recipe)));
+ for(const product of sales.products??[]){
+  if(product.category!=='Shots'||!product.option||applicable.some(r=>sameProduct(r,product)))continue;
+  const match=shotLinks.find(([name,sku,label])=>product.name===name&&product.option?.sku===sku&&product.option.name===label);
+  if(match)applicable.push({name:product.name,category:product.category,option:product.option,from:sales.startDate,
+   ingredients:[{uuid:match[3],supplyId:match[4],amount:60,unit:'MILLILITER'}]});
+ }
  return applicable.length?{...sales,recipes:applicable}:sales;
 }
 
@@ -47,7 +64,7 @@ export function weeklyReplacement(items:BarSupply[], thresholds:BarInventoryThre
   const recipes=sales.recipes?.filter(r=>sameProduct(r,product))??[];
   if(recipes.length){
    const recipe=recipes[0];
-   if(recipes.length!==1||recipe.from>sales.startDate||!validIngredients(recipe.ingredients,items)){
+   if(recipes.length!==1||recipe.from>sales.startDate||Boolean(recipe.through&&recipe.through<sales.endDate)||!validIngredients(recipe.ingredients,items)){
     unmatched.push(product);continue;
    }
    for(const ingredient of recipe.ingredients)add(ingredient.uuid,ingredient.amount*product.quantity);

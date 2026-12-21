@@ -1,3 +1,4 @@
+import {serviceProductParts} from '@/server/bar-service-products';
 import {it,expect,describe} from 'vitest';
 import {attachRecipes,compareWeeklyStock,weeklyReplacement} from '@/domain/bar-weekly-replacement';
 import {emptyBarOrderIndex,type BarSupply,type BarSalesContext,type ParrotRecipe} from '@/domain/bar-replenishment';
@@ -13,6 +14,24 @@ const recipes:ParrotRecipe[]=[{name:'Spirit',category:'Shots',from:sales.startDa
  {name:'Cocktail',category:'Drinks',from:sales.startDate,ingredients:[ingredient,{uuid:'two',supplyId:'S2',unit:'MILLILITER',amount:20}]}];
 const run=(book=recipes)=>weeklyReplacement(supplies,thresholds,attachRecipes(sales,book));
 describe('Bar sales and inventory comparison',()=>{
+ it('uses the specific shot choice once per parent unit, never an old generic pour for another week',()=>{
+  const option={name:'Vodka 60mL',sku:'AR-1747773232817'};
+  const order={uuid:'abc',createdAt:'2026-01-05T19:00:00-06:00',total:100,status:'FINISHED',storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df'};
+  const addon={sku:option.sku,itemName:option.name,itemStatus:'ACTIVE',quantity:1};
+  const item={itemName:'Shots 60mL',categoryName:'Shots',quantity:2,currencyCode:'MXN',itemStatus:'ACTIVE',orderUuid:'abc'};
+  const products=serviceProductParts('2026-01-05',{orders:[order],items:[
+   {...item,addons:[addon]},{...item,addons:[{...addon,itemStatus:'CANCELLED'}]},
+   {...item,addons:[{...addon,sku:'changed'}]},{...item,addons:[addon,addon]}
+  ]})!.late;
+  expect(products).toHaveLength(3);
+  const old={...recipes[0],name:item.itemName,from:'2025-12-29',through:'2026-01-04'};
+  const next=attachRecipes({...sales,products},[old]);
+  expect(next.recipes).toHaveLength(1);
+  const stock={...supply,uuid:'5948da28-eb23-43c1-b166-a78ac1c3b0c1',supplyId:'IN-1793224231206'};
+  expect(weeklyReplacement([stock],[],next).lines).toMatchObject([{soldUnits:120}]);
+  expect(weeklyReplacement([stock],[],next).unmatched).toHaveLength(2);
+  expect(weeklyReplacement([{...stock,supplyId:'different'}],[],next).lines).toHaveLength(0);
+ });
  it('combines multiple products before rounding once and includes mixers',()=>{
   const result=run();
   expect(result.lines).toMatchObject([{soldUnits:2400,purchaseQuantity:4,purchaseAmount:1660},{soldUnits:40,purchaseQuantity:1,purchaseAmount:100}]);

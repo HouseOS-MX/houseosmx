@@ -36,16 +36,17 @@ export function BarRecipeReview({items,thresholds,index,order,current,disabled,s
   </tr>)}</tbody></table></div>
   {order&&<p>Only linked ingredients are included. A dash means no confirmed figure. {order.sales.unmappedProducts?.length??0} products without a conversion.</p>}
   {order&&Boolean(order.sales.recipes?.length)&&<details><summary>Saved recipe links ({order.sales.recipes!.length})</summary>
-   {order.sales.recipes!.map((r,i)=><p key={i}><b>{r.name}</b> · {products.find(p=>sameProduct(p,r))?.quantity} sold · {r.ingredients.map(part=>(items.find(item=>item.uuid===part.uuid)?.name??part.supplyId)+' '+part.amount+' '+label(part.unit)).join(' + ')} per sale · from {r.from}</p>)}
+   {order.sales.recipes!.map((r,i)=><p key={i}><b>{r.name} {r.option?.name}</b> · {products.find(p=>sameProduct(p,r))?.quantity} sold · {r.ingredients.map(part=>(items.find(item=>item.uuid===part.uuid)?.name??part.supplyId)+' '+part.amount+' '+label(part.unit)).join(' + ')} per sale · from {r.from}{r.through?' through '+r.through:''}</p>)}
   </details>}
   {save&&order&&products.length>0&&<details><summary>Link or edit a Parrot recipe</summary>
    <div className={styles.recipe}>
-   <p>Use the exact recipe per sale for {order.sales.startDate} through {order.sales.endDate}. Leave variable pours or brand choices unlinked. Saving recalculates this draft and reuses the link for future weeks. Previous versions stay in history.</p>
+   <p>Use the exact recipe per sale for {order.sales.startDate} through {order.sales.endDate}. Leave variable pours or brand choices unlinked. Saving recalculates this draft. Links carry forward except shots without a recorded selection. Previous versions stay in history.</p>
    <label>Sold product<select aria-label="Sold product" disabled={disabled} value={selected} onChange={e=>{
     const value=e.target.value;select(value);
     const recipe=value!==''?order.sales.recipes?.find(r=>sameProduct(r,products[Number(value)])):null;
     setParts(recipe?.ingredients??[blank()]);
-   }}><option value="">Choose product</option>{products.map((p,i)=><option key={i} value={i}>{p.name} · {p.category} · {p.quantity} sold</option>)}</select></label>
+   }}><option value="">Choose product</option>{products.map((p,i)=><option key={i} value={i}>{p.name} · {p.option?.name??p.category} · {p.quantity} sold</option>)}</select></label>
+   {product?.category==='Shots'&&!product.option&&<p>This week only. Check that every shot used the same supply before saving.</p>}
    {product&&parts.map((part,i)=><div key={i} className={styles.ingredient}>
     <label>Parrot supply<select aria-label={'Supply '+(i+1)} value={part.uuid} disabled={disabled} onChange={e=>{
      const item=items.find(s=>s.uuid===e.target.value);
@@ -56,7 +57,7 @@ export function BarRecipeReview({items,thresholds,index,order,current,disabled,s
     {parts.length>1&&<button className="btn" disabled={disabled} onClick={()=>setParts(parts.filter((_,j)=>j!==i))}>Remove ingredient</button>}
    </div>)}
    {product&&<div className="actions"><button className="btn" disabled={disabled||parts.length>=50} onClick={()=>setParts([...parts,blank()])}>Add ingredient</button>
-    <button className="btn primary" disabled={disabled||!validIngredients(parts,items)} onClick={()=>save({name:product.name,category:product.category,from:order.sales.startDate,ingredients:parts})}>Save recipe and update draft</button></div>}
+    <button className="btn primary" disabled={disabled||!validIngredients(parts,items)} onClick={()=>save({name:product.name,category:product.category,option:product.option,from:order.sales.startDate,ingredients:parts})}>Save recipe and update draft</button></div>}
    </div>
   </details>}
  </section>;

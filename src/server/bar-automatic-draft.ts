@@ -37,7 +37,7 @@ export async function prepareAutomaticBarDraft(now=new Date()):Promise<Outcome>{
  const sales=attachRecipes(await savedServiceWeek(shiftBarDate(window.date,-1),now),index.recipes);
  if(sales.missingDates?.length)return{status:'UNAVAILABLE',reason:'WEEKLY_SALES_INCOMPLETE'};
  const {lines,unmatched}=weeklyReplacement(inventory.items,published.thresholds,sales);
- sales.unmappedProducts=unmatched.map(product=>product.name);
+ sales.unmappedProducts=unmatched.map(product=>product.option?product.name+' · '+product.option.name:product.name);
  if((!lines.length&&!unmatched.length)||lines.length>200)return{status:'UNAVAILABLE',reason:'NO_MATCHED_SALES'};
  const at=now.toISOString();
  if(Date.now()-Date.parse(inventory.asOf)>LIVE_REFRESH_MS)return{status:'UNAVAILABLE',reason:'INVENTORY_EXPIRED_DURING_PREPARATION'};

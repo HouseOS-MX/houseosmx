@@ -98,15 +98,17 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   if(prior&&body.recipe){
    if(inventory.coverage.truncated||!inventory.ok||!standard.state.published||sales.confirmedDays!==sales.requiredDays)throw new BarOrderError('Complete inventory and published PAR required.',409);
    const input=body.recipe as Partial<ParrotRecipe>;
-   const product=sales.products?.find(p=>p.name===input.name&&p.category===input.category);
+   const product=sales.products?.find(p=>input.name===p.name&&input.category===p.category&&input.option?.sku===p.option?.sku&&input.option?.name===p.option?.name);
    if(!product||!input.ingredients||!validIngredients(input.ingredients,inventory.items))throw new BarOrderError('Check the exact product, supply, quantity and unit for each ingredient.');
    const recipe:ParrotRecipe={name:product.name,category:product.category,from:sales.startDate,
+    ...(product.option?{option:product.option}:{}),
+    ...(product.category==='Shots'&&!product.option?{through:sales.endDate}:{}),
     ingredients:input.ingredients.map(({uuid,supplyId,amount,unit})=>({uuid,supplyId,amount,unit}))};
    const others=(index.recipes??[]).filter(r=>!sameProduct(r,recipe));
    if(others.length>=500)throw new BarOrderError('Recipe limit reached. Saved recipes remain unchanged.',409);
    index.recipes=[...others,recipe];
    event.previousReview={sourceAsOf:prior.sourceAsOf,sourceFreshness:prior.sourceFreshness,standardRevision:prior.standardRevision,lines:prior.lines,sales:prior.sales};
-   event.note='Confirmed Parrot recipe for '+product.name+' from '+sales.startDate;
+   event.note='Confirmed recipe for '+product.name+(product.option?' · '+product.option.name:'')+' from '+sales.startDate+(recipe.through?' through '+recipe.through:'');
   }
   const confirmed=attachRecipes(sales,index.recipes);
   const {lines,unmatched}=weeklyReplacement(inventory.items,standard.state.published?.thresholds||[],confirmed);
@@ -120,7 +122,7 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
     if(unchanged)Object.assign(lines[i],unchanged);
    }
   }
-  confirmed.unmappedProducts=unmatched.map(product=>product.name);
+  confirmed.unmappedProducts=unmatched.map(product=>product.option?product.name+' · '+product.option.name:product.name);
   if((!lines.length&&!unmatched.length)||lines.length>200)throw new BarOrderError('No sales or too many supplies for this order.',409);
   if(inventory.coverage.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
   order={...prior,id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales:confirmed,createdAt:prior?.createdAt??now,history:[...(prior?.history??[]),event]};
