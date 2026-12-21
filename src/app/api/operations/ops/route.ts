@@ -1,9 +1,9 @@
 import {isDeepStrictEqual} from 'node:util';
 import {BUSINESS_PLAN_PROPERTY as property,canReadBusinessPlan} from '@/domain/business-plan';
 import {operatingDateFor} from '@/domain/operating-day';
-import {dailyScope,dailyView,markDaily,isDay,type DailyLog} from '@/domain/ops-day';
+import {editChecklist,templateScope,type Edition,dailyScope,dailyView,markDaily,isDay,type DailyLog} from '@/domain/ops-day';
 import {dayInMexico} from '@/domain/owner-interventions';
-import {identifyManager,managers,personal,updateVisit,VisitError,type Log} from '@/domain/ops-visits';
+import {identifyManager,opsOwner,opsPeople,personal,updateVisit,VisitError,type Log} from '@/domain/ops-visits';
 import {authorizeDataAccess} from '@/server/data-access';
 import {getSharedDocumentsRaw,getSharedDocumentRaw,readSharedDocumentFields,saveSharedDocument} from '@/server/house-store';
 import {storeEvidence,readEvidence} from '@/server/evidence-store';
@@ -20,51 +20,68 @@ async function handle(request:Request,write:boolean){
   if('response'in access)return access.response;
   const {user,profile}=access;
   if(!user.active||(process.env.CLOUDBEDS_PROPERTY_ID||property)!==property)return reply(403);
-  const url=new URL(request.url),owner=url.searchParams.has('summary');
-  if(write&&(owner||request.headers.get('origin')!==url.origin))return reply(403);
+  const url=new URL(request.url),summary=url.searchParams.has('summary'),owner=user.role==='Owner';
+  if(write&&(summary||request.headers.get('origin')!==url.origin))return reply(403);
   let manager;
   if(owner){
    if(!canReadBusinessPlan(user,profile))return reply(403);
    const binding=(await readSharedDocumentFields(ownerScope,['ownerUserId','version','propertyId']))?.state as Record<string,unknown>|undefined;
    if(!binding||binding.version!==1||binding.propertyId!==property||binding.ownerUserId!==user.id)return reply(403);
+   manager=opsOwner;
   }else{
-   if(user.role!=='General Manager')return reply(403);
+   if(summary||user.role!=='General Manager')return reply(403);
    const state=(await readSharedDocumentFields('tools',['people']))?.state as {people:RosterPerson[]};
    manager=identifyManager(state?.people??[],user.id);
    if(!manager)return reply(403);
-   if(!write&&url.searchParams.has('access'))return reply(200,{enabled:true});
   }
-  if(!write&&url.searchParams.has('access'))return reply(200,{enabled:true,preview:true});
-  const docs=await getSharedDocumentsRaw(managers.map(m=>scope(m.personId)));
-  const logs=managers.map(({personId}):Log=>{
+  if(!write&&url.searchParams.has('access'))return reply(200,{enabled:true});
+  const now=new Date();
+  if(url.searchParams.has('day')){
+   const date=url.searchParams.get('day')||operatingDateFor(now);
+   if(!isDay(date)||date>operatingDateFor(now))return reply(400);
+   const key=dailyScope(property,date);
+   const templateKey=templateScope(property);
+   const [doc,template]=await Promise.all([getSharedDocumentRaw(key),getSharedDocumentRaw(templateKey)]);
+   const stored=template?.state as {version:number;editions:Edition[]}|undefined;
+   if(template&&(stored?.version!==1||!Array.isArray(stored.editions)))throw Error();
+   const editions=stored?.editions??[];
+   const log:DailyLog=doc?doc.state as DailyLog:{version:1,date,changes:[]};
+   if(log.version!==1||log.date!==date||!Array.isArray(log.changes))throw Error();
+   if(!write)return reply(200,dailyView(log,editions,now));
+   if(!manager||request.headers.get('x-ops-user')!==user.id)return reply(403);
+   if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return reply(415);
+   if(Number(request.headers.get('content-length'))>75000)return reply(413);
+   const body=await request.json().catch(()=>null);
+   if(!body||typeof body!=='object')return reply(400);
+   if(body.kind==='edit'){
+    const editedAt=new Date();
+    if(date!==operatingDateFor(editedAt)||body.date!==date||body.edition!==editions.length)return reply(409);
+    const previous=dailyView(log,editions,editedAt).groups;
+    const edition=editChecklist(previous,body.groups,manager,user.id,editedAt);
+    const next={version:1,editions:[...editions,edition]};
+    const expected=template?.revision??0;
+    const result=await saveSharedDocument(templateKey,next,expected,user.id);
+    if(!result.ok)return reply(409);
+    const confirmed=await getSharedDocumentRaw(templateKey);
+    if(confirmed?.revision!==expected+1||!isDeepStrictEqual(confirmed.state,next))return reply(409);
+    return reply(200,dailyView(log,next.editions,editedAt));
+   }
+   const next=markDaily(log,manager,user.id,body,new Date(),editions);
+   const expected=doc?.revision??0;
+   const result=await saveSharedDocument(key,next,expected,user.id);
+   if(!result.ok)return reply(409);
+   const confirmed=await getSharedDocumentRaw(key);
+   if(confirmed?.revision!==expected+1||!isDeepStrictEqual(confirmed.state,next))return reply(409);
+   return reply(200,dailyView(next,editions,now));
+  }
+  const docs=await getSharedDocumentsRaw(opsPeople.map(m=>scope(m.personId)));
+  const logs=opsPeople.map(({personId}):Log=>{
    const doc=docs.get(scope(personId));
    if(!doc)return {personId,version:1,visits:[]};
    const log=doc.state as Log;
    if(log.version!==1||log.personId!==personId||!Array.isArray(log.visits)||log.visits.some(v=>!v.id||!v.userId||v.personId!==personId||!Array.isArray(v.checks)))throw Error();
    return log;
   });
-  const now=new Date();
-  if(url.searchParams.has('day')){
-   const date=url.searchParams.get('day')||operatingDateFor(now);
-   if(!isDay(date)||date>operatingDateFor(now))return reply(400);
-   const key=dailyScope(property,date);
-   const doc=await getSharedDocumentRaw(key);
-   const log:DailyLog=doc?doc.state as DailyLog:{version:1,date,changes:[]};
-   if(log.version!==1||log.date!==date||!Array.isArray(log.changes))throw Error();
-   if(!write)return reply(200,dailyView(log,logs,now));
-   if(!manager||request.headers.get('x-ops-user')!==user.id)return reply(403);
-   if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return reply(415);
-   if(Number(request.headers.get('content-length'))>2048)return reply(413);
-   const body=await request.json().catch(()=>null);
-   if(!body||typeof body!=='object')return reply(400);
-   const next=markDaily(log,manager,user.id,body,now);
-   const expected=doc?.revision??0;
-   const result=await saveSharedDocument(key,next,expected,user.id);
-   if(!result.ok)return reply(409);
-   const confirmed=await getSharedDocumentRaw(key);
-   if(confirmed?.revision!==expected+1||!isDeepStrictEqual(confirmed.state,next))return reply(409);
-   return reply(200,dailyView(next,logs,now));
-  }
   const revision=(id:string)=>docs.get(scope(id))?.revision??0;
   if(!write&&url.searchParams.has('photo')){
    const visit=logs.flatMap(l=>l.visits).find(v=>v.id===url.searchParams.get('photo'));
@@ -73,7 +90,7 @@ async function handle(request:Request,write:boolean){
    const file=await readEvidence(path);
    return new Response(new Uint8Array(file.bytes),{headers:{...headers,'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff'}});
   }
-  if(!manager)return reply(200,{today:dayInMexico(now),visits:logs.flatMap(l=>l.visits)});
+  if(summary)return reply(200,{today:dayInMexico(now),visits:logs.flatMap(l=>l.visits)});
   const me=manager;
   if(!write)return reply(200,personal(logs,me,user.id,revision(me.personId),now));
   const content=request.headers.get('content-type')?.split(';')[0];
