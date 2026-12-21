@@ -11,10 +11,10 @@ export function photoUrl(id:string,index:number,owner=false){
  return opsUrl+'?photo='+encodeURIComponent(id)+'&index='+index+(owner?'&summary':'');
 }
 export function VisitRecord({v,owner=false}:{v:Visit;owner?:boolean}){
- return <details className={s.record}><summary>{nameOf(v.personId)} · {stamp(v.start)} → {v.end?stamp(v.end)+' · '+duration(totalMinutes(v)):'Checked in'}</summary>
+ return <details className={s.record}><summary>{stamp(v.start)} → {v.end?stamp(v.end)+' · '+duration(totalMinutes(v)):'Checked in'}</summary>
   {v.notes&&<p><b>Observed</b> · {v.notes}</p>}{v.corrected&&<p><b>Corrected</b> · {v.corrected}</p>}
-  {v.checks.map((c,i)=>c.label==='Visit follow-up'&&!c.action&&!c.photo?null:<div className={s.line} key={i}>
-    <strong>{c.status||(c.photo?'Photo':'Not checked')}</strong> · {c.label}
+  {v.checks.map((c,i)=><div className={s.line} key={i}>
+    <strong>{c.status||'Not checked'}</strong> · {c.label}
     {c.note&&<p>{c.note}</p>}
     {c.action&&<p>{c.fixed?'Corrected on site':nameOf(c.owner)+' · '+(c.due||'Due date pending')} · {c.action}</p>}
     {c.resolution&&<p>Resolved by {nameOf(c.resolution.by)} · {stamp(c.resolution.at)} · {c.resolution.note}</p>}
@@ -43,7 +43,7 @@ export function OpsSummary(){
  if(!visible)return null;
  const monday=data?shiftServiceDate(weekStart(data.today),offset*7):'';
  return <details className={s.box} onToggle={e=>setOpen(e.currentTarget.open)}>
-  <summary>OPS · Visit summary · Private</summary>
+  <summary>ops · Visit summary · Private</summary>
   <div className={s.row}>
    <button onClick={()=>setOffset(n=>n-1)}>Previous week</button>
    <button disabled={!offset} onClick={()=>setOffset(n=>n+1)}>Next week</button>
@@ -51,7 +51,7 @@ export function OpsSummary(){
   </div>
   {!data?<p role="status">{error?'Summary unavailable. Refresh visits to retry.':'Reading visits…'}</p>:<>
    <p>{monday} – {shiftServiceDate(monday,6)} · Mexico City</p>
-   <small>Visits count on the check-in date. Hours include checked-out visits only. Expand a name to review notes and actions.</small>
+   <small>Visits count on the check-in date. Hours include checked-out visits only. Expand a manager to review notes and actions.</small>
    {weekStats(data.visits,monday).map(m=>{
     const active=data.visits.find(v=>v.personId===m.personId&&!v.end);
     return <details key={m.personId} className={s.record}>

@@ -2,24 +2,52 @@ import {apapachoOnCall247People} from '@/config/properties/apapacho-on-call';
 import {dayInMexico} from './owner-interventions';
 import {shiftServiceDate} from './reporting-period';
 
-export const managers=apapachoOnCall247People;
-export const opsOwner={personId:'ops-owner',name:'Mario'} as const;
-export const opsPeople=[...managers,opsOwner];
-export type Manager=typeof opsPeople[number];
+const lists={
+ Deanna:{role:'Overall oversight',items:[
+ 'Walk the arrival route. Is the welcome consistent with what guests were promised?',
+ 'Check staffing, handovers and support for the busiest part of the day.',
+ 'Inspect a room, a bathroom and the main social spaces for presentation.',
+ 'Check unresolved guest concerns and whether the guest received a response.',
+ 'Confirm today’s event, Bar readiness and coordination between departments.',
+ 'Review overdue commitments and agree who will unblock each one.']},
+ Michael:{role:'Front Desk',items:[
+ 'Observe the welcome, check-in wait and how staff introduce the house.',
+ 'Check arrivals, room readiness and outstanding departures against Cloudbeds.',
+ 'Check guest details, including date of birth and country, for missing information.',
+ 'Listen for an accurate invitation to today’s activity and Bar offers.',
+ 'Review unresolved guest issues, payment exceptions and recovery promises.',
+ 'Check the next shift’s coverage and confirm that handovers have an owner.']},
+ Jorge:{role:'Bar',items:[
+ 'Inspect the bar, terrace, glassware and stations against the opening checklist.',
+ 'Check stock, ice, refrigeration and replenishment for expected demand.',
+ 'Verify payment terminals, drawer handover and the last close reconciliation.',
+ 'Check that the Drink Counter is in use while service is active.',
+ 'Confirm the event brief, promotion, soundcheck, peak coverage and last call.',
+ 'Observe service, guest engagement, noise and the plan for a safe close.']},
+ Valentin:{role:'Facilities and operations',items:[
+ 'Walk the entrances, stairs and exit routes. Check lighting and obstructions.',
+ 'Inspect rooms and shared bathrooms for leaks, hot water and working fixtures.',
+ 'Check Wi-Fi, access systems and reported equipment faults.',
+ 'Inspect terrace furniture, power connections and visible damage.',
+ 'Review outstanding repairs with maintenance. Verify completed fixes on site.',
+ 'Check supplies, contractor work and who owns any repeat faults.']}
+};
+export const managers=apapachoOnCall247People.map(person=>({...person,...lists[person.name]}));
+export type Manager=typeof managers[number];
 export const choices=['Good','Needs attention','Not applicable'] as const;
 export type Check={label:string;status:typeof choices[number]|'';note:string;action:string;owner:string;due:string;fixed:boolean;photo?:string;resolution?:{note:string;at:string;by:string}};
-export type Visit={id:string;userId:string;personId:string;start:string;end?:string;endUserId?:string;checks:Check[];notes:string;corrected:string};
+export type Visit={id:string;userId:string;personId:string;start:string;end?:string;checks:Check[];notes:string;corrected:string};
 export type Log={version:1;personId:string;visits:Visit[]};
 export type Task={visit:string;index:number;from:string;label:string;action:string;due:string;owner:string};
 export type Personal={manager:string;revision:number;visits:Visit[];tasks:Task[];today:string};
-export const nameOf=(id:string)=>opsPeople.find(m=>m.personId===id)?.name||'Unknown';
+export const nameOf=(id:string)=>managers.find(m=>m.personId===id)?.name||'Unknown';
 export const openIssue=(c:Check)=>c.status==='Needs attention'&&!c.fixed&&!c.resolution;
 export const totalMinutes=(v:Visit)=>v.end?Math.floor((Date.parse(v.end)-Date.parse(v.start))/60000):0;
 export const duration=(minutes:number)=>Math.floor(minutes/60)+'h '+String(minutes%60).padStart(2,'0')+'m';
 export const weekStart=(day:string)=>shiftServiceDate(day,-((new Date(day).getUTCDay()+6)%7));
 export function weekStats(visits:Visit[],start:string){
  const end=shiftServiceDate(start,7);
- return opsPeople.map(m=>{
+ return managers.map(m=>{
   const rows=visits.filter(v=>v.personId===m.personId&&dayInMexico(new Date(v.start))>=start&&dayInMexico(new Date(v.start))<end);
   const items=rows.flatMap(v=>v.checks).filter(c=>c.status==='Needs attention');
   return {...m,rows,minutes:rows.reduce((n,v)=>n+totalMinutes(v),0),issues:items.length,resolved:items.filter(c=>!openIssue(c)).length};
@@ -48,10 +76,8 @@ export function updateVisit(log:Log,manager:Manager,userId:string,body:Record<st
  const at=now.toISOString(),mine=manager.personId===log.personId;
  const active=log.visits.find(v=>!v.end);
  if(body.kind==='start'&&mine&&!active){
-  const checks:Check[]=[{label:'Visit follow-up',status:'',note:'',action:'',due:'',owner:manager.personId,fixed:false}];
-  const visit={id:crypto.randomUUID(),userId,personId:log.personId,start:at,checks,notes:'',corrected:''};
-  const started={...log,visits:[visit,...log.visits]};
-  return body.checks===undefined?started:updateVisit(started,manager,userId,{...body,kind:'save',visit:visit.id},now);
+  const checks=manager.items.map(label=>({label,status:'' as const,note:'',action:'',due:'',owner:manager.personId,fixed:false}));
+  return {...log,visits:[{id:crypto.randomUUID(),userId,personId:log.personId,start:at,checks,notes:'',corrected:''},...log.visits]};
  }
  const visit=log.visits.find(v=>v.id===body.visit);
  if(!visit)throw new VisitError('Refresh to check the latest visit.');
@@ -70,19 +96,14 @@ export function updateVisit(log:Log,manager:Manager,userId:string,body:Record<st
  const checks=visit.checks.map((old,index):Check=>{
   const c=rows[index];
   if(!c||typeof c!=='object'||c.label!==old.label||!(c.status===''||choices.includes(c.status)))throw new VisitError('Invalid checklist response.');
-  if(old.label==='Visit follow-up'){
-   const action=field(c.action),due=action?field(c.due,10):'',owner=action?c.owner:manager.personId;
-   if(!opsPeople.some(m=>m.personId===owner)||due&&!validDate(due))throw new VisitError('Choose a valid owner and date.');
-   if(finish&&action&&!due)throw new VisitError('Choose a due date for the follow-up before checking out.');
-   return {...old,status:action?'Needs attention':'',action,owner,due};
-  }
+  if(finish&&!c.status)throw new VisitError('Choose a status for each item before checking out.');
   const attention=c.status==='Needs attention',fixed=attention&&c.fixed===true;
   const note=field(c.note),action=attention?field(c.action):'',due=attention&&!fixed?field(c.due,10):'';
   const owner=attention&&!fixed?c.owner:manager.personId;
-  if(!opsPeople.some(m=>m.personId===owner)||due&&!validDate(due))throw new VisitError('Choose a valid owner and date.');
+  if(!managers.some(m=>m.personId===owner)||due&&!validDate(due))throw new VisitError('Choose a valid owner and date.');
   if(finish&&attention&&(!action||!fixed&&!due))throw new VisitError('Item '+(index+1)+' needs a correction or a next action and due date.');
   return {...old,status:c.status,note,action,due,owner,fixed};
  });
  if(finish&&at<visit.start)throw new VisitError('Check-in time is in the future.');
- return replace({...visit,checks,notes:field(body.notes,3000),corrected:field(body.corrected,2000),...(finish?{end:at,endUserId:userId}:{})});
+ return replace({...visit,checks,notes:field(body.notes,3000),corrected:field(body.corrected,2000),...(finish?{end:at}:{})});
 }
