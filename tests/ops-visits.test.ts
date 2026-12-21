@@ -30,20 +30,20 @@ beforeEach(()=>{
 });
 it('shares a single day with the four managers and bound owner and keeps a record of corrections',async()=>{
  const first=await (await get('?day=')).json(),date=first.today,scope=dailyScope(property,date);
- expect(first.groups).toHaveLength(5);
+ expect(first.groups).toHaveLength(6);
  expect(isAllowedSharedScope(scope)).toBe(false);
- expect((await dailyPost(date,'priorities',true,'user0')).status).toBe(200);
+ expect((await dailyPost(date,'handover',true,'user0')).status).toBe(200);
  login('user1');
- expect((await dailyPost(date,'priorities',false,'user1')).status).toBe(400);
+ expect((await dailyPost(date,'handover',false,'user1')).status).toBe(400);
  expect((await dailyPost(date,'coverage',true,'user1')).status).toBe(200);
  login('only','Owner');
  const owner=await (await get('?day=&summary')).json();
- expect(owner.marks).toEqual({priorities:a.personId,coverage:b.personId});
+ expect(owner.marks).toEqual({handover:a.personId,coverage:b.personId});
  expect((await dailyPost(date,'event',true,'only')).status).toBe(200);
  login('other','Owner');expect((await get('?day=&summary')).status).toBe(403);
  login('unlinked');expect((await get('?day=')).status).toBe(403);
  login('user0');
- expect((await dailyPost(date,'priorities',false,'user0')).status).toBe(200);
+ expect((await dailyPost(date,'handover',false,'user0')).status).toBe(200);
  expect((docs.get(scope)!.state as unknown as DailyLog).changes).toHaveLength(4);
  expect((await (await get('?day=')).json()).marks).toEqual({coverage:b.personId,event:opsOwner.personId});
 });
@@ -51,13 +51,13 @@ it('rejects invalid dates, old edits, unauthenticated updates and unconfirmed wr
  const {today}=await (await get('?day=')).json();
  expect((await get('?day=2026-02-31')).status).toBe(400);
  expect((await get('?day=2999-01-02')).status).toBe(400);
- expect((await dailyPost('2020-03-01','event',true,'user0')).status).toBe(400);
- expect((await dailyPost(today,'event',true,'user1')).status).toBe(403);
+ expect((await dailyPost('2020-03-01','next',true,'user0')).status).toBe(400);
+ expect((await dailyPost(today,'next',true,'user1')).status).toBe(403);
  expect((await dailyPost(today,'fake',true,'user0')).status).toBe(400);
  db.save.mockResolvedValueOnce({ok:false});
- expect((await dailyPost(today,'event',true,'user0')).status).toBe(409);
+ expect((await dailyPost(today,'next',true,'user0')).status).toBe(409);
  db.save.mockResolvedValueOnce({ok:true});
- expect((await dailyPost(today,'event',true,'user0')).status).toBe(409);
+ expect((await dailyPost(today,'next',true,'user0')).status).toBe(409);
 });
 it('retains the original signatures, applies edits from today and resets marks at 7 am',()=>{
  const early=new Date('2026-12-20T12:59:59Z'),late=new Date('2026-12-20T13:00:00Z');
@@ -72,7 +72,7 @@ it('retains the original signatures, applies edits from today and resets marks a
  expect(JSON.stringify(after)).not.toContain('private-id');
  expect(dailyView({...log,date:'2026-12-18'},[version],early).groups).toEqual(dailyGroups);
  expect(dailyView({...log,date:'2026-12-20'},[version],late)).toMatchObject({today:'2026-12-20',marks:{},groups:version.groups});
- expect(()=>markDaily(log,a,'private-id',{date:log.date,item:'event',done:true},late)).toThrow();
+ expect(()=>markDaily(log,a,'private-id',{date:log.date,item:'next',done:true},late)).toThrow();
  expect(()=>editChecklist(dailyGroups,[],a,'1',late)).toThrow();
  changed[0].items[0].label=changed[1].items[1].label;
  expect(()=>editChecklist(dailyGroups,changed,a,'1',late)).toThrow();
@@ -122,7 +122,7 @@ it('gates private summaries by owner identity and permission before reading visi
  expect((await (await get()).json()).visits).toHaveLength(0);
  expect((await get('?summary')).status).toBe(403);
 });
-it('rejects stale drafts, changed accounts, cross-origin submissions, duplicate starts and retired assignment submissions',async()=>{
+it('rejects stale drafts, changed accounts, cross-origin submissions, duplicate starts and early checkout',async()=>{
  const data={kind:'start',revision:0};
  expect((await post(data,'user1')).status).toBe(403);
  expect((await post(data,'user0','https://invalid.local')).status).toBe(403);
@@ -137,40 +137,29 @@ it('rejects stale drafts, changed accounts, cross-origin submissions, duplicate 
  login('user1');expect(JSON.stringify(await (await get()).json())).not.toContain('Private');
  expect((await get('?photo='+v.id+'&index=0')).status).toBe(404);
 });
-it('saves private field notes and closes visits without creating or changing tasks',()=>{
+it('retains the original check and shares only the assigned task after checkout',()=>{
  const now=new Date('2026-12-21T05:30:00Z');
- const log=updateVisit({version:1,personId:a.personId,visits:[]},a,'user0',{kind:'start',notes:'Lobby quiet'},now);
+ const log=updateVisit({version:1,personId:a.personId,visits:[]},a,'user0',{kind:'start'},now);
  const [v]=log.visits;
- expect(v.notes).toBe('Lobby quiet');
- const payload={kind:'finish',visit:v.id,notes:'Private field',corrected:'Replaced bulb'};
- expect(()=>updateVisit(log,a,'user0',{...payload,action:'Legacy action'},now)).toThrow();
- expect(()=>updateVisit(log,a,'user0',{...payload,checks:[{action:'Old tab',owner:b.personId,due:'2026-12-22'}]},now)).toThrow();
- expect(()=>updateVisit(log,b,'user1',payload,now)).toThrow();
+ const checks=v.checks.map((row,i)=>({...row,status:i?'Good':'Needs attention',note:'Private note'}));
+ checks[0].owner=b.personId;checks[0].action='Replace bulb';
+ const payload={kind:'finish',visit:v.id,checks,notes:'Private field',corrected:''};
+ expect(()=>updateVisit(log,a,'user0',payload,now)).toThrow();
+ checks[0].due='2026-12-22';
+ const read=(doc:Log)=>personal([doc,{version:1,personId:b.personId,visits:[]}],b,'user1',0,now);
+ expect(read(updateVisit(log,a,'user0',{...payload,kind:'save'},now)).tasks).toHaveLength(0);
  const done=updateVisit(log,a,'user0',payload,new Date('2026-12-21T07:00:00Z'));
- expect(done.visits[0]).toMatchObject({notes:payload.notes,corrected:payload.corrected,endUserId:'user0'});
- const legacy:Log={...done,visits:[{...done.visits[0],checks:[{...v.checks[0],status:'Needs attention',action:'Legacy',owner:b.personId,photo:'original.jpg'}]}]};
- const colleague=personal([legacy,{version:1,personId:b.personId,visits:[]}],b,'user1',0,now);
- expect(colleague.tasks).toEqual([]);
- expect(JSON.stringify(colleague)).not.toMatch(/Legacy|Private field|original.jpg/);
- expect(()=>updateVisit(legacy,b,'user1',{kind:'resolve',visit:v.id,index:0,note:'Done'},now)).toThrow();
- const later=updateVisit(legacy,a,'user0',{kind:'start'},now);
- expect(later.visits[1]).toEqual(legacy.visits[0]);
+ expect(read(done).tasks[0].action).toBe('Replace bulb');
+ expect(JSON.stringify(read(done))).not.toContain('Private');
+ const resolve={kind:'resolve',visit:v.id,index:0,note:'Tested new bulb'};
+ expect(()=>updateVisit(done,c,'user2',resolve,now)).toThrow();
+ const closed=updateVisit(done,b,'user1',resolve,new Date('2026-12-22T13:00:00Z'));
+ expect(read(closed).tasks).toHaveLength(0);
+ expect(closed.visits[0].checks[0].action).toBe('Replace bulb');
+ expect(()=>updateVisit(closed,b,'user1',resolve,now)).toThrow();
  const start=weekStart('2026-12-20');
  expect(start).toBe('2026-12-14');
  expect(weekStats(log.visits,start)[0].minutes).toBe(0);
- expect(weekStats(done.visits,start)[0].minutes).toBe(90);
- expect(weekStats(done.visits,'2026-12-21')[0].rows).toHaveLength(0);
-});
-it('keeps retired instructions in history only and never moves a check to a new instruction',()=>{
- const now=new Date('2026-12-21T15:00:00Z');
- const log:DailyLog={version:1,date:'2026-12-20',changes:[{item:'next',label:'Old wording',done:true,by:a.personId,userId:'user0',at:'2026-12-20T14:00:00Z'}]};
- expect(dailyView(log,[],now).marks.next).toBe(a.personId);
- const today=dailyView({...log,date:'2026-12-21'},[],now);
- expect(JSON.stringify(today.groups)).not.toMatch(/follow.up|hand ?over|due time/i);
- expect(today.marks).toEqual({});
- expect(today.retired).toEqual([{by:a.personId,label:'Old wording'}]);
-});
-it('refuses old requests to resolve another person’s action without saving anything',async()=>{
- expect((await post({kind:'resolve',from:b.personId,visit:'old',revision:0})).status).toBe(400);
- expect(db.save).not.toHaveBeenCalled();
+ expect(weekStats(closed.visits,start)[0]).toMatchObject({minutes:90,issues:1,resolved:1});
+ expect(weekStats(closed.visits,'2026-12-21')[0].rows).toHaveLength(0);
 });

@@ -74,9 +74,8 @@ async function handle(request:Request,write:boolean){
    if(confirmed?.revision!==expected+1||!isDeepStrictEqual(confirmed.state,next))return reply(409);
    return reply(200,dailyView(next,editions,now));
   }
-  const readers=summary?opsPeople:[manager];
-  const docs=await getSharedDocumentsRaw(readers.map(m=>scope(m.personId)));
-  const logs=readers.map(({personId}):Log=>{
+  const docs=await getSharedDocumentsRaw(opsPeople.map(m=>scope(m.personId)));
+  const logs=opsPeople.map(({personId}):Log=>{
    const doc=docs.get(scope(personId));
    if(!doc)return {personId,version:1,visits:[]};
    const log=doc.state as Log;
@@ -101,7 +100,8 @@ async function handle(request:Request,write:boolean){
   const body:Record<string,unknown>=photo?{kind:'photo',visit:url.searchParams.get('visit'),revision:Number(url.searchParams.get('revision')),index:Number(url.searchParams.get('index'))}:await request.json().catch(()=>null);
   if(!body||typeof body!=='object'||body.actor!==undefined&&body.actor!==user.id)return reply(400);
   if(request.headers.get('x-ops-user')!==user.id)return reply(403);
-  const log=logs.find(l=>l.personId===me.personId);
+  const target=body.kind==='resolve'?body.from:me.personId;
+  const log=logs.find(l=>l.personId===target);
   if(!log||body.revision!==revision(me.personId))return reply(409);
   const version=revision(log.personId);
   let next:Log;
@@ -123,7 +123,7 @@ async function handle(request:Request,write:boolean){
   if(!saved.ok)return reply(409);
   const check=await getSharedDocumentRaw(key);
   if(check?.revision!==version+1||!isDeepStrictEqual(check.state,next))return reply(409);
-  return reply(200,personal([next],me,user.id,version+1,now));
+  return reply(200,personal(logs.map(l=>l===log?next:l),me,user.id,revision(me.personId)+(me.personId===target?1:0),now));
  }catch(e){return e instanceof VisitError?reply(400,{error:e.message}):reply(503)}
 }
 export function GET(request:Request){return handle(request,false)}

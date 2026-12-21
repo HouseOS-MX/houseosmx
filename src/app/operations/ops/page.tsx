@@ -6,7 +6,7 @@ import ui from '../operations-review.module.css';
 import day from '../house-manager/day.module.css';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {opsUrl} from '@/lib/use-ops-tab';
-import {opsPeople,type Visit,type Personal,totalMinutes,duration} from '@/domain/ops-visits';
+import {opsPeople,nameOf,type Visit,type Personal,type Check,totalMinutes,duration} from '@/domain/ops-visits';
 import {VisitRecord,stamp,photoUrl} from './History';
 import s from './ops.module.css';
 
@@ -33,6 +33,7 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
  const [busy,setBusy]=useState(false);
  const [denied,setDenied]=useState(false);
  const [problem,setProblem]=useState(false);
+ const [answers,setAnswers]=useState<Record<string,string>>({});
  const sequence=useRef(0);
  const current=view?.visits.find(v=>!v.end);
  const manager=opsPeople.find(m=>m.personId===view?.manager);
@@ -41,19 +42,19 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
  const raw=draft.fields.visit;
  const conflict=!!raw&&draft.fields.base!==base;
  let visit:Visit=current??{id:'',userId,personId:view?.manager||'',start:'',notes:'',corrected:'',
-  checks:[]};
+  checks:[{label:'Visit follow-up',note:'',action:'',due:'',owner:view?.manager||'',fixed:false,status:''}]};
  if(raw){
   try{
    const local=JSON.parse(raw) as Visit;
-   if(local.id===visit.id&&local.start===visit.start)
-    visit={...visit,notes:local.notes,corrected:local.corrected};
+   if(local.id===visit.id&&local.start===visit.start&&local.checks.length===visit.checks.length)
+    visit={...visit,notes:local.notes,corrected:local.corrected,checks:local.checks.map((c,i)=>({...c,photo:visit.checks[i].photo}))};
   }catch{/* Fall back to the last saved visit. */}
  }
  async function send(kind='read',extra:Record<string,unknown>={},file?:File){
   const token=++sequence.current;
   setBusy(true);setProblem(false);setMessage(kind==='read'?'Reading visits…':'Saving…');
   try{
-   const body={kind,revision:view?.revision,visit:visit?.id,notes:visit?.notes,corrected:visit?.corrected};
+   const body={kind,revision:view?.revision,visit:visit?.id,notes:visit?.notes,corrected:visit?.corrected,checks:visit?.checks,...extra};
    const photo=file?'?visit='+visit?.id+'&index='+extra.index+'&revision='+view?.revision:'';
    const r=await fetch(opsUrl+photo,{cache:'no-store',signal:AbortSignal.timeout(25000),...(kind!=='read'?{
     method:'POST',headers:{'Content-Type':file?'image/jpeg':'application/json','x-ops-user':userId},
@@ -67,7 +68,7 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
    if(kind==='finish')window.scrollTo(0,0);
    const completed:Visit|undefined=kind==='finish'?data.visits.find((v:Visit)=>v.id===visit?.id):undefined;
    setMessage(completed?'Checked out · '+duration(totalMinutes(completed))+' · Saved in Visit history.':
-    kind==='start'?'Checked in at Apapacho.':kind==='save'?'Visit saved.':kind==='photo'?'Photo saved.':'');
+    kind==='start'?'Checked in at Apapacho.':kind==='save'?'Progress saved.':kind==='photo'?'Photo saved.':kind==='resolve'?'Follow-up resolved.':'');
   }catch(e){if(token===sequence.current){setProblem(true);setMessage(e instanceof Error&&e.name==='Error'?e.message:'Could not confirm this action. Refresh to check.')}}
   finally{if(token===sequence.current)setBusy(false)}
  }
@@ -75,13 +76,16 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
  function update(change:Partial<Visit>){
   draft.update({visit:JSON.stringify({...visit,...change}),base});setMessage('');setProblem(false);
  }
+ function item(index:number,change:Partial<Check>){
+  update({checks:visit.checks.map((c,i)=>index===i?{...c,...change}:c)});
+ }
  const completed=view?.visits.filter(v=>v.end)||[];
  const elapsed=current?duration(Math.max(0,Math.floor((clock-Date.parse(current.start))/60000))):'';
  return <div className={ui.page+' '+day.page+' '+s.page}>
   {(!manager||denied)&&<><p role="status">{message}</p>{problem&&<button onClick={()=>void send()}>Retry</button>}</>}
   {manager&&view&&!denied&&<>
    <Daily owner={owner} userId={userId} manager={manager.personId}>
-    <section id="my-visit" className={s.box} aria-label="My visit">
+    <section className={s.box} aria-label="My visit">
      <div className={s.row}>
       <div><h2>{manager.name} · {current?'Checked in':'Checked out'}</h2>
        <small>{current?stamp(current.start)+' · '+elapsed:completed[0]?.end?'Last checkout · '+stamp(completed[0].end):'Check in on arrival and out when you leave.'}</small>
@@ -96,26 +100,37 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
      {problem&&<button disabled={busy} onClick={()=>void send()}>Refresh visits</button>}
      {conflict&&<div role="alert">This visit changed. Copy unsaved notes before reloading. <button onClick={()=>draft.clear()}>Discard draft and load saved visit</button></div>}
      <fieldset disabled={busy||conflict} className={s.fields}>
-      <label className={s.notes}>Field notes
-       <textarea rows={4} maxLength={3000} placeholder="What did you observe?" value={visit.notes} onChange={e=>update({notes:e.target.value})}/>
-      </label>
-      <details className={s.corrections} key={visit.id} open={!!visit.corrected||undefined}>
-       <summary>On-site corrections{!visit.corrected&&' (optional)'}</summary>
-       <label>What did you fix on site?<textarea rows={2} maxLength={2000} value={visit.corrected} onChange={e=>update({corrected:e.target.value})}/></label>
-      </details>
-      <div className={s.row}>
-       <div className={s.buttons}>
-        {current&&visit.checks.map((c,i)=>c.photo?
-         <a key={i} href={photoUrl(visit.id,i)} target="_blank" rel="noreferrer">View photo ↗</a>:
-         <label key={i} className={s.photo}>+ Add photo<input type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void send('photo',{index:i},f)}}/></label>)}
-        <small>{current?raw?'Unsaved changes · This tab only':'Check out to save and end your visit.':'Check in to save notes and add a photo.'}</small>
+      <div className={s.pair}>
+       <label>Observations<textarea rows={2} maxLength={3000} placeholder="What did you observe?" value={visit.notes} onChange={e=>update({notes:e.target.value})}/></label>
+       <label>Corrections<textarea rows={2} maxLength={2000} placeholder="What did you fix on site?" value={visit.corrected} onChange={e=>update({corrected:e.target.value})}/></label>
+      </div>
+      {visit.checks.map((c,i)=><div key={i}>
+       {c.label!=='Visit follow-up'&&<p>{c.label} · {c.status} {c.note}</p>}
+       <div className={s.follow}>
+        <label>{c.fixed?'Corrected on site':'Follow-up'}<input value={c.action} placeholder="Next action" maxLength={1200} onChange={e=>item(i,{action:e.target.value,status:e.target.value?'Needs attention':''})}/></label>
+        {!c.fixed&&<>
+         <label>Responsible person<select value={c.owner} onChange={e=>item(i,{owner:e.target.value})}>{opsPeople.map(m=><option key={m.personId} value={m.personId}>{m.name}</option>)}</select></label>
+         <label>Due date<input type="date" value={c.due} onChange={e=>item(i,{due:e.target.value})}/></label>
+        </>}
        </div>
+       {c.photo?<a href={photoUrl(visit.id,i)} target="_blank" rel="noreferrer">View photo ↗</a>:<label className={s.file}>Add photo{!current?' after check-in':''}<input disabled={!current} type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void send('photo',{index:i},f)}}/></label>}
+      </div>)}
+      <div className={s.row}>
+       <small>{current?raw?'Unsaved changes · This tab only':'Checkout saves notes and sends assigned follow-ups.':'Check in to save your notes.'}</small>
        <button disabled={!current} onClick={()=>void send('save')}>Save notes</button>
       </div>
      </fieldset>
-     <small>{owner?'Only you can see your visit times, notes and photos.':'Only you and Mario see your visit times, notes and photos.'} No location tracking.</small>
+     <small>Only you and Mario see your visit times, notes and photos. The assigned person sees the follow-up after checkout. No location tracking.</small>
     </section>
    </Daily>
+    <section id="actions" className={s.box}><div className={s.row}><h2>My follow-ups · {view.tasks.length}</h2><button disabled={busy} onClick={()=>void send()}>Refresh follow-ups</button></div>
+    {!view.tasks.length&&<p>No open actions assigned to you.</p>}
+    {view.tasks.map(t=>{const key=t.visit+':'+t.index;return <div className={s.line} key={key}>
+     <small>{t.due<view.today?'Overdue':'Due'} {t.due} · From {nameOf(t.from)}</small><p><strong>{t.action}</strong></p>
+     <label>Resolution<textarea value={answers[key]||''} maxLength={1200} onChange={e=>setAnswers({...answers,[key]:e.target.value})}/></label>
+     <button disabled={busy||!answers[key]?.trim()} onClick={()=>void send('resolve',{from:t.from,visit:t.visit,index:t.index,note:answers[key]})}>Mark resolved</button>
+    </div>})}
+   </section>
    <section className={s.box}><h2>Visit history · {completed.length}</h2>
     {completed.length?completed.map(v=><VisitRecord key={v.id} v={v}/>):<p>Checked-out visits will appear here.</p>}
    </section>

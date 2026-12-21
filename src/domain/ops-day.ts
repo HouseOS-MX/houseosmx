@@ -14,7 +14,7 @@ const legacy=[
   {id:'next',label:'Hand over unfinished work with a responsible person and a due time.'}]}
 ];
 
-const previousGroups:Group[]=[
+export const dailyGroups:Group[]=[
  {title:'Property condition',items:[
   {id:'route',label:'Walk the entrance, stairs and exits. Check lighting and clear obstructions.'},
   {id:'spaces',label:'Check cleanliness and presentation in the lobby, common areas and terrace.'}]},
@@ -28,11 +28,6 @@ const previousGroups:Group[]=[
  {title:'Staff and operational standards',items:legacy[0].items},
  {title:'Outstanding issues and follow-ups',items:[legacy[1].items[1],legacy[2].items[1]]}
 ];
-export const dailyGroups:Group[]=[
- ...previousGroups.slice(0,4),
- {title:'Staff and operational standards',items:[
-  {id:'priorities',label:'Check that the team knows today’s priorities.'},legacy[0].items[1]]}
-];
 type Change={item:string;done:boolean;by:string;at:string;userId:string;label?:string};
 export type DailyLog={version:1;date:string;changes:Change[]};
 export type Edition={date:string;at:string;by:string;userId:string;groups:Group[]};
@@ -45,7 +40,7 @@ export function isDay(value:string){
 }
 
 export function editChecklist(previous:Group[],input:unknown,manager:Manager,userId:string,now:Date):Edition{
- if(!Array.isArray(input)||input.length!==previous.length)throw new VisitError('Refresh the checklist sections.');
+ if(!Array.isArray(input)||input.length!==dailyGroups.length)throw new VisitError('Refresh the checklist sections.');
  const seen=new Set<string>();
  const groups=previous.map(({title,items},index)=>{
   const rows=input[index]?.items;
@@ -68,12 +63,7 @@ export function editChecklist(previous:Group[],input:unknown,manager:Manager,use
 export function dailyView(log:DailyLog,editions:Edition[],now:Date):DailyView{
  const today=operatingDateFor(now);
  const latest=editions.filter(e=>e.date<=log.date).at(-1);
- const oldDay=log.date<today&&log.changes.length>0;
- const archived=oldDay&&log.changes.every(c=>!c.label)?legacy:
-  oldDay&&log.changes.some(c=>['handover','concerns','next'].includes(c.item))?previousGroups:dailyGroups;
- const stored=latest?.groups??archived;
- const groups=log.date<today?stored:stored.filter(g=>g.title!=='Outstanding issues and follow-ups')
-  .map(g=>({...g,items:g.items.map(i=>i.id==='handover'?dailyGroups[4].items[0]:i)}));
+ const groups=latest?.groups??(log.date<today&&log.changes.length&&log.changes.every(c=>!c.label)?legacy:dailyGroups);
  const items=groups.flatMap(g=>g.items);
  const active=new Map<string,Change>();
  for(const c of log.changes){
@@ -83,7 +73,7 @@ export function dailyView(log:DailyLog,editions:Edition[],now:Date):DailyView{
  const marks:Record<string,string>={},retired:DailyView['retired']=[];
  for(const [id,c] of active){
   if(items.some(i=>i.id===id))marks[id]=c.by;
-  else retired.push({by:c.by,label:c.label||previousGroups.flatMap(g=>g.items).find(i=>i.id===id)?.label||id});
+  else retired.push({by:c.by,label:c.label||dailyGroups.flatMap(g=>g.items).find(i=>i.id===id)?.label||id});
  }
  return {today,date:log.date,marks,groups,retired,edition:editions.length,...(latest?{edited:{at:latest.at,by:latest.by}}:{})};
 }

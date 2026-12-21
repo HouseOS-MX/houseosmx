@@ -68,7 +68,7 @@ export function Daily({owner,userId,manager,children}:{children:React.ReactNode;
    <section className={day.progress} aria-label="Shared daily progress">
     <div><strong>{done} / {total} shared checks</strong><span>{total-done} remaining</span></div>
     <progress aria-label="Shared checks completed" value={done} max={total}/>
-    {owner&&<div><a href="/operations/automation">Private summary →</a></div>}
+    <div><a href="#actions">My follow-ups ↓</a>{owner&&<a href="/operations/automation">Private summary →</a>}</div>
    </section>
    {editing?<section className={s.box} aria-label="Edit shared checklist">
     <h2>Edit checklist</h2>
