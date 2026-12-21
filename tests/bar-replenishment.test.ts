@@ -64,7 +64,7 @@ describe('saved order workflow, authorization, receipts and producer alarm persi
   expect((await readBarReplenishment(property)).order).toEqual(saved.order);
  });
  it.each(['stock','PAR','outstanding'])('rejects an outdated %s review without writing or silently replacing quantities',async field=>{
-  await change('GENERATE',0);const key=reviewSource();
+  await change('GENERATE',0);const key='par2:'+reviewSource();
   if(field==='stock')f.docs.get('parrot-inventory-apapacho').state.asOf='2026-11-16T14:59:00Z';
   if(field==='PAR')f.docs.get(`bar-inventory-standard:${property}`).revision++;
   if(field==='outstanding')f.docs.get(`bar-order-index:${property}`).revision++;
@@ -75,10 +75,10 @@ describe('saved order workflow, authorization, receipts and producer alarm persi
   await change('GENERATE',0);const saved=(await readBarReplenishment(property)).order!,index=emptyBarOrderIndex();
   index.open=[{id:'other',deliveryDate:'2026-11-10',lines:[{uuid:supply.uuid,unit:'bottle',quantity:3,received:1}]}];
   const source={items:[supply],thresholds:[{...threshold,ideal:30}],asOf:new Date().toISOString(),freshness:'LIVE' as const,truncated:false,standardRevision:5,index,indexRevision:2};
-  expect(barLiveDraft(saved,source).lines[0]).toMatchObject({par:12,outstanding:0,purchaseQuantity:8});
+  expect(barLiveDraft(saved,source).lines[0]).toMatchObject({par:30,outstanding:2,purchaseQuantity:26});
   index.receipts=[{uuid:supply.uuid,at:'2026-11-16T14:00:00Z',orderId:'other'}];
-  expect(barLiveDraft(saved,source).lines[0].purchaseQuantity).toBe(8);
-  expect(barLiveDraft(saved,{...source,index:emptyBarOrderIndex(),truncated:true}).lines[0].purchaseQuantity).toBe(8);
+  expect(barLiveDraft(saved,source).lines[0].purchaseQuantity).toBe(26);
+  expect(barLiveDraft(saved,{...source,index:emptyBarOrderIndex(),truncated:true}).lines[0].purchaseQuantity).toBeNull();
   const placed={...saved,status:'ORDERED' as const};expect(barLiveDraft(placed,source)).toBe(placed);
   expect((await readBarReplenishment(property)).order).toEqual(saved);expect(f.events).toHaveLength(1);
  });
