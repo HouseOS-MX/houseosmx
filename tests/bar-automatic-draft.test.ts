@@ -62,12 +62,3 @@ it('keeps missing units and negative stock explicit while missing count dates ca
  expect(barOrderLines([supply],[threshold],'LIVE',idx)[0].purchaseQuantity).toBe(4);
 });
 it('subsequent pure draft projections retain full PAR policy and never modify a placed order',async()=>{await run();const order=f.docs.get(scope).state,source={items:[{...supply,currentCountPresentation:8}],thresholds:[threshold],asOf:'2026-11-23T13:05:00Z',freshness:'LIVE' as const,truncated:false,standardRevision:3,index:f.docs.get(index).state,indexRevision:7};expect(barLiveDraft(order,source).lines[0]).toMatchObject({purchaseQuantity:24,outstanding:0});const placed={...order,status:'ORDERED' as const};expect(barLiveDraft(placed,source)).toBe(placed);});
-it('reuses confirmed recipe links with the scheduled sales week and keeps the source recipe intact',async()=>{
- const stock=f.docs.get('parrot-inventory-apapacho').state;
- stock.items=[{...supply,supplyId:'S1',category:'Syrup',recipeUnit:'MILLILITER',presentationToRecipeMultiplier:700}];
- const recipe={from:'2026-11-09',name:'Synthetic beer',category:'Beer',ingredients:[{uuid:supply.uuid,supplyId:'S1',unit:'MILLILITER',amount:60}]};
- f.docs.get(index).state.recipes=[recipe];
- expect(await run()).toMatchObject({status:'PREPARED'});
- expect(f.docs.get(scope).state).toMatchObject({lines:[{soldUnits:1440,purchaseQuantity:3}],sales:{recipes:[recipe]}});
- expect(f.docs.get(index).revision).toBe(7);
-});

@@ -3,9 +3,9 @@ import {isDeepStrictEqual} from 'node:util';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
 import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type ParrotRecipe,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
 import {currentServiceWeek,savedServiceWeek} from './bar-weekly-sales';
-import {attachRecipes,sameProduct,validIngredients,weeklyReplacement,type ReplenishmentWeek} from '@/domain/bar-weekly-replacement';
+import {weeklyReplacement,type ReplenishmentWeek} from '@/domain/bar-weekly-replacement';
 import {operatingDateFor} from '@/domain/operating-day';
 import {activeBarPurchases,emptyBarPurchaseLedger,recordedBarPurchases,barMoney,barSupplierKey,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
@@ -37,16 +37,9 @@ export async function readReplenishmentWeek(propertyId:string,now=new Date()):Pr
    throw new BarOrderError('The sales dates do not match this delivery.',503);
  const savedLines=order.lines.map(line=>({
    uuid:line.uuid,name:line.name,purchaseUnit:line.purchaseUnit,purchaseQuantity:line.purchaseQuantity,
-   purchaseAmount:line.purchaseAmount,usageUnit:line.usageUnit,soldUnits:'soldUnits' in line&&typeof line.soldUnits==='number'?line.soldUnits:undefined
+   purchaseAmount:line.purchaseAmount,soldUnits:'soldUnits' in line&&typeof line.soldUnits==='number'?line.soldUnits:undefined
  }));
- const {recipes:_privateRecipes,...summary}=order.sales;
- return {...summary,deliveryDate,savedLines};
-}
-export async function readWeeklyCard(propertyId:string){
- const week=await readReplenishmentWeek(propertyId);
- if(week.savedLines)return week;
- const {state}=await indexDocument();
- return attachRecipes(week,state.recipes);
+ return {...order.sales,deliveryDate,savedLines};
 }
 export async function readBarReplenishment(propertyId:string,date=barDeliveryDate(barCalendarDate()),purchaseMonth=barCalendarDate().slice(0,7)){
  assertProperty(propertyId);validateBarDeliveryDate(date);
@@ -59,7 +52,7 @@ export async function readBarPurchaseMonth(propertyId:string,period=barCalendarD
  assertProperty(propertyId);const {document,state}=await purchaseDocument(period);
  return{propertyId,purchaseMonth:period,purchaseRevision:document?.revision||0,purchases:activeBarPurchases(state.purchases),purchaseFact:recordedBarPurchases(state)};
 }
-type Command={recipe?:unknown;expectedIndexRevision?:unknown;action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;reviewSource?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown;purchaseDate?:unknown;amount?:unknown};
+type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;reviewSource?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown;purchaseDate?:unknown;amount?:unknown};
 export async function changeBarReplenishment(propertyId:string,profile:AccessProfile,actor:HumanActorAttribution,body:Command){
  assertProperty(propertyId);if(!barReplenishmentAuthority(profile,propertyId).manage)throw new BarOrderError('BAR_STOCK_COUNT and property inventory access are required.',403);
  const action=body.action;if(!['GENERATE','ORDER','RECEIVE','PURCHASE'].includes(String(action)))throw new BarOrderError('Unknown Bar order action.');
@@ -67,11 +60,10 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
  if(!Number.isSafeInteger(body.expectedRevision)||Number(body.expectedRevision)<0)throw new BarOrderError('A saved revision is required.');
  const date=validateBarDeliveryDate(typeof body.deliveryDate==='string'?body.deliveryDate:''),now=new Date().toISOString();
  if(action==='PURCHASE')return recordStandalonePurchase(propertyId,actor,body,date,now);
- if(body.recipe!==undefined&&(action!=='GENERATE'||body.refresh!==true||!body.recipe||typeof body.recipe!=='object'))throw new BarOrderError('Choose a weekly draft to confirm a recipe.');
  const quantities=body.quantities&&typeof body.quantities==='object'&&!Array.isArray(body.quantities)?Object.fromEntries(Object.entries(body.quantities).sort(([a],[b])=>a.localeCompare(b))):{};
  const note=typeof body.note==='string'?body.note.trim():'';if(note.length>500||Object.keys(quantities).length>200)throw new BarOrderError('Receipt exceeds the supported input bound.');
  if(body.reviewSource!==undefined&&(action!=='ORDER'||typeof body.reviewSource!=='string'||body.reviewSource.length>180))throw new BarOrderError('A valid reviewed draft source is required.');
- const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,recipe:body.recipe,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true,...(body.invoice?{invoice:body.invoice}:{}),...(body.reviewSource!==undefined?{reviewSource:body.reviewSource}:{})})).digest('hex');
+ const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true,...(body.invoice?{invoice:body.invoice}:{}),...(body.reviewSource!==undefined?{reviewSource:body.reviewSource}:{})})).digest('hex');
  const [{document:indexDoc,state:priorIndex},{document:orderDoc,state:prior}]=await Promise.all([indexDocument(),orderDocument(date)]);
  const repeated=prior?.history.find(event=>event.operationId===body.operationId);
  if(repeated){if(repeated.intent!==intent||!('actorUserId' in repeated.actor)||repeated.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to a different intent.',409);return readBarReplenishment(propertyId,date);}
@@ -81,13 +73,10 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
  if(action==='GENERATE'){
   if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Generate the upcoming Tuesday list only.');
   if(prior&&body.refresh&&prior.status!=='DRAFT')throw new BarOrderError('Only an unplaced draft can be opened for review.',409);
-  if(prior&&body.recipe===undefined)return readBarReplenishment(propertyId,date);
-  if(body.recipe!==undefined&&(!prior||prior.calculationBasis!=='WEEKLY_SALES'||prior.history.length>=200||body.expectedIndexRevision!==(indexDoc?.revision||0)))throw new BarOrderError('Reload the current sales draft before updating recipes.',409);
+  if(prior)return readBarReplenishment(propertyId,date);
   const sunday=shiftBarDate(date,-2);
   if(sunday>=operatingDateFor())throw new BarOrderError('This sales week is still open. Generate the order after Sunday service closes.',409);
-  const [inventoryDoc,standard,sourceSales]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId),prior?structuredClone(prior.sales):savedServiceWeek(sunday)]);
-  if(sourceSales.endDate!==sunday||sourceSales.startDate!==shiftBarDate(sunday,-6))throw new BarOrderError('Check the saved sales dates before preparing this order.',409);
-  const {recipes:_previous,...sales}=sourceSales;
+  const [inventoryDoc,standard,sales]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId),savedServiceWeek(sunday)]);
   if(sales.missingDates?.length)throw new BarOrderError('Weekly sales are incomplete. Try again after the missing receipts arrive.',409);
   const inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined;
   if(!inventory||inventory.source!=='parrot'||inventory.supplyCenter?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid||!Array.isArray(inventory.items)||!Number.isFinite(Date.parse(inventory.asOf)))throw new BarOrderError('Saved inventory is unavailable. No list was created.',409);
@@ -95,38 +84,11 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   if(new Set(inventory.items.map(item=>item.uuid)).size!==inventory.items.length)throw new BarOrderError('Duplicate canonical supply identities require reconciliation. No list was created.',409);
   const age=Date.now()-Date.parse(inventory.asOf);if(age<0)throw new BarOrderError('Saved stock time is invalid.',409);
   const freshness=inventory.freshness==='LIVE'&&age<=300000?'LIVE' as const:'STALE' as const;
-  if(prior&&body.recipe){
-   if(inventory.coverage.truncated||!inventory.ok||!standard.state.published||sales.confirmedDays!==sales.requiredDays)throw new BarOrderError('Complete inventory and published PAR required.',409);
-   const input=body.recipe as Partial<ParrotRecipe>;
-   const product=sales.products?.find(p=>input.name===p.name&&input.category===p.category&&input.option?.sku===p.option?.sku&&input.option?.name===p.option?.name);
-   if(!product||!input.ingredients||!validIngredients(input.ingredients,inventory.items))throw new BarOrderError('Check the exact product, supply, quantity and unit for each ingredient.');
-   const recipe:ParrotRecipe={name:product.name,category:product.category,from:sales.startDate,
-    ...(product.option?{option:product.option}:{}),
-    ...(product.category==='Shots'&&!product.option?{through:sales.endDate}:{}),
-    ingredients:input.ingredients.map(({uuid,supplyId,amount,unit})=>({uuid,supplyId,amount,unit}))};
-   const others=(index.recipes??[]).filter(r=>!sameProduct(r,recipe));
-   if(others.length>=500)throw new BarOrderError('Recipe limit reached. Saved recipes remain unchanged.',409);
-   index.recipes=[...others,recipe];
-   event.previousReview={sourceAsOf:prior.sourceAsOf,sourceFreshness:prior.sourceFreshness,standardRevision:prior.standardRevision,lines:prior.lines,sales:prior.sales};
-   event.note='Confirmed recipe for '+product.name+(product.option?' · '+product.option.name:'')+' from '+sales.startDate+(recipe.through?' through '+recipe.through:'');
-  }
-  const confirmed=attachRecipes(sales,index.recipes);
-  const {lines,unmatched}=weeklyReplacement(inventory.items,standard.state.published?.thresholds||[],confirmed);
-  // A recipe edit must not cause unrelated lines to disappear or be repriced.
-  if(prior){
-   const before=weeklyReplacement(inventory.items,standard.state.published?.thresholds||[],sourceSales);
-   if(prior.lines.length!==before.lines.length||prior.lines.some(row=>!before.lines.some(old=>old.uuid===row.uuid&&old.soldUnits===row.soldUnits&&old.purchaseUnit===row.purchaseUnit&&old.purchaseQuantity===row.purchaseQuantity)))
-    throw new BarOrderError('The supply catalog changed. Review the saved quantities before updating a recipe.',409);
-   for(const [i,row] of lines.entries()){
-    const unchanged=prior.lines.find(old=>old.uuid===row.uuid&&old.soldUnits===row.soldUnits);
-    if(unchanged)Object.assign(lines[i],unchanged);
-   }
-  }
-  confirmed.unmappedProducts=unmatched.map(product=>product.option?product.name+' · '+product.option.name:product.name);
-  if((!lines.length&&!unmatched.length)||lines.length>200)throw new BarOrderError('No sales or too many supplies for this order.',409);
+  const {lines,unmatched}=weeklyReplacement(inventory.items,standard.state.published?.thresholds||[],sales);
+  sales.unmappedProducts=unmatched.map(product=>product.name);
+  if(!lines.length||lines.length>200)throw new BarOrderError('No matched alcohol sales are available for this order.',409);
   if(inventory.coverage.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
-  order={...prior,id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales:confirmed,createdAt:prior?.createdAt??now,history:[...(prior?.history??[]),event]};
-  if(Buffer.byteLength(JSON.stringify(order))>2000000)throw new BarOrderError('Weekly history is full. Previous versions are preserved.',409);
+  order={id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:now,history:[event]};
  }else{
   if(!prior)throw new BarOrderError('Saved weekly list was not found.',404);order=structuredClone(prior);
   if(order.history.length>=200)throw new BarOrderError('Order history is full; records have been preserved.',409);

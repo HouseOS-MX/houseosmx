@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 
 type ArchiveOrderRow={service_date:string;parrot_order_uuid:string;status:string;total:number|string|null;total_discounts:number|string|null;customers_count:number|null;finished_at:string|null;created_at:string|null;gross_total:number|string|null;store_uuid?:string|null};
-type ArchiveItemRow={addons?:unknown;service_date:string;parrot_item_uuid:string;parrot_order_uuid:string;item_status:string;quantity:number|string|null;total:number|string|null;item_name?:string;category_name?:string|null;created_at?:string|null;currency_code?:string|null};
+type ArchiveItemRow={service_date:string;parrot_item_uuid:string;parrot_order_uuid:string;item_status:string;quantity:number|string|null;total:number|string|null;item_name?:string;category_name?:string|null;created_at?:string|null;currency_code?:string|null};
 type ArchiveSyncRow={id:number;sync_date:string;completed_at:string|null;orders_seen:number;items_seen:number};
 
 export type ArchivedParrotDay={
@@ -133,7 +133,7 @@ async function loadArchivedParrotDays(startDate:string,endDate:string,includeIte
   const [syncRows,orders,items]=await Promise.all([
     verifiedSyncRows?Promise.resolve(verifiedSyncRows):request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`,settings),
     request<ArchiveOrderRow>(`parrot_orders_history?select=service_date,parrot_order_uuid,status,total,total_discounts,customers_count,finished_at,created_at,gross_total:raw->>totalPrice${includeItemDetail?',store_uuid:raw->>storeUuid':''}&${range}&order=service_date.asc,parrot_order_uuid.asc`,settings),
-    request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total${includeItemDetail?",item_name,category_name,created_at,currency_code:raw->>currencyCode,addons:raw->addons":""}&${range}&order=service_date.asc,parrot_item_uuid.asc`,settings),
+    request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total${includeItemDetail?",item_name,category_name,created_at,currency_code:raw->>currencyCode":""}&${range}&order=service_date.asc,parrot_item_uuid.asc`,settings),
   ]);
   const syncFence=await request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`,settings);
   if(JSON.stringify(syncRows)!==JSON.stringify(syncFence))throw new Error("Parrot archive sync changed during the report. Retry the report.");
@@ -158,7 +158,7 @@ async function loadArchivedParrotDays(startDate:string,endDate:string,includeIte
     const hourlyRevenue=hourTotals.map((total,hour)=>({hour,revenue:round(total)}));
     const itemDetail=includeItemDetail?{
       orders:allOrders.map(row=>({uuid:row.parrot_order_uuid,status:row.status,total:row.total,totalPrice:row.gross_total??numeric(row.total)+numeric(row.total_discounts),totalDiscounts:row.total_discounts,createdAt:row.created_at,storeUuid:row.store_uuid})),
-      items:allItems.map(row=>({uuid:row.parrot_item_uuid,orderUuid:row.parrot_order_uuid,itemStatus:row.item_status,itemName:row.item_name,categoryName:row.category_name,createdAt:row.created_at,quantity:row.quantity,total:row.total,currencyCode:row.currency_code,...(row.category_name==='Shots'?{addons:row.addons}:{})})),
+      items:allItems.map(row=>({uuid:row.parrot_item_uuid,orderUuid:row.parrot_order_uuid,itemStatus:row.item_status,itemName:row.item_name,categoryName:row.category_name,createdAt:row.created_at,quantity:row.quantity,total:row.total,currencyCode:row.currency_code})),
     }:undefined;
     result.set(date,{date,revenue,grossSales,discounts,orders:dayOrders.length,itemsSold,averageOrder:dayOrders.length?round(revenue/dayOrders.length):0,customers,orderRows:dayOrders.length,itemRows:dayItems.length,lastSyncAt,hourlyRevenue,itemDetail,revenueThrough:(localTime:string)=>round(timedOrders.filter(row=>Boolean(row.time&&row.time<=localTime)).reduce((sum,row)=>sum+row.total,0))});
   }

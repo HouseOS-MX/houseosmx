@@ -4,7 +4,7 @@ import {getSharedDocument,commitScheduledBarDraft} from './house-store';
 import {APAPACHO_INVENTORY_PROPERTY,inventoryProperty,readBarInventoryStandard} from './bar-inventory-standard';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
 import {savedServiceWeek} from './bar-weekly-sales';
-import {attachRecipes,weeklyReplacement} from '@/domain/bar-weekly-replacement';
+import {weeklyReplacement} from '@/domain/bar-weekly-replacement';
 import {liveSourceRefreshAllowed,LIVE_REFRESH_MS} from './live-source-policy';
 
 export const BAR_DRAFT_LOCAL_TIME='07:00';
@@ -34,11 +34,11 @@ export async function prepareAutomaticBarDraft(now=new Date()):Promise<Outcome>{
  if(index.schemaVersion!==1||!Array.isArray(index.open)||!Array.isArray(index.receipts)||index.open.some(o=>!Array.isArray(o.lines)||o.lines.some(l=>typeof l.uuid!=='string'||typeof l.unit!=='string'||!Number.isFinite(l.quantity)||!Number.isFinite(l.received)||l.quantity<0||l.received<0||l.received>l.quantity)))return{status:'UNAVAILABLE',reason:'ORDER_INDEX_UNREADABLE'};
  const published=standard.state.published;
  if(!published||published.status!=='PUBLISHED'||!Array.isArray(published.thresholds)||!published.thresholds.length)return{status:'UNAVAILABLE',reason:'PUBLISHED_PAR_REQUIRED'};
- const sales=attachRecipes(await savedServiceWeek(shiftBarDate(window.date,-1),now),index.recipes);
+ const sales=await savedServiceWeek(shiftBarDate(window.date,-1),now);
  if(sales.missingDates?.length)return{status:'UNAVAILABLE',reason:'WEEKLY_SALES_INCOMPLETE'};
  const {lines,unmatched}=weeklyReplacement(inventory.items,published.thresholds,sales);
- sales.unmappedProducts=unmatched.map(product=>product.option?product.name+' · '+product.option.name:product.name);
- if((!lines.length&&!unmatched.length)||lines.length>200)return{status:'UNAVAILABLE',reason:'NO_MATCHED_SALES'};
+ sales.unmappedProducts=unmatched.map(product=>product.name);
+ if(!lines.length||lines.length>200)return{status:'UNAVAILABLE',reason:'NO_MATCHED_SALES'};
  const at=now.toISOString();
  if(Date.now()-Date.parse(inventory.asOf)>LIVE_REFRESH_MS)return{status:'UNAVAILABLE',reason:'INVENTORY_EXPIRED_DURING_PREPARATION'};
  const event:BarAutomaticDraftEvent={operationId,intent:createHash('sha256').update(operationId).digest('hex'),type:'AUTO_GENERATE',at,actor:{kind:'SYSTEM',actorName:BAR_DRAFT_SYSTEM}};
