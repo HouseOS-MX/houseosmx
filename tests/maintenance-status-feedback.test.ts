@@ -20,13 +20,31 @@ it('shows pending feedback and waits for canonical success before removing work 
  let pending!:Promise<void>;await act(async()=>{pending=closeAction().props.onClick()});
  expect(closeAction().props.disabled).toBe(true);expect(text()).toContain('Saving…');expect(renderer.root.findAllByProps({role:'status'})).toHaveLength(0);
  await act(async()=>{fixture.ticket.status='CLOSED';renderer.update(createElement(MaintenancePage));});
- expect(text()).toContain('1 open');expect(text()).not.toContain('Status saved: CLOSED.');
+ expect(text()).toContain('1 open');expect(text()).not.toContain('Verified and closed. Find the repair under Closed tickets.');
  await act(async()=>{finish({ok:true});await pending});
- expect(renderer.root.findByProps({role:'status'}).children.join('')).toBe('Status saved: CLOSED.');expect(text()).toContain('0 open');expect(text()).toContain('CLOSED');expect(fixture.setStatus).toHaveBeenCalledExactlyOnceWith('ticket','CLOSED',undefined);
+ expect(renderer.root.findByProps({role:'status'}).children.join('')).toBe('Verified and closed. Find the repair under Closed tickets.');expect(text()).toContain('0 open');expect(text()).toContain('Verified and closed');expect(fixture.setStatus).toHaveBeenCalledExactlyOnceWith('ticket','CLOSED',undefined);
 });
 it.each(['Permission required: MAINTENANCE_VERIFY.','Stored evidence and a verification result are required.','Revision conflict; retry explicitly','Provider unavailable'])('keeps saved VERIFIED work visible and explains %s',async error=>{
  fixture.setStatus.mockResolvedValue({ok:false,error});await act(async()=>{await closeAction().props.onClick()});
- expect(renderer.root.findByProps({role:'alert'}).children.join('')).toBe(error);expect(renderer.root.findAllByProps({role:'status'})).toHaveLength(0);expect(text()).toContain('VERIFIED');expect(text()).toContain('1 open');expect(closeAction().props.disabled).toBe(false);expect(fixture.setStatus).toHaveBeenCalledOnce();
+ expect(renderer.root.findByProps({role:'alert'}).children.join('')).toBe(error);expect(renderer.root.findAllByProps({role:'status'})).toHaveLength(0);expect(text()).toContain('Completed');expect(text()).toContain('1 open');expect(closeAction().props.disabled).toBe(false);expect(fixture.setStatus).toHaveBeenCalledOnce();
 });
 it('handles an unexpected rejected save without hiding its error',async()=>{fixture.setStatus.mockRejectedValue(new Error('Save failed'));await act(async()=>{await closeAction().props.onClick()});expect(renderer.root.findByProps({role:'alert'}).children.join('')).toBe('Save failed');expect(renderer.root.findAllByProps({role:'status'})).toHaveLength(0);});
-it('does not offer CLOSED for a submitted ticket or pretend a failed verification succeeded',async()=>{fixture.ticket.status='SUBMITTED';fixture.setStatus.mockResolvedValue({ok:false,error:'Stored evidence and a verification result are required.'});await act(async()=>renderer.update(createElement(MaintenancePage)));expect(closeAction()).toBeUndefined();const verify=renderer.root.findAllByType('button').find(button=>button.children.join('')==='Verify')!;await act(async()=>{await verify.props.onClick()});expect(text()).toContain('SUBMITTED');expect(renderer.root.findByProps({role:'alert'}).children.join('')).toContain('Stored evidence');expect(closeAction()).toBeUndefined();});
+it('does not offer CLOSED for a submitted ticket or pretend a failed verification succeeded',async()=>{fixture.ticket.status='SUBMITTED';fixture.setStatus.mockResolvedValue({ok:false,error:'Stored evidence and a verification result are required.'});await act(async()=>renderer.update(createElement(MaintenancePage)));expect(closeAction()).toBeUndefined();const verify=renderer.root.findAllByType('button').find(button=>button.children.join('')==='Verify and close')!;await act(async()=>{await verify.props.onClick()});expect(text()).toContain('Completed');expect(renderer.root.findByProps({role:'alert'}).children.join('')).toContain('Stored evidence');expect(closeAction()).toBeUndefined();expect(fixture.setStatus).toHaveBeenCalledOnce();});
+it('keeps both server checks for one verify and close action',async()=>{
+ fixture.ticket.status='SUBMITTED';
+ fixture.setStatus.mockResolvedValue({ok:true});
+ await act(async()=>renderer.update(createElement(MaintenancePage)));
+ const verify=renderer.root.findAllByType('button').find(button=>button.children.join('')==='Verify and close')!;
+ await act(async()=>{await verify.props.onClick()});
+ expect(fixture.setStatus.mock.calls).toEqual([['ticket','VERIFIED','Management verification recorded'],['ticket','CLOSED',undefined]]);
+});
+it('makes partial success recoverable when only verification saved',async()=>{
+ fixture.ticket.status='SUBMITTED';
+ fixture.setStatus.mockImplementationOnce(async()=>{fixture.ticket.status='VERIFIED';return {ok:true}}).mockResolvedValueOnce({ok:false,error:'Conflict'});
+ await act(async()=>renderer.update(createElement(MaintenancePage)));
+ const verify=renderer.root.findAllByType('button').find(button=>button.children.join('')==='Verify and close')!;
+ await act(async()=>{await verify.props.onClick()});
+ expect(text()).toContain('Verification saved. Closure not confirmed.');
+ expect(closeAction().props.disabled).toBe(false);
+ expect(text()).toContain('1 open');
+});

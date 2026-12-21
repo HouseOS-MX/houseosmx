@@ -16,7 +16,7 @@ it('keeps the saved goal separate from evidence and explains the handoff without
  const goal=()=>renderer.root.findByProps({'aria-label':'Required outcome'});
  expect(goal().props.value).toBe('Repair');
  expect(JSON.stringify(renderer.toJSON())).toContain('Record what was done under Add evidence');
- expect(renderer.root.findAllByType('button').map(b=>b.children.join('')).filter(label=>['Submit for verification','Verify','Close ticket'].includes(label))).toHaveLength(0);
+ expect(renderer.root.findAllByType('button').map(b=>b.children.join('')).filter(label=>['Mark completed','Verify and close','Close ticket','Accept work','→ DIAGNOSING'].includes(label))).toHaveLength(0);
  await act(async()=>goal().props.onChange({target:{value:''}}));
  const restore=renderer.root.findAllByType('button').find(b=>b.children.join('')==='Restore saved outcome');
  await act(async()=>restore!.props.onClick());

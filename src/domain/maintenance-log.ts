@@ -1,3 +1,4 @@
+import {maintenanceStage} from './maintenance-stage';
 import type {MaintenanceTicket} from './tools';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 
@@ -10,10 +11,7 @@ export type RepairRoute=keyof typeof routes;
 export const isClosed=(t:MaintenanceTicket)=>Boolean(t.ownerClosure||t.status==='CLOSED');
 export const routeLabel=(t:MaintenanceTicket)=>t.repairRoute?routes[t.repairRoute]:
   isClosed(t)||t.status==='VERIFIED'?'Not recorded':'Needs decision';
-export const statusLabel=(t:MaintenanceTicket)=>t.status==='CLOSED'?'Verified and closed':
-  t.ownerClosure?'Closed without verification':({
-    OPEN:'Open',DIAGNOSING:'Diagnosing',ASSIGNED:'Assigned',SUBMITTED:'Awaiting verification',VERIFIED:'Verified'
-  })[t.status];
+export const statusLabel=maintenanceStage;
 const localDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'});
 export function reportDay(value?:string){
   if(!value||!Number.isFinite(Date.parse(value)))return '';
