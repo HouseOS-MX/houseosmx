@@ -33,7 +33,7 @@ it.each(['2026-11-22T18:00:00Z','2026-11-23T05:59:59Z','2026-11-23T12:59:59Z','2
 it('uses CDMX Monday and the next Tuesday across month/year boundaries',()=>{expect(barAutomaticDraftWindow(new Date('2026-11-30T13:00:00Z'))).toMatchObject({date:'2026-11-30',deliveryDate:'2026-12-01'});expect(barAutomaticDraftWindow(new Date('2029-12-31T13:00:00Z'))).toMatchObject({date:'2029-12-31',deliveryDate:'2030-01-01'});});
 it('prepares once from the closed prior sales week',async()=>{
  const originals=structuredClone([...f.docs]);expect(await run()).toEqual({status:'PREPARED',deliveryDate:'2026-11-24'});
- const order=f.docs.get(scope).state;expect(order).toMatchObject({status:'DRAFT',calculationBasis:'PARROT_STOCK_TO_PAR',sourceAsOf:'2026-11-23T12:59:59Z',lines:[{current:6.67,par:30,purchaseQuantity:24,outstanding:20,purchaseWarning:null,warnings:[]}],automaticReview:{scheduledFor:'2026-11-23T07:00:00-06:00'},history:[{type:'AUTO_GENERATE',actor:{kind:'SYSTEM',actorName:'SYSTEM · Bar weekly draft'}}]});
+ const order=f.docs.get(scope).state;expect(order).toMatchObject({status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:'2026-11-23T12:59:59Z',lines:[{current:6.67,par:30,purchaseQuantity:24,outstanding:0,purchaseWarning:null,warnings:[]}],automaticReview:{scheduledFor:'2026-11-23T07:00:00-06:00'},history:[{type:'AUTO_GENERATE',actor:{kind:'SYSTEM',actorName:'SYSTEM · Bar weekly draft'}}]});
  expect(order.history[0].actor).not.toHaveProperty('actorUserId');expect(savedServiceWeek).toHaveBeenCalledExactlyOnceWith('2026-11-22',expect.any(Date));expect(order.sales.units).toBe(24);expect(order.sales.consumption).toBe('UNAVAILABLE');
  for(const [key,value]of originals)expect(f.docs.get(key)).toEqual(value);expect(fetch).not.toHaveBeenCalled();
 });
@@ -61,14 +61,13 @@ it('keeps missing units and negative stock explicit while missing count dates ca
  expect(barOrderLines([{...supply,presentationName:null,presentationUnit:'MILLILITER'}],[{...threshold,unitLabel:'MILLILITER'}],'LIVE',idx,'PARROT_STOCK_TO_PAR')[0].purchaseQuantity).toBeNull();
  expect(barOrderLines([supply],[threshold],'LIVE',idx)[0].purchaseQuantity).toBe(4);
 });
-it('subsequent pure draft projections retain full PAR policy and never modify a placed order',async()=>{await run();const order=f.docs.get(scope).state,source={items:[{...supply,currentCountPresentation:8}],thresholds:[threshold],asOf:'2026-11-23T13:05:00Z',freshness:'LIVE' as const,truncated:false,standardRevision:3,index:f.docs.get(index).state,indexRevision:7};expect(barLiveDraft(order,source).lines[0]).toMatchObject({purchaseQuantity:22,outstanding:20});const placed={...order,status:'ORDERED' as const};expect(barLiveDraft(placed,source)).toBe(placed);});
+it('subsequent pure draft projections retain full PAR policy and never modify a placed order',async()=>{await run();const order=f.docs.get(scope).state,source={items:[{...supply,currentCountPresentation:8}],thresholds:[threshold],asOf:'2026-11-23T13:05:00Z',freshness:'LIVE' as const,truncated:false,standardRevision:3,index:f.docs.get(index).state,indexRevision:7};expect(barLiveDraft(order,source).lines[0]).toMatchObject({purchaseQuantity:24,outstanding:0});const placed={...order,status:'ORDERED' as const};expect(barLiveDraft(placed,source)).toBe(placed);});
 it('reuses confirmed recipe links with the scheduled sales week and keeps the source recipe intact',async()=>{
  const stock=f.docs.get('parrot-inventory-apapacho').state;
- stock.items=[{...supply,supplyId:'S1',category:'Liquor',recipeUnit:'MILLILITER',presentationToRecipeMultiplier:700}];
+ stock.items=[{...supply,supplyId:'S1',category:'Syrup',recipeUnit:'MILLILITER',presentationToRecipeMultiplier:700}];
  const recipe={from:'2026-11-09',name:'Synthetic beer',category:'Beer',ingredients:[{uuid:supply.uuid,supplyId:'S1',unit:'MILLILITER',amount:60}]};
  f.docs.get(index).state.recipes=[recipe];
  expect(await run()).toMatchObject({status:'PREPARED'});
- expect(f.docs.get(scope).state).toMatchObject({lines:[{purchaseQuantity:24,outstanding:20}],sales:{recipes:[recipe]}});
- expect((await import('@/domain/bar-weekly-replacement')).weeklyReplacement(stock.items,[threshold],f.docs.get(scope).state.sales).lines[0]).toMatchObject({soldUnits:1440,purchaseQuantity:3});
+ expect(f.docs.get(scope).state).toMatchObject({lines:[{soldUnits:1440,purchaseQuantity:3}],sales:{recipes:[recipe]}});
  expect(f.docs.get(index).revision).toBe(7);
 });

@@ -1,6 +1,6 @@
 import {serviceProductParts} from '@/server/bar-service-products';
 import {it,expect,describe} from 'vitest';
-import {parSalesCheck,attachRecipes,compareWeeklyStock,weeklyReplacement} from '@/domain/bar-weekly-replacement';
+import {attachRecipes,compareWeeklyStock,weeklyReplacement} from '@/domain/bar-weekly-replacement';
 import {emptyBarOrderIndex,type BarSupply,type BarSalesContext,type ParrotRecipe} from '@/domain/bar-replenishment';
 
 const supply:BarSupply={name:'House spirit',category:'Mezcal',uuid:'one',supplyId:'S1',stockConfirmed:true,recipeUnit:'MILLILITER',presentationName:'bottle',presentationUnit:'MILLILITER',presentationToRecipeMultiplier:700,currentCountPresentation:5.13,lastCountDate:null,price:415,priceWithTaxes:415};
@@ -57,13 +57,4 @@ describe('Bar sales and inventory comparison',()=>{
   const result=run([{...recipes[1],ingredients:[{...ingredient,...patch},recipes[1].ingredients[1]]}]);
   expect(result.lines).toEqual([]);expect(result.subtotal).toBeNull();
  });
-});
-
-it('separates the money alert from drink mapping and refuses incomplete or zero denominators',()=>{
- const full={...sales,closedNet:1000,unmappedProducts:['Unlinked']};
- expect(parSalesCheck(300,full)).toEqual({percent:30,above:false});
- expect(parSalesCheck(300.01,full)?.above).toBe(true);
- expect(parSalesCheck(null,full)).toBeNull();
- for(const patch of [{closedNet:0},{closedNet:null},{missingDates:['2026-01-05']},{confirmedDays:7}])
-  expect(parSalesCheck(150,{...full,...patch})).toBeNull();
 });

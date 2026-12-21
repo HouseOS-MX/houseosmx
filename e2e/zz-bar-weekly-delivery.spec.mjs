@@ -7,12 +7,8 @@ test('records the saved order and receives it once across staff sessions',async(
  const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',dateStyle:'short'}).format(new Date());
  const d=new Date(calendar+'T12:00Z');d.setUTCDate(d.getUTCDate()+(9-d.getUTCDay())%7);const date=d.toISOString().slice(0,10);
  const property='8335835769864192',scope='bar-order:'+property+':'+date;
- const row={uuid:'e2e-corona',name:'Synthetic weekly beer',current:29,par:30,quantity:1,unit:'cases',unitCost:250,estimatedAmount:250,purchaseQuantity:1,purchaseAmount:250,purchaseUnit:'cases',outstanding:0,warnings:[],reason:null,purchaseWarning:null};
- const item={uuid:row.uuid,supplyId:null,name:row.name,category:'Beer',presentationName:'cases',presentationUnit:'UNIT',recipeUnit:'UNIT',presentationToRecipeMultiplier:24,currentCountPresentation:29,stockConfirmed:true,price:250,priceWithTaxes:250,lastCountDate:stamp,status:'OK',recordedValue:7250};
+ const row={uuid:'e2e-corona',name:'Synthetic weekly beer',current:0,par:30,quantity:1,unit:'boxes',unitCost:250,estimatedAmount:250,purchaseQuantity:1,purchaseAmount:250,purchaseUnit:'boxes',outstanding:0,warnings:[],reason:null,purchaseWarning:null};
  const saved={id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'WEEKLY_SALES',sourceAsOf:stamp,sourceFreshness:'LIVE',standardRevision:1,lines:[row],sales:{startDate:calendar,endDate:calendar,units:24,confirmedDays:8,requiredDays:8,warning:'Synthetic weekly beer only'},createdAt:stamp,history:[]};
- const put=(key,value)=>db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,1,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=revision+1,state_json=excluded.state_json').run(key,JSON.stringify(value),stamp,'Synthetic fixture');
- put('parrot-inventory-apapacho',{ok:true,source:'parrot',asOf:stamp,freshness:'LIVE',supplyCenter:{uuid:'f026b685-220e-46b3-8b1e-73d7f3370dbd'},items:[item],coverage:{suppliesFetched:1,truncated:false},summary:{supplies:1,counted:1,positiveStock:1,positiveInventoryValue:7250}});
- put('bar-inventory-standard:'+property,{published:{version:1,status:'PUBLISHED',thresholds:[{supplyUuid:item.uuid,supplyId:null,name:item.name,unitLabel:'cases',minimum:2,ideal:30,updatedAt:stamp}],createdAt:stamp,updatedAt:stamp},draft:null,history:[]});
  db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,1,?,?,?)').run(scope,JSON.stringify(saved),stamp,'Synthetic fixture');
  await page.goto('/operations/inventory');
  await page.getByRole('button',{name:'Mark this order as placed'}).click();
@@ -21,7 +17,7 @@ test('records the saved order and receives it once across staff sessions',async(
  await page.reload();await panel.getByRole('button',{name:'Mark full order delivered'}).click();
  await expect(panel).toContainText('RECEIVED');
  await page.reload();await expect(panel).toContainText('RECEIVED');await expect(panel.getByRole('button',{name:'Mark full order delivered'})).toHaveCount(0);
- const state=JSON.parse(db.prepare('select state_json from shared_documents where scope=?').get(scope).state_json);expect(state.history.map(e=>e.type)).toEqual(['ORDER','RECEIVE']);expect(state.lines).toMatchObject([row]);expect(state.history[0].previousReview.lines).toEqual([row]);expect(state.calculationBasis).toBe('PARROT_STOCK_TO_PAR');expect(state.history[1].quantities).toEqual({'e2e-corona':1});
+ const state=JSON.parse(db.prepare('select state_json from shared_documents where scope=?').get(scope).state_json);expect(state.history.map(e=>e.type)).toEqual(['ORDER','RECEIVE']);expect(state.lines).toEqual([row]);expect(state.history[1].quantities).toEqual({'e2e-corona':1});
  const users=await(await page.request.get('/api/auth/users')).json(),userCode=users.nextUserCode;
  const created=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic Second Manager',userCode,pin:'7755',role:'Owner',permissions:'ROLE_DEFAULT',properties:[property]}});expect(created.ok()).toBe(true);
  const second=await browser.newContext({baseURL,viewport:{width:390,height:844}});

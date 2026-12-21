@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from 'vitest';
 import {weeklyReplacement} from '@/domain/bar-weekly-replacement';
 import {serviceProductParts} from '@/server/bar-service-products';
 import {operatingDateFor} from '@/domain/operating-day';
-import {closedServiceComparison,savedServiceWeek} from '@/server/bar-weekly-sales';
+import {savedServiceWeek} from '@/server/bar-weekly-sales';
 import type {BarSalesContext} from '@/domain/bar-replenishment';
 const f=vi.hoisted(()=>({archives:vi.fn(),doc:vi.fn()}));
 vi.mock('@/server/parrot-history-read',()=>({getArchivedParrotDays:f.archives}));
@@ -48,9 +48,6 @@ it('closes the preceding week with Monday overnight sales and excludes Monday da
  f.doc.mockResolvedValue({state:{...part,overnightSales:{version:1,date:monday,through,hours:Array.from({length:7},()=>({net:0,checks:0,positiveChecks:0,zeroChecks:0}))}}});vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(through));
  try{
   expect(await savedServiceWeek(sunday,new Date(through))).toMatchObject({units:85,missingDates:[]});
-  const checked=await closedServiceComparison(sunday,new Date(through));
-  expect(checked.net).toBe(1300);
-  expect(checked.sales).not.toHaveProperty('net');
   f.doc.mockResolvedValue({state:part});
   expect(await savedServiceWeek(sunday,new Date(through))).toMatchObject({units:82,missingDates:[monday]});
  }finally{vi.useRealTimers();}

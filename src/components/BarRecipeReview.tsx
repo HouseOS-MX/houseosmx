@@ -1,6 +1,6 @@
 'use client';
 import {useState} from 'react';
-import {weeklyReplacement,compareWeeklyStock,sameProduct,validIngredients} from '@/domain/bar-weekly-replacement';
+import {compareWeeklyStock,sameProduct,validIngredients} from '@/domain/bar-weekly-replacement';
 import type {BarOrder,BarSupply,BarOrderIndex,RecipeIngredient,ParrotRecipe} from '@/domain/bar-replenishment';
 import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
 import table from './BarInventoryThresholdPanel.module.css';
@@ -15,9 +15,7 @@ export function BarRecipeReview({items,thresholds,index,order,current,disabled,s
  disabled:boolean;save?:(recipe:ParrotRecipe)=>void;
 }){
  const products=order?.sales.products??[];
- const comparison=order?weeklyReplacement(items,thresholds,order.sales):null;
- const rows=compareWeeklyStock(items,thresholds,index,comparison?.lines??[],current);
- const mismatch=rows.filter(({saved,gap})=>saved?.purchaseQuantity!=null&&gap!=null&&saved.purchaseQuantity!==gap).length;
+ const rows=compareWeeklyStock(items,thresholds,index,order?.lines??[],current);
  const [selected,select]=useState(''),[parts,setParts]=useState([blank()]);
  const product=selected===''?undefined:products[Number(selected)];
  const update=(i:number,part:RecipeIngredient)=>setParts(parts.map((p,j)=>j===i?part:p));
@@ -25,11 +23,8 @@ export function BarRecipeReview({items,thresholds,index,order,current,disabled,s
  if(!items.length)return <p>Current Parrot inventory unavailable. Saved orders are unchanged.</p>;
  return <section aria-label="Sales and stock review">
   <div className="cardhead"><h4>Sales and stock review</h4><span>{below} below PAR · {rows.length} supplies</span></div>
-  <p>{!current&&<b>Last reading or incomplete inventory. </b>}Order to PAR uses reported stock before outstanding deliveries. Matched sales are a separate check. Verify open deliveries before buying.</p>
-  {order&&order.sales.confirmedDays!==order.sales.requiredDays&&<p role="alert">Unverifiable sales coverage · {order.sales.confirmedDays}/{order.sales.requiredDays} dates confirmed.</p>}
-  {comparison&&<p role="status"><b>{mismatch} quantity differences</b> · {comparison.unmatched.length} unlinked products ({fmt(comparison.unmatched.reduce((n,p)=>n+p.quantity,0))} units sold). Review pours and stock counts.</p>}
-  {comparison?.unmatched.length?<details><summary>Missing recipe links</summary>{comparison.unmatched.map((p,i)=><p key={i}>{p.name} {p.option?.name} · {fmt(p.quantity)} sold</p>)}</details>:null}
-  <div className={table.tableWrap}><table><thead><tr><th>Supply</th><th>Used from sales</th><th>Matched sales · whole units</th><th>On hand / PAR</th><th>Order to PAR</th><th>Outstanding</th><th>Review</th></tr></thead>
+  <p>{!current&&<b>Last reading or incomplete inventory. </b>}Replace shows whole buying units for matched sales. To PAR shows the shelf gap before outstanding deliveries. Check open orders before buying. Never add the two.</p>
+  <div className={table.tableWrap}><table><thead><tr><th>Supply</th><th>Used from sales</th><th>Replace</th><th>On hand / PAR</th><th>To PAR</th><th>Outstanding</th><th>Review</th></tr></thead>
   <tbody>{rows.map(({row,saved,gap,warning})=><tr key={row.uuid}>
    <td><b>{row.name}</b><small>{row.purchaseUnit??'Check buying unit'}</small></td>
    <td>{saved?.soldUnits!=null?fmt(saved.soldUnits)+' '+label(saved.usageUnit??saved.presentation?.recipeUnit):'—'}</td>
@@ -37,15 +32,15 @@ export function BarRecipeReview({items,thresholds,index,order,current,disabled,s
    <td>{Number.isFinite(row.current)&&row.reason!=='Usable current stock unconfirmed'?fmt(row.current):'—'} / {row.par??'—'}</td>
    <td><b>{gap??'—'}</b></td>
    <td>{row.purchaseWarning?.startsWith('Outstanding order unit')?'Check units':row.outstanding}</td>
-   <td>{[!saved&&order?'No linked sales':saved?.purchaseQuantity!=null&&gap!=null&&saved.purchaseQuantity!==gap?'Check difference':'',warning,row.warnings.includes('PHYSICAL COUNT REQUIRED')?'Count required':''].filter((s,i,a)=>s&&a.indexOf(s)===i).join(' · ')||'—'}</td>
+   <td>{[!saved&&order?'No linked sales':'',warning,row.warnings.includes('PHYSICAL COUNT REQUIRED')?'Count required':''].filter((s,i,a)=>s&&a.indexOf(s)===i).join(' · ')||'—'}</td>
   </tr>)}</tbody></table></div>
-  {order&&<p>A dash means no confirmed figure. The sales check covers {order.sales.startDate} through {order.sales.endDate}, including sales before 7 am Monday.</p>}
+  {order&&<p>Only linked ingredients are included. A dash means no confirmed figure. {order.sales.unmappedProducts?.length??0} products without a conversion.</p>}
   {order&&Boolean(order.sales.recipes?.length)&&<details><summary>Saved recipe links ({order.sales.recipes!.length})</summary>
    {order.sales.recipes!.map((r,i)=><p key={i}><b>{r.name} {r.option?.name}</b> · {products.find(p=>sameProduct(p,r))?.quantity} sold · {r.ingredients.map(part=>(items.find(item=>item.uuid===part.uuid)?.name??part.supplyId)+' '+part.amount+' '+label(part.unit)).join(' + ')} per sale · from {r.from}{r.through?' through '+r.through:''}</p>)}
   </details>}
   {save&&order&&products.length>0&&<details><summary>Link or edit a Parrot recipe</summary>
    <div className={styles.recipe}>
-   <p>Use the exact recipe per sale for {order.sales.startDate} through {order.sales.endDate}. Leave variable pours or brand choices unlinked. Saving updates the sales check only. Links carry forward except shots without a recorded selection. Previous versions stay in history.</p>
+   <p>Use the exact recipe per sale for {order.sales.startDate} through {order.sales.endDate}. Leave variable pours or brand choices unlinked. Saving recalculates this draft. Links carry forward except shots without a recorded selection. Previous versions stay in history.</p>
    <label>Sold product<select aria-label="Sold product" disabled={disabled} value={selected} onChange={e=>{
     const value=e.target.value;select(value);
     const recipe=value!==''?order.sales.recipes?.find(r=>sameProduct(r,products[Number(value)])):null;

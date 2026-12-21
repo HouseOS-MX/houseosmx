@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,type BarOrder,type BarOrderIndex,type BarAutomaticDraftEvent} from '@/domain/bar-replenishment';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,emptyBarOrderIndex,type BarOrder,type BarOrderIndex,type BarAutomaticDraftEvent} from '@/domain/bar-replenishment';
 import {getSharedDocument,commitScheduledBarDraft} from './house-store';
 import {APAPACHO_INVENTORY_PROPERTY,inventoryProperty,readBarInventoryStandard} from './bar-inventory-standard';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
@@ -36,14 +36,13 @@ export async function prepareAutomaticBarDraft(now=new Date()):Promise<Outcome>{
  if(!published||published.status!=='PUBLISHED'||!Array.isArray(published.thresholds)||!published.thresholds.length)return{status:'UNAVAILABLE',reason:'PUBLISHED_PAR_REQUIRED'};
  const sales=attachRecipes(await savedServiceWeek(shiftBarDate(window.date,-1),now),index.recipes);
  if(sales.missingDates?.length)return{status:'UNAVAILABLE',reason:'WEEKLY_SALES_INCOMPLETE'};
- const lines=barOrderLines(inventory.items,published.thresholds,'LIVE',index,'PARROT_STOCK_TO_PAR');
- const {unmatched}=weeklyReplacement(inventory.items,published.thresholds,sales);
+ const {lines,unmatched}=weeklyReplacement(inventory.items,published.thresholds,sales);
  sales.unmappedProducts=unmatched.map(product=>product.option?product.name+' · '+product.option.name:product.name);
  if((!lines.length&&!unmatched.length)||lines.length>200)return{status:'UNAVAILABLE',reason:'NO_MATCHED_SALES'};
  const at=now.toISOString();
  if(Date.now()-Date.parse(inventory.asOf)>LIVE_REFRESH_MS)return{status:'UNAVAILABLE',reason:'INVENTORY_EXPIRED_DURING_PREPARATION'};
  const event:BarAutomaticDraftEvent={operationId,intent:createHash('sha256').update(operationId).digest('hex'),type:'AUTO_GENERATE',at,actor:{kind:'SYSTEM',actorName:BAR_DRAFT_SYSTEM}};
- const order:BarOrder={id:window.deliveryDate,deliveryDate:window.deliveryDate,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:'LIVE',standardRevision:standard.revision,lines,sales,createdAt:at,history:[event],calculationBasis:'PARROT_STOCK_TO_PAR',automaticReview:{operationId,scheduledFor:window.scheduledFor,preparedAt:at}};
+ const order:BarOrder={id:window.deliveryDate,deliveryDate:window.deliveryDate,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:'LIVE',standardRevision:standard.revision,lines,sales,createdAt:at,history:[event],calculationBasis:'WEEKLY_SALES',automaticReview:{operationId,scheduledFor:window.scheduledFor,preparedAt:at}};
  const audit={id:automaticBarDraftAuditId(operationId),occurredAt:at,propertyId:property,eventType:'BAR_ORDER_AUTO_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:window.deliveryDate,actor:BAR_DRAFT_SYSTEM,payload:{operationId,sourceAsOf:inventory.asOf,scheduledFor:window.scheduledFor,calculationBasis:order.calculationBasis,status:'DRAFT'}};
  // A single existing multi-document CAS binds the stock, PAR and old order index.
  // No retry after an ambiguous write: next normal cycle first reads this marker.

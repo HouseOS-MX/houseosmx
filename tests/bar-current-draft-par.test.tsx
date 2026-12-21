@@ -70,26 +70,3 @@ it('retains the saved order and audit after a conflict and recovers a committed 
  expect(saved.index.open[1].lines.map(line=>line.quantity)).toEqual(original.map((line:{purchaseQuantity:number})=>line.purchaseQuantity));
  expect(f.audits).toHaveLength(1);
 });
-
-it('converts only the reviewed upcoming sales draft to PAR, preserving old lines and the exact receipt',async()=>{
- const doc=f.docs.get(orderScope);
- doc.state.calculationBasis='WEEKLY_SALES';
- doc.state.lines=[{...doc.state.lines[1],purchaseQuantity:1,soldUnits:60}];
- const before=structuredClone(doc.state),reviewSource='par2:'+barDraftSourceKey(source());
- const projected=barLiveDraft(before,source());
- expect(projected.lines.map(l=>l.purchaseQuantity)).toEqual([20,6]);
- expect(projected.lines[1].outstanding).toBe(19);
- const unreviewed=command('ORDER',{acknowledgeEstimate:true});
- await expect(changeBarReplenishment(property,profile,actor,unreviewed)).rejects.toThrow('Reload');
- expect(doc.state).toEqual(before);
- const reviewed={...unreviewed,reviewSource};
- const saved=await changeBarReplenishment(property,profile,actor,reviewed);
- expect(saved.order?.lines).toEqual(projected.lines);
- expect(saved.order?.history.at(-1)?.previousReview?.lines).toEqual(before.lines);
- expect(saved.order?.status).toBe('ORDERED');
- expect(saved.index.open.at(-1)?.lines.map(l=>l.quantity)).toEqual([20,6]);
- expect(f.docs.get('parrot-inventory-apapacho').revision).toBe(10);
- expect(f.docs.get('bar-inventory-standard:'+property).revision).toBe(4);
- expect((await changeBarReplenishment(property,profile,actor,reviewed)).order).toEqual(saved.order);
- expect(f.audits).toHaveLength(1);
-});
