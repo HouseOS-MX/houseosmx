@@ -243,6 +243,10 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
  const person=explicitPersonForAuthUser((Array.isArray(old.people)?old.people:[]) as RosterPerson[],actor.id,actor.userCode);
  for(const row of rows){
   const p=prior.find(p=>p.id===row.id);if(equal(p,row))continue;
+  if(!equal(p?.repairRoute,row.repairRoute)){
+   if(row.repairRoute!=='IN_HOUSE'&&row.repairRoute!=='ESCALATE')return 'Choose in-house or escalation.';
+   if(p?.ownerClosure||row.status==='CLOSED'||row.status==='VERIFIED')return 'This repair decision is archived.';
+  }
   if(!equal(p?.ownerClosure,row.ownerClosure))return 'The Owner closure receipt is server-owned.';
   if(!equal(p?.workSteps,row.workSteps))return 'Repair steps and their history are server-owned. Use the repair step action.';
   if(!["OPEN","DIAGNOSING","ASSIGNED","SUBMITTED","VERIFIED","CLOSED"].includes(String(row.status)))return"Invalid maintenance status.";

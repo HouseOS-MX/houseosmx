@@ -39,6 +39,22 @@ const transition=(status:MaintenanceStatus,patch:Record<string,unknown>={})=>{
 beforeEach(()=>{fixture.save.mockClear();allow([]);fixture.document.revision=1;fixture.document.state={people:[{id:'worker',name:'Worker',userCode:'01',active:true},{id:'verifier',name:'Independent Verifier',userCode:'02',authUserId:fixture.actor.id,active:true}],maintenanceTickets:[{...ticket}]};});
 
 describe('canonical maintenance lifecycle authority',()=>{
+ it('saves a decision on an existing issue only with update permission and retains its source',async()=>{
+  stored('OPEN',{verification:undefined});
+  expect((await transition('OPEN',{repairRoute:'ESCALATE'})).status).toBe(403);
+  allow(['MAINTENANCE_UPDATE']);
+  expect((await transition('OPEN',{repairRoute:'ESCALATE'})).status).toBe(200);
+  expect(fixture.document.state.maintenanceTickets).toMatchObject([{sourceWorkId:'work',repairRoute:'ESCALATE'}]);
+  expect((await transition('OPEN',{repairRoute:null})).status).toBe(403);
+  expect((await transition('OPEN',{repairRoute:'OTHER'})).status).toBe(403);
+ });
+ it('does not reclassify archived or verified tickets',async()=>{
+  allow(['MAINTENANCE_UPDATE']);
+  stored('OPEN',{ownerClosure:{at:'2026-12-07T18:00:00Z',userId:'owner',name:'Owner'}});
+  expect((await transition('OPEN',{repairRoute:'IN_HOUSE'})).status).toBe(403);
+  stored('VERIFIED');
+  expect((await transition('VERIFIED',{repairRoute:'ESCALATE'})).status).toBe(403);
+ });
  it('archives an assigned ticket exactly once without advancing repair or inspection',async()=>{
   stored('ASSIGNED',{verification:undefined,defectImpact:'BLOCKING'});allow(['MAINTENANCE_VERIFY']);
   const before=structuredClone(fixture.document.state.maintenanceTickets);
