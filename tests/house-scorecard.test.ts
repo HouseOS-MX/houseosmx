@@ -21,6 +21,25 @@ function fixture():ScoreSource{
   return {propertyId,from,to,today,created:now.toISOString(),rating:null,complaints:null,days,independent,weeklyReviews:days.map(({date},i)=>({date,count:[2,1][i]??0,totalTenths:[140,100][i]??0}))};
 }
 describe('House Scorecard',()=>{
+  it('withholds private, Rooms and House scores instead of grading only one priced night',()=>{
+    const s=fixture();
+    for(const d of s.days.slice(1)){d.rooms[5]=null;d.rooms[6]=null;}
+    const a=scorecard(s);
+    expect(a.roomScores.slice(5)).toEqual([null,null]);
+    expect(a.areas[0]).toMatchObject({score:null,partial:true});
+    expect(a.house).toBeNull();
+    expect(a.areas[1].score).not.toBeNull();
+  });
+  it('excludes confirmed zero sales from ADR while counting zero RevPAR',()=>{
+    const s=fixture(),d=s.days[0];
+    d.rooms[5]=null;d.rooms[6]=0;
+    d.privateStay={sold:0,cents:0};
+    d.mix=[{sold:108,capacity:108,revenue:30000},{sold:0,capacity:6,revenue:0}];
+    const a=scorecard(s);
+    expect(a.roomScores[5]).toBe(10);
+    expect(a.roomScores[6]).toBeCloseTo(10*(s.days.length-1)/s.days.length);
+    expect(a.areas[0].partial).toBe(false);
+  });
   it('uses the goal of each service night across a Friday–Thursday policy change',async()=>{
     const {review}=await import('@/app/tools/reports/house-scorecard/analysis');
     const s=fixture();
