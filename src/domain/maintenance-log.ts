@@ -19,7 +19,12 @@ export function reportDay(value?:string){
 }
 export type LogFilter={from:string;to:string;status:'ALL'|'OPEN'|'CLOSED';route:'ALL'|RepairRoute|'NONE'};
 export function selectRepairs(tickets:MaintenanceTicket[],filter:LogFilter){
-  return tickets.map(ticket=>({ticket,day:reportDay(ticket.reportedAt)}))
+  const byClosure=filter.status==='CLOSED';
+  return tickets.map(ticket=>{
+    const closedDay=isClosed(ticket)?reportDay(ticket.closedAt)||reportDay(ticket.ownerClosure?.at):'';
+    const reportedDay=reportDay(ticket.reportedAt);
+    return {ticket,reportedDay,closedDay,day:byClosure?closedDay:reportedDay};
+  })
     .filter(({ticket,day})=>
       (!filter.from||day>=filter.from)&&(!filter.to||!!day&&day<=filter.to)&&
       (filter.status==='ALL'||isClosed(ticket)===(filter.status==='CLOSED'))&&
@@ -34,7 +39,7 @@ function cell(value?:string){
 export function maintenanceCsv(rows:ReturnType<typeof selectRepairs>){
   return [
     ['Ticket','Reported (CDMX)','Location','What needs fixing','Handling','Priority','Current status','Assigned to','Due commitment','Service target','Required outcome','Details','Work recorded','Verification','Closed (CDMX)'],
-    ...rows.map(({ticket:t,day})=>[t.id,day,t.area,t.title,routeLabel(t),t.severity,statusLabel(t),t.assignedPersonName,
-      t.assignmentDue,t.due,t.requiredOutcome,t.detail!==t.title?t.detail:'',t.evidence.join(' / '),t.verification,reportDay(t.closedAt??t.ownerClosure?.at)])
+    ...rows.map(({ticket:t,reportedDay,closedDay})=>[t.id,reportedDay,t.area,t.title,routeLabel(t),t.severity,statusLabel(t),t.assignedPersonName,
+      t.assignmentDue,t.due,t.requiredOutcome,t.detail!==t.title?t.detail:'',t.evidence.join(' / '),t.verification,closedDay])
   ].map(row=>row.map(cell).join(',')).join('\r\n');
 }
