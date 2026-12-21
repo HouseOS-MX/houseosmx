@@ -3,7 +3,7 @@ import type {BarPerformanceReport,BarReportDay,BarReportHour} from '@/domain/bar
 import {BAR_REPORT_PROPERTY,barReportDates,barWeekday,barRound,barTotal,emptyBarDay} from '@/domain/bar-performance-report';
 import {getArchivedParrotDays,type ArchivedParrotDay} from '@/server/parrot-history-read';
 import {shiftServiceDate} from '@/domain/reporting-period';
-import {BAR_DAILY_AVERAGE_TARGET_MXN} from '@/domain/bar-performance';
+import {barDailyGoal,BAR_GOALS_FROM} from '@/domain/bar-goals';
 import {savedBarGame} from './bar-performance-game';
 import {additionalBarContext} from '@/server/bar-performance-context';
 import {EMPTY_BAR_REFERENCE,readBarReference,type BarReference} from '@/server/bar-performance-reference';
@@ -97,5 +97,6 @@ export async function getBarPerformanceReport(startDate:string,endDate:string,to
  const additional=new Map(later.map(d=>[d.date,d]));all=all.map(d=>additional.get(d.date)??d);
  const {days:_,propertyId:__,...metadata}=reference;
  const days=all.filter(d=>selected.includes(d.date));
- return{counter:assessCounter(days,[...history,...all]),propertyId:BAR_REPORT_PROPERTY,propertyName:'Apapacho',currency:'MXN',startDate,endDate,generatedAt:new Date().toISOString(),reference:metadata,days,comparisons:all.filter(d=>!selected.includes(d.date)).map(d=>({...d,countries:null,roster:null,events:null,hours:d.hours.map(h=>({...h,products:null,bar:null,fd:null,weather:null}))})),archiveRead,target:{amount:BAR_DAILY_AVERAGE_TARGET_MXN,basis:'CURRENT_RULE_CALENDAR_DAY',historicalEffectiveDatesVerified:false}};
+ const byDate=Object.fromEntries(selected.map(date=>[date,barDailyGoal(date)]));
+ return{counter:assessCounter(days,[...history,...all]),propertyId:BAR_REPORT_PROPERTY,propertyName:'Apapacho',currency:'MXN',startDate,endDate,generatedAt:new Date().toISOString(),reference:metadata,days,comparisons:all.filter(d=>!selected.includes(d.date)).map(d=>({...d,countries:null,roster:null,events:null,hours:d.hours.map(h=>({...h,products:null,bar:null,fd:null,weather:null}))})),archiveRead,target:{amount:new Set(Object.values(byDate)).size===1?byDate[startDate]:null,byDate,basis:'DATED_CALENDAR_DAY',historicalEffectiveDatesVerified:startDate>=BAR_GOALS_FROM}};
 }
