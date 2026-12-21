@@ -1,8 +1,8 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {dailyScope,dailyView,markDaily,type DailyLog} from '@/domain/ops-day';
+import {templateScope,editChecklist,dailyGroups,dailyScope,dailyView,markDaily,type DailyLog} from '@/domain/ops-day';
 import {GET,POST} from '@/app/api/operations/ops/route';
 import {BUSINESS_PLAN_PROPERTY as property} from '@/domain/business-plan';
-import {managers,personal,weekStart,weekStats,identifyManager,updateVisit,type Log} from '@/domain/ops-visits';
+import {opsOwner,opsPeople,managers,personal,weekStart,weekStats,identifyManager,updateVisit,type Log} from '@/domain/ops-visits';
 import {isAllowedSharedScope} from '@/server/shared-state-policy';
 const db=vi.hoisted(()=>({auth:vi.fn(),fields:vi.fn(),batch:vi.fn(),read:vi.fn(),save:vi.fn()}));
 vi.mock('@/server/data-access',()=>({authorizeDataAccess:db.auth}));
@@ -30,7 +30,7 @@ beforeEach(()=>{
 });
 it('shares a single day with the four managers and bound owner and keeps a record of corrections',async()=>{
  const first=await (await get('?day=')).json(),date=first.today,scope=dailyScope(property,date);
- expect(first.team).toHaveLength(4);
+ expect(first.groups).toHaveLength(6);
  expect(isAllowedSharedScope(scope)).toBe(false);
  expect((await dailyPost(date,'handover',true,'user0')).status).toBe(200);
  login('user1');
@@ -39,13 +39,13 @@ it('shares a single day with the four managers and bound owner and keeps a recor
  login('only','Owner');
  const owner=await (await get('?day=&summary')).json();
  expect(owner.marks).toEqual({handover:a.personId,coverage:b.personId});
- expect((await dailyPost(date,'event',true,'only')).status).toBe(403);
+ expect((await dailyPost(date,'event',true,'only')).status).toBe(200);
  login('other','Owner');expect((await get('?day=&summary')).status).toBe(403);
  login('unlinked');expect((await get('?day=')).status).toBe(403);
  login('user0');
  expect((await dailyPost(date,'handover',false,'user0')).status).toBe(200);
- expect((docs.get(scope)!.state as unknown as DailyLog).changes).toHaveLength(3);
- expect((await (await get('?day=')).json()).marks).toEqual({coverage:b.personId});
+ expect((docs.get(scope)!.state as unknown as DailyLog).changes).toHaveLength(4);
+ expect((await (await get('?day=')).json()).marks).toEqual({coverage:b.personId,event:opsOwner.personId});
 });
 it('rejects invalid dates, old edits, unauthenticated updates and unconfirmed writes',async()=>{
  const {today}=await (await get('?day=')).json();
@@ -59,23 +59,46 @@ it('rejects invalid dates, old edits, unauthenticated updates and unconfirmed wr
  db.save.mockResolvedValueOnce({ok:true});
  expect((await dailyPost(today,'next',true,'user0')).status).toBe(409);
 });
-it('keeps new days separate at 07:00 local and shares only counts from visits',()=>{
+it('retains the original signatures, applies edits from today and resets marks at 7 am',()=>{
  const early=new Date('2026-12-20T12:59:59Z'),late=new Date('2026-12-20T13:00:00Z');
  const log:DailyLog={version:1,date:'2026-12-19',changes:[]};
- const logs=managers.map((m):Log=>({version:1,personId:m.personId,visits:[]}));
- const original=updateVisit(logs[0],a,'private-id',{kind:'start'},early);
- const v=original.visits[0];
- logs[0]=updateVisit(original,a,'private-id',{kind:'save',visit:v.id,notes:'confidential',corrected:'private',checks:v.checks.map(c=>({...c,status:'Good'}))},early);
- const snapshot=dailyView(log,logs,early);
- expect(snapshot.today).toBe(log.date);
- expect(snapshot.team[0]).toEqual({id:a.personId,count:6,total:6});
- expect(JSON.stringify(snapshot)).not.toMatch(/private|confidential|start|end|photo|checks|userId/);
- expect(dailyView({...log,date:'2026-12-20'},logs,late).team[0].count).toBe(0);
+ const marked=markDaily(log,a,'private-id',{date:log.date,item:'route',done:true},early);
+ const changed=structuredClone(dailyGroups);
+ changed[0].items[0].label='New instruction';
+ const version=editChecklist(dailyGroups,changed,b,'other',early);
+ const after=dailyView(marked,[version],early);
+ expect(after.marks).toEqual({});
+ expect(after.retired).toEqual([{by:a.personId,label:dailyGroups[0].items[0].label}]);
+ expect(JSON.stringify(after)).not.toContain('private-id');
+ expect(dailyView({...log,date:'2026-12-18'},[version],early).groups).toEqual(dailyGroups);
+ expect(dailyView({...log,date:'2026-12-20'},[version],late)).toMatchObject({today:'2026-12-20',marks:{},groups:version.groups});
  expect(()=>markDaily(log,a,'private-id',{date:log.date,item:'next',done:true},late)).toThrow();
+ expect(()=>editChecklist(dailyGroups,[],a,'1',late)).toThrow();
+ changed[0].items[0].label=changed[1].items[1].label;
+ expect(()=>editChecklist(dailyGroups,changed,a,'1',late)).toThrow();
+});
+it('prevents stale edits, protects templates and shares additions across the five accounts',async()=>{
+ expect(isAllowedSharedScope(templateScope(property))).toBe(false);
+ const {groups,date,edition}=await (await get('?day=')).json();
+ const edit=(actor:string)=>POST(new Request(url+'?day='+date,{method:'POST',headers:{origin:'https://test.local','x-ops-user':actor,'content-type':'application/json'},body:JSON.stringify({kind:'edit',groups,date,edition,by:'fake'})}));
+ groups[0].items.reverse();
+ groups[0].items.push({id:'__proto__',label:'New shared check'});
+ await dailyPost(date,'route',true,'user0');
+ login('only','Owner');
+ const res=await edit('only');expect(res.status).toBe(200);
+ const edited=await res.json();
+ expect(edited.marks.route).toBe(a.personId);
+ expect(edited.edited.by).toBe(opsOwner.personId);
+ const id=edited.groups[0].items[2].id;
+ expect(id).not.toBe('__proto__');
+ login('user1');expect((await edit('user1')).status).toBe(409);
+ expect((await dailyPost(date,id,true,'user1')).status).toBe(200);
+ login('other','Owner');expect((await edit('other')).status).toBe(403);
+ login('user0','Reception');expect((await edit('user0')).status).toBe(403);
 });
 it('uses only four distinct linked active managers and protects all scopes',()=>{
  expect(managers).toHaveLength(4);
- expect(new Set(managers.flatMap(m=>m.items)).size).toBe(24);
+ expect(opsPeople).toHaveLength(5);
  for(const [i,m] of managers.entries()){
   expect(identifyManager(people,'user'+i)).toEqual(m);
   expect(isAllowedSharedScope('ops-visits-v1:'+property+':'+m.personId)).toBe(false);
@@ -90,7 +113,14 @@ it('gates private summaries by owner identity and permission before reading visi
  login('user0','Reception');expect((await get()).status).toBe(403);
  expect(db.batch).not.toHaveBeenCalled();
  login('only','Owner');expect((await get('?summary')).status).toBe(200);
- expect((await post({kind:'start',revision:0},'only')).status).toBe(403);
+ const start=await (await post({kind:'start',revision:0,personId:a.personId},'only')).json();
+ expect(start.manager).toBe(opsOwner.personId);
+ const v=start.visits[0];
+ const finish={kind:'finish',visit:v.id,revision:1,checks:v.checks,notes:'Private',corrected:''};
+ expect((await (await post(finish,'only')).json()).visits[0]).toMatchObject({userId:'only',endUserId:'only',notes:'Private'});
+ login('user0');
+ expect((await (await get()).json()).visits).toHaveLength(0);
+ expect((await get('?summary')).status).toBe(403);
 });
 it('rejects stale drafts, changed accounts, cross-origin submissions, duplicate starts and early checkout',async()=>{
  const data={kind:'start',revision:0};
@@ -101,7 +131,7 @@ it('rejects stale drafts, changed accounts, cross-origin submissions, duplicate 
  expect((await post(data)).status).toBe(409);
  expect((await post({...data,revision:1})).status).toBe(400);
  const save={kind:'save',revision:1,visit:v.id,checks:v.checks,notes:'Private',corrected:''};
- expect((await post({...save,kind:'finish'})).status).toBe(400);
+ expect((await post({...save,kind:'finish',checks:[{...v.checks[0],action:'needs a date'}]})).status).toBe(400);
  expect((await post(save)).status).toBe(200);
  expect((await (await get()).json()).visits[0].notes).toBe('Private');
  login('user1');expect(JSON.stringify(await (await get()).json())).not.toContain('Private');
