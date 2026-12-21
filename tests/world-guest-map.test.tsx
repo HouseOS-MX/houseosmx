@@ -222,14 +222,25 @@ describe("World Guest Map canonical projection",()=>{
  const crowdedCodes="US AU GB NL MX DK DE IE CN CA CH AT AZ CO FR JP MA NZ PL SA SE".split(" ");
  const regionNames=new Intl.DisplayNames(["en"],{type:"region"});
  const crowded={countries:crowdedCodes.map(code=>({code,name:regionNames.of(code)!,count:1})),representedGuests:21,totalGuests:23,uniqueCountries:21,unknownGuests:2};
- it.each([sample,crowded,{...crowded,countries:[...crowded.countries].reverse()}])("keeps country markers clear and lines local in projection %#",async summary=>{
+ const decemberRows="US15 CA9 GB7 IE3 DE3 IN3 AU3 NZ2 CH2 BE1 AT1 FR1 BR1 NL1 PT1 MX1 RU1 UA1 CN1".split(" ").map(entry=>{
+  const code=entry.slice(0,2);
+  return {code,name:regionNames.of(code)!,count:Number(entry.slice(2))};
+ });
+ const total=decemberRows.reduce((sum,row)=>sum+row.count,0);
+ const december={countries:decemberRows,totalGuests:total,representedGuests:total,uniqueCountries:decemberRows.length,unknownGuests:0};
+ it.each([sample,crowded,{...crowded,countries:[...crowded.countries].reverse()},december,{...december,countries:[...decemberRows].reverse()}])("keeps country markers clear and lines local in projection %#",async summary=>{
   await mount({summary});const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country");
   const lines=labels.map(label=>({code:label.props["data-map-callout"],points:(label.findByType("path").props.d as string).slice(1).split("L").map(point=>point.split(",").map(Number)),box:label.findByType("rect").props}));
   const cross=(a:number[],b:number[],c:number[],d:number[])=>{const turn=(p:number[],q:number[],r:number[])=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0};
   expect(labels).toHaveLength(summary.countries.length);
   for(const {code,points,box} of lines){
    const [[ax,ay],[bx,by],[endX,endY]]=points;
-   expect(Math.hypot(ax-bx,ay-by)+Math.hypot(endX-bx,endY-by),code).toBeLessThan(["AZ","SA"].includes(code)?90:195);
+   const length=Math.hypot(ax-bx,ay-by)+Math.hypot(endX-bx,endY-by);
+   expect(length,code).toBeLessThanOrEqual(112);
+   if(["AZ","SA"].includes(code))expect(length).toBeLessThan(90);
+   if(summary.countries.length===19)expect(length,code).toBeLessThan(80);
+   expect(box.y+box.height).toBeLessThanOrEqual(390);
+   expect(box.x+box.width).toBeLessThanOrEqual(900);
    // Each line must approach its own label from outside the text.
    expect(points.every(([x])=>x<=box.x)||points.every(([x])=>x>=box.x+box.width)||
     points.every(([,y])=>y<=box.y)||points.every(([,y])=>y>=box.y+box.height),code).toBe(true);
@@ -243,6 +254,27 @@ describe("World Guest Map canonical projection",()=>{
    for(let segment=1;segment<line.points.length;segment++){
     for(let edge=0;edge<4;edge++)expect(cross(line.points[segment-1],line.points[segment],corners[edge],corners[(edge+1)%4]),`${line.code} leader / ${other.code} label`).toBe(false);
     for(let index=1;index<other.points.length;index++)expect(cross(line.points[segment-1],line.points[segment],other.points[index-1],other.points[index]),`${line.code} / ${other.code} leaders`).toBe(false);
+   }
+  }
+ });
+ it("keeps every country reachable when the entire atlas cannot fit at once",async()=>{
+  const rows=countries.map(({code,name})=>({code,name,count:1}));
+  await mount({summary:{countries:rows,totalGuests:rows.length,representedGuests:rows.length,uniqueCountries:rows.length,unknownGuests:0}});
+  const buttons=countryRows();
+  expect(buttons).toHaveLength(rows.length);
+  const labels=()=>view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country");
+  const shown=new Set(labels().map(label=>label.props["data-map-callout"]));
+  const hidden=buttons.filter(button=>!shown.has(button.props["data-country-row"]));
+  expect(hidden.length).toBeGreaterThan(0);
+  for(const button of [hidden[0],hidden[Math.floor(hidden.length/2)],hidden[hidden.length-1]]){
+   await act(async()=>button.props.onFocus());
+   const target=labels().find(label=>label.props["data-map-callout"]===button.props["data-country-row"])!;
+   const points=(target.findByType("path").props.d as string).slice(1).split("L").map(point=>point.split(",").map(Number));
+   expect(Math.hypot(points[0][0]-points[2][0],points[0][1]-points[2][1])).toBeLessThanOrEqual(112);
+   const a=target.findByType("rect").props;
+   for(const other of labels().filter(label=>label!==target)){
+    const b=other.findByType("rect").props;
+    expect(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y).toBe(true);
    }
   }
  });
