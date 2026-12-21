@@ -1,4 +1,4 @@
-import {barOrderLines, emptyBarOrderIndex, type BarSupply, type BarSalesContext} from './bar-replenishment';
+import {barOrderLines, emptyBarOrderIndex, type BarOrderLine, type BarSupply, type BarSalesContext} from './bar-replenishment';
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 
 export type SoldProduct = {name:string;category:string|null;quantity:number};
@@ -42,4 +42,17 @@ export function weeklyReplacement(items:BarSupply[], thresholds:BarInventoryThre
  const subtotal=costs.length?Math.round(costs.reduce((a,b)=>a+b,0)*100)/100:
   sales.units===0 && sales.confirmedDays===sales.requiredDays?0:null;
  return {lines,unmatched,subtotal};
+}
+
+export type ReplenishmentWeek = BarSalesContext & {
+ deliveryDate?:string;
+ savedLines?:(Pick<BarOrderLine,'uuid'|'name'|'purchaseQuantity'|'purchaseUnit'|'purchaseAmount'>&{soldUnits?:number})[];
+};
+
+export function savedReplacement(week:ReplenishmentWeek){
+ if(!week.savedLines)return null;
+ const lines=week.savedLines;
+ const amounts=lines.flatMap(line=>line.purchaseQuantity!==null&&line.purchaseQuantity>0&&line.purchaseAmount!==null?[line.purchaseAmount]:[]);
+ return {lines,unmatched:(week.unmappedProducts??[]).map(name=>({name})),
+   subtotal:amounts.length?Math.round(amounts.reduce((sum,n)=>sum+n,0)*100)/100:null};
 }
