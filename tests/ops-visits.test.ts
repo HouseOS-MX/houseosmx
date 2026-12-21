@@ -1,4 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
+import {dailyScope,dailyView,markDaily,type DailyLog} from '@/domain/ops-day';
 import {GET,POST} from '@/app/api/operations/ops/route';
 import {BUSINESS_PLAN_PROPERTY as property} from '@/domain/business-plan';
 import {managers,personal,weekStart,weekStats,identifyManager,updateVisit,type Log} from '@/domain/ops-visits';
@@ -11,6 +12,7 @@ const [a,b,c]=managers;
 const people=managers.map((m,i)=>({id:m.personId,authUserId:'user'+i,active:true}));
 const docs=new Map<string,{state:Log;revision:number}>();
 const url='https://test.local/api/operations/ops';
+const dailyPost=(date:string,item:string,done:boolean,actor:string)=>POST(new Request(url+'?day='+date,{method:'POST',headers:{origin:'https://test.local','x-ops-user':actor,'content-type':'application/json'},body:JSON.stringify({date,item,done,by:'fake'})}));
 const get=(suffix='')=>GET(new Request(url+suffix));
 const post=(body:object,actor='user0',origin='https://test.local')=>POST(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json','x-ops-user':actor},body:JSON.stringify(body)}));
 function login(id:string,role='General Manager'){
@@ -25,6 +27,51 @@ beforeEach(()=>{
   if((docs.get(key)?.revision??0)!==revision)return {ok:false};
   docs.set(key,{state,revision:revision+1});return {ok:true};
  });
+});
+it('shares a single day with the four managers and bound owner and keeps a record of corrections',async()=>{
+ const first=await (await get('?day=')).json(),date=first.today,scope=dailyScope(property,date);
+ expect(first.team).toHaveLength(4);
+ expect(isAllowedSharedScope(scope)).toBe(false);
+ expect((await dailyPost(date,'handover',true,'user0')).status).toBe(200);
+ login('user1');
+ expect((await dailyPost(date,'handover',false,'user1')).status).toBe(400);
+ expect((await dailyPost(date,'coverage',true,'user1')).status).toBe(200);
+ login('only','Owner');
+ const owner=await (await get('?day=&summary')).json();
+ expect(owner.marks).toEqual({handover:a.personId,coverage:b.personId});
+ expect((await dailyPost(date,'event',true,'only')).status).toBe(403);
+ login('other','Owner');expect((await get('?day=&summary')).status).toBe(403);
+ login('unlinked');expect((await get('?day=')).status).toBe(403);
+ login('user0');
+ expect((await dailyPost(date,'handover',false,'user0')).status).toBe(200);
+ expect((docs.get(scope)!.state as unknown as DailyLog).changes).toHaveLength(3);
+ expect((await (await get('?day=')).json()).marks).toEqual({coverage:b.personId});
+});
+it('rejects invalid dates, old edits, unauthenticated updates and unconfirmed writes',async()=>{
+ const {today}=await (await get('?day=')).json();
+ expect((await get('?day=2026-02-31')).status).toBe(400);
+ expect((await get('?day=2999-01-02')).status).toBe(400);
+ expect((await dailyPost('2020-03-01','next',true,'user0')).status).toBe(400);
+ expect((await dailyPost(today,'next',true,'user1')).status).toBe(403);
+ expect((await dailyPost(today,'fake',true,'user0')).status).toBe(400);
+ db.save.mockResolvedValueOnce({ok:false});
+ expect((await dailyPost(today,'next',true,'user0')).status).toBe(409);
+ db.save.mockResolvedValueOnce({ok:true});
+ expect((await dailyPost(today,'next',true,'user0')).status).toBe(409);
+});
+it('keeps new days separate at 07:00 local and shares only counts from visits',()=>{
+ const early=new Date('2026-12-20T12:59:59Z'),late=new Date('2026-12-20T13:00:00Z');
+ const log:DailyLog={version:1,date:'2026-12-19',changes:[]};
+ const logs=managers.map((m):Log=>({version:1,personId:m.personId,visits:[]}));
+ const original=updateVisit(logs[0],a,'private-id',{kind:'start'},early);
+ const v=original.visits[0];
+ logs[0]=updateVisit(original,a,'private-id',{kind:'save',visit:v.id,notes:'confidential',corrected:'private',checks:v.checks.map(c=>({...c,status:'Good'}))},early);
+ const snapshot=dailyView(log,logs,early);
+ expect(snapshot.today).toBe(log.date);
+ expect(snapshot.team[0]).toEqual({id:a.personId,count:6,total:6});
+ expect(JSON.stringify(snapshot)).not.toMatch(/private|confidential|start|end|photo|checks|userId/);
+ expect(dailyView({...log,date:'2026-12-20'},logs,late).team[0].count).toBe(0);
+ expect(()=>markDaily(log,a,'private-id',{date:log.date,item:'next',done:true},late)).toThrow();
 });
 it('uses only four distinct linked active managers and protects all scopes',()=>{
  expect(managers).toHaveLength(4);
