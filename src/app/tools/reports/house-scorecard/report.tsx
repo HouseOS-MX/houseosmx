@@ -80,7 +80,7 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
     <Table label="Five scores out of ten" heads={['Area','Score','Measures  /  10','Next action']} widths={[19,11,33,37]} style="sc-summary" rows={order.map(i=>{
       const v=a.areas[i].score;
       return [a.areas[i].name,<span key="mark" className={'sc-mark '+(v===null?'':v<5?'low':v>=8?'high':'')}>{score(v)}</span>,
-        <span key="metrics">{measures[i][0]}<br/>{measures[i][1]}</span>,r.actions[i]];
+        <span key="metrics">{measures[i][0]}<br/>{measures[i][1]}{i===0&&<><br/>Private ADR {money(r.current.values[7])} · RevPAR {money(r.current.values[8])} MXN</>}</span>,r.actions[i]];
     })}/>
     <p className="sc-call"><b>{r.friday} decision</b> {a.misses?'Who will lead the drinking game on slower nights, and how will the team check participation?':a.game===10?'Which parts of the bar routine should we repeat next week?':'Who will confirm the missing results before the review?'}</p>
     <Service s={s} r={r}/>
@@ -155,7 +155,7 @@ function Rooms({s,r}:Section){
         return [i===0?'House occupancy':label,number(lo)+'–'+number(hi)+(pct?'%':''),...group.map(d=>
           <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(a.roomScores[i])];
       })}/>)}
-    <small>Average available days per row. Above the band earns 10 (green), within it earns 5 (yellow, including the limits) and below earns 0 (red). Rates are shown in rounded MXN.</small>
+    <small>All applicable nights required. Private ADR excludes unsold nights. Above band earns 10, within 5, below 0. Rounded MXN.</small>
     <h3>Front Desk · two measures</h3>
     <p><b>DOB records</b> {[...s.days,...s.pending??[]].map(d=>day(d.date)+' '+(d.dob?d.dob.captured+'/'+d.dob.guests:'—')+(a.open.includes(d.date)?' open':'')).join(' · ')}</p>
     <p><b>DOB capture</b> {a.profiles?a.captured+'/'+a.profiles+' matched profiles had a DOB ('+(a.profiles-a.captured)+' without confirmation). Coverage was '+percent(100*a.captured/a.profiles)+' vs a 100% goal.':'Matched coverage unavailable.'} Prior · {percent(old.dob)}. {a.areas[2].partial?'Rosters are partial. ':''}Entry dates are unknown.</p>

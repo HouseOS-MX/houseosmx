@@ -17,6 +17,7 @@ import {runFrontDeskAutomation} from './front-desk-automation';
 
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
+import {syncPrivateStayRates} from './private-stay-sync';
 import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
 import {collectMissingPnlDay,refreshOverviewMoney} from './overview-money';
 import type {CanonicalSyncMeta} from './canonical-data';
@@ -142,7 +143,7 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
   return withLiveSourceRefresh(propertyId,source,async()=>{
    const began=Date.now();let money:Promise<Awaited<ReturnType<typeof refreshOverviewMoney>>|null>|null=null;
    let accommodation:Promise<Awaited<ReturnType<typeof refreshOverviewAccommodationPerformance>>|null>=Promise.resolve(null);
-   let counts:Promise<void>|undefined;
+   let counts:Promise<void>|undefined,pricing:Promise<void>|undefined;
    const startAccommodation= (confirmed:boolean)=>{
     accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance).catch(()=>null);
     // Share the PMS lease and budget. An unrelated later phase (e.g. birthdays)
@@ -157,7 +158,11 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
      console.info(JSON.stringify({event:'overview_closed_guests',date,ok:result.sync.freshness==='LIVE'&&result.data.date===date}));
     }).catch(()=>{console.warn('overview_closed_guests_unavailable');});
    };
-   const startMoney=(date:string)=>{if(money)return;const startedAfterMs=Date.now()-began;money=withOptionalCloudbedsReads(()=>refreshOverviewMoney(date)).catch(()=>null).then(result=>{try{console.info(JSON.stringify({event:'overview_money_collection',startedAfterMs,settledAfterMs:Date.now()-began,ok:result?.ok??false,todaySaved:result?.todaySaved??null,yesterdaySaved:result?.yesterdaySaved??null}));}catch{/* Diagnostics cannot change collection. */}return result;});};
+   const startMoney=(date:string)=>{if(money)return;const startedAfterMs=Date.now()-began;money=withOptionalCloudbedsReads(()=>refreshOverviewMoney(date)).catch(()=>null).then(result=>{try{console.info(JSON.stringify({event:'overview_money_collection',startedAfterMs,settledAfterMs:Date.now()-began,ok:result?.ok??false,todaySaved:result?.todaySaved??null,yesterdaySaved:result?.yesterdaySaved??null}));}catch{/* Diagnostics cannot change collection. */}return result;});
+    pricing=Promise.all([money,accommodation]).then(()=>withOptionalCloudbedsReads(()=>syncPrivateStayRates(date)))
+      .then(result=>{if(result)console.info(JSON.stringify({event:'private_stay_sync',...result}));})
+      .catch(()=>{console.warn('private_stay_sync_unavailable');});
+   };
    try{
    const history:GuestHistoryPhase={},horizon:DobHorizonPhase={};
    const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon,startAccommodation,startMoney,began):parrotRefresh))();
@@ -196,7 +201,7 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
     result.push({name:'pnl-collections',ok,requiredForCore:false});
    }
    return result;
-   }finally{await Promise.all([accommodation,money,counts]);}
+   }finally{await Promise.all([accommodation,money,counts,pricing]);}
   });
  });
 }

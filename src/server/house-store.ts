@@ -376,6 +376,16 @@ async function readPhysicalDocument(scope:string):Promise<SharedDocument|null>{
  const row=rows[0];
  return row?{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
 }
+// Discover retained single-night report keys only. No document bodies or guest records.
+export async function savedAccommodationDates():Promise<string[]>{
+ if(!remoteConfig())return [];
+ const prefix='canonical:8335835769864192:accommodation-report-v2-';
+ const rows=await remoteRequest<{scope:string}[]>('houseos_shared_documents?select=scope&scope=like.'+encodeURIComponent(prefix+'*')+'&order=scope.desc&limit=1000');
+ return rows.flatMap(({scope})=>{
+  const date=scope.slice(-10);
+  return scope===prefix+date+'-'+date&&/^\d{4}-\d{2}-\d{2}$/.test(date)?[date]:[];
+ });
+}
 export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{
  const request=inFlightDocumentReads.get(scope)??readPhysicalDocument(scope);
  inFlightDocumentReads.set(scope,request);
