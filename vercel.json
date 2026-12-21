@@ -8,6 +8,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "fix/bar-par-sales-check-20261221": false,
       "fix/birthday-prearrival-dec05": false,
       "fix/deeper-house-reoccupied-bed": false,
       "fix/room-move-inspection-handoff": false,
