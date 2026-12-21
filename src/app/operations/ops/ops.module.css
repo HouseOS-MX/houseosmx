@@ -1,19 +1,19 @@
 .page{grid-template-columns:minmax(0,1fr);gap:14px}
 .buttons{display:flex;gap:8px;flex-wrap:wrap}
 .fields{padding:0;border:none;min-width:0;margin:0}
-.follow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+
 .box .notes{font-size:16px;margin:16px 0 4px;gap:8px}
 .notes textarea{resize:vertical}
 .box .photo{position:relative;display:inline-flex;align-items:center;margin:0;padding:0 12px;min-height:44px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .box .photo input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;height:100%}
 .photo:focus-within{outline:2px solid currentColor;outline-offset:2px}
-.box .corrections summary,.box .task summary{font-size:14px;min-height:44px;line-height:32px;padding:6px 0}
-.task,.box{scroll-margin-top:120px}
+.box .corrections summary{font-size:14px;min-height:44px;line-height:32px;padding:6px 0}
+.box{scroll-margin-top:120px}
 .buttons{align-items:center}
 .editRow{display:flex;align-items:center;gap:6px;margin:6px 0}
 .editRow textarea{flex:1}
 .editRow button{padding:8px;min-width:44px}
-@media(max-width:680px){.follow{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 6px}.follow label:first-child{grid-column:1/-1}.editRow{flex-wrap:wrap}.editRow textarea{flex:1 0 100%}}
+@media(max-width:680px){.editRow{flex-wrap:wrap}.editRow textarea{flex:1 0 100%}}
 .by{margin-left:auto;color:#236340;white-space:nowrap;flex:none;font-size:13px}
 .box{margin:0;border:1px solid var(--line);border-radius:12px;padding:clamp(14px,2vw,24px);background:var(--panel);min-width:0;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .page h2,.box h2{font-size:20px;letter-spacing:-.03em;margin:0}
@@ -43,7 +43,7 @@
 .footer small{flex:1 1 150px}
 .notice,.error{background:#e2eee4;color:#204832;padding:12px 14px;border-radius:8px}
 .error{background:#fce5d8;color:#802c12}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0;font-weight:400}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:6px 0;font-weight:400}
 .tag{color:#236340;margin-left:10px;font-size:14px}
 .row{margin:8px 0}
 @media(max-width:680px){.stats{grid-template-columns:1fr 1fr}.choice{width:100%}.choice button{padding:7px;font-size:13px}.footer small{flex-basis:100%}.footer button{flex:1}.box{font-size:14px}.line{padding:10px 0}}
