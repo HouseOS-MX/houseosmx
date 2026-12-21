@@ -4,8 +4,8 @@ import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
 import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
 import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
-import {savedServiceWeek} from './bar-weekly-sales';
-import {weeklyReplacement} from '@/domain/bar-weekly-replacement';
+import {currentServiceWeek,savedServiceWeek} from './bar-weekly-sales';
+import {weeklyReplacement,type ReplenishmentWeek} from '@/domain/bar-weekly-replacement';
 import {operatingDateFor} from '@/domain/operating-day';
 import {activeBarPurchases,emptyBarPurchaseLedger,recordedBarPurchases,barMoney,barSupplierKey,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
@@ -25,6 +25,22 @@ const assertProperty=(id:string)=>{if(id!==property||inventoryProperty()!==prope
 async function indexDocument(){const document=await getSharedDocument(indexScope),state=document?.state as BarOrderIndex|undefined;if(state&&(state.schemaVersion!==1||!Array.isArray(state.open)||!Array.isArray(state.receipts)))throw new BarOrderError('Saved ordering index is unreadable; history has been preserved.',503);return{document,state:state||emptyBarOrderIndex()};}
 async function orderDocument(date:string){const document=await getSharedDocument(orderScope(date)),state=document?.state as BarOrder|undefined;if(state&&(state.id!==date||!Array.isArray(state.history)||!Array.isArray(state.lines)))throw new BarOrderError('Saved order is unreadable; history has been preserved.',503);return{document,state:state||null};}
 async function purchaseDocument(period:string){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw new BarOrderError('A valid purchase month is required.');const document=await getSharedDocument(purchaseScope(period)),state=document?.state as BarPurchaseLedger|undefined;if(state&&(state.schemaVersion!==1||state.period!==period||state.currency!=='MXN'||!Array.isArray(state.purchases)))throw new BarOrderError('Saved purchases are unreadable; history has been preserved.',503);return{document,state:state||emptyBarPurchaseLedger(period)};}
+// After Sunday closes, the delivery under review still belongs to the preceding sales week.
+// Never mix a saved order with a later inventory price or expose order history in the sales card.
+export async function readReplenishmentWeek(propertyId:string,now=new Date()):Promise<ReplenishmentWeek>{
+ assertProperty(propertyId);
+ const deliveryDate=barDeliveryDate(barCalendarDate(now)),sunday=shiftBarDate(deliveryDate,-2);
+ if(operatingDateFor(now)<=sunday)return {...await currentServiceWeek(now),deliveryDate};
+ const {state:order}=await orderDocument(deliveryDate);
+ if(!order||order.calculationBasis!=='WEEKLY_SALES')return {...await savedServiceWeek(sunday,now),deliveryDate};
+ if(order.deliveryDate!==deliveryDate||order.sales?.endDate!==sunday||order.sales.startDate!==shiftBarDate(sunday,-6))
+   throw new BarOrderError('The sales dates do not match this delivery.',503);
+ const savedLines=order.lines.map(line=>({
+   uuid:line.uuid,name:line.name,purchaseUnit:line.purchaseUnit,purchaseQuantity:line.purchaseQuantity,
+   purchaseAmount:line.purchaseAmount,soldUnits:'soldUnits' in line&&typeof line.soldUnits==='number'?line.soldUnits:undefined
+ }));
+ return {...order.sales,deliveryDate,savedLines};
+}
 export async function readBarReplenishment(propertyId:string,date=barDeliveryDate(barCalendarDate()),purchaseMonth=barCalendarDate().slice(0,7)){
  assertProperty(propertyId);validateBarDeliveryDate(date);
  const [{document:indexDoc,state:index},{document:orderDoc,state:order},alarmDoc,purchases]=await Promise.all([indexDocument(),orderDocument(date),getSharedDocument(alarmScope).catch(()=>null),purchaseDocument(purchaseMonth)]);
