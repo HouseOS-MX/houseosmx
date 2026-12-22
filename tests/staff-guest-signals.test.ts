@@ -34,7 +34,7 @@ describe('minimal canonical Staff reader',()=>{
  it('reads only property-bound Guest Experience fields, not private evidence or financial domains',async()=>{
   setup();const result=await readStaffGuestSignals();expect(result.active).toBe(4);expect(JSON.stringify(result)).not.toContain(SIGNAL_PRIVATE);
   const calls=vi.mocked(fetch).mock.calls;expect(calls).toHaveLength(2);
-  expect(new URL(String(calls[0][0])).searchParams.get('select')).toBe('id,signal_key,detected_at,domain,title,severity,status,standard_id,responsibleFunction:metrics_json->manual->>responsibleFunction');
+  expect(new URL(String(calls[0][0])).searchParams.get('select')).toBe('id,signal_key,detected_at,updated_at,domain,title,severity,status,standard_id,responsibleFunction:metrics_json->manual->>responsibleFunction');
   expect(new URL(String(calls[1][0])).searchParams.get('select')).toBe('id,standard_key,domain,title,status,owner_function');
   for(const [input,init]of calls){const url=new URL(String(input));expect(url.searchParams.get('property_id')).toBe('eq.8335835769864192');expect(url.searchParams.get('domain')).toBe('eq.GUEST_EXPERIENCE');expect(init?.cache).toBe('no-store');expect(init?.method).toBeUndefined();expect(init?.signal).toBeInstanceOf(AbortSignal)}
  });

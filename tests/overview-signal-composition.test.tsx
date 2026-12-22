@@ -29,12 +29,22 @@ describe('Overview independent reported-problem composition',()=>{
   vi.mocked(fetch).mockImplementation(async()=>{throw Error('Synthetic empty read failure')});await act(async()=>refresh());
   const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(card.props['data-signals-state']).toBe('unknown');expect(text(card)).toContain('LAST_CONFIRMED');expect(text(card)).not.toMatch(/\bCURRENT\b/);expect(text(card)).not.toContain('No open guest signals');expect(text(view!.toJSON())).not.toContain('ACTION REQUIRED');
  });
+ it('shows one issue for seven matching reports and preserves attention and all seven evidence links',async()=>{
+  const projected=await mount(model(Array.from({length:7},(_,i)=>row('repeat-'+i,{severity:i<5?'ATTENTION':'WATCH',status:'WATCHING',updated_at:'2020-01-01T12:00:00Z'}))));
+  const card=view!.root.findByProps({'data-guest-kpi':'signals'});
+  expect(projected.active).toBe(7);expect(projected.attention).toBe(5);
+  expect(text(card)).toContain('1open issue · 7 records');
+  expect(text(card)).toContain('1 due for review');
+  expect(text(view!.toJSON())).toContain('1 guest signal needs attention');
+  expect(card.findAllByType('li')).toHaveLength(1);
+  expect(card.findAllByType('a').map(a=>a.props.href)).toEqual(['/operations/signals',...projected.items!.map(r=>r.href)]);
+ });
  it('preserves attention on WATCHING lifecycle records and agrees with the observed seven-record severity split',async()=>{
-  await mount(model(Array.from({length:7},(_,i)=>row('aggregate-'+i,{severity:i<5?'ATTENTION':'WATCH',status:'WATCHING'}))));
+  await mount(model(Array.from({length:7},(_,i)=>row('aggregate-'+i,{title:'Distinct concern '+i,severity:i<5?'ATTENTION':'WATCH',status:'WATCHING'}))));
   const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(card)).toContain('7active signals5 need attention5 ATTENTION / CRITICAL · 2 WATCH / INFO');expect(text(view!.toJSON())).toContain('5 guest signals need attention');expect(card.findAllByType('li')).toHaveLength(4);
  });
  it.each(['House','Staff','Front Desk'])('distinguishes WATCH/INFO monitoring from ATTENTION/CRITICAL in the shared %s view',async surface=>{
-  const records=model([row('watch',{severity:'WATCH'}),row('info',{severity:'INFO'})]),projected=projectGuestSignals(records,true);
+  const records=model([row('watch',{severity:'WATCH'}),row('info',{title:'Other concern',severity:'INFO'})]),projected=projectGuestSignals(records,true);
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,signals:projected,hostelworld:null,hostelworldReadState:'NO_SNAPSHOT'})));
   const section={state:'CURRENT',asOf:'2026-11-23T18:00:00Z',source:'Synthetic saved source',data:{reputation:null,signals:projected}} as Parameters<typeof HouseGuestExperienceSnapshotProvider>[0]['section'];
   await act(async()=>{view=create(surface==='Front Desk'?createElement(FrontDeskGuestExperience):surface==='Staff'?createElement(HouseGuestExperienceSnapshotProvider,{section,children:createElement(HouseGuestSignals)}):createElement(HouseGuestExperienceProvider,{children:createElement(HouseGuestSignals)}))});

@@ -9,10 +9,11 @@ export type ManualMetadata={schemaVersion:1;revision:number;sourceId:string;crea
 export type ManualSignal=HouseSignal&{metrics_json:{manual:ManualMetadata}};
 export type SourceRecord={id:string;occurred_at:string;payload_json:{source:ReviewSource;actor:ManualActor;screenshotArchived:false;allegationsUnverified:true};effectiveMetadata?:EffectiveSourceMetadata};
 export type SignalAudit={id:string;occurred_at:string;event_type:string;payload_json:{actor:ManualActor;fromStatus:string|null;toStatus:string;revision:number;note?:string;actionTaken?:string;verificationEvidence?:string;reason?:string;nextAction?:string;responsibleFunction?:string;previousResponsibleFunction?:string;followUpDate?:string|null}};
-export type SignalWorkspace={signals:ManualSignal[];standards:HouseStandard[];sources:SourceRecord[];page:number;hasMore:boolean};
+export type SignalIndexRow=Pick<ManualSignal,'id'|'title'|'domain'|'standard_id'|'status'|'severity'|'detected_at'|'updated_at'>&{sourceId:string;followUpDate:string|null};
+export type SignalWorkspace={index?:SignalIndexRow[];signals:ManualSignal[];standards:HouseStandard[];sources:SourceRecord[];page:number;hasMore:boolean};
 export type SignalDetail={signal:ManualSignal;standard:HouseStandard|null;source:SourceRecord;evidenceExcerpt:string;history:SignalAudit[];historyPage:number;historyHasMore:boolean};
 export type SignalReader=<T>(path:string,body?:unknown)=>Promise<T>;
-const signalFields='id,signal_key,detected_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json';
+const signalFields='id,signal_key,detected_at,updated_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json';
 const scope='property_id=eq.'+SIGNAL_PROPERTY;
 const sourceFields='id,occurred_at,event_type,property_id,entity_type,entity_id,payload_json';
 async function effectiveSources(rows:(SourceRecord&SourceEnvelope)[],signals:ManualSignal[],read:SignalReader):Promise<SourceRecord[]>{
@@ -46,7 +47,17 @@ export async function readSignalWorkspace(page=0,read:SignalReader=manualSignalR
  const sourceRows=ids.length?await read<(SourceRecord&SourceEnvelope)[]>('houseos_operational_events?select='+sourceFields+'&'+scope+'&entity_type=eq.MANUAL_SIGNAL_SOURCE&id=in.('+ids.map(encodeURIComponent).join(',')+')'):[];
  const sources=await effectiveSources(sourceRows,signals,read);
  if(signals.some(s=>s.metrics_json.manual?.schemaVersion!==1||!sources.some(source=>source.id===s.metrics_json.manual.sourceId)))throw new ManualSignalError('Manual signal source evidence is incomplete; no empty evidence is substituted.',503);
- return {signals,standards,sources,page:offset/50,hasMore:rows.length>50};
+ // Keep source documents paginated. Read only the management index across
+ // pages so an older occurrence can still be found from a new report.
+ if(offset===0&&rows.length<=50)return {signals,standards,sources,page:0,hasMore:false};
+ const index:SignalIndexRow[]=[];
+ for(let start=0;;start+=250){
+  const batch=await read<SignalIndexRow[]>('houseos_signals?select=id,title,domain,standard_id,status,severity,detected_at,updated_at,sourceId:metrics_json->manual->>sourceId,followUpDate:metrics_json->manual->>followUpDate&'+scope+'&signal_key=like.manual-review:*&order=created_at.desc,id.asc&limit=250&offset='+start);
+  index.push(...batch);
+  if(batch.length<250)break;
+ }
+ if(new Set(index.map(r=>r.id)).size!==index.length||signals.some(s=>!index.some(i=>i.id===s.id)))throw new ManualSignalError('Signal history changed. Refresh to see the current list.',503);
+ return {signals,standards,sources,index,page:offset/50,hasMore:rows.length>50};
 }
 export async function readSignalDetail(id:string,historyPage=0,read:SignalReader=manualSignalRequest):Promise<SignalDetail>{
  const rows=await read<ManualSignal[]>('houseos_signals?select='+signalFields+'&'+scope+'&id=eq.'+encodeURIComponent(id)+'&signal_key=like.manual-review:*&limit=1'),signal=rows[0];
