@@ -162,3 +162,32 @@ it('validates countries, custom choices and dated notes',async()=>{
   expect(()=>parseNote(note,'2026-12-22')).toThrow();
  }
 });
+
+it('allows beds 1–8 only and preserves an assignment when older clients omit the field',()=>{
+ const day='2026-12-22';
+ for(const bedNumber of ['','1','2','3','4','5','6','7','8']){
+  expect(parseVolunteer({...input,bedNumber},day).bedNumber).toBe(bedNumber);
+ }
+ for(const bedNumber of ['0','9','02','1.5','2a',true,1,null,{}]){
+  expect(()=>parseVolunteer({...input,bedNumber},day)).toThrow(/Choose bed/);
+ }
+ const legacy={...input,bedNumber:undefined};
+ expect(parseVolunteer(legacy,day).bedNumber).toBe('');
+ expect(parseVolunteer(legacy,day,defaultOptions,{bedNumber:'8'}).bedNumber).toBe('8');
+});
+it('saves, reassigns and clears a bed privately with all revisions retained',async()=>{
+ await login(0);
+ let person={...input,name:'Bed test',bedNumber:'1'};
+ for(const bedNumber of ['1','8','']){
+  const res=await write({...person,bedNumber});
+  expect(res.status).toBe(200);
+  person=(await res.json()).volunteer;
+  await login(3);
+  const list=(await (await read()).json()).volunteers;
+  expect(list.find((v:typeof input)=>v.id===person.id)).toMatchObject({bedNumber,comments:input.comments});
+ }
+ const directory=await getSharedDocumentRaw(volunteerScope);
+ const entries=(directory?.state as {entries:{id:string;fields:typeof input}[]}).entries;
+ expect(entries.filter(e=>e.id===person.id).map(e=>e.fields.bedNumber)).toEqual(['1','8','']);
+ expect(JSON.stringify((await getSharedDocumentRaw('tools'))?.state)).not.toContain('bedNumber');
+});

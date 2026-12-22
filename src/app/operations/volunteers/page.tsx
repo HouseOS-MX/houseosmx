@@ -3,7 +3,7 @@ import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {PageHeader} from '@/components/Primitives';
 import {PhotoButton,Nationality,Choices,Discipline} from './ProfileControls';
-import {blankVolunteer,defaultOptions,type ProfileOptions,type DisciplineNote,stayStatus,volunteerUrl,type Volunteer} from '@/domain/volunteers';
+import {blankVolunteer,volunteerBeds,defaultOptions,type ProfileOptions,type DisciplineNote,stayStatus,volunteerUrl,type Volunteer} from '@/domain/volunteers';
 import {staffInitials} from '@/domain/staff-identity';
 import css from './volunteers.module.css';
 
@@ -104,7 +104,7 @@ function Directory(){
     <input type="search" aria-label="Find volunteer" placeholder="Search volunteers" value={search} onChange={e=>setSearch(e.target.value)}/>
     <div className={css.rows}>{rows.map(v=><button type="button" disabled={busy} key={v.id} aria-pressed={draft?.id===v.id} onClick={()=>select(v)}>
      <span className={css.avatar}>{v.portrait?<img alt="" loading="lazy" src={imageUrl(v,'portrait')}/>:staffInitials(v.name)}</span>
-     <span><b>{v.name}</b><small>{!v.active?'Retired':stayStatus(v,today)}{v.suitability.length?' · '+v.suitability.slice(0,2).join(' / '):''}</small><small>{range(v)}</small></span>
+     <span><b>{v.name}</b><small>{!v.active?'Retired':stayStatus(v,today)}{v.suitability.length?' · '+v.suitability.slice(0,2).join(' / '):''}</small><small>{range(v)}{v.bedNumber?' · Bed '+v.bedNumber:''}</small></span>
     </button>)}
     {!rows.length&&<p>No matching volunteers.</p>}</div>
    </aside>
@@ -123,7 +123,11 @@ function Directory(){
        <PhotoButton kind="portrait" saved={draft.portrait} onChange={()=>patch({})}/>
        <small>Visible on Schedule</small></div>
       <div className={css.fields}>
-       <label className={css.wide}>Name<input required minLength={2} maxLength={120} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+       <label>Name<input required minLength={2} maxLength={120} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+       <label>Bed number<select value={draft.bedNumber} onChange={e=>patch({bedNumber:e.target.value})}>
+        <option value="">Unassigned</option>
+        {volunteerBeds.map(bed=><option key={bed} value={bed}>{bed}</option>)}
+       </select></label>
        <label>Arrival<input type="date" value={draft.arrival} onChange={e=>patch({arrival:e.target.value})}/></label>
        <label>Departure<input type="date" min={draft.arrival} value={draft.departure} onChange={e=>patch({departure:e.target.value})}/></label>
        <label>Date of birth<input type="date" max={today} value={draft.dob} onChange={e=>patch({dob:e.target.value})}/></label>
