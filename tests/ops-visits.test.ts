@@ -28,6 +28,39 @@ beforeEach(()=>{
   docs.set(key,{state,revision:revision+1});return {ok:true};
  });
 });
+it('lets only the linked Juliette account participate without granting the private summary',async()=>{
+ const jules={id:'person-jules',authUserId:'linked-jules',active:true};
+ const allow=(links:typeof people)=>db.fields.mockImplementation(async key=>({state:key==='tools'?{people:[...people,...links]}:{version:1,ownerUserId:'only',propertyId:property}}));
+ allow([jules]);
+ login('linked-jules','Owner');
+ expect((await get('?access')).status).toBe(200);
+ for(const suffix of ['?summary','?access&summary','?day=&summary','?summary&photo=example&index=0'])expect((await get(suffix)).status).toBe(403);
+ expect(db.batch).not.toHaveBeenCalled();
+ const date=(await (await get('?day=')).json()).today;
+ expect((await dailyPost(date,'priorities',true,'linked-jules')).status).toBe(200);
+ const start=await (await post({kind:'start',revision:0,personId:opsOwner.personId},'linked-jules')).json();
+ expect(start.manager).toBe(jules.id);
+ const visit=start.visits[0];
+ expect(visit).toMatchObject({userId:'linked-jules',personId:jules.id});
+ const finish={kind:'finish',visit:visit.id,revision:1,notes:'Private visit',corrected:''};
+ expect((await post(finish,'linked-jules')).status).toBe(200);
+ expect((await (await get()).json()).visits[0].notes).toBe(finish.notes);
+ login('user0');
+ expect((await (await get('?day=')).json()).marks.priorities).toBe(jules.id);
+ expect((await (await get()).json()).visits).toHaveLength(0);
+ login('only','Owner');
+ expect((await (await get('?summary')).json()).visits[0].notes).toBe(finish.notes);
+ login('other','Owner');
+ expect((await get('?access')).status).toBe(403);
+ login('linked-jules','General Manager');
+ expect((await get('?access')).status).toBe(403);
+ login('linked-jules','Owner');
+ for(const bad of [[],[{...jules,active:false}],[jules,{...jules,id:'duplicate'}],[jules,{...jules,authUserId:'other'}]]){
+  allow(bad);
+  expect((await get('?access')).status).toBe(403);
+ }
+ expect(isAllowedSharedScope('ops-visits-v1:'+property+':'+jules.id)).toBe(false);
+});
 it('shares a single day with the four managers and bound owner and keeps a record of corrections',async()=>{
  const first=await (await get('?day=')).json(),date=first.today,scope=dailyScope(property,date);
  expect(first.groups).toHaveLength(5);
@@ -77,7 +110,7 @@ it('retains the original signatures, applies edits from today and resets marks a
  changed[0].items[0].label=changed[1].items[1].label;
  expect(()=>editChecklist(dailyGroups,changed,a,'1',late)).toThrow();
 });
-it('prevents stale edits, protects templates and shares additions across the five accounts',async()=>{
+it('prevents stale edits, protects templates and shares additions across OPS accounts',async()=>{
  expect(isAllowedSharedScope(templateScope(property))).toBe(false);
  const {groups,date,edition}=await (await get('?day=')).json();
  const edit=(actor:string)=>POST(new Request(url+'?day='+date,{method:'POST',headers:{origin:'https://test.local','x-ops-user':actor,'content-type':'application/json'},body:JSON.stringify({kind:'edit',groups,date,edition,by:'fake'})}));
@@ -98,7 +131,8 @@ it('prevents stale edits, protects templates and shares additions across the fiv
 });
 it('uses only four distinct linked active managers and protects all scopes',()=>{
  expect(managers).toHaveLength(4);
- expect(opsPeople).toHaveLength(5);
+ expect(opsPeople).toHaveLength(6);
+ expect(managers.some(m=>String(m.personId)==='person-jules')).toBe(false);
  for(const [i,m] of managers.entries()){
   expect(identifyManager(people,'user'+i)).toEqual(m);
   expect(isAllowedSharedScope('ops-visits-v1:'+property+':'+m.personId)).toBe(false);

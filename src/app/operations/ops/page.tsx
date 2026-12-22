@@ -6,14 +6,14 @@ import ui from '../operations-review.module.css';
 import day from '../house-manager/day.module.css';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {opsUrl} from '@/lib/use-ops-tab';
-import {opsPeople,type Visit,type Personal,totalMinutes,duration} from '@/domain/ops-visits';
+import {opsOwner,opsPeople,type Visit,type Personal,totalMinutes,duration} from '@/domain/ops-visits';
 import {VisitRecord,stamp,photoUrl} from './History';
 import s from './ops.module.css';
 
 export default function Ops(){
  const {user,verification}=useAccessSession();
  if(verification!=='AUTHENTICATED')return <p>Checking your account…</p>;
- return <Workspace key={user.id} owner={user.role==='Owner'} userId={user.id}/>;
+ return <Workspace key={user.id} userId={user.id}/>;
 }
 
 async function compress(file:File){
@@ -25,7 +25,7 @@ async function compress(file:File){
  return new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(),'image/jpeg',.84));
 }
 
-function Workspace({owner,userId}:{owner:boolean;userId:string}){
+function Workspace({userId}:{userId:string}){
  const [view,setView]=useState<Personal>();
  const [clock,setClock]=useState(Date.now);
  useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),15000);return ()=>clearInterval(timer)},[]);
@@ -36,6 +36,7 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
  const sequence=useRef(0);
  const current=view?.visits.find(v=>!v.end);
  const manager=opsPeople.find(m=>m.personId===view?.manager);
+ const owner=manager===opsOwner;
  const draft=useStaffDraft('ops-visit:'+(current?.id||'planned'));
  const base=JSON.stringify(current?[current.notes,current.corrected,current.checks.map(c=>[c.status,c.note,c.action,c.due,c.owner,c.fixed])]:[]);
  const raw=draft.fields.visit;
@@ -60,7 +61,7 @@ function Workspace({owner,userId}:{owner:boolean;userId:string}){
     body:file?await compress(file):JSON.stringify(body)}:{})});
    const data=await r.json().catch(()=>null);
    if(token!==sequence.current)return;
-   if(r.status===401||r.status===403){setView(undefined);setDenied(true);setMessage('This page is reserved for the four linked OPS accounts and the owner.');return}
+   if(r.status===401||r.status===403){setView(undefined);setDenied(true);setMessage('This account does not have OPS access.');return}
    if(!r.ok||!data)throw Error(r.status===409?'Another save may have changed this visit. Refresh before continuing.':data?.error||'Could not confirm the save. Refresh to check before trying again.');
    if(kind==='start'||kind==='finish'||kind==='save')draft.clear();
    setView(data);
