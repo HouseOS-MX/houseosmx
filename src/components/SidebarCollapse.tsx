@@ -8,14 +8,24 @@ export const SIDEBAR_ID='houseos-primary-navigation';
 export const sidebarFrameClassName=styles.frame;
 
 /** A browser-only layout preference, shared by the two independently authorized shells. */
-export function useSidebarCollapse(){
+export function useSidebarCollapse(tabletOverview=false){
  const [collapsed,setCollapsed]=useState(false);
  useEffect(()=>{
-  try{setCollapsed(window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY)==='true')}catch{/* Storage may be disabled; navigation remains usable. */}
-  const onStorage=(event:StorageEvent)=>{if(event.key===SIDEBAR_PREFERENCE_KEY||event.key===null)setCollapsed(event.newValue==='true')};
+  const tablet=tabletOverview?window.matchMedia?.('(min-width:781px) and (max-width:1366px) and (any-pointer:coarse)'):undefined;
+  const sync=()=>{
+   try{
+    const saved=window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY);
+    setCollapsed(saved===null?Boolean(tablet?.matches):saved==='true');
+   }catch{/* Storage may be disabled; navigation remains usable. */}
+  };
+  sync();
+  const onStorage=(event:StorageEvent)=>{
+   if(event.key===SIDEBAR_PREFERENCE_KEY||event.key===null)setCollapsed(event.newValue===null?Boolean(tablet?.matches):event.newValue==='true');
+  };
+  tablet?.addEventListener('change',sync);
   window.addEventListener('storage',onStorage);
-  return()=>window.removeEventListener('storage',onStorage);
- },[]);
+  return()=>{window.removeEventListener('storage',onStorage);tablet?.removeEventListener('change',sync)};
+ },[tabletOverview]);
  const toggle=()=>{
   const next=!collapsed;
   setCollapsed(next);
