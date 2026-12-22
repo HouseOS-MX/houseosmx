@@ -6,6 +6,7 @@ import {dobGuestKey,extractDobFromPayload} from '@/server/cloudbeds-dob';
 import {isCurrentDobGuest,dobPopulationFromToday,reconcileCurrentDobCoverage,reconcileCurrentDobProfiles,type DobPopulation} from '@/server/cloudbeds-dob-population';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {terminalBirthdayStay} from '@/domain/booked-birthdays';
+import {companionKey} from './shared-dob-capture';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 
@@ -103,8 +104,11 @@ export function projectCurrentDobCoverage(today:CloudbedsTodaySnapshot|null,snap
  const evidence=Object.fromEntries(current.map(guest=>[dobGuestKey(guest),guest.birthDate?'DOB_PRESENT':'UNCONFIRMED'] as const));
  const reconciled=snapshot?reconcileDobGuests({prior:retained,current,evidence,populationComplete:false,date:snapshot.date,horizonEnd:snapshot.horizonEnd,mode:'ROSTER'}):current;
  const savedDobs=snapshot?.date===today?.date?savedStayDobs(snapshot):new Map<string,string|null>();
+ const companions=new Map(snapshot?.companionDobs?.filter(c=>c.date===today?.date&&c.guestID&&c.evidence!=='UNCONFIRMED').map(c=>[companionKey(c),c]));
  const guests=reconciled.map(guest=>{
   const key=dobGuestKey(guest),withdrawn=snapshot?.roster.evidence?.[key]==='DOB_ABSENT_CONFIRMED'||snapshot?.roster.attemptEvidence?.[key]==='DOB_ABSENT_CONFIRMED';
+  const companion=companions.get(companionKey(guest));
+  if(companion&&!withdrawn&&(!guest.birthDate||!profilesNewer))return {...guest,birthDate:companion.birthDate};
   const dob=!guest.birthDate&&!withdrawn&&guest.guestID?savedDobs.get(JSON.stringify([guest.reservationID,guest.guestID])):null;
   return dob?{...guest,birthDate:dob}:guest;
  });
