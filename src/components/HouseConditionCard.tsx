@@ -1,6 +1,6 @@
 "use client";
 import type {DeeperHouseRisk} from '@/lib/use-deeper-house-risk';
-import type {ReactNode} from 'react';
+import {useId,type ReactNode} from 'react';
 import Link from 'next/link';
 import {useAccessSession} from './AccessGate';
 import {Card} from './Primitives';
@@ -8,6 +8,7 @@ import {HouseControlInstrument,HouseControlDetails} from './HouseControlInstrume
 import {presentHouseControls,type ConditionMeaning} from './house-condition-presentation';
 import {HouseGuestExperiencePulse} from './HouseGuestExperiencePulse';
 import {OwnerAttentionReview} from './OwnerAttentionReview';
+import {HousePreflights} from './HousePreflights';
 import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {staffOverviewAccess,type StaffOverview} from '@/domain/staff-overview';
@@ -21,7 +22,7 @@ function AuthorizedLink({href,children,className}:{href:string;children:ReactNod
 function SourceState({section}:{section:StaffOverview['condition']|StaffOverview['priorities']|undefined}){if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>}
 export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorities:StaffOverview['priorities'];verificationDetail?:string};
 /** Shared, read-free presentation. Financial reads and source ownership stay with callers. */
-export function HouseConditionCard({deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
+export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{preflights?:StaffOverview['preflights'];preflightFailed?:boolean;deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
  const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
  const journeys=conditionSection?.guestJourneys;
  const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
@@ -36,8 +37,10 @@ export function HouseConditionCard({deeperRisk,condition:conditionSection,priori
  const warning=checks.some(check=>check.level==='FAILED')?'CRITICAL':checks.some(check=>check.level==='WATCH')?'WATCH':null;
  const tone=checks.length?warning??(condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'):'INCOMPLETE';
  const houseLabel=coverageUnconfirmed?'House health unconfirmed':reasons.some(r=>r.meaning==='BLOCKED')?'Recorded house blocks':condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Needs attention':condition?.condition==='STABLE'?'House stable':'House health unconfirmed';
+ const description=useId();
+ const Details=surface==='house'?'div':'details';
  return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="operational status · evidence coverage" className={`${styles.houseState} ${layout.conditionCard}`}>
- <div data-overview-section="condition" className={layout.controlFirst}>
+ <div data-overview-section="condition" className={layout.controlFirst} role="group" aria-describedby={surface==='house'?description:undefined}>
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {meanings.map(meaning=>{
     const details=reasons.filter(r=>r.meaning===meaning&&r.control!=='bed-truth').map(r=>r.summary);
@@ -60,9 +63,10 @@ export function HouseConditionCard({deeperRisk,condition:conditionSection,priori
   </div>:<AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>}
  </div>
  </div>
- <div className={layout.conditionActions}>
- <OwnerAttentionReview/>
- <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
+ {surface==='house'&&<HousePreflights list={preflights} failed={preflightFailed}/>}
+ <div className={surface==='staff'?layout.conditionActions:undefined}>
+ {surface==='staff'&&<OwnerAttentionReview/>}
+ <Details id={description} hidden={surface==='house'} className={layout.conditionDetails} data-house-condition-details>{surface==='staff'&&<summary>Details</summary>}<div>
   <h4>{houseLabel}</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
   <ul>{meanings.map(meaning=>{
    const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.detail);
@@ -73,6 +77,6 @@ export function HouseConditionCard({deeperRisk,condition:conditionSection,priori
   {confirmedControls?<HouseControlDetails {...confirmedControls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable · control state {tone}. Complete control evidence has not been established.</p>}
   <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><SourceState section={priorities}/>
   <h4>Data health</h4><p>{verificationDetail||'Required operating sources must be complete.'}</p>
- </div></details></div></Card>}
+ </div></Details></div></Card>}
  </>;
 }

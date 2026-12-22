@@ -9,13 +9,13 @@ import styles from './FrontDeskToday.module.css';
 import {SourceBoundary} from './LoadingFeedback';
 import type {OverviewSourceResult} from '@/domain/overview-source-result';
 /** Existing reader ownership, shared presentation; no financial reader is mounted. */
-export function FrontDeskGuestExperience({snapshot,source,children}:{snapshot?:HouseConditionSnapshot|null;source?:OverviewSourceResult<unknown>;children?:ReactNode}){
+export function FrontDeskGuestExperience({snapshot,source,children,preflights}:{preflights?:import('@/domain/house-preflights').PreflightList;snapshot?:HouseConditionSnapshot|null;source?:OverviewSourceResult<unknown>;children?:ReactNode}){
  const {profile,verification}=useAccessSession();
  const verified=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192');
  const experienceAllowed=verified&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');
  const conditionAllowed=verified&&hasPermission(profile,'HOUSE_STATE_VIEW');
  const risk=useDeeperHouseRisk(conditionAllowed);
- const condition=<HouseConditionCard deeperRisk={risk} {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
+ const condition=<HouseConditionCard preflights={preflights} deeperRisk={risk} {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
  const content=<>{conditionAllowed&&(source?<SourceBoundary source={source} label="House condition">{condition}</SourceBoundary>:condition)}{children}{experienceAllowed?<HouseGuestSignals/>:<section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>}</>;
  return experienceAllowed?<HouseGuestExperienceProvider>{content}</HouseGuestExperienceProvider>:content;
 }
