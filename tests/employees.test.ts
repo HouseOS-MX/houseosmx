@@ -24,9 +24,11 @@ const list=async():Promise<DirectoryData>=>{const r=await read();expect(r.status
 const person=async(id='direct')=>(await list()).people.find(p=>p.id===id)!;
 const manager='PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae';
 const note={stage:'Written warning',date:'2020-02-01',notes:'Confidential entry'};
-async function write(profile:Employee,extras:{note?:typeof note;action?:string;file?:Buffer;origin?:string}={}){
+async function write(profile:Employee,extras:{note?:typeof note;action?:string;file?:Buffer;origin?:string;attachments?:File[];entryId?:string}={}){
  const form=new FormData();
  for(const [key,value] of Object.entries({requestId:randomUUID(),id:profile.id,version:profile.version,profile:JSON.stringify(profile)}))form.set(key,value);
+ for(const file of extras.attachments??[])form.append('evidence',file);
+ if(extras.entryId)form.set('entryId',extras.entryId);
  if(extras.action)form.set('action',extras.action);
  if(extras.note)form.set('note',JSON.stringify(extras.note));
  if(extras.file)form.set('passport',new Blob([new Uint8Array(extras.file)],{type:'image/png'}),'example.png');
@@ -42,7 +44,7 @@ beforeAll(async()=>{
  }
  for(const id of ['direct','separate','volunteer'])people.push({id,name:'Sample '+id,primaryFunction:'Bar',functions:['Bar'],staffType:id==='volunteer'?'VOLUNTEER':'STAFF',active:true,phone:''});
  saveSharedDocument('tools',{people,scheduleAssignments:[{personId:'direct',id:'history'}],
-  trainingPrograms:[{id:'one',title:'Bar',version:2,modules:[{id:'a',title:'Opening'}]}],
+  trainingPrograms:[{id:'one',title:'Bar',version:2,status:'PUBLISHED',modules:[{id:'a',title:'Opening'}]},{id:'draft',title:'Draft',status:'DRAFT',modules:[{id:'a',title:'Draft module'}]}],
   trainingProgress:[{id:'cert',personId:'direct',programId:'one',moduleId:'a',status:'CERTIFIED',completedAt:'2025-01-02T03:00:00Z',verifiedBy:'Examiner'},
   {id:'pending',personId:'separate',programId:'one',moduleId:'a',status:'NOT_STARTED',dueDate:'2027-01-01'}]},0,'Fixture');
 });
@@ -109,4 +111,56 @@ it('links training by ID, limits ID photos and warnings to direct reports and pr
  const raw=JSON.stringify((await getSharedDocumentRaw('tools'))?.state);
  expect(raw).toContain('history');expect(raw).not.toMatch(/Private observation|Confidential entry|expiries|reportsTo/);
  expect(((await getSharedDocumentRaw(employeeScope))?.state as {entries:unknown[]}).entries).toHaveLength(5);
+});
+
+it('offers only published programs to assigners and maps progress by stable module ID',async()=>{
+ await login(0);
+ const owner=await list();
+ expect(owner.programs).toEqual([{id:'one',name:'Bar · v2',modules:[{id:'a',title:'Opening'}]}]);
+ expect(owner.revision).toBeGreaterThan(0);
+ expect((await person()).courses[0]).toMatchObject({programId:'one',moduleId:'a',status:'CERTIFIED'});
+ await login(6);
+ expect((await list()).programs).toEqual([]);
+});
+it('stores attachments privately with a warning and appends later evidence without changing its text',async()=>{
+ await login(0);
+ const p=await person('separate');
+ const pdf=new File(['%PDF-1.4 example %%EOF'],'notice.pdf',{type:'application/pdf'});
+ const photo=await sharp({create:{width:12,height:12,channels:3,background:'orange'}}).png().toBuffer();
+ const png=new File([new Uint8Array(photo)],'visit.png',{type:'image/png'});
+ expect((await write({...p,reportsTo:manager},{note,attachments:[pdf,png]})).status).toBe(200);
+ await login(6);
+ const saved=await person('separate'),row=saved.discipline[0];
+ expect(row.files.map(f=>f.name)).toEqual(['notice.pdf','visit.png']);
+ const link='?id=separate&file='+row.files[0].id;
+ const response=await read(link);
+ expect(response.headers.get('content-disposition')).toContain('attachment;');
+ expect(response.headers.get('cache-control')).toContain('no-store');
+ expect(await response.text()).toBe(await pdf.text());
+ expect((await read('?id=direct&file='+row.files[0].id)).status).toBe(404);
+ expect((await write(saved,{entryId:row.entryId,attachments:[png]})).status).toBe(200);
+ await login(0);
+ const final=await person('separate');
+ expect(final.discipline).toHaveLength(1);
+ expect(final.discipline[0]).toMatchObject({...note,at:row.at,by:row.by});
+ expect(final.discipline[0].files).toHaveLength(3);
+ expect(final.discipline[0].files[2].by).toBe(users[6].displayName);
+ expect(JSON.stringify(await getSharedDocumentRaw('tools'))).not.toContain('notice.pdf');
+ expect(isAllowedSharedScope(employeeScope+':file:'+row.files[0].id)).toBe(false);
+ expect((await write({...final,reportsTo:''})).status).toBe(200);
+ await login(6);expect((await read(link)).status).toBe(404);
+ await login(7);expect((await read(link)).status).toBe(403);
+ await login(0);expect((await read(link)).status).toBe(200);
+});
+it('rejects invalid files, excessive uploads, forged targets and stale retries',async()=>{
+ await login(0);const p=await person('separate');
+ const pdf=new File(['%PDF-1.4 example %%EOF'],'notice.pdf');
+ const attachments=[pdf];
+ for(const invalid of [{attachments},{attachments,entryId:'other'},{note,attachments,entryId:p.discipline[0].entryId},
+  {note,attachments:[new File(['fake'],'bad.pdf')]},{note,attachments:Array(9).fill(pdf)}])
+  expect((await write(p,invalid)).status).toBe(400);
+ expect((await write(p,{note,attachments:[new File([new Uint8Array(4000001)],'large.pdf')]})).status).toBe(413);
+ expect((await person('separate')).version).toBe(p.version);
+ expect((await write(p,{note,attachments})).status).toBe(200);
+ expect((await write(p,{note,attachments})).status).toBe(409);
 });
