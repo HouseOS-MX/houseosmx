@@ -4,9 +4,7 @@ import {shiftServiceDate} from './reporting-period';
 
 export const managers=apapachoOnCall247People;
 export const opsOwner={personId:'ops-owner',name:'Mario'} as const;
-// OPS participation does not grant 24/7 on-call status or summary access.
-export const opsJuliette={personId:'person-jules',name:'Juliette'} as const;
-export const opsPeople=[...managers,opsOwner,opsJuliette];
+export const opsPeople=[...managers,opsOwner];
 export type Manager=typeof opsPeople[number];
 export const choices=['Good','Needs attention','Not applicable'] as const;
 export type Check={label:string;status:typeof choices[number]|'';note:string;action:string;owner:string;due:string;fixed:boolean;photo?:string;resolution?:{note:string;at:string;by:string}};
@@ -24,11 +22,9 @@ export function weekStats(visits:Visit[],start:string){
   return {...m,rows,minutes:rows.reduce((n,v)=>n+totalMinutes(v),0)};
  });
 }
-export function identifyManager(people:{id:string;active:boolean;authUserId?:string}[],userId:string,role='General Manager'){
+export function identifyManager(people:{id:string;active:boolean;authUserId?:string}[],userId:string){
  const matches=people.filter(p=>p.active===true&&p.authUserId===userId);
- if(!userId||matches.length!==1||people.filter(p=>p.active===true&&p.id===matches[0].id).length!==1)return;
- if(role==='Owner')return matches[0].id===opsJuliette.personId?opsJuliette:undefined;
- if(role==='General Manager')return managers.find(m=>m.personId===matches[0].id);
+ return matches.length===1?managers.find(m=>m.personId===matches[0].id):undefined;
 }
 export function personal(logs:Log[],manager:Manager,userId:string,revision:number,now:Date):Personal{
  const visits=logs.find(l=>l.personId===manager.personId)!.visits.filter(v=>v.userId===userId);

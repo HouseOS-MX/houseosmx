@@ -26,13 +26,12 @@ async function handle(request:Request,write:boolean){
   if(owner){
    if(!canReadBusinessPlan(user,profile))return reply(403);
    const binding=(await readSharedDocumentFields(ownerScope,['ownerUserId','version','propertyId']))?.state as Record<string,unknown>|undefined;
-   if(!binding||binding.version!==1||binding.propertyId!==property||!binding.ownerUserId)return reply(403);
-   if(binding.ownerUserId===user.id)manager=opsOwner;
-  }
-  if(!manager){
-   if(summary||(!owner&&user.role!=='General Manager'))return reply(403);
+   if(!binding||binding.version!==1||binding.propertyId!==property||binding.ownerUserId!==user.id)return reply(403);
+   manager=opsOwner;
+  }else{
+   if(summary||user.role!=='General Manager')return reply(403);
    const state=(await readSharedDocumentFields('tools',['people']))?.state as {people:RosterPerson[]};
-   manager=identifyManager(state?.people??[],user.id,user.role);
+   manager=identifyManager(state?.people??[],user.id);
    if(!manager)return reply(403);
   }
   if(!write&&url.searchParams.has('access'))return reply(200,{enabled:true});
@@ -88,7 +87,7 @@ async function handle(request:Request,write:boolean){
   if(!write&&url.searchParams.has('photo')){
    const visit=logs.flatMap(l=>l.visits).find(v=>v.id===url.searchParams.get('photo'));
    const path=visit?.checks[Number(url.searchParams.get('index'))]?.photo;
-   if(!visit||(!summary&&(visit.personId!==manager.personId||visit.userId!==user.id))||!path)return reply(404);
+   if(!visit||(!owner&&(visit.personId!==manager?.personId||visit.userId!==user.id))||!path)return reply(404);
    const file=await readEvidence(path);
    return new Response(new Uint8Array(file.bytes),{headers:{...headers,'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff'}});
   }
