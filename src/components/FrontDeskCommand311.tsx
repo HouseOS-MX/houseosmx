@@ -61,7 +61,6 @@ import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {FrontDeskCleaningObstructions} from './FrontDeskCleaningObstructions';
 import {FrontDeskRoomMoveReconciliation} from './FrontDeskRoomMoveReconciliation';
-import {programPreflights,birthdayPreflights} from '@/domain/house-preflights';
 import {useProgrammingChecks} from "@/lib/use-programming-checks";
 import styles from "./FrontDeskCommand311.module.css";
 
@@ -332,13 +331,7 @@ export default function FrontDeskCommand311(){
   <div className={`pagehead ${styles.pageHeader}`}><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className={todayStyles.headerActions}><FrontDeskPendingBalances operatingDate={state.operatingDate}/><div className={styles.sourceStatus}>current bed actions → guest follow-ups → House context<br/>{state.operatingDate} · Saved bed work · {workSync.status} · Inspection · {inspectionLabel}</div></div></div>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className={`fd-grid311 ${styles.commandGrid} ${profile&&hasPermission(profile,"HOUSE_STATE_VIEW")?'':todayStyles.partialHeader}`}>
-   <FrontDeskSavedHouseContext key={conditionScope} scope={conditionScope} preflights={{
-    operatingDate:state.operatingDate,calendarDate:birthdayDate,
-    items:[
-     ...(profile&&hasPermission(profile,'EVENTS_VIEW')?programPreflights(programming.filter(e=>!e.briefArchive&&!e.recurrenceArchived).map(e=>({...e,readiness:state.eventPreflight[e.id]})),eventCheckStatus==='SYNCED'&&toolsSync.status==='SYNCED'?eventChecks:null):[]),
-     ...(profile&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW')?birthdayPreflights(projectedBirthday?.bookedBirthdays,birthdayDate,birthdaySource.refreshFailed||projectedBirthday?.dobSync?.status==='FAILED'):[])
-    ],partial:toolsSync.status!=='SYNCED'||eventCheckStatus==='UNAVAILABLE'||(!projectedBirthday?.bookedBirthdays&&!birthdayAssessment.verifiedEmptyToday)
-   }}>
+   <FrontDeskSavedHouseContext key={conditionScope} scope={conditionScope}>
    <TodayContextPanel birthdayVerification={projectedBirthday?.birthdayVerification} compactBirthday bookedBirthdays={projectedBirthday?.bookedBirthdays} bookedBirthdayFailed={birthdaySource.refreshFailed} birthdayNames={todayBirthdayNames} birthdayTomorrowNames={tomorrowBirthdayNames} birthdayNamesRetained={birthdaySource.phase==='EXPIRED'||birthdaySource.phase==='LAST_CONFIRMED'} birthdayHistory={todayBirthdayHistory} birthdayPhase={birthdaySource.phase} className={todayStyles.context} operatingDate={contextDate} dateLabelBasis="operating" birthdayCalendarDate={birthdayDate} birthdayAssessment={birthdayAssessment} frontDeskBirthdayCoverage={render=><FrontDeskDobCoverage compact source={birthdaySource} calendarDate={birthdayDate} render={render}/>} birthdayEvidenceMessage={birthdaySource.phase==="INCOMPLETE"?birthdaySource.message:undefined} pms={contextPms} pmsFailed={Boolean(pmsError)||Boolean(pms&&!contextPms)} weather={weather} weatherFailed={weatherFailed} guestIntel={contextGuests} guestIntelFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)} workQueue={contextQueue} workQueueAttempted={Boolean(queueError)||Boolean(queue&&!contextQueue)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(contextDate):undefined} frontDeskFlows={contextPms?.counts??null}/>
    <SourceFeedback source={pmsSource} label="Live house context"/>
 

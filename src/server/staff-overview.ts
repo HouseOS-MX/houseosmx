@@ -7,10 +7,7 @@ import {roomMoveBlockContext} from '@/domain/room-move-handoff';
 import {activeBlockingTurnoverDefects} from '@/domain/housekeeping-defects';
 import {workAfterCleaningClearance,cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import type {AccessProfile} from '@/config/access/permissions';
-import {programPreflights,birthdayPreflights} from '@/domain/house-preflights';
-import {programmingScope} from '@/domain/frontdesk-programming';
-import {withBirthdayReadiness} from './house-preflights';
-import {getSharedDocumentRaw,getSharedDocument,type StoredUser} from './house-store';
+import {getSharedDocument,type StoredUser} from './house-store';
 import {LIVE_REFRESH_MS} from './live-source-policy';
 import {readCanonicalDataMany,type CanonicalResult} from './canonical-data';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
@@ -308,9 +305,6 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const inventory=sharedMap?.inventory??(access.map?await projectHouseInventoryMap({today:mapPms?.data??null,confirmedAt:mapPms?.sync.syncedAt??null,current:Boolean(mapPms&&mapPms.sync.freshness==='LIVE'),workCurrent:false,holds:inventoryHolds,holdsKnown:false,roomHolds:new Set([...Object.entries(house?.roomControls||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status)).map(([id])=>id),...Object.entries(house?.rooms||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v)).map(([id])=>id)]),turnover:[],work:{},requirementIds:new Map(),unconfirmed:new Set(),now:Date.now()}):undefined);
  const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{inspectionDay:mapPms&&workRead&&mapPms.data.date===operatingDate?{date:operatingDate,work:savedWork}:undefined,readinessAvailable:Boolean(planningCurrent&&today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:unconfirmedWorkIds}):null;
  const {programming,coverage}=planning;
- const showPreflights=houseSurface&&access.condition&&!options.conditionOnly;
- const checksRead=showPreflights&&access.programming&&hasPermission(profile,'EVENTS_VIEW')&&operatingDateConfirmed&&programming?.length
-  ?settled(()=>getSharedDocumentRaw(programmingScope(operatingDate))):null;
  const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals,countriesSection]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead,countriesRead]));
  const journeyReport=journeysAllowed?canonical?.get(GUEST_JOURNEYS_DOMAIN):null;
  const guestJourneys=journeyRead?await journeyRead:journeyReport?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(journeyReport.data,birthdayDate):null;
@@ -361,15 +355,9 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const turnoverStats=queue&&linkedRequirements?turnoverProgressStats(queue,trustedWork,blocked):null;
  const awaiting=inspectionReadable&&turnoverStats&&!turnoverStats.unknown&&!unconfirmedWorkIds.size?awaitingBedInspections(queue?{...queue,sourceFreshness:pms?.sync.freshness}:null,trustedWork,blocked,operatingDate,Date.parse(asOf)):null;
  const inspections={date:operatingDate,completed:section(access.turnover,completed,inspectionDocument?.updatedAt??null,'Complete saved 12-check bed inspections for the House operating day'),awaiting:section(access.turnover,awaiting,queue?.asOf??null,'Current eligible inspection queue; same source rules as Front Desk')};
- const [checks,booked]=await Promise.all([checksRead,showPreflights&&access.birthdays?withBirthdayReadiness(birthdayProjection?.bookedBirthdays,birthdayDate,house?.tasks):undefined]);
- const preflights=showPreflights?{operatingDate,calendarDate:birthdayDate,items:[
-  ...programPreflights(programming??[],checks?.state as Record<string,unknown>|null),
-  ...birthdayPreflights(booked,birthdayDate,birthdayProjection?.dobSync?.status==='FAILED')
- ],partial:!!((access.programming&&(!operatingDateConfirmed||!programming))||(access.birthdays&&!booked&&!birthdayAssessment.verifiedEmptyToday))}:undefined;
  const contextAllowed=access.weather||access.turnover||access.birthdays;
  const contextState=staffContextSourceState([turnoverEvidence.state,verificationEvidence.state,birthdayEvidence.state,...(contextAllowed?[operatingDateConfirmed?'CURRENT' as const:'UNAVAILABLE' as const]:[])]);
  return {ok:true,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate,operatingDateConfirmed,calendarDate:birthdayDate,asOf,weatherAllowed:access.weather,
-  ...(preflights?{preflights}:{}),
   condition:{...(guestJourneys?{guestJourneys}:{}),...conditionSection},
   context:{state:contextState,asOf:null,source:'Canonical Cloudbeds + House OS · individual metric evidence',data:contextAllowed?contextData:null},
   programming:section(access.programming,programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),

@@ -2,7 +2,6 @@ import {readBirthdayDeskVerification} from '@/server/birthday-desk-verification'
 import {readScheduledOperationalReceipt} from '@/server/scheduled-operational-status';
 import type {refreshScheduledGuestControls} from '@/server/scheduled-guest-controls';
 import {isDrinkCounterCountryRequest} from "@/config/access/drink-counter";
-import {withBirthdayReadiness} from '@/server/house-preflights';
 import {canonicalBirthdayProjection,readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
@@ -38,7 +37,6 @@ export async function GET(request:Request){
     const countries={countries:aggregate.countries.map(({code,name,count})=>({code,name,count})),uniqueCountries:aggregate.uniqueCountries,representedGuests:aggregate.representedGuests,totalGuests:aggregate.totalGuests,unknownGuests:aggregate.unknownGuests};
     return Response.json({ok:true,retained:true,date:retained.date,nationalityConfirmedAt:retained.nationalityConfirmedAt,guestCountriesRepresented:countries},{headers:{"cache-control":"no-store"}});
    }
-   if(retained?.bookedBirthdays&&canViewBirthdayContext&&await userHasPermissionResolved(user,'HOUSE_STATE_VIEW'))retained.bookedBirthdays=await withBirthdayReadiness(retained.bookedBirthdays,retained.date);
    if(retained&&!canViewBirthdayContext){delete (retained as {birthdayPresence?:unknown}).birthdayPresence;delete (retained as {birthdayHistory?:unknown}).birthdayHistory;}
    return Response.json(retained??{ok:false,error:"No confirmed guest snapshot for this date."},{status:retained?200:404,headers:{"cache-control":"no-store"}});
   }
@@ -72,7 +70,6 @@ export async function GET(request:Request){
   // The snapshot can refresh DOB truth: coverage must still be read afterward.
   const dobProjection=await readCurrentDobCoverage(result.data.date);
   const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today,dobProjection.emptyTodayAsOf);
-  if(birthdayProjection.bookedBirthdays&&canViewBirthdayContext&&await userHasPermissionResolved(user,'HOUSE_STATE_VIEW'))birthdayProjection.bookedBirthdays=await withBirthdayReadiness(birthdayProjection.bookedBirthdays,dobSnapshot.date);
   const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
   // Optional context and saved governance receipts are independent reads.
   const birthdayPlanningRead=getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));

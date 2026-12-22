@@ -26,11 +26,11 @@ describe('shared House Condition native disclosure',()=>{
   data.condition.guestJourneys.uniqueCdmx=0;
   expect(render(data)).toContain('No guests');
  });
- it('keeps the compact current counts/status visible and all explanatory facts in the accessible description without visible disclosure controls',()=>{
-  const html=render(),start=html.indexOf('data-house-condition-details'),end=html.indexOf('</section>',start),outside=html.slice(0,start),details=html.slice(start,end);
+ it('keeps the compact current counts/status visible and all explanatory facts inside Details',()=>{
+  const html=render(),start=html.indexOf('<details'),end=html.indexOf('</details>',start),outside=html.slice(0,start),details=html.slice(start,end);
   expect(outside).toContain('4/5 controls clear');expect(outside).toContain('LAST CONFIRMED');expect(details).toContain('House health unconfirmed');expect(outside).toContain('4 at risk');expect(outside).not.toContain('2 at risk');expect(outside).toContain('3 verification required');expect(outside).toContain('UNCONFIRMED');expect(outside).toContain('Guest Journeys');expect(outside.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).toContain('OPERATIONAL CONTROLS');expect(outside).not.toContain('4 bed blocks');
   for(const fact of ['Full condition explanation retained.','13 recorded operating signals','not a health score','25 active','4 genuine governance gaps','5 intentional source-truth controls','Physical bed truth: CLEAR']){expect(details).toContain(fact);expect(outside).not.toContain(fact)}
-  expect(outside).toContain('data-house-preflights');expect(outside).toContain('aria-describedby');expect(outside).toContain('hidden=""');expect(html).not.toContain('<summary>Details</summary>');expect(html).not.toContain('Review and archive');
+  expect(details).toContain('<summary>Details</summary>');expect(details.split('>')[0]).not.toMatch(/\bopen(?:=|\s)/);
  });
  it('does not label current evidence as last confirmed in the control readout',()=>{
   const data=input();data.condition.state='CURRENT';const html=render(data);const instrument=html.slice(html.indexOf('data-control-instrument'),html.indexOf('data-house-condition-footer'));
@@ -38,7 +38,7 @@ describe('shared House Condition native disclosure',()=>{
  });
  it('keeps confirmed zeros distinct from unavailable Requirement counts',()=>{
   const data=input();canonical.count=0;data.priorities.data!.atRisk=93;data.priorities.data!.verificationRequired=0;expect(render(data)).toContain('0 at risk');
-  canonical.count=null;const html=render(data),footer=html.slice(html.indexOf('data-house-condition-footer'),html.indexOf('data-house-condition-details'));expect(footer).toContain('Unavailable');expect(footer).not.toContain('0 at risk');
+  canonical.count=null;const html=render(data),footer=html.slice(html.indexOf('data-house-condition-footer'),html.indexOf('<details'));expect(footer).toContain('Unavailable');expect(footer).not.toContain('0 at risk');
  });
  it('does not expose the disclosure or its facts when House condition is restricted',()=>{
   const data=input();data.condition={...data.condition,state:'RESTRICTED',data:null};const html=render(data);expect(html).not.toContain('data-house-condition-details');expect(html).not.toContain('Full condition explanation retained.');

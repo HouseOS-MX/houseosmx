@@ -32,7 +32,6 @@ export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;sta
 export type CoverageShift={id:string;personId:string|null;person:string;function:string;position:string;date?:string;start:string;end:string;endDate?:string;activityId?:string;templateSlotId?:string;support?:boolean;active:boolean};
 export type StaffCoverage={openings?:import('./schedule-timed-openings').TimedOpening[];scope:'PROPERTY'|'DEPARTMENT'|'OWN';scheduleStatus?:string;shifts:CoverageShift[];weekShifts?:CoverageShift[];cleaningPositions?:Array<{id:string;name:string}>};
 export type StaffOverview={
- preflights?:import('./house-preflights').PreflightList;
  /** Only present on an initial progressive read; unresolved sections are loading, never confirmed absence. */
  pendingSections?:Array<keyof Omit<StaffOverview,'pendingSections'>>;
  ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;calendarDate?:string;asOf:string;weatherAllowed:boolean;
