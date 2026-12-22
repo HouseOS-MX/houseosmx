@@ -1,3 +1,4 @@
+import {attendanceRow} from '@/domain/ops-attendance';
 import {isDeepStrictEqual} from 'node:util';
 import {BUSINESS_PLAN_PROPERTY as property,canReadBusinessPlan} from '@/domain/business-plan';
 import {operatingDateFor} from '@/domain/operating-day';
@@ -21,6 +22,8 @@ async function handle(request:Request,write:boolean){
   const {user,profile}=access;
   if(!user.active||(process.env.CLOUDBEDS_PROPERTY_ID||property)!==property)return reply(403);
   const url=new URL(request.url),summary=url.searchParams.has('summary'),owner=user.role==='Owner';
+  const attendance=url.searchParams.has('attendance');
+  if(attendance&&(!summary||write||url.searchParams.has('day')||url.searchParams.has('photo')))return reply(403);
   if(write&&(summary||request.headers.get('origin')!==url.origin))return reply(403);
   let manager;
   if(owner){
@@ -92,7 +95,10 @@ async function handle(request:Request,write:boolean){
    const file=await readEvidence(path);
    return new Response(new Uint8Array(file.bytes),{headers:{...headers,'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff'}});
   }
-  if(summary)return reply(200,{today:dayInMexico(now),visits:logs.flatMap(l=>l.visits)});
+  if(summary){
+   const visits=logs.flatMap(l=>l.visits);
+   return reply(200,{today:dayInMexico(now),visits:attendance?visits.map(attendanceRow):visits});
+  }
   const me=manager;
   if(!write)return reply(200,personal(logs,me,user.id,revision(me.personId),now));
   const content=request.headers.get('content-type')?.split(';')[0];
