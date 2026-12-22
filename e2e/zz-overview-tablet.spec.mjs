@@ -36,6 +36,10 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   await page.route('**/api/operations/guest-experience-pulse?section=signals',route=>route.fulfill({
     json:{ok:true,signals:{active:4,attention:2,sourceStatus:'CURRENT',items}}
   }));
+  await page.route('**/api/operations/house-bar-goal',route=>route.fulfill({json:{
+    ok:true,date:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(new Date()),
+    asOf:new Date().toISOString(),percent:15,pace:'BEHIND'
+  }}));
   await page.goto('/operations/overview');
   const slot=name=>page.locator('[data-overview-slot="'+name+'"]');
   const menu=page.getByRole('button',{name:'Open navigation',exact:true});
@@ -94,8 +98,16 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   await expect(slot('coverage').locator('[data-shift-details=true]')).toBeVisible();
   await shiftsButton.click();
   await expect(slot('coverage').locator('[data-shift-details=false]')).toBeVisible();
-  const details=slot('condition').locator('summary').first();
-  await details.click();
-  await expect(details.locator('..')).toHaveAttribute('open','');
+  const condition=slot('condition');
+  await expect(condition.locator('[data-overview-hero-pulse]')).toHaveCount(2);
+  await expect(condition.locator('[data-overview-hero-pulse] summary')).toHaveCount(0);
+  const bar=condition.getByRole('progressbar',{name:/Bar sales toward goal/i});
+  await expect(bar).toHaveAttribute('aria-valuenow','15');
+  await expect(bar.locator('[data-pace="BEHIND"]')).toBeVisible();
+  const wave=await condition.locator('[data-control-wave]').boundingBox();
+  const track=await bar.boundingBox();
+  const instrument=await condition.locator('[data-control-instrument]').boundingBox();
+  expect(track.y).toBeGreaterThan(wave.y+wave.height);
+  expect(track.y+track.height).toBeLessThanOrEqual(instrument.y+instrument.height);
   await checkLayout(true);
 });
