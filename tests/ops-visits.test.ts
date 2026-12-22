@@ -1,4 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
+import {attendance} from '@/domain/ops-attendance';
 import {templateScope,editChecklist,dailyGroups,dailyScope,dailyView,markDaily,type DailyLog} from '@/domain/ops-day';
 import {GET,POST} from '@/app/api/operations/ops/route';
 import {BUSINESS_PLAN_PROPERTY as property} from '@/domain/business-plan';
@@ -27,6 +28,45 @@ beforeEach(()=>{
   if((docs.get(key)?.revision??0)!==revision)return {ok:false};
   docs.set(key,{state,revision:revision+1});return {ok:true};
  });
+});
+it('reports only attendance to the bound owner and never includes evidence or account ids',async()=>{
+ const suffix='?summary&attendance';
+ expect((await get(suffix)).status).toBe(403);
+ const started=await (await post({kind:'start',revision:0,notes:'restricted'})).json();
+ const {start,personId}=started.visits[0];
+ login('other','Owner');
+ expect((await get(suffix)).status).toBe(403);
+ login('only','Owner');
+ expect((await get('?attendance')).status).toBe(403);
+ const res=await get(suffix);
+ expect(res.headers.get('cache-control')).toContain('no-store');
+ expect((await res.json()).visits).toEqual([{start,personId}]);
+ expect((await (await get('?summary')).json()).visits[0].notes).toBe('restricted');
+ const bad=docs.get('ops-visits-v1:'+property+':'+personId)!;
+ bad.state.visits[0].end='invalid';
+ expect((await get(suffix)).status).toBe(503);
+});
+it('groups multiple check-ins by local day, counts distinct people, and excludes open visits from time',()=>{
+ const today='2026-12-22',yesterday='2026-12-21';
+ const log={today,visits:[
+  {personId:a.personId,start:'2026-12-22T05:30:00Z',end:'2026-12-22T06:35:00Z'},
+  {personId:a.personId,start:'2026-12-21T19:00:00Z',end:'2026-12-21T20:00:00Z'},
+  {personId:b.personId,start:'2026-12-22T06:00:00Z'},
+  {personId:opsOwner.personId,start:'2026-12-20T14:00:00Z',end:'2026-12-20T14:30:00Z'},
+ ]};
+ const result=attendance(log,yesterday,today);
+ expect(result).toMatchObject({open:1,visits:3,minutes:125});
+ expect(result.people).toHaveLength(2);
+ expect(result.people[0]).toMatchObject({visits:2,days:1,minutes:125});
+ expect(result.days[0]).toMatchObject({date:today,rows:[{arrival:'00:00',departure:''}]});
+ expect(result.days[1].rows.map(v=>v.arrival)).toEqual(['13:00','23:30']);
+ expect(result.days[1].rows[1]).toMatchObject({endDate:today,departure:'00:35'});
+ expect(attendance(log,yesterday,today,a.personId).days[0].rows).toHaveLength(0);
+ expect(attendance(log,today,today)).toMatchObject({open:1,minutes:0,visits:1});
+ expect(()=>attendance(log,today,yesterday)).toThrow();
+ expect(()=>attendance(log,yesterday,'2026-12-23')).toThrow();
+ expect(()=>attendance(log,'2026-02-29',today)).toThrow();
+ expect(()=>attendance(log,'2024-01-01',today)).toThrow();
 });
 it('lets only the linked Juliette account participate without granting the private summary',async()=>{
  const jules={id:'person-jules',authUserId:'linked-jules',active:true};
