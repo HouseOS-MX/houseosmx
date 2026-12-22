@@ -32,7 +32,7 @@ type ActionType="search"|"cash"|"payment"|"request"|"guest"|"exception"|null;
 
 export function Shell({children}:{children:React.ReactNode}){
   const pathname=usePathname(),router=useRouter();
-  const {collapsed,toggle}=useSidebarCollapse();
+  const {collapsed,toggle}=useSidebarCollapse(pathname==='/operations/overview');
   const {state,sync,setRole,addGuestCase,createCashRequest,saveException}=useHouseRuntime();const role=state.role;
   const {profile,user}=useAccessSession();const authenticatedRole=user.role as UiRole;
   const [action,setAction]=useState<ActionType>(null),[search,setSearch]=useState(""),[toast,setToast]=useState("");

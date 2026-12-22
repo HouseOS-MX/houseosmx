@@ -35,3 +35,16 @@
 .conditionActions{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;border-top:1px solid var(--line);margin-top:6px}
 .conditionActions>details{margin:0;border:0;min-width:0;max-width:100%}
 .conditionActions>details[open]{flex-basis:100%}
+
+@container house-overview (min-width: 710px) {
+ .grid:not(.partialHeader)>[data-overview-slot=condition]{grid-column:span 5}
+ .grid:not(.partialHeader)>[data-overview-slot=context]{grid-column:span 4}
+ .grid:not(.partialHeader)>[data-overview-slot=programming]{grid-column:span 3}
+ .conditionCard,.context,.programming{padding:9px}
+ .conditionContext{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .conditionContext .supportingDetails{overflow-wrap:anywhere}
+ .context :global([data-overview-context-authority] > div){padding:7px}
+}
+@container house-overview (max-width: 709px) {
+ .grid>[data-overview-slot=condition],.grid>[data-overview-slot=context],.grid>[data-overview-slot=programming]{grid-column:span 12}
+}

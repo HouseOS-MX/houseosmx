@@ -34,3 +34,18 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* Size the dashboard by usable space after navigation and Split View. */
+@media screen and (min-width: 744px) and (max-width: 1366px) {
+  :global(.overview311) .overviewGrid {
+    container: house-overview / inline-size;
+    gap: 8px;
+  }
+}
+@container house-overview (min-width: 710px) {
+  .overviewGrid .eventMeta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .overviewGrid .eventMeta b { white-space: normal; overflow-wrap: anywhere; }
+  .overviewGrid .eventCard h2 { font-size: clamp(18px, 2.2cqi, 24px); overflow-wrap: anywhere; }
+  .overviewGrid .contextFreshness { flex-wrap: wrap; }
+  .overviewGrid .contextCell, .overviewGrid .eventCard { overflow-wrap: anywhere; }
+}
