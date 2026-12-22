@@ -97,20 +97,23 @@ export function Choices({label,singular,options,selected,update,customize=true}:
  </section>
 }
 
-export function Discipline({records,note,today,update,allowDismissal=true,subject='volunteer'}:{allowDismissal?:boolean;subject?:string;records:DisciplineRecord[];note:DisciplineNote|null;today:string;update:(v:DisciplineNote|null)=>void}){
+export function Discipline<T extends DisciplineRecord>({records,note,today,update,allowDismissal=true,subject='volunteer',attachments}:{attachments?:(entry?:T)=>React.ReactNode;allowDismissal?:boolean;subject?:string;records:T[];note:DisciplineNote|null;today:string;update:(v:DisciplineNote|null)=>void}){
  return <section className={css.block} aria-label="Disciplinary process">
   <div className={css.top}><h3>Disciplinary process</h3><span className={css.private}>Private · {records.length} {records.length===1?'entry':'entries'}</span></div>
   <div className={css.actions}>{stages.filter(stage=>allowDismissal||stage!=='Dismissal').map(stage=><button type="button" key={stage} className="btn" aria-pressed={stage===note?.stage}
    onClick={()=>update({...note,stage,date:note?.date??today,notes:note?.notes??''})}>{stage}</button>)}</div>
+  {!note&&attachments?.()}
   {note&&<div className={css.note}>
    <div className={css.top}><b>{note.stage}</b><button type="button" className="btn" onClick={()=>update(null)}>Cancel entry</button></div>
    <label>Entry date<input required type="date" max={today} value={note.date} onChange={e=>update({...note,date:e.target.value})}/></label>
    <label>Notes<textarea required rows={3} maxLength={4000} value={note.notes} onChange={e=>update({...note,notes:e.target.value})}/></label>
+   {attachments?.()}
    <small>Save profile to add this entry with your name. {note.stage==='Dismissal'?'Use Retire '+subject+' separately to stop new shifts.':''}</small>
   </div>}
   {[...records].reverse().map((entry,i)=><article key={entry.at+i} className={css.record}>
    <div className={css.top}><b>{entry.stage}</b><small>{entry.date} · {entry.by}</small></div>
    <p>{entry.notes}</p>
+   {attachments?.(entry)}
   </article>)}
  </section>
 }
