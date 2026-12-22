@@ -9,7 +9,7 @@
 .keys li::before{
  content:"!";content:"!" / "";grid-row:1 / 3;align-self:center;display:grid;place-items:center;
  width:clamp(20px,4.8cqw,24px);aspect-ratio:1;border-radius:50%;
- background:#a6361b;color:#fffcf6;font:700 15px/1 var(--sans,Arial,sans-serif);
+ background:var(--red);color:#fffcf6;font:700 15px/1 var(--sans,Arial,sans-serif);
 }
 .keys li[data-ready=true]::before{content:"✓";content:"✓" / "";background:#91b99c;color:#191d19}
 .keys li span:first-child{font:clamp(10px,2cqw,11px)/1.15 var(--mono);color:var(--color-on-dark-secondary)}
