@@ -25,13 +25,6 @@ function fixture() {
 test('reuses the successful PR attempt with the full tested tree', () => {
   assert.equal(fixture().check(),123);
 });
-test('accepts a verified affected path and rejects unknown paths',()=>{
-  const f=fixture();
-  f.route.name='Checked base '+f.parents[0]+' path affected-multi';
-  assert.equal(f.check(),123);
-  f.route.name='Checked base '+f.parents[0]+' path skip-all';
-  assert.equal(f.check(),null);
-});
 for (const [name, change] of [
   ['different starting point', f => { f.parents[0] = sha; }],
   ['different second parent', f => { f.parents[1] = sha; }],

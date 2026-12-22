@@ -27,7 +27,7 @@ export function findTestedMerge({get, repo, branch, sha, tree, parents}) {
   const gate = passedJob('test-build-and-browser');
   // The chosen path depends on the diff. A matching final tree alone
   // cannot authorize reuse when the starting point changed.
-  const routeProof = new RegExp('^Checked base '+parents[0]+' path (full-all|(visual|layout|affected)-[a-z]+)$');
+  const routeProof = new RegExp('^Checked base '+parents[0]+' path (full-all|(visual|layout)-[a-z]+)$');
   if (!gate?.steps.some(s => s.conclusion === 'success' && routeProof.test(s.name))) return null;
   const proof = `Passed PR ${pr.number} tree ${tree}`;
   return gate?.steps.some(step => step.name === proof && step.conclusion === 'success') ? run.id : null;
