@@ -97,7 +97,7 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
  return <section className={styles.manual} aria-label="Manual signal management">
   {workspace&&<section className={styles.panel} aria-label="Guest signal history">
    <h2>Guest signals</h2>
-   <p><strong>{topics.length} open issues · {topics.filter(g=>g.due.length).length} due for review</strong></p>
+   <p><strong>{topics.length} open {topics.length===1?"issue":"issues"} · {topics.filter(g=>g.due.length).length} due for review</strong></p>
    <p>Review each open record after {reviewDays} days without an update. Each report has its own review date. Open a record to see previous actions or save an investigation update.</p>
    {topics.map(group=><details key={group.key} className={styles.archive}>
     <summary>{group.title} · {group.open.length} open{group.rows.length>group.open.length?' · '+(group.rows.length-group.open.length)+' past':''}{group.due.length?' · Review due':''}</summary>
