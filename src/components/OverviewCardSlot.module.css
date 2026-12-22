@@ -5,6 +5,8 @@
 .condition{grid-column:span 5}.context{grid-column:span 4}.programming{grid-column:span 3}
 .signals{overflow:visible}
 .turnover,.map{order:1}.today{order:2}.yesterday{order:3}.note{order:4}
+/* Only House Overview puts these slots together. Keep the two maps in the same grid order. */
+.countries + .map{order:0}
 
 /* Compact siblings align; expanded details or failure feedback need not stretch neighbours. */
 :global([data-overview-authority]):has(> :is(.condition,.context,.programming) :is(details[open],[role=alert]))> :is(.condition,.context,.programming){align-self:start}
