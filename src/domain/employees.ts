@@ -1,4 +1,4 @@
-import type {RosterPerson,ToolsState,TrainingProgressStatus} from './tools';
+import type {RosterPerson,ToolsState,TrainingProgressStatus,TrainingFile} from './tools';
 import {defaultOptions,parseVolunteer,VolunteerError,volunteerProperty,type DisciplineRecord,type ProfileOptions} from './volunteers';
 import {volunteerCountries} from './volunteer-countries';
 import {dayInMexico} from './owner-interventions';
@@ -12,14 +12,20 @@ export type EmployeeFields={
  interests:string[];aptitudes:string[];suitability:string[];other:string;
  expiries:{key:string;date:string}[];
 };
+export type EmployeeFile=TrainingFile&{by:string;at:string};
+export type EmployeeRecord=DisciplineRecord&{entryId:string;files:EmployeeFile[]};
+export type ProgramChoice={id:string;name:string;modules:{id:string;title:string}[]};
+export const evidenceLimit=8;
 export type Course={
+ programId:string;moduleId:string;
  key:string;title:string;program:string;status:TrainingProgressStatus;date:string;due:string;by:string;
 };
 export type Employee=EmployeeFields&{
  id:string;active:boolean;lastSave?:string;level:Level;version:string;portrait:boolean;document:boolean;
- discipline:DisciplineRecord[];courses:Course[];
+ discipline:EmployeeRecord[];courses:Course[];
 };
 export type DirectoryData={
+ programs:ProgramChoice[];canAssign:boolean;revision:number;
  viewerId:string;people:Employee[];managers:{id:string;name:string;level:Level}[];level:Level;
  today:string;options:ProfileOptions;canCreate:boolean;
 };
@@ -30,7 +36,7 @@ export function coursesFor(state:ToolsState,id:string):Course[]{
   const program=state.trainingPrograms.find(p=>p.id===row.programId);
   const module=program?.modules.find(m=>m.id===row.moduleId);
   const date=row.completedAt?dayInMexico(new Date(row.completedAt)):'';
-  return {key:JSON.stringify([row.id,row.programId,row.moduleId,row.completedAt]),title:module?.title||'Module unavailable',
+  return {programId:row.programId,moduleId:row.moduleId,key:JSON.stringify([row.id,row.programId,row.moduleId,row.completedAt]),title:module?.title||'Module unavailable',
    program:program?program.title+' · v'+(program.version||1):'Program unavailable',status:row.status,date,due:row.dueDate||'',
    by:row.status==='CERTIFIED'?row.humanAttribution?.verifiedBy?.actorName||row.verifiedBy||'':''};
  }).sort((a,b)=>b.date.localeCompare(a.date)||a.title.localeCompare(b.title));

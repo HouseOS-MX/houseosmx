@@ -4,7 +4,8 @@ import {useAccessSession} from '@/components/AccessGate';
 import {PageHeader} from '@/components/Primitives';
 import {PhotoButton,Nationality,Choices,Discipline} from '../volunteers/ProfileControls';
 import {defaultOptions,departments,type ProfileOptions,type DisciplineNote} from '@/domain/volunteers';
-import {peopleUrl,type Employee,type DirectoryData} from '@/domain/employees';
+import {uploadLimit} from '@/domain/training-library';
+import {evidenceLimit,type EmployeeRecord,type EmployeeFile,type ProgramChoice,peopleUrl,type Employee,type DirectoryData} from '@/domain/employees';
 import {trainingSummary} from '@/domain/training-summary';
 import {staffInitials} from '@/domain/staff-identity';
 import css from '../volunteers/volunteers.module.css';
@@ -28,6 +29,8 @@ function Directory(){
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[showID,setShowID]=useState(false);
  const [editing,setEditing]=useState(defaultOptions),[note,setNote]=useState<DisciplineNote|null>(null);
+ const [pending,setPending]=useState<{target:string;files:File[]}>({target:'',files:[]});
+ const [program,setProgram]=useState('');
  const form=useRef<HTMLFormElement>(null),requestId=useRef('');
  useEffect(()=>{
   let live=true;
@@ -48,7 +51,7 @@ function Directory(){
  const lead=data?.level==='Leadership';
  function select(row:Employee|null,updated?:DirectoryData){
   if(!updated&&dirty&&!window.confirm('Discard unsaved changes?'))return;
-  setEditing(updated?.options||data?.options||defaultOptions);setNote(null);requestId.current='';
+  setEditing(updated?.options||data?.options||defaultOptions);setNote(null);setProgram('');setPending({target:'',files:[]});requestId.current='';
   setError('');setNotice('');setDraft(row);setDirty(false);setShowID(false);
   history.replaceState(null,'',location.pathname+(row?'?id='+encodeURIComponent(row.id):''));
   if(row)requestAnimationFrame(()=>form.current?.scrollIntoView({block:'start'}));
@@ -59,6 +62,23 @@ function Directory(){
  function group(key:keyof ProfileOptions,label:string,singular:string){
   return draft&&<Choices customize={lead} label={label} singular={singular} options={editing[key]} selected={draft[key]}
    update={(values,selected)=>{setEditing({...editing,[key]:values});patch({[key]:selected})}}/>;
+ }
+ async function assign(choice:ProgramChoice,due:string){
+  if(!data||!draft||dirty||busy)return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const body=new FormData();
+   body.set('action','assign');body.set('person',draft.id);body.set('id',choice.id);
+   body.set('due',due);body.set('revision',String(data.revision));
+   const response=await fetch('/api/training',{method:'POST',headers:{'x-house-training':'1'},body});
+   const result=await response.json();
+   if(!response.ok||!result.ok)throw Error(result.error||'Assignment unconfirmed. Refresh and check Training.');
+   const next=await load(),row=next.people.find(p=>p.id===draft.id);
+   if(!row||!choice.modules.every(m=>row.courses.some(c=>c.programId===choice.id&&c.moduleId===m.id)))
+    throw Error('Assignment unconfirmed. Refresh and check Training.');
+   setData(next);setDraft(row);setNotice(choice.name+' assigned to '+row.name);
+  }catch(e){setError(e instanceof Error?e.message:'Assignment unconfirmed. Refresh and check Training.')}
+  finally{setBusy(false)}
  }
  async function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!draft||!data||busy)return;
@@ -77,6 +97,12 @@ function Directory(){
    if(!file?.size)body.delete(key);
    else if(file.size>2097152){setError('Choose an image under 2 MB.');return}
   }
+  if(pending.files.length){
+   const total=pending.files.reduce((sum,file)=>sum+file.size,0)+['portrait','passport'].reduce((sum,key)=>sum+((body.get(key) as File|null)?.size||0),0);
+   if(total>uploadLimit){setError('Upload up to 4 MB of files and photos per save.');return}
+   if(pending.target)body.set('entryId',pending.target);
+   for(const file of pending.files)body.append('evidence',file);
+  }
   requestId.current||=crypto.randomUUID();
   body.set('requestId',requestId.current);body.set('id',draft.id);body.set('version',draft.version);
   body.set('profile',JSON.stringify({...draft,courses:undefined,discipline:undefined}));
@@ -86,6 +112,12 @@ function Directory(){
    if(!response.ok||!result.ok)throw Error(result.error||'Save unconfirmed. Refresh before retrying.');
    const updated=await load(),row=updated.people.find(p=>p.id===draft.id);
    if(!row||row.lastSave!==result.request)throw Error('Save unconfirmed. Reload and review before retrying.');
+   if(pending.files.length){
+    const target=pending.target||result.request;
+    const saved=row.discipline.find(d=>d.entryId===target),prior=draft.discipline.find(d=>d.entryId===target);
+    if(!saved||saved.files.length!==(prior?.files.length??0)+pending.files.length)
+     throw Error('Attachments unconfirmed. Refresh and review the entry.');
+   }
    setData(updated);setSearch('');setTeam('');setView(row.active?'Active':'Retired');select(row,updated);
    setNotice(row.name+(status?(row.active?' restored':' retired · Existing shifts kept'):' saved'));
   }catch(e){setError(e instanceof Error?e.message:'Save unconfirmed. Reload and review before retrying.')}
@@ -153,12 +185,21 @@ function Directory(){
       </div>
       {lead&&<small>Assigning an employee to Tanya gives her access to their profile, ID and warnings.</small>}
       <label>About<textarea rows={3} maxLength={2400} value={draft.about} onChange={e=>patch({about:e.target.value})}/></label>
-      <Training person={draft} today={data.today} patch={patch}/>
+      <Training person={draft} today={data.today} patch={patch} data={data} program={program} choose={setProgram} assign={assign} dirty={dirty}/>
       {group('aptitudes','Personal aptitudes','aptitude')}
       {group('suitability','Best suited for','role')}
       {group('interests','Interests & talents','interest or talent')}
       <label className={css.block}>Management comments<textarea rows={4} maxLength={4000} value={draft.comments} onChange={e=>patch({comments:e.target.value})}/></label>
-      <Discipline subject="employee" allowDismissal={lead} records={draft.discipline} today={data.today} note={note} update={v=>{setNote(v);patch({})}}/>
+      <Discipline subject="employee" allowDismissal={lead} records={draft.discipline} today={data.today} note={note} update={v=>{
+       if(v&&pending.target){setError('Save or remove the files on the existing entry first.');return}
+       if(!v)setPending({target:'',files:[]});
+       setNote(v);patch({});
+      }} attachments={entry=><Evidence person={draft.id} entry={entry} canAdd={entry?
+        !note&&(lead||entry.stage!=='Dismissal')&&(!pending.target||pending.target===entry.entryId):!pending.target}
+       files={pending.target===(entry?.entryId??'')?pending.files:[]} change={files=>{
+        if(!entry&&!note&&files.length)setNote({stage:'General note',date:data.today,notes:''});
+        setPending({target:files.length&&entry?entry.entryId:'',files});patch({});
+       }}/>}/>
       <section className={css.block}>
        <div className={css.top}><h3>ID document · Private</h3><div className={css.actions}>
         <PhotoButton kind="passport" documentLabel="ID photo" saved={draft.document} onChange={()=>patch({})}/>
@@ -211,13 +252,39 @@ function AddEmployee({onCreated,onCancel,people}:{onCreated:(next:DirectoryData,
  </form>
 }
 
-function Training({person,today,patch}:{person:Employee;today:string;patch:(v:Partial<Employee>)=>void}){
- const stats=trainingSummary(person.courses.map(c=>c.status));
+function Training({person,today,patch,data,program,choose,assign,dirty}:{
+ person:Employee;today:string;patch:(v:Partial<Employee>)=>void;data:DirectoryData;program:string;
+ choose:(id:string)=>void;assign:(p:ProgramChoice,due:string)=>void;dirty:boolean;
+}){
+ const [due,setDue]=useState('');
+ const assigned=new Map(person.courses.map(c=>[c.programId,c.program]));
+ const available=person.active?data.programs:[];
+ const choices=new Map([...assigned,...available.map(p=>[p.id,p.name] as const)]);
+ const selected=available.find(p=>p.id===program);
+ const rows=person.courses.filter(c=>!program||c.programId===program);
+ const missing=selected?.modules.filter(m=>!rows.some(c=>c.moduleId===m.id))??[];
+ const stats=trainingSummary(rows.map(c=>c.status));
+ const total=stats.assigned+missing.length;
+ const progress=total?Math.round(stats.finished*100/total):0;
  return <section className={css.block}>
   <div className={css.top}><h3>Training & certification history</h3><small>From Training</small></div>
-  {stats.assigned?<details>
+  {!!choices.size&&<label>Training program<select value={program} onChange={e=>{choose(e.target.value);setDue('')}}>
+   <option value="">All assigned training</option>
+   {[...choices].map(([id,name])=><option key={id} value={id}>{name}{!assigned.has(id)?' · Available':''}</option>)}
+  </select></label>}
+  {selected&&missing.length>0&&<>
+   <small>{missing.length} unassigned · {missing.map(m=>m.title).join(' · ')}</small>
+   <div className={css.actions}>
+    <label>Due date (optional)<input type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>
+    <button className="btn primary" type="button" disabled={dirty} onClick={()=>assign(selected,due)}>{stats.assigned?'Assign remaining modules':'Assign training'}</button>
+   </div>
+   {dirty&&<small>Save profile changes before assigning training.</small>}
+  </>}
+  {!!total&&<><b>{stats.finished} of {total} modules completed · {progress}%</b>
+   <progress aria-label="Training completed" style={{width:'100%',accentColor:'#397952'}} value={stats.finished} max={total}/></>}
+  {stats.assigned?<details key={program} open={!!program}>
    <summary>{stats.assigned} assigned · {stats.open} outstanding · {stats.finished} completed · {stats.certified} certified</summary>
-   {person.courses.map(c=>{
+   {rows.map(c=>{
     const expiry=person.expiries.find(e=>e.key===c.key)?.date||'';
     const certified=c.status==='CERTIFIED';
     return <article key={c.key} className={css.record}>
@@ -229,6 +296,53 @@ function Training({person,today,patch}:{person:Employee;today:string;patch:(v:Pa
      }}/></label>}
     </article>
    })}
-  </details>:<small>No training assigned.</small>}
+  </details>:!selected&&<small>{available.length?'Select a program to assign training.':'No training assigned.'}</small>}
  </section>
+}
+function Evidence({person,entry,files,change,canAdd}:{
+ person:string;entry?:EmployeeRecord;files:File[];change:(files:File[])=>void;canAdd:boolean;
+}){
+ const picker=useRef<HTMLInputElement>(null);
+ const [message,setMessage]=useState('');
+ const [downloading,setDownloading]=useState(false);
+ async function download(file:EmployeeFile){
+  setMessage('');setDownloading(true);
+  try{
+   const response=await fetch(peopleUrl+'?'+new URLSearchParams({id:person,file:file.id}),{cache:'no-store'});
+   if(!response.ok||!response.headers.get('content-disposition')?.startsWith('attachment'))throw Error();
+   const blob=await response.blob();
+   if(blob.size!==file.size)throw Error();
+   const url=URL.createObjectURL(blob),link=document.createElement('a');
+   link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch{setMessage('File unavailable. Refresh and check your access.')}
+  finally{setDownloading(false)}
+ }
+ return <>
+  {entry?.files.map(file=><div key={file.id} className={css.upload}>
+   <button type="button" className="btn" disabled={downloading} onClick={()=>download(file)}>Download</button>
+   <small>{file.name} · {Math.ceil(file.size/1000)} KB · {file.by} · {new Date(file.at).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'})}</small>
+  </div>)}
+  {canAdd&&<>
+   <div className={css.upload}>
+    <input ref={picker} type="file" multiple hidden aria-label="Disciplinary files" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp"
+     onChange={e=>{
+      const added=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';
+      if(!added.length)return;
+      const next=[...files,...added];
+      if(next.some(f=>!f.size||!/[.](pdf|docx|jpe?g|png|webp)$/i.test(f.name)))return setMessage('Choose a non-empty PDF, DOCX, JPG, PNG or WebP.');
+      if(next.length>evidenceLimit||next.reduce((n,f)=>n+f.size,0)>uploadLimit)return setMessage('Choose up to '+evidenceLimit+' files, 4 MB total.');
+      setMessage('');change(next);
+     }}/>
+    <button type="button" className="btn" onClick={()=>picker.current?.click()}>{files.length?'Add more files':'Attach files'}</button>
+    {!entry&&<small>PDF, DOCX, JPG, PNG or WebP · Up to {evidenceLimit} files, 4 MB total per save</small>}
+   </div>
+   {files.map((file,i)=><div className={css.upload} key={i}>
+    <small>{file.name} · {Math.ceil(file.size/1000)} KB</small>
+    <button type="button" className="btn" aria-label={'Remove '+file.name} onClick={()=>{setMessage('');change(files.filter((_,index)=>index!==i))}}>Remove</button>
+   </div>)}
+   {entry&&files.length>0&&<small>Save profile to add files to this entry. The original notes stay unchanged.</small>}
+  </>}
+  {message&&<small role="alert">{message}</small>}
+ </>
 }
