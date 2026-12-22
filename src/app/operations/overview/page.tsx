@@ -28,7 +28,15 @@ import {openCountryContextGaps} from '@/domain/country-context-gaps';
 import {NOT_AVAILABLE_YET} from '@/config/integrations/source-registry';
 import styles from './overview.module.css';
 import {OverviewMetricGroups as FinancialMetricGroups} from '@/components/OverviewMetricGroups';
-import {BusinessPlanCard} from '@/components/BusinessPlanCard';
+import dynamic from 'next/dynamic';
+import {canReadBusinessPlan} from '@/domain/business-plan';
+const BusinessPlanCard=dynamic(()=>import('@/components/BusinessPlanCard').then(m=>m.BusinessPlanCard),{
+ ssr:false,
+ loading:({error,retry})=><section className="card" aria-label="Business plan and progress">
+  <h2>Business plan &amp; progress</h2>
+  {error?<button className="btn" type="button" onClick={retry}>Retry loading plan</button>:<p role="status">Loading plan…</p>}
+ </section>
+});
 import {classifyOverviewSavedManagement,historicalRevenueLabel,managementFieldsAvailable,validateOverviewSavedManagement,type OverviewSavedManagement} from '@/domain/overview-historical-revenue';
 type AccommodationPayload={ok:true;today:import('@/domain/accommodation-performance').AccommodationPerformance;yesterday:import('@/domain/accommodation-performance').AccommodationPerformance};
 type ManagementView=OverviewSavedManagement;
@@ -109,7 +117,7 @@ export default function OverviewPage(){
  return <HouseGuestExperienceProvider><div className="page overview311"><PageHeader eyebrow="House command · live context + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {data?.operatingDateConfirmed?data.operatingDate:source.latestAttempt===null?'Loading operating date…':'Operating date unavailable'}</>}/><OverviewOperationalSurface tomorrowGuestIntel={visibleGuests} onOpenDobDetails={staffOverviewAccess(profile).birthdays?()=>window.dispatchEvent(new Event(OVERVIEW_DOB_DETAILS_OPEN)):undefined} countrySection={countrySection} data={data} source={source} weather={weather}
  announcement={verification==='AUTHENTICATED'&&canAccessProductionPath(profile,'/operations/overview')?<FrontDeskAnnouncement key={accessScope}/>:null}
  heroFinancial={financialAccess.any?<OverviewHeroRevenuePulses {...financialPulse}/>:undefined}
- businessPlan={<BusinessPlanCard operatingDate={data?.operatingDateConfirmed?data.operatingDate:null}/>}
+ businessPlan={verification==='AUTHENTICATED'&&canReadBusinessPlan(user,profile)?<BusinessPlanCard operatingDate={data?.operatingDateConfirmed?data.operatingDate:null}/>:null}
  financialPulses={<OverviewFinancialPulses showFinancial={financialAccess.any} attention={[]} {...financialPulse}/>}
  todayFinancial={financialAccess.any?< ><div className={styles.financialHeading}><span>Today · money</span><a href="/operations/money">Open Money →</a></div>{financialAccess.any&&<FinancialMetricGroups financial items={assessedTodayFinancialMetrics} barSales={<OverviewBarSalesToday paceSource={financialPulse.barSource}/>}/>}<details><summary>Cloudbeds property comparison</summary><p className={styles.periodIntro}>Net private RevPAR after adjustments: {formatMoney(netPrivateRevpar(accommodationSource.value?.today?.startDate===accommodationDate?accommodationSource.value.today:null),currency)} · Cloudbeds Blended ADR: {formatMoney(finance?.comparison.adr,currency)} · Blended Property RevPAR: {formatMoney(finance?.comparison.revpar,currency)} · {finance?.comparison.confirmedAt?`Read confirmed ${finance.comparison.confirmedAt}`:"Comparison unavailable"}. {accommodationSource.value?accommodationStatus(sourceFailed(accommodationSource)?{...accommodationSource.value.today,freshness:"LAST_CONFIRMED"}:accommodationSource.value.today):"Category evidence unavailable"} · as of {accommodationSource.value?.today.asOf??"unavailable"}.</p></details></>:undefined}
  yesterdayFinancial={financialAccess.any?< >{financialAccess.any&&<FinancialMetricGroups financial items={assessedYesterdayMetrics}/>}<details><summary>Cloudbeds property comparison</summary><p className={styles.periodIntro}>Net private RevPAR after adjustments: {formatMoney(netPrivateRevpar(priorAccommodation),currency)} · Cloudbeds Blended ADR: {formatMoney(closed?.adr,currency)} · Blended Property RevPAR: {formatMoney(closed?.revpar,currency)} · {managementFreshness}. {priorAccommodation?accommodationStatus(sourceFailed(accommodationSource)?{...priorAccommodation,freshness:"LAST_CONFIRMED"}:priorAccommodation):"Category evidence unavailable"} · as of {priorAccommodation?.asOf??"unavailable"}.</p></details></>:undefined}
