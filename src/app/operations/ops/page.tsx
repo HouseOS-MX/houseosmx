@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
+import {OpsAttendance} from './OpsAttendance';
 import {Daily} from './Daily';
 import ui from '../operations-review.module.css';
 import day from '../house-manager/day.module.css';
@@ -116,6 +117,7 @@ function Workspace({userId}:{userId:string}){
      </fieldset>
      <small>{owner?'Only you can see your visit times, notes and photos.':'Only you and Mario see your visit times, notes and photos.'} No location tracking.</small>
     </section>
+    {owner&&<OpsAttendance revision={view.revision}/>}
    </Daily>
    <section className={s.box}><h2>Visit history · {completed.length}</h2>
     {completed.length?completed.map(v=><VisitRecord key={v.id} v={v}/>):<p>Checked-out visits will appear here.</p>}

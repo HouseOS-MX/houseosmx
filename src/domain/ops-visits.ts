@@ -14,7 +14,7 @@ export type Visit={id:string;userId:string;personId:string;start:string;end?:str
 export type Log={version:1;personId:string;visits:Visit[]};
 export type Personal={manager:string;revision:number;visits:Visit[];tasks:never[];today:string};
 export const nameOf=(id:string)=>opsPeople.find(m=>m.personId===id)?.name||'Unknown';
-export const totalMinutes=(v:Visit)=>v.end?Math.floor((Date.parse(v.end)-Date.parse(v.start))/60000):0;
+export const totalMinutes=(v:Pick<Visit,'start'|'end'>)=>v.end?Math.floor((Date.parse(v.end)-Date.parse(v.start))/60000):0;
 export const duration=(minutes:number)=>Math.floor(minutes/60)+'h '+String(minutes%60).padStart(2,'0')+'m';
 export const weekStart=(day:string)=>shiftServiceDate(day,-((new Date(day).getUTCDay()+6)%7));
 export function weekStats(visits:Visit[],start:string){
