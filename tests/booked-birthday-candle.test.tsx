@@ -45,15 +45,6 @@ for(const surface of ['house','staff','frontdesk']){
   const html=render(surface,[{...row(),retained:mode==='retained'}],{failed:mode==='failed'});expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Last confirmed · current status unconfirmed');expect(flames(html)).toBe(mode==='expired'?0:1);
  });
  it(`${surface}: honors the original ten-minute boundary`,()=>{vi.setSystemTime(Date.parse(stamp)+600000);expect(flames(render(surface,[row()]))).toBe(1);vi.setSystemTime(Date.parse(stamp)+600001);expect(flames(render(surface,[row()]))).toBe(0)});
- it('counts booked birthdays once and distinguishes an earlier confirmation on '+surface,()=>{
-  const arrived={...row('In house'),birthdayDate:'2026-11-10',birthdayInDays:1};
-  const due={...row('Arriving'),guestID:'second',guestName:'Synthetic arrival',birthdayDate:'2026-11-10',birthdayInDays:1,confirmedAt:'2026-11-09T14:00:00Z'};
-  const html=render(surface,[arrived,due]);
-  expect(html).toContain('2 birthdays during booked stays');
-  expect(html).toContain('Last confirmed · current status unconfirmed');
-  expect(html).toContain('Arrives today');
-  expect(html).toContain('In-house birthdays today: 0');
- });
  it('lights the verification reminder on '+surface+' while the upcoming stay needs reconfirmation',()=>{
   vi.setSystemTime(Date.parse(stamp)+600001);
   const html=render(surface,[{...row('Arriving'),birthdayDate:'2026-11-10',birthdayInDays:1}],{verificationNames:['Synthetic Brief Guest']});

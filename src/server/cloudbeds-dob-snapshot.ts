@@ -11,7 +11,6 @@ import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFaile
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import type {DobReportedPopulation} from './dob-reported-population';
-import {publishedBirthdaySource,checkKnownBirthdays} from './known-birthday-check';
 import {collectCompanionDobs,type CompanionDob} from './shared-dob-capture';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -175,8 +174,6 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
  const slice=async<T>(run:()=>Promise<T>)=>{try{const r=await captureSupportingRefresh(run);retainSupportingFailures(r);if(!r.succeeded)supportingRefreshFailed();return{...r.value,refreshSucceeded:r.succeeded};}catch(error){retainSupportingFailures(supportingFailureFromError(error));supportingRefreshFailed();throw error;}};
  // Finish current membership/DOB work before spending the remaining budget on
  // the wider horizon. Both outcomes are still retained and independently gated.
- const brief=deferHorizon&&input.membership?.property?.id===PROPERTY_ID&&input.membership.date===input.date
-  ? publishedBirthdaySource(input.date,PROPERTY_ID).catch(()=>null):null;
  const rosterWork=()=>slice(()=>getCloudbedsInHouseGuestRoster(input.fallbackGuests,input.date,input.expectedGuests,{revalidateCurrent:cloudbedsBudgetActive(),prior:prior?{guests:prior.roster.guests,evidence:prior.roster.evidence,observedAt:prior.roster.observedAtByGuest,attemptedAt:prior.roster.attemptedAtByGuest,lookupCompletedAt:prior.roster.lookupCompletedAtByGuest}:undefined}));
  const birthdayWork=(previous=prior,directOnly=false)=>slice(()=>getCloudbedsBirthdayHorizon(input.date,input.horizonEnd,{directOnly,revalidateCurrent:cloudbedsBudgetActive(),prior:previous?{guests:previous.birthdays.guests,evidence:previous.birthdays.evidence,observedAt:previous.birthdays.observedAtByGuest,attemptedAt:previous.birthdays.attemptedAtByGuest,lookupCompletedAt:previous.birthdays.lookupCompletedAtByGuest}:undefined}));
  const [rosterResult,birthdayResult]=completedWork??(cloudbedsBudgetActive()
@@ -247,9 +244,6 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
  const membership=input.membership;
  const companionDobs=!completedWork&&rosterResult.status==='fulfilled'&&membership?.property?.id===PROPERTY_ID&&membership.date===input.date&&Array.isArray(membership.inHouse)
   ?await collectCompanionDobs(membership,input.fallbackGuests,rosterResult.value.guests,roster.excludedMembershipGuestKeys??[],prior?.companionDobs):undefined;
- if(brief&&birthdayResult.status==='fulfilled'&&birthdays.membershipObservedAt){
-  birthdays=await checkKnownBirthdays(input.date,input.horizonEnd,birthdays,roster,await brief);
- }
  return{schemaVersion:1,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:attemptAt,status,message:detail,roster,birthdays,...(companionDobs?.length?{companionDobs}:{}),...(todayCheck?{todayCheck}:{})};
 }
 
