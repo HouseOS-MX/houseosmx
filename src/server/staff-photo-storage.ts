@@ -17,7 +17,7 @@ function animatedContainer(bytes:Buffer){
  }
  return false;
 }
-export async function normalizeStaffPhoto(bytes:Uint8Array,mime:string){
+export async function normalizeStaffPhoto(bytes:Uint8Array,mime:string,document=false){
  if(!bytes.byteLength||bytes.byteLength>STAFF_PHOTO_MAX_BYTES)throw new Error('Choose an image no larger than 2 MiB.');
  const formats:Record<string,string>={'image/jpeg':'jpeg','image/png':'png','image/webp':'webp'};
  if(!formats[mime])throw new Error('Use a JPEG, PNG or WebP image.');
@@ -26,6 +26,7 @@ export async function normalizeStaffPhoto(bytes:Uint8Array,mime:string){
   const image=sharp(input,{limitInputPixels:STAFF_PHOTO_MAX_PIXELS,failOn:'warning'}),meta=await image.metadata();
   if(meta.format!==formats[mime]||!meta.width||!meta.height||meta.width*meta.height>STAFF_PHOTO_MAX_PIXELS||(meta.pages||1)!==1)throw new Error('Image format, dimensions or animation is not supported.');
   // Sharp strips EXIF and other metadata unless explicitly retained.
+  if(document)return await image.rotate().resize(1800,1800,{fit:'inside',withoutEnlargement:true}).webp({quality:88}).toBuffer();
   return await image.rotate().resize(256,256,{fit:'cover'}).webp({quality:82,effort:4}).toBuffer();
  }catch(error){throw new Error(error instanceof Error?`Photo rejected: ${error.message}`:'Photo could not be decoded.');}
 }

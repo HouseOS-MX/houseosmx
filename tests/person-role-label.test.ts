@@ -15,7 +15,8 @@ describe('assigned access role presentation',()=>{
   const profile={id:'p',label:'p',mode:'USER',permissions:[],properties:'ALL'} as AccessProfile;
   expect(sharedToolsDenial(before,{people:[{id:'p1',staffType:'VOLUNTEER'}]},profile,actor)).toContain('USER_EDIT');
   const allowed={...profile,permissions:['USER_EDIT']} as AccessProfile;
-  expect(sharedToolsDenial(before,{people:[{id:'p1',staffType:'VOLUNTEER'}]},allowed,actor)).toBeNull();
+  expect(sharedToolsDenial(before,{people:[{id:'p1',staffType:'STAFF'}]},allowed,actor)).toBeNull();
+  expect(sharedToolsDenial(before,{people:[{id:'p1',staffType:'VOLUNTEER'}]},allowed,actor)).toMatch(/volunteer profile action/);
   expect(sharedToolsDenial(before,{people:[{id:'p1',staffType:'OWNER'}]},allowed,actor)).toBe('Invalid staff type.');
  });
 });

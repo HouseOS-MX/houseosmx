@@ -1,3 +1,5 @@
+import {clearSuspendedVolunteerLogin} from '@/server/house-store';
+import {volunteerEditor} from '@/domain/volunteers';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {createHash,randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
@@ -22,6 +24,7 @@ async function postHandler(request:Request){
  const identity=await identityAuditFields(user);
  const body=await request.json() as {action?:"CREATE";requestId?:string;userId?:string;personId?:string;person?:Partial<Omit<RosterPerson,"id"|"userCode">>};
  if(body.action==="CREATE"){
+  if(body.person?.staffType==="VOLUNTEER")return Response.json({error:"Create a profile in Volunteers."},{status:409});
   if(body.person&&('photo' in body.person||'photoAudit' in body.person))return Response.json({error:'Use the authorized photo action after creating the Person.'},{status:400});
   const input=body.person||{},name=String(input.name||"").trim(),primary=String(input.primaryFunction||"Front Desk") as ToolFunction;if(name.length<2)return Response.json({error:"Person name is required."},{status:400});if(!FUNCTIONS.includes(primary))return Response.json({error:"Invalid primary function."},{status:400});if(input.staffType!==undefined&&!["STAFF","VOLUNTEER"].includes(input.staffType))return Response.json({error:"Invalid staff type."},{status:400});const selected=Array.isArray(input.functions)?input.functions.filter((value):value is ToolFunction=>FUNCTIONS.includes(value as ToolFunction)):[];const functions=selected.includes(primary)?selected:[primary,...selected];
   if(body.requestId!==undefined&&(typeof body.requestId!=="string"||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)))return Response.json({error:"Invalid person request ID."},{status:400});
@@ -50,7 +53,8 @@ async function deleteHandler(request:Request){
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("tools"),state=stateOf(doc?.state),people=state.people||[],person=people.find(row=>row.id===personId);if(!person)return Response.json({error:"Person not found."},{status:404});
   const complete={scheduleStatus:state.scheduleStatus||"DRAFT",scheduleAssignments:state.scheduleAssignments||[],schedulePublications:state.schedulePublications||{},people,retiredUserCodes:state.retiredUserCodes||[],calendarEvents:state.calendarEvents||[],eventPlans:state.eventPlans||[],marketingItems:state.marketingItems||[],checklists:state.checklists||[],standards:state.standards||[],trainingPrograms:state.trainingPrograms||[],trainingProgress:state.trainingProgress||[],messageTemplates:state.messageTemplates||[],maintenanceTickets:state.maintenanceTickets||[],exportHistory:state.exportHistory||[]} satisfies ToolsState;
-  const mode=personRemovalMode(complete,personId);
+  if(person.staffType==='VOLUNTEER'&&!volunteerEditor(people,user))return Response.json({error:'Volunteer management access required.'},{status:403});
+  const mode=person.staffType==='VOLUNTEER'?'DEACTIVATE':personRemovalMode(complete,personId);
   if(STAFF_PHOTO_UPLOAD_ONLY&&mode==='DELETE'&&person.photo)return Response.json({error:'This Person has a saved photo. Directory deletion is disabled during the upload-only photo pilot; no Person data or login access was changed.'},{status:409});
   await suspendAttachedPersonAccess(user,person,people,await listAllUsers());accessStopped=Boolean(person.authUserId);
   const retired=complete.retiredUserCodes||[],next={...state,retiredUserCodes:mode==="DELETE"&&person.userCode?[...new Set([...retired,person.userCode])]:retired,people:mode==="DELETE"?people.filter(row=>row.id!==personId):people.map(row=>row.id===personId?{...row,active:false}:row)};
@@ -74,6 +78,15 @@ async function patchHandler(request:Request){
  const identity=await identityAuditFields(user);
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("tools"),state=stateOf(doc?.state),people=state.people||[],person=people.find(row=>row.id===body.personId);if(!person)return Response.json({error:"Person not found."},{status:404});
+  if(person.staffType==='VOLUNTEER'&&!volunteerEditor(people,user))return Response.json({error:'Volunteer management access required.'},{status:403});
+  if(person.staffType==='VOLUNTEER'&&!person.active&&person.authUserId){
+   const users=await listAllUsers(),target=users.find(u=>u.id===person.authUserId);
+   if(!target||target.role!=='Volunteer'||target.userCode&&target.userCode!==person.userCode)return Response.json({error:'Check the linked account before reactivation.'},{status:409});
+   if(target.active||target.userCode){
+    await suspendAttachedPersonAccess(user,person,people,users);
+    if(target.userCode)await clearSuspendedVolunteerLogin(target.id,target.userCode);
+   }
+  }
   const saved=await saveSharedDocument("tools",{...state,people:people.map(row=>row.id===person.id?{...row,active:true}:row)},doc?.revision||0,user.displayName);if(!saved.ok)continue;
   try{await appendOperationalEvent({propertyId:"8335835769864192",eventType:"PERSON_REACTIVATED",source:"HOUSE_OS",entityType:"PERSON",entityId:person.id,personId:person.id,actor:user.displayName,payload:{...identity,name:person.name,userCode:person.userCode,authUserId:person.authUserId||null,loginReactivated:false}});}catch{return Response.json({ok:false,lifecycleApplied:true,error:"Person was reactivated, but its audit event could not be saved. Login access was not changed."},{status:409});}
   return Response.json({ok:true,personId:person.id,loginReactivated:false},{headers:{"cache-control":"no-store"}});

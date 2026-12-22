@@ -779,3 +779,21 @@ export async function correctPublishedCalendarOwner(eventId:string,input:Calenda
 
 const inFlightSessionReads=new Map<string,Promise<StoredUser|null>>();
 export async function sessionUser(token:string|undefined){if(!token)return captureAuthenticatedActor(await measureActionPhase("session",()=>sessionUserUntimed(token)));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return captureAuthenticatedActor(await measureActionPhase("session_shared_wait",()=>existing));const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return captureAuthenticatedActor(await request);}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
+
+/** A single revision check for the roster and private details. No private fields in tools or events. */
+export function volunteerRoster(){return readPhysicalDocument('tools')}
+export async function commitVolunteer(tools:SharedDocument,next:ToolsState,scope:string,revision:number,state:unknown,image?:{version:string;id:string;bytes:string}){
+ const actor=await currentHumanAttribution();
+ if(!actor||scope!=='volunteer-directory-v1:8335835769864192'||tools.scope!=='tools')throw Error('Missing volunteer writer');
+ const roster=attributeHumanWrite('tools',tools.state,next,actor,true);
+ const writes:RoomMoveWrite[]=[{scope:'tools',expectedRevision:tools.revision,state:roster},{scope,expectedRevision:revision,state}];
+ if(image)writes.push({scope:scope+':image:'+image.version,expectedRevision:0,state:{id:image.id,bytes:image.bytes}});
+ if(remoteConfig())return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[],p_updated_by:actor.actorName})});
+ return sqlite.saveRoomMoveDocuments(writes,undefined,actor.actorName);
+}
+
+export async function clearSuspendedVolunteerLogin(id:string,code:string){
+ if(!remoteConfig())return sqlite.clearSuspendedVolunteerLogin(id,code);
+ const saved=await remoteRequest<{id:string}[]>('houseos_users?select=id&id=eq.'+encodeURIComponent(id)+'&active=eq.false&user_code=eq.'+encodeURIComponent(code),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({user_code:null,pin_salt:randomBytes(16).toString('hex'),pin_hash:'disabled:volunteer'})});
+ if(saved.length!==1)throw Error('Login changed');
+}

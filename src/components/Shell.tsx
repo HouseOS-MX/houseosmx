@@ -1,6 +1,7 @@
 "use client";
 
 import {useStaffDraft} from "@/lib/use-staff-draft";
+import {useVolunteerTab} from '@/lib/use-volunteer-tab';
 import {useOpsTab} from "@/lib/use-ops-tab";
 import Link from "next/link";
 import {usePathname,useRouter} from "next/navigation";
@@ -39,8 +40,8 @@ export function Shell({children}:{children:React.ReactNode}){
   useEffect(()=>{if(profile?.permissions!=="ALL"&&roles.includes(user.role as UiRole))setRole(user.role as UiRole)},[profile,user.role,setRole]);
   useEffect(()=>{const open=()=>{if(profile&&hasPermission(profile,"MONEY_CONTROL")&&hasPropertyAccess(profile,PROPERTY_ID))setAction("cash")};window.addEventListener("houseos:open-cash-request",open);return()=>window.removeEventListener("houseos:open-cash-request",open)},[profile]);
   const canPermission=(permission:Permission)=>!!profile&&hasPermission(profile,permission)&&hasPropertyAccess(profile,PROPERTY_ID);
-  const showOps=useOpsTab(user,profile);
-  const canSee=(href:string)=>(href!=="/operations/ops"||showOps)&&canAccessProductionPath(profile,href,PROPERTY_ID);
+  const showVolunteers=useVolunteerTab(user,profile);const showOps=useOpsTab(user,profile);
+  const canSee=(href:string)=>(href!=="/operations/volunteers"||showVolunteers)&&(href!=="/operations/ops"||showOps)&&canAccessProductionPath(profile,href,PROPERTY_ID);
   const master=profile?.permissions==="ALL";
   const flash=(message:string)=>{setToast(message);window.setTimeout(()=>setToast(""),2200)};
   const changeRole=(next:UiRole)=>{if(!master)return;setRole(next);flash(`Acting as ${next}`);router.push(roleRoutes[next])};
