@@ -85,3 +85,5 @@
  .page {padding-bottom:calc(132px + env(safe-area-inset-bottom))}
  .page :is(summary,button,a,input,select,textarea) {scroll-margin-bottom:calc(132px + env(safe-area-inset-bottom))}
 }
+
+.timeline>p {font:12px/1.5 "Courier New",monospace;padding:0 18px 12px;overflow-wrap:anywhere}
