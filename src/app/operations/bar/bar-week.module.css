@@ -8,13 +8,42 @@
 
 .statusRow .pace{background:var(--paper2);white-space:normal;line-height:1.4}.progressHead{align-items:center;flex-wrap:wrap}.progressHead b{line-height:1.5}.progressTrack{min-width:0}@media(prefers-reduced-motion:reduce){.progressFill{transition:none}}
 
+.todaySales { grid-column: 3 / -1; min-width: 0; }
 .todayAmounts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
 }
+.todayAmounts > :last-child { text-align: right; }
 .todayAmounts span {
   font-size: 10px;
   margin: 0 0 2px;
   text-transform: uppercase;
+}
+.todayMeter { text-align: center; padding-bottom: 6px; }
+.todayMeter span { margin-bottom: 8px; }
+.todayTrack { height: 9px; background: var(--line); border-radius: 12px; overflow: hidden; }
+.todayTrack > div { height: 100%; background: var(--muted); border-radius: inherit; }
+.todayTrack .onTrack { background: var(--green); }
+.todayTrack .behind { background: var(--orange); }
+.todayDetail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3px 8px;
+  margin-top: 3px;
+  font: 9px var(--mono);
+}
+.todayDetail span { font: inherit; display: inline; }
+.todayDetail > div { margin-left: auto; text-align: right; }
+@media (max-width: 900px) { .todaySales { grid-column: 2 / -1; } }
+@media (max-width: 540px) {
+  .todaySales { grid-column: 1 / -1; }
+  .todayAmounts { gap: 6px; }
+  .todayAmounts b { font-size: 16px; }
+  .todayMeter span { font-size: 9px; text-transform: none; }
+  .todayDetail > div { margin-left: 0; text-align: left; }
 }
