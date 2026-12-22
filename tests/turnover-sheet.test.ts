@@ -190,14 +190,14 @@ it('ignores Apapacho DND while excluding blocked, refused, duplicate and unavail
     f.queue.mockResolvedValue(daily('11:30',{activity:{...activity,inHouseUnitIds:null}}));
     expect(await readTurnoverReprint(original)).toMatchObject({beds:[],condition:[],partial:true});
 });
-it('uses covered prior vacancy on a midday start but never assumes missing history means empty',async()=>{
+it('checks current vacancies on a midday start without inventing overnight evidence',async()=>{
     const original={date,capturedAt:at('11:00').toISOString(),beds:[]};
     const fixture={turnoverDay:undefined,lastOccupiedAt:{empty:'2026-12-03T15:00:00Z'},completedMapUses:{},
         mapUseHistory:{from:'2026-12-01',through:'2026-12-03',units:{empty:{date:'2026-12-03'}}}};
     f.queue.mockResolvedValue(daily('11:30',fixture));
     expect((await readTurnoverReprint(original)).condition.map(r=>r.unitId)).toContain('empty');
     f.queue.mockResolvedValue(daily('11:30',{...fixture,mapUseHistory:undefined}));
-    expect((await readTurnoverReprint(original)).condition.map(r=>r.unitId)).not.toContain('empty');
+    expect((await readTurnoverReprint(original)).condition).toContainEqual(expect.objectContaining({unitId:'empty',reason:'Daily vacancy check'}));
 });
 it('moves a pending departure to cleaning when released and flags it once on reprint',async()=>{
     f.queue.mockResolvedValue(daily('11:30'));await captureTurnoverSheet();
@@ -246,7 +246,7 @@ it('keeps an Apapacho checkout with DND on the cleaning list without altering th
  ]});
  const report=await readTurnoverReprint(original);
  expect(report.beds).toEqual([{label:'02 · El Backpacker · Bed 1',added:true}]);
- expect(report.condition.map(c=>c.unitId)).toEqual(['released']);
+ expect(report.condition.map(c=>c.unitId)).toEqual(['released','empty']);
  expect(report.review.map(row=>row.unitId)).not.toContain('bed1');
  expect(original.beds).toEqual([]);
  expect(report.review).toContainEqual(expect.objectContaining({unitId:'late',reason:'Arrival assigned · check inspection'}));
@@ -264,4 +264,40 @@ it('prints released blocks and reversed occupancy once under Check Condition and
  expect(current.beds).toEqual([]);
  expect(original.review).toHaveLength(1);
  expect(f.save).not.toHaveBeenCalled();
+});
+
+it('rechecks every confirmed vacancy daily even when a prior pass makes it ready for an arrival',async()=>{
+    const fixture={housekeeping:[unit('prior','02 - bed 1'),unit('today','02 - bed 2'),unit('private','27 PR el mezcal'),
+        unit('held','02 - bed 4',{roomBlocked:true}),unit('unsafe','02 - bed 5',{sourceRoomOccupied:true})],
+        turnoverDay:{due:[],overnight:['prior','private'],unblocked:[],blocked:[]}};
+    const mapUnits=[{unitId:'today',state:'VACANT',inspectedToday:true},
+        {unitId:'prior',state:'INCOMING',inspectedToday:false,pendingArrivalCount:1},
+        {unitId:'private',state:'VACANT',inspectedToday:false}];
+    f.queue.mockResolvedValue({...queue('11:30'),fixture,turnover:[],mapUnits});
+    await captureTurnoverSheet();
+    const original=(await readTurnoverSheet(date))!;
+    expect(original.condition?.map(row=>row.unitId)).toEqual(['prior','private']);
+    const report=await readTurnoverReprint(original);
+    expect(report.condition.map(row=>[row.unitId,row.added])).toEqual([['prior',false],['private',false]]);
+    expect(report.excluded.map(row=>row.unitId)).toEqual(['today','held','unsafe']);
+    expect(report.beds).toEqual([]);
+    f.queue.mockResolvedValue({...queue('11:30'),fixture:{...fixture,housekeeping:fixture.housekeeping.slice(1)},turnover:[],mapUnits});
+    expect((await readTurnoverReprint(original)).review).toContainEqual(expect.objectContaining({unitId:'prior'}));
+    expect(await readTurnoverSheet(date)).toEqual(original);
+    expect(f.save).toHaveBeenCalledTimes(1);
+});
+
+it('separates nominal departures from actual checkouts including checkouts before the day rolls over',async()=>{
+    const fixture={activity:{...activity,checkoutUnitIds:['bed2']},
+        turnoverDay:{due:[],overnight:['bed1','bed2','bed3'],unblocked:[],blocked:[]},
+        lastOccupiedAt:{bed1:'2026-12-03T17:00:00Z',bed2:'2026-12-03T22:00:00Z',bed3:'2026-12-03T22:00:00Z'},
+        completedMapUses:{bed1:{date:'2026-12-02'},bed3:{date}}};
+    f.blocks.mockResolvedValue({status:'CURRENT',unitIds:[]});
+    f.queue.mockResolvedValue({...queue('11:30'),turnover:[bed(1),bed(2),bed(3)],fixture});
+    const original={date,capturedAt:at('11:30').toISOString(),unitIds:['bed1'],beds:['02 · El Backpacker · Bed 1']};
+    const report=await readTurnoverReprint(original);
+    expect(report.condition).toEqual([expect.objectContaining({unitId:'bed1',reason:'Vacant overnight',added:true})]);
+    expect(report.beds.map(row=>row.label)).toEqual(['02 · El Backpacker · Bed 2','02 · El Backpacker · Bed 3']);
+    expect(report.review).toEqual([]);
+    expect(f.save).not.toHaveBeenCalled();
 });
