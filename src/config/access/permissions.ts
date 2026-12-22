@@ -60,7 +60,7 @@ export const permissionLabels:Partial<Record<Permission,string>>={
 
 export const allPermissions=[...new Set(Object.values(permissionGroups).flat())] as Permission[];
 export type PropertyScope="ALL"|string[];
-export type AccessProfile={frontDeskOnly?:true;id:string;label:string;mode:"MASTER"|"ROLE"|"USER";permissions:Permission[]|"ALL";properties:PropertyScope};
+export type AccessProfile={id:string;label:string;mode:"MASTER"|"ROLE"|"USER";permissions:Permission[]|"ALL";properties:PropertyScope};
 export const masterAccessProfile:AccessProfile={id:"system-master",label:"House OS system administrator",mode:"MASTER",permissions:"ALL",properties:"ALL"};
 
 export type Position="Owner"|"General Manager"|"Operations Manager"|"Front Desk Lead"|"Reception"|"Cleaning Lead"|"Cleaning"|"Bar Manager"|"Bar"|"Night Staff"|"Maintenance"|"Volunteer";

@@ -59,7 +59,7 @@ export default function FrontDeskReturningGuests({embedded=false}:{embedded?:boo
    {value&&<><p>Arrival membership <time dateTime={value.sourceAsOf}>{guestPanelTime(value.sourceAsOf)}</time></p><p>Guest roster {value.historySourceAsOf?<time dateTime={value.historySourceAsOf}>{guestPanelTime(value.historySourceAsOf)}</time>:'unavailable'}. Individual prior-stay confirmations retain their original clocks.</p><p>Pending histories are retried in bounded batches by the existing Cloudbeds sync. This screen reads saved results on its existing one-minute schedule.</p></>}
    {error&&<p>{error}</p>}
   </details>
-  {!profile?.frontDeskOnly&&<div className={panels.footer}><a href="/operations/guest-intelligence">Open Guest Intelligence →</a></div>}
+  <div className={panels.footer}><a href="/operations/guest-intelligence">Open Guest Intelligence →</a></div>
  </section></div>;
  return embedded?panel:<div className={styles.wrap}>{panel}</div>;
 }

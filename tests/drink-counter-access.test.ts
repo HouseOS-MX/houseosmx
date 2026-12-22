@@ -5,7 +5,7 @@ import {canAccessProductionPath,permissionForProductionPath} from '@/config/acce
 import {isDrinkCounterCountryRequest} from '@/config/access/drink-counter';
 const fixture=vi.hoisted(()=>({user:null as any,assignment:null as any,retained:vi.fn(),freshGuests:vi.fn(),freshCountries:vi.fn(),freshPms:vi.fn()}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
-vi.mock('@/server/house-store',()=>({sessionUser:async()=>fixture.user,readSharedDocumentFields:async()=>({state:{people:[]}})}));
+vi.mock('@/server/house-store',()=>({sessionUser:async()=>fixture.user}));
 vi.mock('@/server/access-assignments',()=>({getUserAccessAssignment:async()=>fixture.assignment}));
 vi.mock('@/server/overview-retained-guests',()=>({readOverviewRetainedGuests:fixture.retained}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsGuests:fixture.freshGuests,getCanonicalCloudbedsNationalities:fixture.freshCountries,getCanonicalCloudbedsToday:fixture.freshPms}));

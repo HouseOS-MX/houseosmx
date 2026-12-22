@@ -49,13 +49,6 @@ export function permissionForProductionPath(pathname:string):Permission|null{
 /** Shared effective-profile predicate for links and manually entered module routes. */
 export function canAccessProductionPath(profile:AccessProfile|null,pathname:string,propertyId='8335835769864192'){
  if(!profile||!hasPropertyAccess(profile,propertyId))return false;
- // Operational feeds used inside Front Desk do not grant separate modules.
- if(profile.frontDeskOnly){
-  const path=pathname.replace(/\/+$/,'');
-  return path==='/app'?hasPermission(profile,'FRONT_DESK_VIEW'):
-   path==='/operations/guest-care'?hasPermission(profile,'GUEST_CASE_VIEW'):
-   path==='/tools/maintenance'&&hasPermission(profile,'MAINTENANCE_CREATE');
- }
  if(pathname==='/tools/reports/bed-inspections'||pathname.startsWith('/tools/reports/bed-inspections/'))return canReadBedInspections(profile);
  if(pathname==='/tools/reports/house-scorecard'||pathname.startsWith('/tools/reports/house-scorecard/'))return canReadHouseScorecard(profile);
  if(pathname==='/tools/reports/bar-performance'||pathname.startsWith('/tools/reports/bar-performance/'))return canReadBarPerformance(profile);
