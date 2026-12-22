@@ -1,0 +1,112 @@
+import {beforeAll,expect,it,vi} from 'vitest';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import sharp from 'sharp';
+import {randomUUID} from 'node:crypto';
+import {GET,POST} from '@/app/api/operations/people/route';
+import {employeeScope,peopleUrl,type DirectoryData,type Employee} from '@/domain/employees';
+import {identifyViewer} from '@/server/employee-access';
+import {isAllowedSharedScope} from '@/server/shared-state-policy';
+import {createUser,createSession,getSharedDocumentRaw,type StoredUser} from '@/server/house-store';
+import {saveSharedDocument} from '@/server/house-db';
+import {setUserAccessAssignment} from '@/server/access-assignments';
+import type {RosterPerson} from '@/domain/tools';
+
+const f=vi.hoisted(()=>({token:''}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:f.token})})}));
+vi.mock('next/server',()=>({after:()=>{}}));
+const origin='https://local.invalid',url=origin+peopleUrl;
+const users:StoredUser[]=[],people:RosterPerson[]=[];
+const login=async(i:number)=>f.token=(await createSession(users[i].id)).token;
+const read=(query='')=>GET(new Request(url+query));
+const list=async():Promise<DirectoryData>=>{const r=await read();expect(r.status).toBe(200);return r.json()};
+const person=async(id='direct')=>(await list()).people.find(p=>p.id===id)!;
+const manager='PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae';
+const note={stage:'Written warning',date:'2020-02-01',notes:'Confidential entry'};
+async function write(profile:Employee,extras:{note?:typeof note;action?:string;file?:Buffer;origin?:string}={}){
+ const form=new FormData();
+ for(const [key,value] of Object.entries({requestId:randomUUID(),id:profile.id,version:profile.version,profile:JSON.stringify(profile)}))form.set(key,value);
+ if(extras.action)form.set('action',extras.action);
+ if(extras.note)form.set('note',JSON.stringify(extras.note));
+ if(extras.file)form.set('passport',new Blob([new Uint8Array(extras.file)],{type:'image/png'}),'example.png');
+ return POST(new Request(url,{method:'POST',headers:{origin:extras.origin||origin},body:form}));
+}
+beforeAll(async()=>{
+ for(const key of ['SUPABASE_URL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','VERCEL'])vi.stubEnv(key,'');
+ vi.stubEnv('HOUSEOS_REQUIRE_MANAGED_DB','false');vi.stubEnv('HOUSEOS_DB_PATH',join(mkdtempSync(join(tmpdir(),'employees-')),'test.sqlite'));
+ for(const [id,role] of [['person-mario','Owner'],['person-jules','Owner'],['person-deanna','General Manager'],['PERSON-1788384155981-sntr','General Manager'],['person-michael','General Manager'],['PERSON-1788384241857-203k','General Manager'],[manager,'Front Desk Lead'],['PERSON-298fc5d6-6d29-459b-b7e6-bc7e44990db2','Operations Manager'],['other','General Manager'],['otherlead','Front Desk Lead']]){
+  const user=await createUser('Test '+id,role,'2468',String(11+users.length));
+  users.push(user);people.push({id,authUserId:user.id,active:true,userCode:user.userCode,name:user.displayName,primaryFunction:'Management',functions:['Management'],phone:''});
+  await setUserAccessAssignment(user.id,{permissions:users.length===7?['HOUSE_MANAGER_DAILY']:'ALL',properties:['8335835769864192']},'Fixture');
+ }
+ for(const id of ['direct','separate','volunteer'])people.push({id,name:'Sample '+id,primaryFunction:'Bar',functions:['Bar'],staffType:id==='volunteer'?'VOLUNTEER':'STAFF',active:true,phone:''});
+ saveSharedDocument('tools',{people,scheduleAssignments:[{personId:'direct',id:'history'}],
+  trainingPrograms:[{id:'one',title:'Bar',version:2,modules:[{id:'a',title:'Opening'}]}],
+  trainingProgress:[{id:'cert',personId:'direct',programId:'one',moduleId:'a',status:'CERTIFIED',completedAt:'2025-01-02T03:00:00Z',verifiedBy:'Examiner'},
+  {id:'pending',personId:'separate',programId:'one',moduleId:'a',status:'NOT_STARTED',dueDate:'2027-01-01'}]},0,'Fixture');
+});
+it('grants the four full identities only, limits OPS and excludes Volunteers',async()=>{
+ for(let i=0;i<6;i++){
+  await login(i);const data=await list();
+  expect(data.level).toBe(i<4?'Leadership':'OPS');
+  expect(data.people.filter(p=>['Leadership','OPS'].includes(p.level))).toHaveLength(i<4?6:0);
+  expect(data.people.some(p=>p.id===manager)).toBe(true);
+  expect(data.people.some(p=>p.id==='volunteer')).toBe(false);
+ }
+ expect(isAllowedSharedScope(employeeScope)).toBe(false);
+ expect(isAllowedSharedScope(employeeScope+':image:123')).toBe(false);
+});
+it('denies Laura, unrelated managers, duplicate links, missing permission and wrong roles',async()=>{
+ for(const i of [7,8,9]){
+  await login(i);
+  for(const q of ['','?access','?image=document&id=direct'])expect((await read(q)).status).toBe(403);
+ }
+ expect(identifyViewer([...people,{...people[0],id:'copy'}],users[0],true)).toBeUndefined();
+ expect(identifyViewer(people,users[6],false)).toBeUndefined();
+ expect(identifyViewer(people,{...users[0],role:'Reception'},true)).toBeUndefined();
+ expect(identifyViewer(people,{...users[0],active:false},true)).toBeUndefined();
+});
+it('checks form origin, level, reporting relationships and invalid dates',async()=>{
+ await login(0);const p=await person('separate');
+ expect((await write(p,{origin:'https://other.invalid'})).status).toBe(403);
+ for(const change of [{reportsTo:'separate'},{reportsTo:'unknown'},{startDate:'2025-02-31'},{level:'Leadership' as const},{active:false},{expiries:[{key:'pending',date:'2027-02-01'}]}])
+  expect((await write({...p,...change})).ok).toBe(false);
+ expect((await write(p,{file:Buffer.from('bad file')})).status).toBe(400);
+});
+it('links training by ID, limits ID photos and warnings to direct reports and preserves revisions',async()=>{
+ await login(6);expect((await list()).people).toEqual([]);
+ await login(0);const p=await person(),other=await person('separate'),boss=await person('person-mario');
+ expect(p.courses).toHaveLength(1);
+ expect(p.courses[0]).toMatchObject({title:'Opening',status:'CERTIFIED',date:'2025-01-01',by:'Examiner'});
+ const file=await sharp({create:{width:12,height:12,channels:3,background:'orange'}}).png().toBuffer();
+ const update={...p,comments:'Private observation',reportsTo:manager,expiries:[{key:p.courses[0].key,date:'2027-01-01'}]};
+ expect((await write(update,{file})).status).toBe(200);
+ expect((await write(update)).status).toBe(409);
+ expect((await write(await person(manager),{action:'retire'})).ok).toBe(false);
+ await login(6);
+ const data=await list();expect(data.people.map(p=>p.id)).toEqual(['direct']);
+ const current=data.people[0];expect(current.expiries).toEqual(update.expiries);
+ expect((await read('?image=document&id=direct')).headers.get('content-type')).toBe('image/webp');
+ expect((await read('?image=document&id=separate')).status).toBe(404);
+ for(const hidden of [boss,other])expect((await write(hidden,{note})).status).toBe(403);
+ expect((await write({...current,reportsTo:''})).status).toBe(403);
+ expect((await write(current,{note:{...note,stage:'Dismissal'}})).status).toBe(403);
+ expect((await write(current,{action:'retire'})).status).toBe(403);
+ expect((await write(current,{note})).status).toBe(200);
+ await login(4);expect((await write(boss,{note})).status).toBe(403);
+ const reviewed=await person();
+ expect(reviewed.discipline[0]).toMatchObject({...note,by:users[6].displayName});
+ expect((await write(reviewed,{action:'retire'})).status).toBe(403);
+ expect((await write(reviewed,{note:{...note,stage:'Dismissal'}})).status).toBe(403);
+ await login(3);expect((await write({...reviewed,reportsTo:''},{note:{...note,stage:'Dismissal'}})).status).toBe(200);
+ await login(6);expect((await list()).people).toEqual([]);expect((await read('?image=document&id=direct')).status).toBe(404);
+ await login(0);
+ expect((await write(await person(),{action:'retire'})).status).toBe(200);
+ expect((await person()).active).toBe(false);
+ expect((await write(await person(),{action:'restore'})).status).toBe(200);
+ expect((await person()).discipline.map(d=>d.stage)).toEqual(['Written warning','Dismissal']);
+ const raw=JSON.stringify((await getSharedDocumentRaw('tools'))?.state);
+ expect(raw).toContain('history');expect(raw).not.toMatch(/Private observation|Confidential entry|expiries|reportsTo/);
+ expect(((await getSharedDocumentRaw(employeeScope))?.state as {entries:unknown[]}).entries).toHaveLength(5);
+});
