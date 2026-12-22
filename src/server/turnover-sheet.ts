@@ -4,6 +4,7 @@ import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {currentInspectionQueue} from '@/domain/inspection-day-summary';
 import {turnoverTrainingClock, TURNOVER_TRAINING_INSPECTION_MINUTE, verificationBedList} from '@/domain/turnover-training';
 import {TURNOVER_SHEET_MINUTE} from '@/domain/turnover-sheet-time';
+import {operatingDateFor} from '@/domain/operating-day';
 import {inspectedMoves} from '@/domain/inspected-moves';
 import {bedReviewReason} from '@/domain/house-inventory-map-presentation';
 import {readTurnoverRoomMap} from './turnover-room-map';
@@ -79,59 +80,87 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
     const late=new Set([...(snapshot.activity?.lateArrivalUnitIds??[]),...(snapshot.activity?.unusedDepartureUnitIds??[])]);
     const due=new Set([...(trace?.due??[]),...(snapshot.activity?.checkoutUnitIds??[])]);
     for(const [id,use] of Object.entries(snapshot.completedMapUses??{}))if(use.date===date)due.add(id);
+    // A printed row is history, never fresh evidence of bed use.
+    const physicalDue=new Set(due);
     const originalLabels=new Map(original?.unitIds?.map((id,i)=>[id,original.beds[i]] as const));
     if(original&&!original.unitIds)for(const row of inventory)if(original.beds.includes(row.label))originalLabels.set(row.unitId,row.label);
     for(const id of originalLabels.keys())due.add(id);
-    for(const row of original?.review??[])due.add(row.unitId);
+    for(const row of [...original?.condition??[],...original?.review??[]]){
+        due.add(row.unitId);
+        originalLabels.set(row.unitId,row.label);
+    }
+    const excluded:Note[]=[];
     const condition:Note[]=[],review:Note[]=[];
     const clean=new Set<string>();
     let partial=!projection.current||snapshot.unfinishedReleases===null||!occupied||!Array.isArray(snapshot.activity?.lateArrivalUnitIds)||
         snapshot.activity?.diagnostics?.departures?.state==='INCOMPLETE'||queue.counts.unassignedDepartures>0;
     for(const {unit,unitId,workId,label,mapped,houseRoomId} of inventory){
         if(!mapped||inventory.filter(row=>row.unitId===unitId||row.label===label).length!==1){
-            if(due.has(unitId)||late.has(unitId)||queue.turnover.some(t=>t.roomID===unitId))partial=true;
+            partial=true;
+            if(!originalLabels.has(unitId)){
+                const safeLabel=mapped?label:/^Vol\([1-8]\)$/.test(unit.roomName)?unit.roomName:'Unmapped unit';
+                excluded.push({unitId,label:safeLabel,reason:mapped?'Duplicate mapping':'Confirm room and bed in Cloudbeds'});
+            }
             continue;
         }
         const wasDue=due.delete(unitId);
         // Current occupancy supersedes all earlier checkout and original-sheet references.
-        if(confirmedUnitCheckIn(unit,occupied?.get(unitId))||extensions.has(unitId))continue;
+        const exclude=(reason:string)=>excluded.push({unitId,label,reason});
+        if(confirmedUnitCheckIn(unit,occupied?.get(unitId))||extensions.has(unitId)){
+            exclude(extensions.has(unitId)?'Same-bed continuation':'Occupied');continue;
+        }
         const item=queue.turnover.find(t=>t.roomID===unitId);
         const record=work[item?.id??workId];
         const saved=item?.conditionCheck&&record?effectiveCloudbedsWorkState(item,record):record;
         const stayPending=late.has(unitId)&&snapshot.completedMapUses?.[unitId]?.date!==date;
         const mappedUnit=mappedUnits.get(unitId);
         const restriction=bedEntryHold(unit,snapshot.property.id);
-        const held=blocked.has(unitId)||unit.roomBlocked!==false||!!restriction;
+        const held=blocked.has(unitId)||unit.roomBlocked!==false||!!restriction||
+            !!mappedUnit?.cloudbedsBlock||!!mappedUnit?.houseHold||mappedUnit?.state==='BLOCKED';
         const reasonForDesk=restriction||(mappedUnit&&bedReviewReason(mappedUnit));
         if(reasonForDesk&&!unit.roomBlocked){
             review.push({unitId,label,reason:reasonForDesk});continue;
         }
-        if(mappedUnit?.state==='OCCUPIED')continue;
-        if(!held&&item?.conditionCheck&&mappedUnit&&!mappedUnit.houseHold&&
-           (mappedUnit.state==='INCOMING'||mappedUnit.state==='VACANT'))continue;
-        if(!held&&(mappedUnit?.state==='INCOMING'||mappedUnit?.state==='VACANT')&&!trace?.unblocked.includes(unitId))continue;
-        const inUse=occupied?.has(unitId)||unit.roomOccupied;
-        const clear=occupied&&!inUse&&unit.occupancyState==='VACANT'&&!held;
+        if(mappedUnit?.state==='OCCUPIED'||mappedUnit?.occupancy==='OCCUPIED'){exclude('Occupied');continue;}
+        const inUse=occupied?.has(unitId)||unit.roomOccupied||unit.sourceRoomOccupied===true;
+        const clear=occupied&&!inUse&&unit.roomOccupied===false&&unit.occupancyState==='VACANT'&&!held&&
+            item?.readinessReason!=='OCCUPANCY_CONFLICT'&&mappedUnit?.occupancy!=='INCOMPLETE'&&mappedUnit?.cloudbedsBlockKnown!==false;
+        const unblocked=trace?.unblocked.includes(unitId);
+        const ready=mappedUnit?.state==='INCOMING'||mappedUnit?.state==='VACANT';
+        const move=passes.get(unitId);
+        if(clear&&ready&&!unblocked&&(mappedUnit.inspectedToday||move&&operatingDateFor(new Date(move.at))===date)){
+            exclude('Inspected today');continue;
+        }
         const released=eligible.find(t=>t.roomID===unitId);
         if(clear&&released?.readinessReason==='PRIOR_RELEASE'&&released.houseRoomId===houseRoomId&&released.workReleased===true){
             condition.push({unitId,label,reason:released.conditionCheck==='BLOCK_ENDED'?'Block ended · inspection required':released.conditionCheck?'Check condition after assignment change':'Previous release · inspection required'});continue;
         }
         if(clear&&released&&released.houseRoomId===houseRoomId&&(!stayPending||released.readinessReason==='ROOM_MOVE')&&!released.roomBlocked&&released.workReleased===true&&
             (released.mappingConfidence==='EXACT_ID'||released.mappingConfidence==='EXACT_LABEL')){
+            // A reservation can end days after its last physical use. Never
+            // downgrade an early checkout merely because the bed was empty at 07:00.
+            const last=snapshot.lastOccupiedAt?.[unitId];
+            if(released.readinessReason==='DEPARTURE'&&!physicalDue.has(unitId)&&trace?.overnight.includes(unitId)&&
+                snapshot.completedMapUses&&Array.isArray(snapshot.activity?.checkoutUnitIds)&&
+                last&&Date.parse(last)<Date.parse(date+'T00:00:00-06:00')){
+                condition.push({unitId,label,reason:'Vacant overnight'});continue;
+            }
             clean.add(unitId);continue;
         }
-        const unblocked=trace?.unblocked.includes(unitId);
-        if(saved?.status==='VERIFIED'&&saved.acceptance&&!unblocked)continue;
+        if(saved?.status==='VERIFIED'&&saved.acceptance&&!unblocked){exclude('Inspected today');continue;}
         if(snapshot.unfinishedReleases?.[unitId]&&!item&&!inUse&&held){
             review.push({unitId,label,reason:'On hold · previous inspection outstanding'});continue;
         }
-        const expected=wasDue||item?.kind==='TURNOVER'||item?.readinessReason==='DEPARTURE';
+        const expected=physicalDue.has(unitId)||item?.kind==='TURNOVER'||item?.readinessReason==='DEPARTURE'||(wasDue&&!clear);
         if(expected&&(!stayPending||item?.readinessReason==='ROOM_MOVE')&&!(unblocked&&saved?.acceptance&&saved.status==='VERIFIED')){
             review.push({unitId,label,reason:held?'On hold':inUse?'Occupied · confirm with Front Desk':
                 !clear?'Vacancy unconfirmed':'Confirm release and inspection'});
             continue;
         }
-        if(!clear||unit.sourceRoomOccupied===true||item?.readinessReason==='OCCUPANCY_CONFLICT')continue;
+        if(!clear||!projection.current){
+            exclude(unit.roomBlocked||mappedUnit?.cloudbedsBlock?'Cloudbeds block':held?'On hold':'Confirm vacancy with Front Desk');
+            continue;
+        }
         // A daytime rollout or missed early refresh may have no overnight sample.
         // Only use covered history with a positive last-use record, never absence alone.
         const last=snapshot.lastOccupiedAt?.[unitId];
@@ -139,8 +168,8 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
             history.units[unitId]?.date<=yesterday&&last&&Date.parse(last)<Date.parse(yesterday+'T11:00:00-06:00')&&
             snapshot.completedMapUses!==undefined&&snapshot.completedMapUses[unitId]?.date!==date;
         const reason=unblocked?'Block ended':stayPending?'Arrival still pending':
-            trace?.overnight.includes(unitId)||unused?'Vacant overnight':null;
-        if(reason)condition.push({unitId,label,reason});
+            trace?.overnight.includes(unitId)||unused?'Vacant overnight':'Daily vacancy check';
+        condition.push({unitId,label,reason});
     }
     // A unit lost from the current source can never be silently treated as inspected.
     for(const unitId of due){
@@ -149,11 +178,11 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         partial=true;
     }
     const items=eligible.filter(item=>item.roomID&&clean.delete(item.roomID));
-    return {items,at,sourceAsOf:queue.asOf,condition:condition.sort(numeric),review:review.sort(numeric),partial};
+    return {items,at,sourceAsOf:queue.asOf,condition:condition.sort(numeric),review:review.sort(numeric),excluded:excluded.sort(numeric),partial};
 }
 
 export async function readTurnoverReprint(original:TurnoverSheet) {
-    const {items,sourceAsOf,condition,review,partial} = await currentTurnoverList(original.date,original);
+    const {items,sourceAsOf,condition,review,excluded,partial} = await currentTurnoverList(original.date,original);
     // Older 11 a.m. sheets saved the printed room and bed labels only.
     const originalUnits = new Set(original.unitIds ?? original.beds);
     const beds = items.map(item => {
@@ -162,7 +191,7 @@ export async function readTurnoverReprint(original:TurnoverSheet) {
         return {label,added:!originalUnits.has(key)};
     });
     const checks=new Set(original.condition?.map(row=>row.unitId));
-    return {sourceAsOf,beds,condition:condition.map(row=>({...row,added:!checks.has(row.unitId)})),review,partial};
+    return {sourceAsOf,beds,condition:condition.map(row=>({...row,added:!checks.has(row.unitId)})),review,excluded,partial};
 }
 
 // Keep the first successful morning capture immutable.
