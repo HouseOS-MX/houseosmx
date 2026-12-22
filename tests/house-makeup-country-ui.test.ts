@@ -51,19 +51,13 @@ beforeEach(()=>{
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 
 describe("One operational country context",()=>{
- it("places House map after House makeup, followed by the Owner plan and Bed and Bar panels",async()=>{
+ it("places the single Owner plan directly after the complete map, then the retained Bed and Bar panels",async()=>{
   const component={state:"ON_PACE",percent:110,currentRevenue:1100,comparisonRevenue:1000,currentDates:["2026-09-30"],comparisonDates:["2025-10-01"],basis:"Canonical completed dates",reason:"Completed-day comparison"};
   mocks.financialData={bed:{available:false,periods:[]},bar:{available:false,periods:[]},weeklyRevenuePerformance:{state:"ON_PACE",reason:"Canonical weekly comparison",week:{monday:"2026-09-28",sunday:"2026-10-04",completedDays:3,completedThrough:"2026-09-30"},bed:component,bar:component,provisional:{bedRevenue:321,bedState:"LIVE",barRevenue:123,barState:"LIVE"}}};
   await mount(OverviewPage);
   const sections=view!.root.findAllByType("section"),map=countryCard(),bed=view!.root.findByProps({"data-overview-slot":"bed"}).findByType("section"),bar=view!.root.findByProps({"data-overview-slot":"bar"}).findByType("section");
   const plans=sections.filter(section=>section.props["aria-label"]==="Business plan and progress");
-  expect(plans).toHaveLength(1);
-  const inventory=view!.root.findByProps({"data-overview-slot":"map"}).findAllByType("section");
-  expect(inventory.length).toBeGreaterThan(0);
-  expect(sections.indexOf(inventory[0])).toBe(sections.indexOf(map)+1);
-  expect(sections.indexOf(plans[0])).toBe(sections.indexOf(map)+1+inventory.length);
-  expect(sections.indexOf(bed)).toBe(sections.indexOf(plans[0])+1);
-  expect(sections.indexOf(bar)).toBe(sections.indexOf(bed)+1);
+  expect(plans).toHaveLength(1);expect(sections[sections.indexOf(map)+1]).toBe(plans[0]);expect(sections[sections.indexOf(plans[0])+1]).toBe(bed);expect(sections[sections.indexOf(bed)+1]).toBe(bar);
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
   expect(text(map)).toContain("The world under our roof.");
   expect(view!.root.findAllByType("h3").filter(heading=>text(heading)==="House makeup · countries represented")).toHaveLength(1);
@@ -79,13 +73,7 @@ describe("One operational country context",()=>{
   await mount(OverviewPage);
   const sections=view!.root.findAllByType("section"),map=countryCard(),bed=view!.root.findByProps({"data-overview-slot":"bed"}).findByType("section"),bar=view!.root.findByProps({"data-overview-slot":"bar"}).findByType("section");
   const plans=sections.filter(section=>section.props["aria-label"]==="Business plan and progress");
-  expect(plans).toHaveLength(1);
-  const inventory=view!.root.findByProps({"data-overview-slot":"map"}).findAllByType("section");
-  expect(inventory.length).toBeGreaterThan(0);
-  expect(sections.indexOf(inventory[0])).toBe(sections.indexOf(map)+1);
-  expect(sections.indexOf(plans[0])).toBe(sections.indexOf(map)+1+inventory.length);
-  expect(sections.indexOf(bed)).toBe(sections.indexOf(plans[0])+1);
-  expect(sections.indexOf(bar)).toBe(sections.indexOf(bed)+1);
+  expect(plans).toHaveLength(1);expect(sections[sections.indexOf(map)+1]).toBe(plans[0]);expect(sections[sections.indexOf(plans[0])+1]).toBe(bed);expect(sections[sections.indexOf(bed)+1]).toBe(bar);
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
   expect(view!.root.findAllByProps({"data-overview-slot":"weekly"})).toHaveLength(0);
   expect(text(bed)).toContain("Bed Revenue Pulse");expect(text(bar)).toContain("Bar Pulse");
