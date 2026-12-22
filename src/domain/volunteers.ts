@@ -4,6 +4,7 @@ import {isApapachoOnCall247} from '@/config/properties/apapacho-on-call';
 export const volunteerProperty='8335835769864192';
 export const volunteerScope='volunteer-directory-v1:'+volunteerProperty;
 export const volunteerUrl='/api/operations/volunteers';
+export const volunteerBeds=['1','2','3','4','5','6','7','8'];
 export const volunteerPage='/operations/volunteers';
 export const departments:ToolFunction[]=['Activities','Bar','Front Desk','Night','Cleaning','Maintenance','Management'];
 export const talents=['Hosting','Music & DJ','Photography','Social media','Languages','Sports & games'];
@@ -18,10 +19,10 @@ export type DisciplineNote={stage:typeof stages[number];date:string;notes:string
 export type DisciplineRecord=DisciplineNote&{at:string;by:string};
 export type VolunteerFields={
  name:string;primaryFunction:ToolFunction;functions:ToolFunction[];active:boolean;
- arrival:string;departure:string;dob:string;nationality:string;about:string;interests:string[];aptitudes:string[];suitability:string[];other:string;comments:string;
+ bedNumber:string;arrival:string;departure:string;dob:string;nationality:string;about:string;interests:string[];aptitudes:string[];suitability:string[];other:string;comments:string;
 };
 export type Volunteer=VolunteerFields&{id:string;version:string;portrait:boolean;passport:boolean;discipline:DisciplineRecord[]};
-export const blankVolunteer=():Volunteer=>({id:'',version:'',portrait:false,passport:false,name:'',primaryFunction:'Activities',functions:['Activities'],active:true,arrival:'',departure:'',dob:'',nationality:'',about:'',interests:[],aptitudes:[],suitability:[],discipline:[],other:'',comments:''});
+export const blankVolunteer=():Volunteer=>({id:'',version:'',portrait:false,passport:false,name:'',primaryFunction:'Activities',functions:['Activities'],active:true,bedNumber:'',arrival:'',departure:'',dob:'',nationality:'',about:'',interests:[],aptitudes:[],suitability:[],discipline:[],other:'',comments:''});
 export function stayStatus(v:VolunteerFields,today:string){
  if(!v.active||v.departure&&v.departure<today)return 'Past';
  if(v.arrival&&v.arrival>today)return 'Upcoming';
@@ -69,6 +70,9 @@ export function parseNote(raw:unknown,today:string):DisciplineNote{
 export function parseVolunteer(raw:unknown,today:string,options=defaultOptions,previous?:Partial<VolunteerFields>):VolunteerFields{
  if(!raw||typeof raw!=='object')throw new VolunteerError('Profile required.');
  const v=raw as VolunteerFields,name=field(v.name,120),arrival=date(v.arrival),departure=date(v.departure),dob=date(v.dob);
+ // Older open editors omit this field. Only a deliberate empty selection clears it.
+ const bedNumber=v.bedNumber===undefined?previous?.bedNumber??'':v.bedNumber;
+ if(bedNumber!==''&&!volunteerBeds.includes(bedNumber))throw new VolunteerError('Choose bed 1–8 or Unassigned.');
  if(name.length<2)throw new VolunteerError('Enter a name.');
  if(arrival&&departure&&arrival>departure)throw new VolunteerError('Departure cannot be before arrival.');
  if(dob&&(dob>=today||arrival&&dob>=arrival))throw new VolunteerError('Check the date of birth.');
@@ -77,5 +81,5 @@ export function parseVolunteer(raw:unknown,today:string,options=defaultOptions,p
  for(const key of ['interests','aptitudes','suitability'] as const){
   if(selected[key].some(t=>!options[key].includes(t)&&!previous?.[key]?.includes(t)))throw new VolunteerError('Options changed. Refresh before saving.',409);
  }
- return {name,arrival,departure,dob,primaryFunction:v.primaryFunction,active:v.active,functions:[...new Set([v.primaryFunction,...v.functions])],nationality:field(v.nationality,90),about:field(v.about,2400),other:field(v.other,300),comments:field(v.comments,4000),...selected};
+ return {name,bedNumber,arrival,departure,dob,primaryFunction:v.primaryFunction,active:v.active,functions:[...new Set([v.primaryFunction,...v.functions])],nationality:field(v.nationality,90),about:field(v.about,2400),other:field(v.other,300),comments:field(v.comments,4000),...selected};
 }
