@@ -8,6 +8,14 @@
   },
   "git": {
     "deploymentEnabled": {
+      "house-os-3-11-parity": false,
+      "fix/**": false,
+      "ui/**": false,
+      "feat/**": false,
+      "ops/**": false,
+      "release/**": false,
+      "batch/**": false,
+      "test/**": false,
       "fix/bar-par-sales-check-20261221": false,
       "fix/birthday-prearrival-dec05": false,
       "fix/deeper-house-reoccupied-bed": false,
