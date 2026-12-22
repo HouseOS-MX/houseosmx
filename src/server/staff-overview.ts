@@ -232,6 +232,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const policyRead=today&&today.date>=TURNOVER_TRAINING_START_DATE&&(access.turnover||access.map)?readTurnoverTrainingPolicy():undefined;
  const [[workRead,lateCheckout,ledger],toolsDocument,trainingPolicy]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead,policyRead]));
  const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate,birthdayDate);
+ const {programming,coverage}=planning;
+ const showPreflights=houseSurface&&access.condition&&!options.conditionOnly;
+ const checksRead=showPreflights&&access.programming&&hasPermission(profile,'EVENTS_VIEW')&&operatingDateConfirmed&&programming?.length
+  ?settled(()=>getSharedDocumentRaw(programmingScope(operatingDate))):null;
  const workDocument=workRead?.document??null;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{trainingPolicy,lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
@@ -307,10 +311,6 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // When dated work is unavailable only physical occupancy and active holds can be inferred.
  const inventory=sharedMap?.inventory??(access.map?await projectHouseInventoryMap({today:mapPms?.data??null,confirmedAt:mapPms?.sync.syncedAt??null,current:Boolean(mapPms&&mapPms.sync.freshness==='LIVE'),workCurrent:false,holds:inventoryHolds,holdsKnown:false,roomHolds:new Set([...Object.entries(house?.roomControls||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v.status)).map(([id])=>id),...Object.entries(house?.rooms||{}).filter(([,v])=>['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(v)).map(([id])=>id)]),turnover:[],work:{},requirementIds:new Map(),unconfirmed:new Set(),now:Date.now()}):undefined);
  const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{inspectionDay:mapPms&&workRead&&mapPms.data.date===operatingDate?{date:operatingDate,work:savedWork}:undefined,readinessAvailable:Boolean(planningCurrent&&today&&queue&&workRead&&house&&(!trainingPolicy?.enabled||Array.isArray(tools?.maintenanceTickets))),verifiedOnly:true,unconfirmedUnitIds:unconfirmed,training:queue&&Array.isArray(tools?.maintenanceTickets)?trainingContextForQueue({...queue,sourceFreshness:pms!.sync.freshness}):null,trainingUnavailableWorkIds:unconfirmedWorkIds}):null;
- const {programming,coverage}=planning;
- const showPreflights=houseSurface&&access.condition&&!options.conditionOnly;
- const checksRead=showPreflights&&access.programming&&hasPermission(profile,'EVENTS_VIEW')&&operatingDateConfirmed&&programming?.length
-  ?settled(()=>getSharedDocumentRaw(programmingScope(operatingDate))):null;
  const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals,countriesSection]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead,countriesRead]));
  const journeyReport=journeysAllowed?canonical?.get(GUEST_JOURNEYS_DOMAIN):null;
  const guestJourneys=journeyRead?await journeyRead:journeyReport?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(journeyReport.data,birthdayDate):null;
