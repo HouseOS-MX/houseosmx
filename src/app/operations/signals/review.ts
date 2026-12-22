@@ -1,3 +1,5 @@
+import {localSignalDate,signalAge,topicKey,topicLabel,reviewDays} from '@/domain/guest-signal-memory';
+import type {SignalIndexRow,SignalWorkspace} from '@/server/manual-signals';
 import type {HouseSignal} from '@/server/three-s-read';
 import type {ManualSignal} from '@/server/manual-signals';
 import {HOUSE_TIME_ZONE} from '@/domain/operating-day';
@@ -51,4 +53,22 @@ export function feedbackReview(rows:ManualSignal[]){
   items, sources:new Set(items.map(item=>item.metrics_json.manual.sourceId).filter(Boolean)).size,
  })).filter(group=>group.sources>1).sort((a,b)=>b.sources-a.sources);
  return {open,history,repeats};
+}
+
+export function guestHistory(workspace:SignalWorkspace,today=localSignalDate()){
+ const index=workspace.index??workspace.signals.map(row=>({...row,sourceId:row.metrics_json.manual.sourceId,followUpDate:row.metrics_json.manual.followUpDate}));
+ const groups=new Map<string,SignalIndexRow[]>();
+ for(const row of index){
+  if(row.domain!=='GUEST_EXPERIENCE')continue;
+  const key=topicKey(row),rows=groups.get(key)??[];
+  rows.push(row);
+  groups.set(key,rows);
+ }
+ return [...groups.entries()].map(([key,rows])=>{
+  rows.sort((a,b)=>Date.parse(b.detected_at)-Date.parse(a.detected_at)||a.id.localeCompare(b.id));
+  const open=rows.filter(row=>row.status==='ACTIVE'||row.status==='WATCHING');
+  const due=open.filter(row=>(signalAge(row.updated_at||row.detected_at,today)??0)>=reviewDays);
+  const sources=new Set(rows.map(r=>r.sourceId).filter(Boolean)).size;
+  return {key,rows,open,due,sources,title:topicLabel(open[0]??rows[0])};
+ }).sort((a,b)=>Number(!!b.due.length)-Number(!!a.due.length));
 }
