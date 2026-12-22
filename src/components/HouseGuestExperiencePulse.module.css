@@ -55,3 +55,12 @@
 .ratingLine .meta,.reviewLine .meta{margin:0;padding:0}
 .ratingLine .sourceState,.reviewLine .sourceState{font-size:12px}
 .reviewLine .reviewValue{font-size:14px}
+
+@container house-overview (min-width:710px) {
+ .signalSection{grid-template-columns:112px minmax(0,1fr);gap:8px 14px;padding:12px}
+ .signalHeading .label{flex-basis:100%}
+ .signalList{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+ .signalList li:nth-child(-n+2){border-top:0}
+ .signalList li:nth-child(even){border-left:1px solid var(--line);padding-left:14px}
+ .signalToggle{grid-column:2}
+}

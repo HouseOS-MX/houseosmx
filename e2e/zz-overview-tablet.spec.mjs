@@ -1,0 +1,101 @@
+import {test,expect} from '@playwright/test';
+import {overviewFixture} from './overview-fixture.mjs';
+
+test.use({hasTouch:true,viewport:{width:820,height:1180}});
+test('Overview keeps the three dashboard cards side by side on tablets and preserves menu choices',async({page})=>{
+  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
+  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
+  expect(login.ok()).toBe(true);
+  const asOf=new Date().toISOString(),date=asOf.slice(0,10);
+  const section=data=>({state:'CURRENT',source:'Synthetic layout example',date,asOf,data});
+  const shifts=['Front Desk','Bar','Cleaning'].flatMap(department=>['Sam','Alex','Kai','Morgan'].map((name,i)=>({
+    id:department+i,function:department,position:department+' '+(i+1),person:name+' T',personId:null,
+    start:'12:00',end:'19:00',date,active:false
+  })));
+  const sample=overviewFixture(date,asOf,{
+    programming:section([
+      {id:'a',type:'ACTIVITY',title:'Trivia',start:'20:00',end:'23:00',location:'Rooftop',owner:'Alex',readiness:'READY'},
+      {id:'b',type:'EVENT',title:'Walking tour and rooftop dinner',start:'18:00',end:'20:00',location:'City centre',owner:'Sam',readiness:'READY'}
+    ]),
+    coverage:section({scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts,
+      cleaningPositions:shifts.filter(row=>row.function==='Cleaning').map(row=>({id:row.id,name:row.position}))})
+  });
+  await page.route('**/api/operations/staff-overview*',route=>route.fulfill({json:sample}));
+  await page.route('**/api/front-desk/announcement*',route=>route.fulfill({json:{
+    desk:{text:'Welcome arrivals and share tonight’s activities',revision:1},
+    bar:{text:'Rooftop dinner starts at 6 pm',revision:1},
+    owner:{text:'Thank you for a great week',revision:1}
+  }}));
+  await page.route('**/api/operations/guest-experience-pulse?section=hostelworld',route=>route.fulfill({
+    json:{ok:true,hostelworldReadState:'CURRENT',hostelworld:{rating:9.2,scale:10,reviewCount:1200,sourceStatus:'CURRENT',asOf:date},
+      reviewCountChange:{state:'AVAILABLE',net:12,fromDate:date,toDate:date}}
+  }));
+  const items=['Activity pricing','Hot water','Room comfort','Terrace noise'].map(category=>({
+    category,title:category,description:'Guest feedback awaiting review',severity:'WATCH',status:'WATCHING'
+  }));
+  await page.route('**/api/operations/guest-experience-pulse?section=signals',route=>route.fulfill({
+    json:{ok:true,signals:{active:4,attention:2,sourceStatus:'CURRENT',items}}
+  }));
+  await page.goto('/operations/overview');
+  const slot=name=>page.locator('[data-overview-slot="'+name+'"]');
+  const menu=page.getByRole('button',{name:'Open navigation',exact:true});
+  const close=page.getByRole('button',{name:'Collapse navigation',exact:true});
+  await expect(menu).toBeVisible();
+  await expect(slot('condition').locator('.card')).toBeVisible();
+  async function checkLayout(across) {
+    const [a,b,c]=await Promise.all(['condition','context','programming'].map(name=>slot(name).boundingBox()));
+    if(across){
+      expect([b.y,c.y]).toEqual([a.y,a.y]);
+      expect(a.x+a.width).toBeLessThan(b.x);
+      expect(b.x+b.width).toBeLessThan(c.x);
+    }else{
+      expect(b.y).toBeGreaterThan(a.y);
+      expect(c.y).toBeGreaterThan(b.y);
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    for (const name of ['condition','context','programming']){
+      expect(await slot(name).evaluate(el=>el.scrollWidth<=el.clientWidth+1),name).toBe(true);
+    }
+  }
+  await checkLayout(true);
+  await menu.click();
+  await expect(close).toBeVisible();
+  await checkLayout(false);
+  await page.reload();
+  await expect(close).toBeVisible();
+  await close.click();
+  await page.reload();
+  await expect(menu).toBeVisible();
+  await expect(slot('context').locator('.card')).toBeVisible();
+  await expect(slot('signals').getByText('Activity pricing')).toBeVisible();
+  const title=slot('programming').getByText('Walking tour and rooftop dinner');
+  await expect(title).toBeVisible();
+  await expect(slot('coverage').locator('[data-coverage-department="Bar"]')).toBeVisible();
+  for(const width of [744,768,810,820,834,1024,1050,1180,1194,1366,1440,390]){
+    await page.setViewportSize({width,height:width>=1024?820:1180});
+    await checkLayout(width>=744);
+    if(width>=744){
+      expect(await title.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      expect(await slot('coverage').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      const bar=slot('coverage').locator('[data-coverage-department="Bar"] [data-coverage-shift]');
+      const tops=await bar.evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().top));
+      expect(tops).toHaveLength(4);
+      expect(new Set(tops).size).toBe(1);
+    }
+    const [first,second]=await slot('signals').locator('ul>li').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().top));
+    expect(first===second).toBe(width>=744);
+    if([820,1180].includes(width)){
+      await page.screenshot({path:test.info().outputPath('overview-'+width+'.png'),clip:{x:0,y:0,width,height:Math.ceil((await slot('coverage').boundingBox()).y+(await slot('coverage').boundingBox()).height+10)},fullPage:true});
+    }
+  }
+  await page.setViewportSize({width:820,height:1180});
+  const shiftsButton=slot('coverage').getByRole('button',{name:'Shift details'});
+  await shiftsButton.click();
+  await expect(slot('coverage').locator('[data-shift-details=true]')).toBeVisible();
+  await shiftsButton.click();
+  await expect(slot('coverage').locator('[data-shift-details=false]')).toBeVisible();
+  const details=slot('condition').locator('summary').first();
+  await details.click();
+  await expect(details.locator('..')).toHaveAttribute('open','');
+  await checkLayout(true);
+});

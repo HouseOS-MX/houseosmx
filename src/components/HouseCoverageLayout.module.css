@@ -224,3 +224,18 @@
  overflow-wrap:anywhere;
 }
 .openings span { font: 11px/1.5 var(--mono); }
+
+/* Preserve the Overview roster across the tablet row without changing Shift details. */
+@container house-overview (min-width:710px) {
+ .standingGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .sections[data-shift-details=false] .coverageGrid{grid-template-columns:19% minmax(0,1fr)}
+ .sections[data-shift-details=false] .departmentRows{--person-columns:4;--bottom-start:3}
+ .sections[data-shift-details=false] .departmentPeople :is(.shift,.shiftGroup){padding-left:4px;column-gap:5px}
+ @supports(grid-template-columns:subgrid){
+  .sections[data-shift-details=false] .departmentRows{grid-template-columns:72px repeat(4,minmax(0,1fr))}
+ }
+}
+@container house-overview (max-width:709px) {
+ .standingGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .coverageGrid{grid-template-columns:minmax(0,1fr)}
+}
