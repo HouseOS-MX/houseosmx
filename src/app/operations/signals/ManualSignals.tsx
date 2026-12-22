@@ -1,6 +1,5 @@
 'use client';
-import {reviewDays,topicKey,localSignalDate,signalAge} from '@/domain/guest-signal-memory';
-import {feedbackReview,guestHistory} from './review';
+import {feedbackReview} from './review';
 import styles from './signals.module.css';
 import {useEffect,useRef,useState} from 'react';
 import {useStaffDraft} from '@/lib/use-staff-draft';
@@ -70,22 +69,6 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
  if(readDenied)return <section className="card"><p role="alert" className="policy">Authorized management access to Apapacho is required to view manual signal records.</p><button className="btn" onClick={()=>void list()}>Check management access</button></section>;
  const chosen=detail?.signal,meta=chosen?.metrics_json.manual;
  const review=feedbackReview(workspace?.signals??[]);
- const memory=workspace?guestHistory(workspace):[];
- const topics=memory.filter(group=>group.open.length);
- const related=chosen&&memory.find(group=>group.key===topicKey(chosen));
- const others=review.open.filter(row=>row.domain!=='GUEST_EXPERIENCE');
- const date=(value:string)=>Number.isFinite(Date.parse(value))?localSignalDate(new Date(value)):'Date unknown';
- const timeline=(group:typeof memory[number])=><div className={styles.timeline}>
-  <p>{group.sources} {group.sources===1?'source':'sources'} · First recorded {date(group.rows[group.rows.length-1].detected_at)} · Latest {date(group.rows[0].detected_at)}</p>
-  {group.rows.map(row=>{
-   const due=group.due.includes(row),age=signalAge(row.updated_at||row.detected_at);
-   return <button type="button" className={styles.report} key={row.id} disabled={locked} aria-pressed={selected.current===row.id} onClick={()=>void inspect(row.id)}>
-    <span className={styles.tag} data-tone={row.severity}>{row.severity.toLowerCase()}</span>
-    <span className={styles.topic}><strong>{row.title}</strong><span>{date(row.detected_at)} · {row.status.toLowerCase()}{row.followUpDate&&group.open.includes(row)?' · Follow up '+row.followUpDate:''}</span></span>
-    <span className={styles.meta}>{due?<b>Review due · {age} days</b>:'Updated '+date(row.updated_at||row.detected_at)}</span>
-   </button>;
-  })}
- </div>;
  const report=(row:ManualSignal)=>{
   const info=row.metrics_json.manual;
   return <button type="button" className={styles.report} key={row.id} disabled={locked} aria-pressed={selected.current===row.id} onClick={()=>void inspect(row.id)}>
@@ -95,20 +78,19 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
   </button>;
  };
  return <section className={styles.manual} aria-label="Manual signal management">
-  {workspace&&<section className={styles.panel} aria-label="Guest signal history">
-   <h2>Guest signals</h2>
-   <p><strong>{topics.length} open issues · {topics.filter(g=>g.due.length).length} due for review</strong></p>
-   <p>Review each open record after {reviewDays} days without an update. Each report has its own review date. Open a record to see previous actions or save an investigation update.</p>
-   {topics.map(group=><details key={group.key} className={styles.archive}>
-    <summary>{group.title} · {group.open.length} open{group.rows.length>group.open.length?' · '+(group.rows.length-group.open.length)+' past':''}{group.due.length?' · Review due':''}</summary>
-    {timeline(group)}
-   </details>)}
+  {workspace&&<section className={styles.panel} aria-label="Recurring patterns">
+   <h2>Recurring patterns <span>{review.repeats.length}</span></h2>
+   {review.repeats.length?review.repeats.map(({items,sources})=><div key={items[0].id} className={styles.repeat}>
+    <strong>{items[0].title}</strong>
+    <p>{sources} separate reports · Compare the original accounts before deciding what to change.</p>
+    <div className="actions">{items.map((item,i)=><button type="button" className="btn" key={item.id} disabled={locked} onClick={()=>void inspect(item.id)}>Issue {i+1} · {when(item.metrics_json.manual.createdAt)}</button>)}</div>
+   </div>):<p>No open issue on this page has the same title and department in multiple reports.</p>}
   </section>}
   <section className={styles.panel} id="feedback">
    <div className={styles.feedbackHead}><h2>Guest feedback &amp; investigations</h2>
     <div className="actions">{authority.create&&<button className="btn primary" disabled={locked} onClick={()=>setCreate(v=>!v)}>{create?'Hide entry form':'Record Signal'}</button>}<button className="btn" disabled={locked} onClick={()=>void list(workspace?.page||0)}>Refresh saved signals</button></div>
    </div>
-   {workspace&&<p>{review.open.length} open · {new Set(review.open.map(s=>s.metrics_json.manual.sourceId)).size} source reports · {review.open.filter(s=>!s.metrics_json.manual.followUpDate).length} without a follow-up date{(workspace.page>0||workspace.hasMore)?' · These record counts cover this page only. Guest issues above include all pages.':''}</p>}
+   {workspace&&<p>{review.open.length} open · {new Set(review.open.map(s=>s.metrics_json.manual.sourceId)).size} source reports · {review.open.filter(s=>!s.metrics_json.manual.followUpDate).length} without a follow-up date{(workspace.page>0||workspace.hasMore)?' · Counts and patterns cover this page only.':''}</p>}
   {recovery.error&&<p role="alert">{recovery.error}</p>}
   {error&&<p role="alert" className="policy">{error}</p>}{feedback&&<p role="status" className="policy">{feedback}</p>}
   {pending&&<div className="actions"><p className="policy">The last action is not confirmed. Retry its exact request before entering another action.</p><button className="btn primary" disabled={busy} onClick={()=>void save(pending)}>Retry same save</button></div>}
@@ -129,13 +111,12 @@ export default function ManualSignals({initialSignalId}:{initialSignalId?:string
    <div className="actions"><button type="button" className="btn" disabled={issues.length>=10} onClick={()=>setIssues(rows=>[...rows,emptyIssue()])}>Add another issue from this source</button><button className="btn primary" type="submit">{busy?'Saving…':'Save WATCHING signal(s)'}</button></div>
   </fieldset></form></section>}
   {!workspace?<p role="status">{error?'Guest feedback unavailable.':'Loading guest feedback…'}</p>:<>
-   {others.length>0&&<><h3>Other departments</h3>{others.map(report)}</>}
+   {review.open.length?review.open.map(report):<p>No open investigations on this page.</p>}
    {review.history.length>0&&<details className={styles.archive}><summary>Resolved and dismissed · {review.history.length}</summary>{review.history.map(report)}</details>}
    {(workspace.page>0||workspace.hasMore)&&<div className={styles.pages}><button className="btn" disabled={locked||workspace.page===0} onClick={()=>void list(workspace.page-1)}>Previous signals</button><span>Page {workspace.page+1}</span><button className="btn" disabled={locked||!workspace.hasMore} onClick={()=>void list(workspace.page+1)}>Next signals</button></div>}
   </>}
   </section>
   {chosen&&detail&&meta&&<section ref={detailRef} className="card" aria-label="Signal detail"><div className="cardhead"><h3>{chosen.title}</h3><span>{chosen.status+' / '+chosen.severity+' · revision '+meta.revision}</span></div>
-   {related&&related.rows.length>1&&<details className={styles.archive}><summary>Issue history · {related.rows.length} records · {related.sources} sources</summary>{timeline(related)}</details>}
    <p className="policy">{chosen.domain+' · '+chosen.signal_type+' · '+chosen.polarity}</p><p><b>Standard</b><br/>{detail.standard?.title||'Original Standard unavailable'}{' · '+(detail.standard?.standard_key||chosen.standard_id)}</p>
    <p className="policy" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><b>Original issue evidence</b><br/>{detail.evidenceExcerpt}</p><p><b>Responsible function</b><br/>{meta.responsibleFunction}</p><p><b>Next required action</b><br/>{meta.nextAction}</p><p>Follow-up: {meta.followUpDate||'Not specified'}</p>
    <p className="policy">Created {when(meta.createdAt)} · {meta.createdBy.actorName+' / '+meta.createdBy.actorRole+' / '+meta.createdBy.actorUserId}</p>

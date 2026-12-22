@@ -1,4 +1,3 @@
-import {signalAge,topicKey,reviewDays} from './guest-signal-memory';
 import type {ThreeSOverview,HouseSignal,HouseStandard} from '@/server/three-s-read';
 import {MANUAL_PREFIX} from './manual-signals';
 
@@ -18,7 +17,7 @@ export function compareReviewCounts(latest:CountSnapshot|null|undefined,previous
   if(!validCountSnapshot(previous)||previous.observedDate>=latest.observedDate)return{state:"NO_BASELINE",net:null,fromDate:null,toDate:latest.observedDate};
   return{state:"AVAILABLE",net:latest.reviewCount-previous.reviewCount,fromDate:previous.observedDate,toDate:latest.observedDate};
 }
-export type GuestSignalSummary={group?:number;reviewDue?:boolean;id?:string;title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string;category?:string;description?:string};
+export type GuestSignalSummary={id?:string;title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string;category?:string;description?:string};
 export type GuestSignalsPulse={
   ok:true;
   signals:{sourceStatus:"CURRENT"|"UNAVAILABLE";active:number|null;attention:number|null;strongest:null|{title:string;severity:string;status:string;standardLabel?:string|null};items?:GuestSignalSummary[]};
@@ -32,7 +31,7 @@ export function reportedProblem(title:string,standardKey:string|undefined):Pick<
   return{};
 }
 
-export type OperationalGuestSignal=Pick<HouseSignal,'id'|'signal_key'|'detected_at'|'updated_at'|'domain'|'title'|'severity'|'status'|'standard_id'|'metrics_json'>;
+export type OperationalGuestSignal=Pick<HouseSignal,'id'|'signal_key'|'detected_at'|'domain'|'title'|'severity'|'status'|'standard_id'|'metrics_json'>;
 export type OperationalGuestStandard=Pick<HouseStandard,'id'|'standard_key'|'domain'|'title'|'owner_function'>;
 type OperationalSignalModel={signals:readonly OperationalGuestSignal[];standards:readonly OperationalGuestStandard[]};
 
@@ -56,18 +55,6 @@ function projectSignals(model:OperationalSignalModel,operationalSummaries:boolea
   // Display chronology is independent of the existing highest-severity summary.
   const detected=(value:string)=>Number.isFinite(Date.parse(value))?Date.parse(value):-Infinity;
   const items=[...active].sort((a,b)=>detected(b.detected_at)-detected(a.detected_at)||a.id.localeCompare(b.id)).map(project);
-  // Keep the canonical per-record list for links and reporting. Only send
-  // position references and due flags to the operational cards.
-  const positions=new Map<string,number>();
-  const byId=new Map(active.map(row=>[row.id,row]));
-  for(const [index,item] of items.entries()){
-    const row=item.id?byId.get(item.id):undefined;
-    if(!row?.signal_key.startsWith(MANUAL_PREFIX))continue;
-    if(row.updated_at&&(signalAge(row.updated_at)??0)>=reviewDays)item.reviewDue=true;
-    const key=topicKey(row),previous=positions.get(key);
-    if(previous===undefined)positions.set(key,index);
-    else items[previous].group=item.group=previous;
-  }
   const first=ordered[0]?project(ordered[0]):null;
   return {sourceStatus:'CURRENT',active:active.length,attention:active.filter(s=>s.severity==='ATTENTION'||s.severity==='CRITICAL').length,
     strongest:first?{title:first.title,severity:first.severity,status:first.status,...('standardLabel' in first?{standardLabel:first.standardLabel}:{})}:null,items};

@@ -20,7 +20,6 @@ export type HouseSignal={
   id:string;
   signal_key:string;
   detected_at:string;
-  updated_at?:string;
   signal_type:"ANOMALY"|"PATTERN"|"TREND"|"STANDARD_BREACH"|"STANDARD_STRENGTH";
   polarity:"RISK"|"STRENGTH"|"NEUTRAL";
   domain:string;
@@ -84,7 +83,7 @@ async function request<T>(path:string):Promise<T>{
 }
 
 const activeStandards=(propertyFilter:string)=>request<HouseStandard[]>(`houseos_standards?select=id,standard_key,domain,title,statement,standard_type,verification_policy,owner_function,status,measurement_json&${propertyFilter}&status=eq.ACTIVE&order=domain.asc,title.asc`);
-const activeSignals=(propertyFilter:string,alertFilter='')=>request<HouseSignal[]>(`houseos_signals?select=id,signal_key,detected_at,updated_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json&${propertyFilter}&status=in.(WATCHING,ACTIVE)&order=detected_at.desc${alertFilter}`);
+const activeSignals=(propertyFilter:string,alertFilter='')=>request<HouseSignal[]>(`houseos_signals?select=id,signal_key,detected_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json&${propertyFilter}&status=in.(WATCHING,ACTIVE)&order=detected_at.desc${alertFilter}`);
 const linkedRequirements=(propertyFilter:string)=>request<SignalRequirement[]>(`houseos_requirements?select=id,signal_id,status,priority,required_outcome&${propertyFilter}&signal_id=not.is.null&order=created_at.desc&limit=50`);
 
 export async function getThreeSAlerts(view:'signals'|'brief'|'publication'){
@@ -120,7 +119,7 @@ export async function readStaffGuestSignals(canReadDetails=false){
   if(pid!==SIGNAL_PROPERTY)throw new Error('Staff Signal property is unavailable.');
   const propertyFilter=`property_id=eq.${encodeURIComponent(pid)}`;
   const [signals,standards]=await Promise.all([
-    request<StaffSignalRow[]>(`houseos_signals?select=id,signal_key,detected_at,updated_at,domain,title,severity,status,standard_id,responsibleFunction:metrics_json->manual->>responsibleFunction&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=in.(WATCHING,ACTIVE)&order=detected_at.desc`),
+    request<StaffSignalRow[]>(`houseos_signals?select=id,signal_key,detected_at,domain,title,severity,status,standard_id,responsibleFunction:metrics_json->manual->>responsibleFunction&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=in.(WATCHING,ACTIVE)&order=detected_at.desc`),
     request<StaffSignalStandard[]>(`houseos_standards?select=id,standard_key,domain,title,status,owner_function&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=eq.ACTIVE`),
   ]);
   return projectStaffGuestSignals(signals,standards,canReadDetails);
