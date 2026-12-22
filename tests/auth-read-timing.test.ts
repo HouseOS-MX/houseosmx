@@ -29,6 +29,7 @@ beforeEach(()=>{
   }
   if(resource==='houseos_shared_documents'){
    if(failure==='permissions')return new Response(privateValue,{status:503});
+   if(url.searchParams.get('scope')==='eq.tools')return Response.json([{scope:'tools',revision:1,field0:[],updated_at:'2026-01-01',updated_by:privateValue}]);
    return Response.json([{scope:'access',revision:1,state_json:{assignments:{[privateValue]:assignment}},updated_at:'2026-01-01',updated_by:privateValue}]);
   }
   if(resource==='houseos_users')return Response.json([{id:privateValue}]);
@@ -38,12 +39,14 @@ beforeEach(()=>{
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();vi.unstubAllEnvs()});
 
 describe('request-local authentication diagnostics',()=>{
- it('keeps current resolved permissions and response contract; logs no identity, query or credential',async()=>{
+ it.each(['Reception','Bar'])('%s keeps current resolved permissions and response contract; logs no identity, query or credential',async role=>{
+  (session!.user as Record<string,unknown>).role=role;
+  const calls=role==='Reception'?3:2;
   const response=await GET(),body=await response.json();expect(response.status).toBe(200);expect(body).toMatchObject({authenticated:true,user:{id:privateValue},profile:{permissions:[],properties:[]},needsBootstrap:false});
   expect(response.headers.get('cache-control')).toBe('no-store');expect(response.headers.get('server-timing')).toBeNull();
-  const log=summaries()[0];expect(log).toMatchObject({status:200,phases:{session:{calls:1,failures:0},authorization:{calls:1,failures:0},auth_provider_headers:{calls:2},auth_provider_body:{calls:2}},attempts:[{resource:'houseos_sessions',status:200,upstreamRequestId:upstream},{resource:'houseos_shared_documents',status:200}]});
+  const log=summaries()[0];expect(log).toMatchObject({status:200,phases:{session:{calls:1,failures:0},authorization:{calls:1,failures:0},auth_provider_headers:{calls},auth_provider_body:{calls}},attempts:[{resource:'houseos_sessions',status:200,upstreamRequestId:upstream},...Array(calls-1).fill({resource:'houseos_shared_documents',status:200})]});
   expect(JSON.stringify(summaries())).not.toMatch(/PRIVATE_|sb_secret|private-|token_hash|query|https|user_code|display_name|pin_hash|permissions/);
-  expect(vi.mocked(fetch).mock.calls).toHaveLength(2);
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(calls);
  });
  it.each(['headers','body'] as const)('identifies a timeout during %s without retry, logout or access',async phase=>{
   vi.useFakeTimers();failure=phase;const pending=GET();await vi.advanceTimersByTimeAsync(8000);const response=await pending;
@@ -91,7 +94,7 @@ describe('request-local authentication diagnostics',()=>{
  });
  it('clock/logger failures cannot repeat a read, change a response or replace an original error',async()=>{
   vi.spyOn(performance,'now').mockImplementation(()=>{throw Error(privateValue)});vi.mocked(console.info).mockImplementation(()=>{throw Error(privateValue)});
-  expect((await GET()).status).toBe(200);expect(fetch).toHaveBeenCalledTimes(2);
+  expect((await GET()).status).toBe(200);expect(fetch).toHaveBeenCalledTimes(3);
   const original=Error(privateValue);await expect(withAuthReadTiming(async()=>{throw original})).rejects.toBe(original);
  });
 });
