@@ -37,6 +37,7 @@ export async function bindUserToPerson(userId:string,personId:string,actor:strin
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("tools"),state=toolsState(doc?.state),people=state.people||[],target=people.find(person=>person.id===personId);
   if(!target)throw new Error("Operational person not found.");
+  if(target.staffType==='VOLUNTEER')throw new Error('Volunteers have profiles only.');
   if(people.some(person=>person.authUserId===userId&&person.id!==personId))throw new Error("Authentication user is already bound to another person.");
   if(target.authUserId&&target.authUserId!==userId)throw new Error("Operational person already has a different login.");
   const auth=(await listAllUsers()).find(row=>row.id===userId);if(!auth)throw new Error("Authentication user not found.");

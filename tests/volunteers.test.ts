@@ -1,0 +1,108 @@
+import {beforeAll,expect,it,vi} from 'vitest';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import sharp from 'sharp';
+import {randomUUID} from 'node:crypto';
+import {GET,POST} from '@/app/api/operations/volunteers/route';
+import {POST as convert} from '@/app/api/operations/volunteers/type/route';
+import {blankVolunteer,parseVolunteer,stayStatus,volunteerEditor,volunteerScope,volunteerUrl} from '@/domain/volunteers';
+import {isAllowedSharedScope} from '@/server/shared-state-policy';
+import {createUser,createSession,getSharedDocumentRaw,sessionUser,listAllUsers,authenticateUser,type StoredUser} from '@/server/house-store';
+import {saveSharedDocument} from '@/server/house-db';
+import {setUserAccessAssignment} from '@/server/access-assignments';
+import {bindUserToPerson} from '@/server/person-model';
+import {assignReturningUserCode} from '@/server/user-code-lifecycle';
+import type {RosterPerson} from '@/domain/tools';
+const f=vi.hoisted(()=>({token:''}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:f.token})})}));
+vi.mock('next/server',()=>({after:()=>{}}));
+const origin='https://local.invalid',url=origin+volunteerUrl;
+const users:StoredUser[]=[];
+const people:RosterPerson[]=[];
+const login=async(i:number)=>f.token=(await createSession(users[i].id)).token;
+const read=(query='')=>GET(new Request(url+query));
+const input={...blankVolunteer(),name:'Example Volunteer',comments:'private comment',dob:'2001-02-02',nationality:'Sample'};
+async function write(profile=input,file?:Buffer,action?:string){
+ const data=new FormData();if(action)data.set('action',action);
+ for(const [key,value] of Object.entries({requestId:randomUUID(),id:profile.id,version:profile.version,profile:JSON.stringify(profile)}))data.set(key,value);
+ if(file)data.set('passport',new Blob([new Uint8Array(file)],{type:'image/png'}),'example.png');
+ return POST(new Request(url,{method:'POST',headers:{origin},body:data}));
+}
+beforeAll(async()=>{
+ for(const key of ['SUPABASE_URL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','VERCEL'])vi.stubEnv(key,'');
+ vi.stubEnv('HOUSEOS_REQUIRE_MANAGED_DB','false');vi.stubEnv('HOUSEOS_DB_PATH',join(mkdtempSync(join(tmpdir(),'houseos-volunteers-')),'test.sqlite'));
+ for(const [id,role] of [['person-mario','Owner'],['person-jules','Owner'],['person-deanna','General Manager'],['person-michael','General Manager'],['PERSON-1788384155981-sntr','General Manager'],['PERSON-1788384241857-203k','General Manager'],['PERSON-298fc5d6-6d29-459b-b7e6-bc7e44990db2','Operations Manager'],['other','General Manager'],['legacy','Volunteer']]){
+  const user=await createUser('Test '+id,role,'2468',String(11+users.length));
+  users.push(user);people.push({id,authUserId:user.id,active:true,userCode:user.userCode,name:user.displayName,primaryFunction:'Bar',functions:['Bar'],phone:''});
+  await setUserAccessAssignment(user.id,{permissions:users.length===7?['HOUSE_OVERVIEW_VIEW']:users.length===9?'ROLE_DEFAULT':'ALL',properties:['8335835769864192']},'Fixture');
+ }
+ people.push({id:'inactive',active:false,staffType:'VOLUNTEER',name:'Inactive legacy',primaryFunction:'Bar',functions:['Bar'],phone:''});
+ saveSharedDocument('tools',{people,scheduleAssignments:[{personId:'legacy',id:'history'}]},0,'Fixture');
+});
+it('limits private records to the seven exact active identities, with no role or general scope fallback',async()=>{
+ for(let i=0;i<8;i++){await login(i);expect((await read('?access')).status).toBe(i===7?403:200)}
+ expect(volunteerEditor([...people,{...people[0],id:'copy'}],users[0])).toBe(false);
+ expect(isAllowedSharedScope(volunteerScope)).toBe(false);
+ expect(isAllowedSharedScope(volunteerScope+':image:123')).toBe(false);
+ expect((await write()).status).toBe(403);
+});
+it('uses calendar dates, checks invalid stays and keeps past profiles',()=>{
+ const today='2026-12-22';
+ expect(stayStatus({...input,departure:today},today)).toBe('Active');
+ expect(stayStatus({...input,arrival:'2026-12-23'},today)).toBe('Upcoming');
+ expect(stayStatus({...input,departure:'2026-12-21'},today)).toBe('Past');
+ expect(()=>parseVolunteer({...input,arrival:today,departure:'2026-12-19'},today)).toThrow();
+ expect(()=>parseVolunteer({...input,dob:'2020-02-31'},today)).toThrow();
+});
+it('saves private fields and passport separately, shares edits with Laura, rejects stale saves and extra logins',async()=>{
+ await login(0);
+ expect((await write(input,Buffer.from('bad'))).status).toBe(400);
+ const saved=await write(input,await sharp({create:{width:24,height:16,channels:3,background:'orange'}}).png().toBuffer());
+ expect(saved.status).toBe(200);
+ const {volunteer}=await saved.json();
+ const roster=(await getSharedDocumentRaw('tools'))!.state as {people:RosterPerson[]};
+ expect(roster.people.at(-1)).toMatchObject({name:input.name,staffType:'VOLUNTEER',active:true});
+ expect(JSON.stringify(roster)).not.toMatch(/private comment|2001-02-02|passport/);
+ expect(roster.people.at(-1)?.authUserId).toBeUndefined();expect(await listAllUsers()).toHaveLength(9);
+ await expect(bindUserToPerson('any',volunteer.id,'fixture')).rejects.toThrow(/profiles only/);
+ await login(6);
+ expect((await (await read()).json()).volunteers).toContainEqual(volunteer);
+ const image='?image=passport&id='+volunteer.id;
+ expect((await read(image)).headers.get('content-type')).toBe('image/webp');
+ expect((await write({...volunteer,comments:'Changed'})).status).toBe(200);
+ expect((await write(volunteer)).status).toBe(409);
+ await login(7);expect((await read(image)).status).toBe(403);
+});
+it('an explicit People change turns off a linked account and keeps the existing shift and binding',async()=>{
+ const token=await login(8);await login(0);
+ const res=await convert(new Request(url+'/type',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({id:'legacy',authUserId:users[8].id,confirm:true})}));
+ expect(res.status,await res.text()).toBe(200);
+ expect(await sessionUser(token)).toBeNull();
+ expect(await authenticateUser('19','2468')).toBeNull();
+ expect((await listAllUsers()).find(u=>u.id===users[8].id)).toMatchObject({active:false,userCode:''});
+ expect((await (await read()).json()).volunteers.some((v:{id:string})=>v.id==='legacy')).toBe(true);
+ expect((await getSharedDocumentRaw('tools'))!.state).toMatchObject({scheduleAssignments:[{id:'history',personId:'legacy'}]});
+ await expect(assignReturningUserCode(users[0],users[8].id)).rejects.toThrow(/profiles only/);
+});
+
+it('excludes inactive legacy profiles and retires only an enrolled person, preserving past and future shifts',async()=>{
+ await login(0);
+ const directory=async()=>(await (await read()).json()).volunteers as typeof input[];
+ expect((await directory()).some(v=>v.id==='inactive')).toBe(false);
+ expect((await write({...input,id:'inactive'})).status).toBe(409);
+ const person=(await directory()).find(v=>v.id==='legacy')!;
+ const before=(await getSharedDocumentRaw('tools'))!;
+ const state=before.state as {scheduleAssignments:object[]};
+ const shifts=[...state.scheduleAssignments,{id:'next',date:'2099-01-02',personId:person.id}];
+ saveSharedDocument('tools',{...state,scheduleAssignments:shifts},before.revision,'Fixture');
+ expect((await write({...person,active:false})).status).toBe(400);
+ const saved=await write({...person,active:false},undefined,'retire');
+ expect(saved.status).toBe(200);
+ const past=(await directory()).find(v=>v.id===person.id)!;
+ expect(past.active).toBe(false);expect(stayStatus(past,'2026-12-22')).toBe('Past');
+ expect((await write({...past,active:true},undefined,'restore')).status).toBe(200);
+ expect((await directory()).find(v=>v.id===person.id)?.active).toBe(true);
+ expect((await getSharedDocumentRaw('tools'))!.state).toMatchObject({scheduleAssignments:shifts});
+ expect((await listAllUsers()).find(u=>u.id===users[8].id)).toMatchObject({active:false,userCode:''});
+});

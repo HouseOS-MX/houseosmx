@@ -56,6 +56,7 @@ export async function releaseUserCode(actor:StoredUser,userId:string,expectedCod
  const grant=await authority(actor,target,['USER_EDIT','USER_SUSPEND']);
  const initial=stateOf((await getSharedDocumentRaw('tools'))?.state),person=attachedPerson(initial,userId);
  availableUserCodes({users,people:initial.people||[],retiredUserCodes:initial.retiredUserCodes,recyclableUserCodes:initial.recyclableUserCodes,pendingUserCodeReleases:initial.pendingUserCodeReleases});
+ if(person.staffType==='VOLUNTEER')throw new UserCodeLifecycleError('Volunteers have profiles only.');
  if(target.active||person.active)throw new UserCodeLifecycleError('Deactivate the Person and suspend the attached login before releasing its code.');
  if(target.userCode&&target.userCode!==expectedCode||person.userCode!==expectedCode)throw new UserCodeLifecycleError('Expected current/last code changed. Reconcile the Person/Auth binding before release.');
  if((initial.retiredUserCodes||[]).includes(expectedCode))throw new UserCodeLifecycleError('This code is permanently retired and cannot be released for reuse.');
@@ -104,6 +105,7 @@ export async function releaseUserCode(actor:StoredUser,userId:string,expectedCod
 async function savePersonAssignment(actor:StoredUser,personId:string,user:StoredUser){
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocumentRaw('tools'),state=stateOf(doc?.state),person=(state.people||[]).find(row=>row.id===personId);
+  if(person?.staffType==='VOLUNTEER')throw new UserCodeLifecycleError('Volunteers have profiles only.');
   if(!person?.active)throw new UserCodeLifecycleError('Reactivate the Person explicitly before enabling access.');
   if(person.authUserId&&person.authUserId!==user.id||(state.people||[]).some(row=>row.id!==personId&&row.authUserId===user.id))throw new UserCodeLifecycleError('This Person/Auth binding changed. No identity was transferred.');
   const retired=[...(state.retiredUserCodes||[])];
@@ -118,6 +120,7 @@ export async function assignReturningUserCode(actor:StoredUser,userId:string,req
  const users=await listAllUsers(),target=users.find(user=>user.id===userId);if(!target)throw new UserCodeLifecycleError('Authentication user not found.',404);
  await authority(actor,target,['USER_EDIT','USER_REACTIVATE']);
  const state=stateOf((await getSharedDocumentRaw('tools'))?.state),person=attachedPerson(state,userId);
+ if(person.staffType==='VOLUNTEER')throw new UserCodeLifecycleError('Volunteers have profiles only.');
  if(!person.active||target.active)throw new UserCodeLifecycleError('Person must be explicitly active and login suspended before restoring access.');
  if(target.userCode&&person.userCode&&target.userCode!==person.userCode)throw new UserCodeLifecycleError('Current Person/Auth codes conflict. Reconcile the binding before restoring access.');
  if((state.pendingUserCodeReleases||[]).some(code=>code===target.userCode||code===person.userCode))throw new UserCodeLifecycleError('Complete the pending release before restoring access.');
@@ -137,6 +140,7 @@ export async function createPersonAccess(actor:StoredUser,input:{personId:string
  const denied=userGrantDenial(actorProfile,grant)||userGrantDenial(actorProfile,{role:input.role,permissions:'ROLE_DEFAULT',properties:input.role==='Owner'?'ALL':[process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192']});if(denied)throw new UserCodeLifecycleError(denied,403);
  if(input.permissions==='ALL'&&!await userHasPermissionResolved(actor,'USER_FULL_ACCESS_GRANT')||Array.isArray(input.permissions)&&!await userHasPermissionResolved(actor,'USER_PERMISSION_CHANGE')||!await userHasPermissionResolved(actor,'USER_PROPERTY_CHANGE'))throw new UserCodeLifecycleError('Permission required to grant this access assignment.',403);
  const state=stateOf((await getSharedDocumentRaw('tools'))?.state),person=(state.people||[]).find(row=>row.id===input.personId),users=await listAllUsers();
+ if(person?.staffType==='VOLUNTEER')throw new UserCodeLifecycleError('Volunteers have profiles only.');
  if(!person?.active||person.authUserId)throw new UserCodeLifecycleError('An active Person without an existing login binding is required.');
  const available=availableUserCodes({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases}),code=input.userCode||available[0];
  if(!validAccessCode(code)||!available.includes(code))throw new UserCodeLifecycleError('That access code is not eligible or is already assigned. Refresh and retry.');
