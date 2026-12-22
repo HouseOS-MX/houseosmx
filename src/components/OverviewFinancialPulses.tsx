@@ -13,7 +13,7 @@ import {ManagementAttentionView} from "./OverviewAttention";
 import {useAccessSession} from '@/components/AccessGate';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {SourceAuthorizationError,clientSecurityIdentity} from '@/lib/client-security-context';
-import {SourceBoundary} from './LoadingFeedback';
+import {SourceBoundary,SourceFeedback} from './LoadingFeedback';
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>;bedSource?:OverviewSourceResult<OverviewFinancialPulse>;barSource?:OverviewSourceResult<OverviewFinancialPulse>};
@@ -125,22 +125,33 @@ export function useOverviewFinancialPulse():OverviewFinancialPulseState{
  return{data,error:[bed.error,bar.error].filter(Boolean).join(" · "),source,bedSource:bed,barSource:bar};
 }
 
-function HeroPulse({kind,period,reason,freshness,sourceState,refreshing=false,confirmedAt,restricted=false,failed}:{failed?:boolean;freshness?:string;sourceState?:OverviewSourceResult<unknown>["state"];refreshing?:boolean;confirmedAt?:string;restricted?:boolean;kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
+function HeroPulse({kind,period,reason,freshness,sourceState,refreshing=false,confirmedAt,restricted=false,feedback}:{feedback?:ReactNode;freshness?:string;sourceState?:OverviewSourceResult<unknown>["state"];refreshing?:boolean;confirmedAt?:string;restricted?:boolean;kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
   const percent=kind==="BAR"?period?.barMonthlyPace?.percent??null:period?.pace.percent??null;
   const state=kind==="BAR"?period?.barMonthlyPace?.status??"NOT_ESTABLISHED":period?.pace.state??"NOT_ESTABLISHED";
   const visual=Math.max(0,Math.min(100,percent??0)),tone=["ON_PACE","ABOVE_TARGET","ON_TARGET"].includes(state)?styles.good:state==="WATCH"?styles.watch:["AT_RISK","BELOW_TARGET"].includes(state)?styles.risk:styles.neutral;
   const paceLabel=state!=="NOT_ESTABLISHED"?stateLabel(state):"PACE NOT ESTABLISHED";
   const formattedPercent=restricted?"N/A":percent===null?"—":`${kind==="BAR"?percent.toFixed(1):compactPacePercent(percent)}%`;
   const sourceLabel=sourceState==='CURRENT'?'CURRENT':sourceState==='LAST_CONFIRMED'?(refreshing?'LAST CONFIRMED · refreshing':'LAST CONFIRMED · refresh failed / incomplete'):sourceState==='PROVISIONAL'?'PROVISIONAL · coverage unconfirmed':sourceState==='INCOMPLETE'?'INCOMPLETE · no confirmed value':sourceState==='UNAVAILABLE'?'UNAVAILABLE · no confirmed value':freshness;
+  const compactStatus = (()=>{
+    if (!period && reason.startsWith("Loading ")) return reason;
+    if (sourceState==="LAST_CONFIRMED") return refreshing?"Refreshing · last confirmed":"Last confirmed";
+    if (sourceState==="PROVISIONAL") return "Provisional";
+    if (sourceState==="INCOMPLETE"||period?.state==="INCOMPLETE") return "Incomplete";
+    if (sourceState==="UNAVAILABLE"||period?.state==="UNAVAILABLE"||!period) return "Unavailable";
+    if (period.state==="STALE") return "Last confirmed";
+    if (period.state==="PARTIAL") return "Partial coverage";
+    if (kind==="BAR"&&period.barMonthlyPace?.sourceState==="PARTIAL") return "Partial pace";
+    return "Source details";
+  })();
   // Amount, percentage and MONTH are already shown once in this same metric.
   const statusCopy=restricted?'Financial data not loaded in this view.':period?`${stateLabel(period.state)} REVENUE · ${percent===null?paceLabel:`${kind==="BED"?"LY PACE":"COMPLETED-DAY PACE"} · ${paceLabel}`}${kind==="BAR"?` · PACE SOURCE ${period.barMonthlyPace?.sourceState??"UNAVAILABLE"}`:""}`:reason;
   return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()} data-period="MONTH" data-financial-access={restricted?'NOT_LOADED':'AUTHORIZED'}>
     <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{formattedPercent}</b><span>PACE</span></div></div>
-    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"} · MONTH</span><b title={restricted?undefined:sourceLabel||statusCopy}>{restricted?'N/A':period?revenueMoney(period.amount):"—"}</b>
-      {restricted?<small>{statusCopy}</small>:<div className={styles.heroSource}><div className={styles.heroDescription}>
+    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"} · MONTH</span><b>{restricted?'N/A':period?revenueMoney(period.amount):"—"}</b>
+      {restricted?<small>{statusCopy}</small>:<details className={styles.heroSource}><summary>{compactStatus}</summary>
       <small className={styles.heroDate}>{!restricted&&(confirmedAt?sourceLabel:freshness)}{!restricted&&confirmedAt&&<> · <time dateTime={confirmedAt} title={confirmedAt}>{confirmationDate(confirmedAt)}</time></>}{restricted?'Source not loaded':!freshness&&!confirmedAt?'No confirmed source date':''}</small>
-      <small>{failed&&!period&&<>{kind==="BED"?"Bed":"Bar"} revenue unavailable · </>}{statusCopy}</small>
-      </div></div>}
+      <small>{statusCopy}</small>{feedback}
+      </details>}
     </div>
   </article>;
 }
@@ -154,8 +165,8 @@ export function OverviewHeroRevenuePulses({data,error,bedSource,barSource}:Overv
   const {profile}=useAccessSession(),access=overviewFinancialAccess(profile);
   const bed=access.bed?data?.bed.periods.find(period=>period.key==="MONTH")??null:null,bar=access.bar?data?.bar.periods.find(period=>period.key==="MONTH")??null:null;
   return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
-    {<HeroPulse failed={bedSource?.latestAttempt==="FAILED"} kind="BED" sourceState={bedSource?.state} refreshing={bedSource?.error==='Last confirmed · refreshing'} restricted={!access.bed} confirmedAt={access.bed?data?.bed.confirmedAt:undefined} freshness={bedSource?overviewFreshnessLabel(bedSource):undefined} period={bed} reason={!bed&&bedSource?.latestAttempt===null?"Loading Bed revenue":data?.bed.reason||error||"Refreshing · no confirmed DFR value available."}/>}
-    {<HeroPulse failed={barSource?.latestAttempt==="FAILED"} kind="BAR" sourceState={barSource?.state} refreshing={barSource?.error==='Last confirmed · refreshing'} restricted={!access.bar} confirmedAt={access.bar?data?.bar.confirmedAt:undefined} freshness={barSource?overviewFreshnessLabel(barSource):undefined} period={bar} reason={!bar&&barSource?.latestAttempt===null?"Loading Bar revenue":data?.bar.reason||error||"Refreshing · no confirmed Parrot value available."}/>}
+    {<HeroPulse feedback={bedSource&&access.bed?<SourceFeedback source={bedSource} label="Bed revenue"/>:undefined} kind="BED" sourceState={bedSource?.state} refreshing={bedSource?.error==='Last confirmed · refreshing'} restricted={!access.bed} confirmedAt={access.bed?data?.bed.confirmedAt:undefined} freshness={bedSource?overviewFreshnessLabel(bedSource):undefined} period={bed} reason={!bed&&bedSource?.latestAttempt===null?"Loading Bed revenue":data?.bed.reason||error||"Refreshing · no confirmed DFR value available."}/>}
+    {<HeroPulse feedback={barSource&&access.bar?<SourceFeedback source={barSource} label="Bar revenue"/>:undefined} kind="BAR" sourceState={barSource?.state} refreshing={barSource?.error==='Last confirmed · refreshing'} restricted={!access.bar} confirmedAt={access.bar?data?.bar.confirmedAt:undefined} freshness={barSource?overviewFreshnessLabel(barSource):undefined} period={bar} reason={!bar&&barSource?.latestAttempt===null?"Loading Bar revenue":data?.bar.reason||error||"Refreshing · no confirmed Parrot value available."}/>}
   </div>;
 }
 

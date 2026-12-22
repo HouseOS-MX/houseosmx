@@ -21,9 +21,9 @@
 .heroCopy>small{grid-column:1 / -1}.heroCopy>.heroDate{margin:2px 0;line-height:1.4}
 @media(max-width:520px){.heroPulse{grid-template-columns:54px minmax(0,1fr)}.heroRing{width:54px;height:54px;grid-row:1}.heroCopy>b{grid-column:1 / -1}}
 
-/* Preserve the collapsed row's footprint and accessible source qualification. */
-.heroSource{grid-column:1/-1;position:relative;font-size:11px;height:calc(1.4em + 4px)}
-.heroDescription{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+.heroSource{grid-column:1/-1;min-width:0;color:var(--color-on-dark-secondary);font:11px/1.4 var(--mono)}
+.heroSource summary{cursor:pointer;width:fit-content;max-width:100%;padding:2px 0}
+.heroSource small{display:block;font:inherit;overflow-wrap:anywhere}
 
 @container house-overview (min-width:710px) and (max-width:1140px) {
  .heroPulse{grid-template-columns:48px minmax(0,1fr);column-gap:5px}
