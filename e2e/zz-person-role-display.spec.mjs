@@ -19,17 +19,17 @@ test('access role, work function and staff type remain independent through save,
  await expect(card.locator(':scope > summary')).toContainText('Front Desk Lead');
  await expect(card.locator(':scope > summary')).toContainText('Function: Front Desk');
  await expect(card.locator(':scope > summary')).toContainText('Staff type not recorded');
- await card.locator(':scope > summary').click();await card.getByRole('combobox',{name:'Staff type',exact:true}).selectOption('VOLUNTEER');
- await card.getByRole('button',{name:'Save profile',exact:true}).click();
- await expect.poll(async()=>(await read()).state.people.find(p=>p.id===person.id)?.staffType).toBe('VOLUNTEER');
- await page.reload();await expect(card.locator(':scope > summary')).toContainText('Volunteer');await expect(card.locator(':scope > summary')).toContainText('Front Desk Lead');
- const roles=await page.request.get('/api/people/role-labels');expect(roles.ok()).toBe(true);expect((await roles.json()).roles.find(p=>p.personId===person.id).role).toBe('Front Desk Lead');
  await card.locator(':scope > summary').click();await card.getByRole('combobox',{name:'Staff type',exact:true}).selectOption('STAFF');
+ await card.getByRole('button',{name:'Save profile',exact:true}).click();
+ await expect.poll(async()=>(await read()).state.people.find(p=>p.id===person.id)?.staffType).toBe('STAFF');
+ await page.reload();await expect(card.locator(':scope > summary')).toContainText('Staff');await expect(card.locator(':scope > summary')).toContainText('Front Desk Lead');
+ const roles=await page.request.get('/api/people/role-labels');expect(roles.ok()).toBe(true);expect((await roles.json()).roles.find(p=>p.personId===person.id).role).toBe('Front Desk Lead');
+ await card.locator(':scope > summary').click();await card.getByRole('combobox',{name:'Staff type',exact:true}).selectOption('');
  let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;return route.fulfill({status:503,json:{error:'Synthetic save unavailable'}})}return route.continue()});
  await card.getByRole('button',{name:'Save profile',exact:true}).click();
  await expect(page.getByText('PEOPLE:',{exact:true}).locator('..')).toContainText('Tools save is unconfirmed. Refresh saved shared state before retrying.');expect(writes).toBe(1);
- expect((await read()).state.people.find(p=>p.id===person.id).staffType).toBe('VOLUNTEER');
- await page.unroute('**/api/shared/tools');await page.reload();await expect(card.locator(':scope > summary')).toContainText('Volunteer');expect(writes).toBe(1);
+ expect((await read()).state.people.find(p=>p.id===person.id).staffType).toBe('STAFF');
+ await page.unroute('**/api/shared/tools');await page.reload();await expect(card.locator(':scope > summary')).toContainText('Staff');expect(writes).toBe(1);
  const current=await read(),ticketId='MT-E2E-ROLE-DISPLAY';
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:{...current.state,maintenanceTickets:[...current.state.maintenanceTickets,{id:ticketId,title:'Synthetic role display',area:'Synthetic',owner:'Maintenance',detail:'Local fixture',severity:'NORMAL',status:'OPEN',reportedAt:'Now',due:'Today',evidence:[]}]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
  await page.goto('/tools/maintenance');await page.locator('.maintenance-row').filter({hasText:ticketId}).getByLabel('Assign to',{exact:true}).waitFor();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(t=>t.id===ticketId).status).toBe('OPEN');
@@ -40,10 +40,10 @@ test('access role, work function and staff type remain independent through save,
   const visible=await manager.request.get('/api/people/role-labels');expect(visible.ok()).toBe(true);expect((await visible.json()).roles.find(p=>p.personId===person.id).role).toBe('Front Desk Lead');
   await manager.goto('/tools/maintenance');const row=manager.locator('.maintenance-row').filter({hasText:ticketId});
   const option=row.locator('select option').filter({hasText:person.name});
-  await expect(option).toHaveText(`${person.name} · Front Desk Lead (custom permissions) · Function: Front Desk · Volunteer`);
-  const latest=await read();const denied=await manager.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:{...latest.state,people:latest.state.people.map(p=>p.id===person.id?{...p,staffType:'STAFF'}:p)}}});expect(denied.status()).toBe(403);
+  await expect(option).toHaveText(`${person.name} · Front Desk Lead (custom permissions) · Function: Front Desk · Staff`);
+  const latest=await read();const denied=await manager.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:{...latest.state,people:latest.state.people.map(p=>p.id===person.id?{...p,staffType:'VOLUNTEER'}:p)}}});expect(denied.status()).toBe(403);
   await manager.route('**/api/people/role-labels',route=>route.fulfill({status:503,json:{ok:false,error:'Synthetic unavailable'}}));
-  await manager.reload();await expect(option).toHaveText(`${person.name} · Access role unavailable · Function: Front Desk · Volunteer`);
+  await manager.reload();await expect(option).toHaveText(`${person.name} · Access role unavailable · Function: Front Desk · Staff`);
  }finally{await second.close()}
  // All identities/state are synthetic and confined to the runner's disposable SQLite database.
 });

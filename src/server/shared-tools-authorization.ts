@@ -1,3 +1,4 @@
+import {editorRole} from '@/domain/volunteers';
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
@@ -87,6 +88,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==="people"){
    if(prior.some(person=>!rows.some(row=>row.id===person.id)))return "Person removal must use /api/people so attached access and history are protected.";
    for(const person of rows){const previous=prior.find(row=>row.id===person.id);
+    if(!previous&&editorRole(String(person.id)))return 'Reserved Person identity.';
+    if(previous?.staffType!=='VOLUNTEER'&&person.staffType==='VOLUNTEER')return 'Change staff type through the volunteer profile action.';
+    if(previous?.staffType==='VOLUNTEER'&&!equal(previous,person)&&!previousPeople.some(p=>p.active&&p.authUserId===actor.id&&editorRole(p.id)))return 'Volunteer management access required.';
     if(!equal(previous?.photo,person.photo)||!equal(previous?.photoAudit,person.photoAudit))return 'Staff photos are server-owned. Use the authorized photo upload or remove action.';
     if(previous&&!equal(previous.active,person.active))return "Person active-state changes must use the governed People lifecycle action.";
     if(!equal(previous?.authUserId,person.authUserId))return "Login bindings are server-owned. Use the explicit People binding action.";

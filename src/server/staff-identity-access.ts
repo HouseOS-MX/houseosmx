@@ -1,3 +1,4 @@
+import {volunteerEditor} from '@/domain/volunteers';
 import {cookies} from 'next/headers';
 import {sessionUser,getSharedDocumentRaw,readSharedDocumentFields} from '@/server/house-store';
 import {resolvedAccessProfileForUser} from '@/server/access-control';
@@ -34,6 +35,7 @@ export async function recheckStaffPhotoOwner(access:Awaited<ReturnType<typeof st
 }
 /** Photo upload follows existing per-person read visibility, not profile-edit authority. */
 export function requireStaffPhotoUpload(access:Awaited<ReturnType<typeof staffAccess>>,state:ToolsState,person:RosterPerson,surface:StaffIdentitySurface,context?:string){
+ if(person.staffType==='VOLUNTEER'&&!volunteerEditor(state.people,access.user))throw new StaffIdentityError('Volunteer management access required.',403);
  if(!canReadStaffPhoto(state,access.profile,access.user,person,surface,context))throw new StaffIdentityError('Staff photo is outside this authorized identity surface.',403);
 }
 export async function recheckStaffPhotoUpload(access:Awaited<ReturnType<typeof staffAccess>>,personId:string,surface:StaffIdentitySurface,context?:string){

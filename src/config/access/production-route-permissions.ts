@@ -11,6 +11,7 @@ import {canReadHouseScorecard} from '@/domain/house-scorecard-access';
  * later.
  */
 export const productionRoutePermission:Record<string,Permission>={
+  "/operations/volunteers":"HOUSE_OVERVIEW_VIEW",
   "/operations/ops":"OPERATIONS_VIEW",
   "/operations/automation":"OPERATIONS_VIEW",
   "/operations/capacity":"FRONT_DESK_VIEW",
