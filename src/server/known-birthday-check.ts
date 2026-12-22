@@ -7,18 +7,34 @@ import {terminalBirthdayStay} from '@/domain/booked-birthdays';
 
 const field='data.guests.upcomingBirthdays';
 const link=(g:GuestSignal)=>JSON.stringify([g.reservationID,g.guestID]);
-const fields=['version','date','generatedAt','data.today.property.id','data.guests.date',field];
+const fields=['version','date','generatedAt','data.today.property.id','data.guests.date',field,
+ 'schemaVersion','birthdays.upcomingBirthdays','birthdays.observedAtByGuest','birthdays.evidence'];
+type Source={at:string;rows:GuestSignal[];previous?:{guest:GuestSignal;at:string}[]};
 
 // The published Brief already completed a separate Cloudbeds profile pass.
 // A matching reservation still has to exist in the current horizon.
-export async function publishedBirthdaySource(date:string,property:string){
+export async function publishedBirthdaySource(date:string,property:string):Promise<Source|null>{
  const scope='published-daily-house-brief:'+date;
- const doc=(await readSharedDocumentFieldsMany([scope],fields)).get(scope);
+ const yesterday=new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+ const history='canonical:'+property+':guest-dob-birthdays-'+yesterday+'-v1';
+ const docs=await readSharedDocumentFieldsMany([scope,history],fields);
+ const doc=docs.get(scope);
  const s=doc?.state as Record<string,unknown>|undefined,at=s?.generatedAt;
+ const prior=docs.get(history)?.state as Record<string,unknown>|undefined;
+ const previous:NonNullable<Source['previous']>=[];
+ if(prior?.schemaVersion===1&&prior.date===yesterday&&Array.isArray(prior['birthdays.upcomingBirthdays'])){
+  for(const guest of prior['birthdays.upcomingBirthdays'] as GuestSignal[]){
+   if(!guest?.guestID||!guest.reservationID||!guest.birthDate||!guest.status||terminalBirthdayStay(guest.status))continue;
+   const key=dobGuestKey(guest),stamp=(prior['birthdays.observedAtByGuest'] as Record<string,string>)?.[key];
+   if((prior['birthdays.evidence'] as DobSlice['evidence'])?.[key]==='DOB_PRESENT'&&typeof stamp==='string'&&
+     Number.isFinite(Date.parse(stamp))&&Date.parse(stamp)<=Date.now()&&birthdayCalendarDate(stamp)===yesterday)
+    previous.push({guest,at:stamp});
+  }
+ }
  if(s?.version!==1||s.date!==date||s['data.today.property.id']!==property||s['data.guests.date']!==date||
     typeof at!=='string'||!Number.isFinite(Date.parse(at))||Date.parse(at)>Date.now()||birthdayCalendarDate(at)!==date||
-    !Array.isArray(s[field]))return null;
- return {at,rows:s[field] as GuestSignal[]};
+    !Array.isArray(s[field]))return previous.length?{at:previous[0].at,rows:[],previous}:null;
+ return {at,rows:s[field] as GuestSignal[],...(previous.length?{previous}:{})};
 }
 
 // Run after the current roster, within the same Cloudbeds request budget.
@@ -27,10 +43,20 @@ export async function publishedBirthdaySource(date:string,property:string){
 export async function checkKnownBirthdays(date:string,end:string,source:BirthdaySlice,roster:DobSlice,
  brief:Awaited<ReturnType<typeof publishedBirthdaySource>>){
  const saved=new Map<string,GuestSignal>();
+ // The prior day can only restore the exact observation still referenced by
+ // today's snapshot. A newer removal or correction supersedes that reference.
+ const restoredAt=new Map<string,string>();
+ for(const {guest,at} of brief?.previous??[]){
+  const key=dobGuestKey(guest);
+  if(source.observedAtByGuest?.[key]!==at||source.evidence?.[key]!=='UNCONFIRMED'||
+     !guest.birthdayDate||guest.birthdayDate!==birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,date,end))continue;
+  saved.set(link(guest),guest);
+  restoredAt.set(link(guest),at);
+ }
  for(const g of brief?.rows??[]){
   if(!g?.guestID||!g.reservationID||typeof g.checkIn!=='string'||typeof g.checkOut!=='string'||typeof g.birthDate!=='string'||typeof g.status!=='string'||terminalBirthdayStay(g.status)||
      !g.birthdayDate||g.birthdayDate!==birthdayDateWithinStay(g.birthDate,g.checkIn,g.checkOut,date,end))continue;
-  saved.set(link(g),g);
+  if(!restoredAt.has(link(g)))saved.set(link(g),g);
  }
  const candidates=source.guests.filter(g=>{
   const key=dobGuestKey(g);
@@ -57,9 +83,9 @@ export async function checkKnownBirthdays(date:string,end:string,source:Birthday
    evidence[key]=state;
    observedAtByGuest[key]=at;
    updates.set(link(g),g);
-  }else if(!g.birthDate&&brief&&prior?.birthDate&&!old&&source.evidence?.[key]==='UNCONFIRMED'){
+  }else if(!g.birthDate&&brief&&prior?.birthDate&&(!old||restoredAt.get(link(g))===old)&&source.evidence?.[key]==='UNCONFIRMED'){
    evidence[key]='DOB_PRESENT';
-   observedAtByGuest[key]=brief.at;
+   observedAtByGuest[key]=restoredAt.get(link(g))??brief.at;
    updates.set(link(g),{...g,birthDate:prior.birthDate});
   }
  }
