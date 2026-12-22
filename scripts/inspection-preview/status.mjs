@@ -17,7 +17,9 @@ const response = await fetch('https://api.github.com/repos/' + repository + '/st
     context: 'House OS - Production inspection preview',
     state,
     target_url: 'https://github.com/' + repository + '/actions/runs/' + env.GITHUB_RUN_ID,
-    description: {pending:'Testing the inspection in preview', success:'Inspection saved and confirmed after release', failure:'Preview inspection rehearsal did not pass'}[state]
+    description: {pending:'Testing the inspection in preview', success:env.PRIOR_INSPECTION ?
+      'Matched verified inspection run '+env.PRIOR_INSPECTION+' to the same baseline and tree' :
+      'Inspection saved and confirmed in preview', failure:'Preview inspection rehearsal did not pass'}[state]
   })
 });
 assert.equal(response.status, 201, 'GitHub must acknowledge the inspection result');
