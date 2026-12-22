@@ -2,7 +2,8 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {PageHeader} from '@/components/Primitives';
-import {blankVolunteer,departments,stayStatus,talents,volunteerUrl,type Volunteer} from '@/domain/volunteers';
+import {PhotoButton,Nationality,Choices,Discipline} from './ProfileControls';
+import {blankVolunteer,defaultOptions,type ProfileOptions,type DisciplineNote,stayStatus,volunteerUrl,type Volunteer} from '@/domain/volunteers';
 import {staffInitials} from '@/domain/staff-identity';
 import css from './volunteers.module.css';
 
@@ -22,6 +23,8 @@ function Directory(){
  const [list,setList]=useState<Volunteer[]>([]),[today,setToday]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [search,setSearch]=useState(''),[view,setView]=useState('All'),[draft,setDraft]=useState<Volunteer|null>(null);
  const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[showPassport,setShowPassport]=useState(false);
+ const [options,setOptions]=useState(defaultOptions),[editing,setEditing]=useState(defaultOptions);
+ const [note,setNote]=useState<DisciplineNote|null>(null);
  const form=useRef<HTMLFormElement>(null),requestId=useRef('');
  useEffect(()=>{
   let live=true;
@@ -31,7 +34,7 @@ function Directory(){
     if(!live)return;
     if(!response.ok||!Array.isArray(data.volunteers))throw Error(data.error||'Profiles unavailable.');
     const params=new URLSearchParams(location.search),id=params.get('id'),rows:Volunteer[]=data.volunteers;
-    setToday(data.today);setList(rows);
+    setOptions(data.options);setEditing(data.options);setToday(data.today);setList(rows);
     if(params.has('new'))setDraft(blankVolunteer());
     else if(id){
      const found=rows.find(p=>p.id===id);
@@ -46,12 +49,16 @@ function Directory(){
  },[]);
  function select(row:Volunteer|null,saved=false){
   if(!saved&&dirty&&!window.confirm('Discard unsaved changes?'))return;
-  requestId.current='';setError('');setNotice('');setDraft(row);setDirty(false);setShowPassport(false);
+  setEditing(options);setNote(null);requestId.current='';setError('');setNotice('');setDraft(row);setDirty(false);setShowPassport(false);
   history.replaceState(null,'',location.pathname+(row?row.id?'?id='+encodeURIComponent(row.id):'?new=1':''));
   if(row&&!saved)requestAnimationFrame(()=>form.current?.scrollIntoView({block:'start'}));
  }
  function patch(fields:Partial<Volunteer>){
   setDraft(prev=>prev&&{...prev,...fields});setDirty(true);setNotice('');setError('');
+ }
+ function group(key:keyof ProfileOptions,label:string,singular:string){
+  return draft&&<Choices label={label} singular={singular} options={editing[key]} selected={draft[key]}
+   update={(values,selected)=>{setEditing({...editing,[key]:values});patch({[key]:selected})}}/>;
  }
  async function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!draft||busy)return;
@@ -61,6 +68,11 @@ function Directory(){
    ?'Retire '+draft.name+'? They will move to Past and cannot be selected for new shifts. Existing shifts stay assigned. Review any upcoming shifts in Schedule.'
    :'Restore '+draft.name+' for scheduling? Check their stay dates. No login will be created.')))return;
   const data=new FormData(e.currentTarget);
+  if(data.has('pendingOption')){
+   setError('Finish or cancel the option in '+data.get('pendingOption')+' first.');return;
+  }
+  if(note)data.set('note',JSON.stringify(note));
+  if(JSON.stringify(options)!==JSON.stringify(editing))data.set('options',JSON.stringify({base:options,next:editing}));
   if(changeStatus)data.set('action',draft.active?'retire':'restore');
   for(const key of ['portrait','passport']){
    const file=data.get(key) as File;
@@ -68,18 +80,18 @@ function Directory(){
    else if(file.size>2097152){setError('Choose an image under 2 MB.');return}
   }
   requestId.current||=crypto.randomUUID();
-  data.set('requestId',requestId.current);data.set('profile',JSON.stringify(changeStatus?{...draft,active:!draft.active}:draft));data.set('id',draft.id);data.set('version',draft.version);
+  data.set('requestId',requestId.current);data.set('profile',JSON.stringify({...draft,discipline:undefined,active:changeStatus?!draft.active:draft.active}));data.set('id',draft.id);data.set('version',draft.version);
   setError('');setBusy(true);setNotice('');
   try{
    const response=await fetch(volunteerUrl,{method:'POST',body:data});
    const result=await response.json(),row:Volunteer=result.volunteer;
    if(!response.ok||!row?.id)throw Error(result.error||'Check the profile before retrying.');
    setList(rows=>[row,...rows.filter(p=>p.id!==row.id)]);setToday(result.today);
-   setSearch('');setView('All');select(row,true);setNotice(changeStatus?row.name+(row.active?' restored for scheduling':' retired · Existing shifts kept'):row.name+' saved · '+stayStatus(row,result.today));
+   setSearch('');setView('All');select(row,true);setOptions(result.options);setEditing(result.options);setNotice(changeStatus?row.name+(row.active?' restored for scheduling':' retired · Existing shifts kept'):row.name+' saved · '+stayStatus(row,result.today));
   }catch(e){setError(e instanceof Error?e.message:'Refresh and check the profile before retrying.')}
-  finally{setBusy(false)}
+  finally{setBusy(false);requestAnimationFrame(()=>form.current?.querySelector('[role=alert]')?.scrollIntoView({block:'center'}))}
  }
- const rows=list.filter(p=>(view==='All'||stayStatus(p,today)===view)&&[p.name,p.nationality,p.primaryFunction,...p.interests,p.other].join(' ').toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>views.indexOf(stayStatus(a,today))-views.indexOf(stayStatus(b,today))||a.name.localeCompare(b.name));
+ const rows=list.filter(p=>(view==='All'||stayStatus(p,today)===view)&&[p.name,p.nationality,...p.suitability,...p.aptitudes,...p.interests,p.other].join(' ').toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>views.indexOf(stayStatus(a,today))-views.indexOf(stayStatus(b,today))||a.name.localeCompare(b.name));
  return <div className={'page '+css.page}>
   <PageHeader eyebrow="Apapacho · People" title="Volunteers" right="Profiles only · No House OS login"/>
   {!today?<p role="status">{error||'Loading profiles…'}</p>:<>
@@ -89,10 +101,10 @@ function Directory(){
   </div>
   <div className={css.layout}>
    <aside className={css.directory} hidden={!!draft}>
-    <input type="search" aria-label="Find volunteer" placeholder="Search name, country or talent" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <input type="search" aria-label="Find volunteer" placeholder="Search volunteers" value={search} onChange={e=>setSearch(e.target.value)}/>
     <div className={css.rows}>{rows.map(v=><button type="button" disabled={busy} key={v.id} aria-pressed={draft?.id===v.id} onClick={()=>select(v)}>
      <span className={css.avatar}>{v.portrait?<img alt="" loading="lazy" src={imageUrl(v,'portrait')}/>:staffInitials(v.name)}</span>
-     <span><b>{v.name}</b><small>{v.primaryFunction} · {stayStatus(v,today)}</small><small>{range(v)}</small></span>
+     <span><b>{v.name}</b><small>{!v.active?'Retired':stayStatus(v,today)}{v.suitability.length?' · '+v.suitability.slice(0,2).join(' / '):''}</small><small>{range(v)}</small></span>
     </button>)}
     {!rows.length&&<p>No matching volunteers.</p>}</div>
    </aside>
@@ -100,38 +112,44 @@ function Directory(){
    <form ref={form} data-dirty={dirty} autoComplete="off" className={css.editor} key={draft.id+draft.version} onSubmit={save}>
     <fieldset disabled={busy}>
      <button hidden type="submit" disabled={!dirty}>Save changes</button>
-     <div className={css.top}><h2>{draft.id?draft.name:'New volunteer'}</h2><button className="btn" type="button" onClick={()=>select(null)}>Back to list</button></div>
+     <div className={css.top}><h2>{draft.id?draft.name:'New volunteer'}</h2><div className={css.actions}>
+      {draft.id&&<button disabled={dirty} type="submit" name="changeStatus" className={'btn '+css.retire}>{draft.active?'Retire volunteer':'Restore volunteer'}</button>}
+      <button className="btn" type="button" onClick={()=>select(null)}>Back to list</button></div>
+     </div>
+     {draft.id&&<small>{dirty?'Save changes before updating availability.':draft.active?'Active · Retirement keeps existing shifts and history.':'Retired · Unavailable for new shifts.'} <a href="/tools/schedule">Review schedule</a></small>}
+     {!dirty&&notice&&<div className={css.notice} role="status">{notice}</div>}
      <div className={css.identity}>
       <div className={css.photo}><span className={css.avatar}>{draft.portrait?<img alt="Profile" src={imageUrl(draft,'portrait')}/>:staffInitials(draft.name)||'+'}</span>
-       <label>Profile photo<input type="file" name="portrait" accept="image/png,image/jpeg,image/webp" onChange={()=>patch({})}/></label>
+       <PhotoButton kind="portrait" saved={draft.portrait} onChange={()=>patch({})}/>
        <small>Visible on Schedule</small></div>
       <div className={css.fields}>
        <label className={css.wide}>Name<input required minLength={2} maxLength={120} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
        <label>Arrival<input type="date" value={draft.arrival} onChange={e=>patch({arrival:e.target.value})}/></label>
        <label>Departure<input type="date" min={draft.arrival} value={draft.departure} onChange={e=>patch({departure:e.target.value})}/></label>
        <label>Date of birth<input type="date" max={today} value={draft.dob} onChange={e=>patch({dob:e.target.value})}/></label>
-       <label>Nationality<input maxLength={90} value={draft.nationality} onChange={e=>patch({nationality:e.target.value})}/></label>
+       <Nationality value={draft.nationality} choose={nationality=>patch({nationality})}/>
       </div>
      </div>
-     <div className={css.fields}>
-      <label>Primary function<select value={draft.primaryFunction} onChange={e=>patch({primaryFunction:e.target.value as Volunteer['primaryFunction']})}>{departments.map(d=><option key={d}>{d}</option>)}</select></label>
-      <div><b>Scheduling</b><p>{draft.active?'Available for new shifts':'Retired · History retained'}</p></div>
-     </div>
-     <div className={css.block}><b>Eligible functions</b><div className={css.choices}>{departments.map(d=><label key={d}><input type="checkbox" checked={d===draft.primaryFunction||draft.functions.includes(d)} disabled={d===draft.primaryFunction} onChange={e=>patch({functions:e.target.checked?[...draft.functions,d]:draft.functions.filter(f=>f!==d)})}/>{d}</label>)}</div></div>
      <label>About<textarea rows={3} maxLength={2400} value={draft.about} onChange={e=>patch({about:e.target.value})}/></label>
-     <div className={css.fields}><div className={css.block}><b>Interests &amp; talents</b><div className={css.choices}>{talents.map(t=><label key={t}><input type="checkbox" checked={draft.interests.includes(t)} onChange={e=>patch({interests:e.target.checked?[...draft.interests,t]:draft.interests.filter(i=>i!==t)})}/>{t}</label>)}</div>
-      <label>Other interests<input maxLength={300} value={draft.other} onChange={e=>patch({other:e.target.value})}/></label></div>
-      <label>Management comments<textarea rows={6} maxLength={4000} value={draft.comments} onChange={e=>patch({comments:e.target.value})}/></label>
-     </div>
-     <div className={css.block}><label>Passport photo · Private<input type="file" name="passport" accept="image/png,image/jpeg,image/webp" onChange={()=>patch({})}/></label>
-      <small>Both photos accept JPG, PNG or WebP up to 2 MB each. Only volunteer managers can see passports.</small>
-      {draft.passport&&<button type="button" className="btn" onClick={()=>setShowPassport(!showPassport)}>{showPassport?'Hide':'View'} saved passport</button>}
+     {group('aptitudes','Personal aptitudes','aptitude')}
+     {group('suitability','Best suited for','role')}
+     {group('interests','Interests & talents','interest or talent')}
+     {(draft.other||list.find(p=>p.id===draft.id)?.other)&&<label>Other interests<input maxLength={300} value={draft.other} onChange={e=>patch({other:e.target.value})}/></label>}
+     <label className={css.block}>Management comments<textarea rows={4} maxLength={4000} value={draft.comments} onChange={e=>patch({comments:e.target.value})}/></label>
+     <Discipline records={draft.discipline} today={today} note={note} update={v=>{setNote(v);patch({})}}/>
+     <div className={css.block}>
+      <div className={css.top}>
+       <h3>Passport photo · Private</h3>
+       <div className={css.actions}>
+        <PhotoButton kind="passport" saved={draft.passport} onChange={()=>patch({})}/>
+        {draft.passport&&<button type="button" className="btn" onClick={()=>setShowPassport(!showPassport)}>{showPassport?'Hide':'View'} saved passport</button>}
+       </div>
+      </div>
+      <small>Only volunteer managers can see passports. Both photos accept JPG, PNG or WebP up to 2 MB each.</small>
       {showPassport&&<img className={css.document} alt="Private passport" src={imageUrl(draft,'passport')} onError={()=>setError('Passport image unavailable. Try again.')}/>}
      </div>
     </fieldset>
-    {draft.id&&<div className={css.block}><button disabled={busy||dirty} type="submit" name="changeStatus" className="btn">{draft.active?'Retire volunteer':'Restore volunteer'}</button>
-     <small>{dirty?'Save changes before updating availability.':'Existing shifts and history are kept.'} <a href="/tools/schedule">Review schedule</a></small></div>}
-    <div className={css.save}>{error?<strong role="alert">{error}</strong>:<span role="status">{notice||(dirty?'Unsaved changes':'Profile only · No login')}</span>}<button disabled={busy||!dirty} className="btn primary" type="submit">{busy?'Saving…':'Save profile'}</button></div>
+    <div className={css.save}>{error?<strong role="alert">{error}</strong>:<span>{dirty?'Unsaved changes':notice?'Changes saved':'Profile only · No login'}</span>}<button disabled={busy||!dirty} className="btn primary" type="submit">{busy?'Saving…':'Save profile'}</button></div>
    </form>}
   </div></>}
  </div>
