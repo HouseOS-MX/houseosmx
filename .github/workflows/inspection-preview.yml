@@ -36,6 +36,8 @@ jobs:
     permissions:
       contents: write
       statuses: write
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,13 +50,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check for an identical pre-merge inspection
+        if: github.event_name == 'repository_dispatch'
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED_COMMIT: ${{ github.event.client_payload.git.sha }}
+        run: node scripts/inspection-preview/reuse.mjs
       - name: Install only the browser test dependencies
+        if: ${{ !steps.prior.outputs.run }}
         run: |
           npm install --prefix "$RUNNER_TEMP/houseos-inspection" --ignore-scripts --no-audit --no-fund @playwright/test@1.55.0
           ln -s "$RUNNER_TEMP/houseos-inspection/node_modules" node_modules
           node_modules/.bin/playwright install --with-deps chromium
       - name: Rehearse the inspection from the previous release to this exact commit
         id: rehearse
+        if: ${{ !steps.prior.outputs.run }}
         env:
           INSPECTION_PREVIEW_SHARE: ${{ secrets.INSPECTION_PREVIEW_SHARE }}
           INSPECTION_NEGATIVE_CONTROL: ${{ inputs.reject_save && '1' || '0' }}
@@ -81,9 +92,15 @@ jobs:
             baseline="$STAFF_BASELINE"
           fi
           node scripts/inspection-preview/run.mjs "$baseline" "$candidate"
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse "$candidate^{tree}")" >> "$GITHUB_OUTPUT"
+      - name: "Inspection ${{ steps.rehearse.outputs.baseline }} ${{ steps.rehearse.outputs.tree }}"
+        if: github.event_name == 'workflow_dispatch' && !inputs.staff_saves && !inputs.reject_save && !inputs.staff_baseline && steps.rehearse.outcome == 'success'
+        run: echo "Standard two-version inspection saved and reread."
       - name: Report the observed save result on the candidate
         if: always() && github.event_name != 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RESULT: ${{ job.status == 'success' && steps.rehearse.outcome == 'success' && 'success' || 'failure' }}
+          RESULT: ${{ job.status == 'success' && (steps.rehearse.outcome == 'success' || (steps.prior.outcome == 'success' && steps.prior.outputs.run && steps.rehearse.outcome == 'skipped')) && 'success' || 'failure' }}
+          PRIOR_INSPECTION: ${{ steps.prior.outputs.run }}
         run: node scripts/inspection-preview/status.mjs "$RESULT"

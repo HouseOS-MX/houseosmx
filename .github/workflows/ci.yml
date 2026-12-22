@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, house-os-3-11-parity]
 
+# Only supersede obsolete PR revisions. Never cancel release branch checks.
+concurrency:
+  group: houseos-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check-reuse:
     if: github.event_name == 'push'
@@ -19,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: Find a passing check for this exact merged tree
         id: lookup
@@ -32,8 +38,12 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tree: ${{ steps.checkout-tree.outputs.tree }}
+      plan: ${{ steps.route.outputs.plan }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - id: checkout-tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
@@ -41,12 +51,22 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test scripts/find-tested-merge.test.mjs
+      - run: node --test scripts/find-tested-merge.test.mjs scripts/inspection-preview/*.test.mjs scripts/release-path.test.mjs
+      - name: Identify release path from both merge parents
+        id: route
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node scripts/release-path.mjs
       - name: Run tests and collect modeled workloads
+        env:
+          UNIT_FILTERS: ${{ steps.route.outputs.units }}
         run: |
           results="$(mktemp "$RUNNER_TEMP/houseos-workloads.XXXXXX")"
           echo "HOUSEOS_PERF_RESULTS=$results" >> "$GITHUB_ENV"
-          HOUSEOS_PERF_RESULTS="$results" npm test
+          read -ra filters <<< "$UNIT_FILTERS"
+          HOUSEOS_PERF_RESULTS="$results" npm test -- "${filters[@]}"
       - name: Summarize modeled workload evidence
         if: ${{ always() }}
         run: node scripts/summarize-performance-workloads.mjs "$HOUSEOS_PERF_RESULTS"
@@ -58,8 +78,12 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tree: ${{ steps.checkout-tree.outputs.tree }}
+      plan: ${{ steps.route.outputs.plan }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - id: checkout-tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
@@ -67,6 +91,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Identify release path from both merge parents
+        id: route
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node scripts/release-path.mjs
       - run: npm run build
       - name: Check initial JavaScript on everyday screens
         run: node scripts/check-route-bundles.mjs
@@ -75,7 +106,26 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E
-        run: npx playwright test
+        env:
+          BROWSER_FILES: ${{ steps.route.outputs.browser }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BROWSER_FILES" ]]; then
+            read -ra files <<< "$BROWSER_FILES"
+            node_modules/.bin/playwright test "${files[@]}"
+            exit 0
+          fi
+          # Keep the existing serial order inside each shard. Each runner creates
+          # a separate database, but both use the same verified Next build.
+          test -z "${HOUSEOS_DB_PATH:-}"
+          HOUSEOS_BROWSER_GROUP=1 node_modules/.bin/playwright test -c playwright.parallel.config.mjs &
+          first=$!
+          HOUSEOS_BROWSER_GROUP=2 node_modules/.bin/playwright test -c playwright.parallel.config.mjs &
+          second=$!
+          failed=0
+          wait "$first" || failed=1
+          wait "$second" || failed=1
+          exit "$failed"
       - name: Run isolated House Manager E2E
         run: npx playwright test --config playwright.house-manager.config.mjs
       - name: Run isolated login-security E2E
@@ -88,22 +138,28 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Require a complete passing suite or a verified prior run
+      - name: Require the complete selected path or a verified prior run
         env:
           UNIT_RESULT: ${{ needs.unit-workloads.result }}
           BROWSER_RESULT: ${{ needs.build-browser.result }}
           UNIT_TREE: ${{ needs.unit-workloads.outputs.tree }}
           BROWSER_TREE: ${{ needs.build-browser.outputs.tree }}
+          UNIT_PLAN: ${{ needs.unit-workloads.outputs.plan }}
+          BROWSER_PLAN: ${{ needs.build-browser.outputs.plan }}
           PRIOR_RUN: ${{ needs.check-reuse.outputs.run }}
           LOOKUP_RESULT: ${{ needs.check-reuse.result }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$LOOKUP_RESULT" == success && "$PRIOR_RUN" =~ ^[0-9]+$ ]]; then
             [[ "$UNIT_RESULT" == skipped && "$BROWSER_RESULT" == skipped ]] || exit 1
-            echo "Reused the full passing suite: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
+            echo "Matched passing checks at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
           else
             [[ "$UNIT_RESULT" == success && "$BROWSER_RESULT" == success ]] || exit 1
+            [[ "$UNIT_PLAN" =~ ^(full-all|(visual|layout)-[a-z]+)$ && "$UNIT_PLAN" == "$BROWSER_PLAN" ]] || exit 1
             [[ "$UNIT_TREE" =~ ^[0-9a-f]{40}$ && "$UNIT_TREE" == "$BROWSER_TREE" ]]
           fi
+      - name: "Checked base ${{ github.event.pull_request.base.sha }} path ${{ needs.unit-workloads.outputs.plan }}"
+        if: success() && github.event_name == 'pull_request'
+        run: echo "Both jobs selected the same path for this base."
       - name: "Passed PR ${{ github.event.number }} tree ${{ needs.unit-workloads.outputs.tree }}"
         if: success() && github.event_name == 'pull_request'
         run: echo "Both jobs passed on the recorded checkout."

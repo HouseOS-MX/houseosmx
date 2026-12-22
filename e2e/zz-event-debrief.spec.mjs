@@ -131,7 +131,7 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  await expect(page.getByRole('region',{name:'Event results'}).getByLabel('Standard revision needed')).toHaveCount(0);
  await expect(page.getByRole('region',{name:'Event results'})).toContainText('Standard revision review applies only to Activities');
  const user=await page.request.post('/api/auth/users',{data:{displayName:'E2E Debrief Reception',userCode:'86',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});expect(user.ok(),await user.text()).toBe(true);
- const readerContext=await browser.newContext({baseURL:'http://127.0.0.1:3000'});
+ const readerContext=await browser.newContext({baseURL:test.info().project.use.baseURL});
  try{
   const reader=await readerContext.newPage();const signed=await reader.request.post('/api/auth/login',{data:{userCode:'86',pin:'7755'}});expect(signed.ok()).toBe(true);
   const readerToken=signed.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(readerToken).toBeTruthy();await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
