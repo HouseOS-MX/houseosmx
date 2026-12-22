@@ -80,7 +80,7 @@ export function paidDrinks(d:BarReportDay){
   return count;
 }
 
-async function sales(dates:string[]){
+export async function sales(dates:string[]){
   const next=shiftServiceDate(dates.at(-1)!,1);
   const archives=await getArchivedParrotDays(dates[0],next,true);
   const scope=parrotLiveScope(next);
@@ -115,7 +115,7 @@ export function activitiesOn(date:string,tools:unknown):Pick<ScoreDay,'activitie
   return {activities,unlinkedShifts};
 }
 
-async function inspectionEvidence(dates:string[],now:Date){
+export async function inspectionEvidence(dates:string[],now:Date){
   const [events,docs]=await Promise.all([
     readBedInspectionEvents(dates[0]+'T00:00:00.000Z',shiftServiceDate(dates.at(-1)!,2)+'T00:00:00.000Z'),
     getSharedDocumentsRaw(dates.map(inspectionHistoryScope))
