@@ -24,7 +24,7 @@ export function VisitRecord({v,owner=false}:{v:Visit;owner?:boolean}){
 }
 export function OpsSummary(){
  const {user,profile}=useAccessSession();
- const visible=useOpsTab(user,profile);
+ const visible=useOpsTab(user,profile,true);
  const [open,setOpen]=useState(false);
  const [reload,setReload]=useState(0);
  const [data,setData]=useState<{today:string;visits:Visit[]}>();
