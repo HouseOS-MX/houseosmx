@@ -19,7 +19,7 @@ export type CloudbedsWorkItem={
   roomMoveVacancyConfirmed?:boolean;
   departureCheckout?:import('./departure-checkout-timing').DepartureCheckoutTiming;
   sourceObservedAt?:string;
-  conditionCheck?:'BLOCK_ENDED'|'OCCUPANCY_ENDED';
+  conditionCheck?:'BLOCK_ENDED'|'OCCUPANCY_ENDED'|'DAILY_VACANCY';
   conditionCheckAfter?:string;
   priorReleaseDate?:string;
   id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;

@@ -117,10 +117,10 @@ function recheckFixture(roomID:string,roomName:string){
 }
 function inspectionView(today:CloudbedsTodaySnapshot,work:Record<string,CloudbedsWorkState>={},proofs:MapInspectionProof[]=[]){
  const queue=build(today);
- const map=buildHouseInventoryMap({today,current:true,confirmedAt:asOf,now:Date.parse(asOf),workCurrent:true,holdsKnown:true,
+ const map=buildHouseInventoryMap({today,current:true,confirmedAt:today.asOf,now:Date.parse(today.asOf),workCurrent:true,holdsKnown:true,
   holds:new Set(),roomHolds:new Set(),unconfirmed:new Set(),turnover:queue.turnover,training:trainingContextForQueue(queue),
   work,proofs,requirementIds:new Map(queue.turnover.map(item=>[item.id,'test']))});
- return {unit:map.rooms.flatMap(r=>r.units)[0],items:verificationBedList(queue,work,new Set(),new Date(asOf),true),queue};
+ return {unit:map.rooms.flatMap(r=>r.units)[0],items:verificationBedList(queue,work,new Set(),new Date(today.asOf),true),queue};
 }
 it('routes an ended block on one pending bed of a checked-in group past only an old automatic move',()=>{
  vi.useFakeTimers({toFake:['Date']});
@@ -227,4 +227,58 @@ it.each([['8 - bed 3','room-8'],['1 PR el aqua melon f1','room-1']])('hands a ca
    expect(roomMoveHandledByTurnover(row,{...context,items:[{...item,...change} as typeof item]})).toBe(false);
   }
  }finally{vi.useRealTimers();}
+});
+
+function dailyFixture(){
+ const today=fixture();
+ today.unfinishedReleases={};
+ today.activity!.checkoutUnitIds=[];
+ today.turnoverDay={overnight:['A','B'],blocked:[],unblocked:[],due:[]};
+ return today;
+}
+it('lists daily vacancy checks for private rooms and dorms, including incoming assignments, once until inspected',()=>{
+ const today=dailyFixture();
+ const next=mergeCloudbedsTodaySnapshots(today,today);
+ const view=inspectionView(next);
+ expect(view.items.map(item=>item.roomID)).toEqual(['A','B']);
+ expect(view.items.every(item=>item.conditionCheck==='DAILY_VACANCY')).toBe(true);
+ expect(view.queue.counts.departures).toBe(0);
+ const [item]=view.items;
+ const refreshed=mergeCloudbedsTodaySnapshots(next,{...today,unfinishedReleases:next.unfinishedReleases,asOf:date+'T20:12:00Z'});
+ expect(refreshed.unfinishedReleases).toEqual(next.unfinishedReleases);
+ const work={[item.id]:{status:'VERIFIED' as const,evidence:[],
+  acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Independent',asOf)}};
+ const proof={...pass,workId:item.id,sourceRef:item.id,reservationId:item.reservationID,verifiedAt:asOf};
+ expect(inspectionView(refreshed,work,[proof]).items.map(i=>i.roomID)).toEqual(['B']);
+ expect(inspectionView(refreshed,work,[proof]).unit.state).toBe('INCOMING');
+ expect(verificationBedList(view.queue,{},new Set(['B']),new Date(asOf)).map(i=>i.roomID)).toEqual(['A']);
+ expect(build(next,false).turnover).toHaveLength(0);
+});
+it('does not duplicate checkouts, admit blocked or occupied units, or reuse a daily pass after a restriction',()=>{
+ const today=dailyFixture();
+ const next=mergeCloudbedsTodaySnapshots(today,today);
+ const blocked=structuredClone(next);
+ blocked.housekeeping[0].roomBlocked=true;
+ blocked.housekeeping[1].roomOccupied=true;
+ const held=mergeCloudbedsTodaySnapshots(next,blocked);
+ expect(inspectionView(held).items).toHaveLength(0);
+ expect(held.unfinishedReleases).toEqual({});
+ const clear=mergeCloudbedsTodaySnapshots(held,{...today,unfinishedReleases:held.unfinishedReleases,asOf:date+'T20:11:00Z'});
+ expect(clear.unfinishedReleases?.A).toMatchObject({checkReason:'BLOCK_ENDED',checkAfter:clear.asOf});
+ today.activity!.checkoutUnitIds=['A'];
+ today.housekeeping[1].refusedService=true;
+ expect(inspectionView(mergeCloudbedsTodaySnapshots(null,today)).items).toHaveLength(0);
+});
+it('requires reliable coverage for morning and midday checks and never duplicates prior release work',()=>{
+ const input=dailyFixture();
+ input.turnoverDay!.overnight=[];
+ const prior=fixture().unfinishedReleases!.A;
+ input.unfinishedReleases={A:prior};
+ const next=mergeCloudbedsTodaySnapshots(input,input);
+ expect(next.unfinishedReleases?.A).toEqual(prior);
+ expect(next.unfinishedReleases?.B?.checkReason).toBe('DAILY_VACANCY');
+ expect(inspectionView(next).items).toHaveLength(2);
+ const incomplete=structuredClone(next);
+ incomplete.activity!.pendingArrivalUnits=2;
+ expect(inspectionView(incomplete).items.map(i=>i.roomID)).not.toContain('B');
 });

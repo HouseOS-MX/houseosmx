@@ -301,3 +301,17 @@ it('separates nominal departures from actual checkouts including checkouts befor
     expect(report.review).toEqual([]);
     expect(f.save).not.toHaveBeenCalled();
 });
+
+it('keeps overnight and midday checks in sync with the inspection queue, leaving the original intact',async()=>{
+ const input={...queue('11:30'),turnover:[1,2,3].map(n=>bed(n,{id:'unit'+n+'_prior',readinessReason:'PRIOR_RELEASE',
+    conditionCheck:'DAILY_VACANCY',conditionCheckAfter:at('07:05').toISOString()})),
+    fixture:{turnoverDay:{due:[],overnight:['bed1'],unblocked:[],blocked:[]}}};
+ f.queue.mockResolvedValue(input);
+ const original={date,capturedAt:at('11:30').toISOString(),beds:[]};
+ const current=await readTurnoverReprint(original);
+ const eligible=verificationBedList(input,{},new Set(['bed3']),at('11:30'),true);
+ expect(current.condition.map(item=>item.unitId)).toEqual(eligible.map(item=>item.roomID));
+ expect(current.condition.map(item=>item.reason)).toEqual(['Vacant overnight','Daily vacancy check']);
+ expect(current.beds).toEqual([]);
+ expect(f.save).not.toHaveBeenCalled();
+});

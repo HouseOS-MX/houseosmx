@@ -7,6 +7,10 @@ export type TurnoverVerificationAction="VERIFY"|"REJECT";
 
 const sameActor=(a?:string,b?:string)=>Boolean(a?.trim()&&b?.trim()&&a.trim().toLocaleLowerCase()===b.trim().toLocaleLowerCase());
 
+export function requiresIndependentInspector(current:CloudbedsWorkState,inspector?:string){
+ return (current.status==='SUBMITTED'||current.status==='IN_PROGRESS')&&sameActor(current.updatedBy,inspector);
+}
+
 /**
  * Independent turnover release gate.
  * Cleaning may submit work, but the submitter may never release the same bed READY.
@@ -26,7 +30,7 @@ export function applyTurnoverVerification(
  if(current.status!=="SUBMITTED"&&!trainingInspection)throw new Error(`Turnover cannot be ${action==="VERIFY"?"verified":"rejected"} from ${current.status.replaceAll("_"," ")}. It must be SUBMITTED by Cleaning first, or eligible for the scheduled training inspection.`);
  const verifier=actorName.trim();if(!verifier)throw new Error("Verifier identity is required.");
  if(action==="VERIFY"){
-  if((current.status==='SUBMITTED'||current.status==='IN_PROGRESS')&&sameActor(current.updatedBy,verifier))throw new Error("Independent verification required. The person who submitted or started this turnover cannot release it VERIFIED READY.");
+  if(requiresIndependentInspector(current,verifier))throw new Error("Independent verification required. The person who submitted or started this turnover cannot release it VERIFIED READY.");
   const acceptance=createTurnoverAcceptanceRecord(acceptanceCriteria,verifier,at);
   return{...current,status:"VERIFIED",verifier,acceptance,rejectionReason:undefined,updatedAt:at,updatedBy:verifier};
  }
