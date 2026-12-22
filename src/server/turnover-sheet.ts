@@ -131,9 +131,17 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
         if(clear&&ready&&!unblocked&&(mappedUnit.inspectedToday||move&&operatingDateFor(new Date(move.at))===date)){
             exclude('Inspected today');continue;
         }
+        // A daytime rollout or missed early refresh may have no overnight sample.
+        // Only use covered history with a positive last-use record, never absence alone.
+        const last=snapshot.lastOccupiedAt?.[unitId];
+        const unused=history?.through===yesterday&&history.from<=yesterday&&
+            history.units[unitId]?.date<=yesterday&&last&&Date.parse(last)<Date.parse(yesterday+'T11:00:00-06:00')&&
+            snapshot.completedMapUses!==undefined&&snapshot.completedMapUses[unitId]?.date!==date;
+        const reason=unblocked?'Block ended':stayPending?'Arrival still pending':
+            trace?.overnight.includes(unitId)||unused?'Vacant overnight':'Daily vacancy check';
         const released=eligible.find(t=>t.roomID===unitId);
         if(clear&&released?.readinessReason==='PRIOR_RELEASE'&&released.houseRoomId===houseRoomId&&released.workReleased===true){
-            condition.push({unitId,label,reason:released.conditionCheck==='BLOCK_ENDED'?'Block ended · inspection required':released.conditionCheck?'Check condition after assignment change':'Previous release · inspection required'});continue;
+            condition.push({unitId,label,reason:released.conditionCheck==='DAILY_VACANCY'?reason:released.conditionCheck==='BLOCK_ENDED'?'Block ended · inspection required':released.conditionCheck?'Check condition after assignment change':'Previous release · inspection required'});continue;
         }
         if(clear&&released&&released.houseRoomId===houseRoomId&&(!stayPending||released.readinessReason==='ROOM_MOVE')&&!released.roomBlocked&&released.workReleased===true&&
             (released.mappingConfidence==='EXACT_ID'||released.mappingConfidence==='EXACT_LABEL')){
@@ -161,14 +169,6 @@ async function currentTurnoverList(date:string,original?:TurnoverSheet) {
             exclude(unit.roomBlocked||mappedUnit?.cloudbedsBlock?'Cloudbeds block':held?'On hold':'Confirm vacancy with Front Desk');
             continue;
         }
-        // A daytime rollout or missed early refresh may have no overnight sample.
-        // Only use covered history with a positive last-use record, never absence alone.
-        const last=snapshot.lastOccupiedAt?.[unitId];
-        const unused=history?.through===yesterday&&history.from<=yesterday&&
-            history.units[unitId]?.date<=yesterday&&last&&Date.parse(last)<Date.parse(yesterday+'T11:00:00-06:00')&&
-            snapshot.completedMapUses!==undefined&&snapshot.completedMapUses[unitId]?.date!==date;
-        const reason=unblocked?'Block ended':stayPending?'Arrival still pending':
-            trace?.overnight.includes(unitId)||unused?'Vacant overnight':'Daily vacancy check';
         condition.push({unitId,label,reason});
     }
     // A unit lost from the current source can never be silently treated as inspected.

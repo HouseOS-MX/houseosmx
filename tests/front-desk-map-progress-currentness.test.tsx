@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {seedRuntime} from '@/simulator/seed';
 const m=vi.hoisted(()=>({state:{} as any,work:{} as any,permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'] as any,callbacks:[] as Array<()=>void>,fail:false,workStatus:'SYNCED'}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',label:'Synthetic Front Desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception',displayName:'Synthetic desk'},profile:{id:'synthetic-front-desk',label:'Synthetic Front Desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,sync:{status:'SYNCED',revision:1},addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
@@ -99,4 +99,24 @@ it('does not replace unavailable counts with zero, and saved inspection facts su
  expect(summaryText()).toContain('Last confirmed · 1 inspection completed today · Awaiting inspection count unconfirmed');
  m.workStatus='SYNCED';m.fail=false;await refresh();expect(summaryText()).toContain('1 inspection completed today · No beds awaiting inspection');
  m.state.operatingDate='2026-10-20';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(summaryText()).toContain('Saved inspection count unavailable');
+});
+
+it('shows rework and the independent inspector warning on the summaries before filling the form',async()=>{
+ const source=readinessFixture();
+ const date='2026-12-22',asOf=date+'T20:00:00Z';
+ vi.setSystemTime(new Date(asOf));
+ m.state.operatingDate=date;
+ Object.assign(source,{date,asOf,turnoverTraining:{enabled:true,available:true,propertyId:source.property.id,revision:1}});
+ source.turnover=source.turnover.slice(0,3);
+ source.counts.turnoverItems=3;
+ for(const item of source.turnover)Object.assign(item,{mappingConfidence:'EXACT_ID',releaseState:'RELEASED',readinessReason:'DEPARTURE'});
+ Object.assign(source.turnover[2],{readinessReason:'PRIOR_RELEASE',conditionCheck:'DAILY_VACANCY',conditionCheckAfter:asOf});
+ m.work={'verified-0':{status:'IN_PROGRESS',updatedBy:'Synthetic desk',evidence:[]},
+    'verified-1':{status:'REJECTED',rejectionReason:'Stains on sheet',evidence:[]}};
+ await render();
+ const summary=(n:number)=>JSON.stringify(view!.root.findByProps({'data-testid':'inspection-summary-verified-'+n}).children.map((child:any)=>child.props?.children));
+ expect(summary(0)).toContain('Another inspector required');
+ expect(view!.root.findByProps({'data-testid':'turnover-check-verified-0-CORRECT_BED'}).props.disabled).toBe(true);
+ expect(summary(1)).toContain('Stains on sheet');
+ expect(summary(2)).toContain('Check condition');
 });
