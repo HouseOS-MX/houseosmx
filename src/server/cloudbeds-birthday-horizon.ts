@@ -103,12 +103,22 @@ async function requestAll(params:Record<string,string|number|boolean>){
 
 export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,options:DobEnrichmentOptions&{directOnly?:boolean}={}):Promise<BirthdayHorizonResult>{
  const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
+ // A reservation can still span today after the scheduled arrival day has
+ // passed. Neither upcoming arrivals nor checked-in stays covers that gap.
+ const yesterday=new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  const [futureReservations,inHouseReservations]=await Promise.all([
   requestAll({...common,checkInFrom:date,checkInTo:horizonEnd}),
   requestAll({...common,status:"checked_in"}),
  ]);
- const raw=dedupe([...futureReservations.rows,...inHouseReservations.rows].flatMap(reservation=>normalizeReservation(reservation,date,horizonEnd)));
- const directObservedAt=[futureReservations.observedAt,inHouseReservations.observedAt].sort()[0];
+ const earlier=await requestAll({...common,checkInTo:yesterday,checkOutFrom:date}).catch(()=>{
+   supportingRefreshFailed();
+   return {rows:[],complete:false,observedAt:new Date().toISOString()};
+ });
+ const overlapping=earlier.rows.flatMap(r=>normalizeReservation(r,date,horizonEnd)).filter(g=>
+  g.checkIn&&g.checkIn.slice(0,10)<date&&g.checkOut&&g.checkOut.slice(0,10)>=date);
+ const primary=[...futureReservations.rows,...inHouseReservations.rows].flatMap(r=>normalizeReservation(r,date,horizonEnd));
+ const raw=dedupe([...primary,...overlapping.filter(g=>!['checked_in','in_house','inhouse'].includes(g.status.toLowerCase().replace(/[ -]/g,'_')))]);
+ const directObservedAt=[futureReservations.observedAt,inHouseReservations.observedAt,earlier.observedAt].sort()[0];
  // The current checkpoint reuses the already-read reservation population and
  // direct DOBs. Missing fields stay unconfirmed; no new profile work starts.
  const directEvidence=Object.fromEntries(raw.map(g=>[dobGuestKey(g),g.birthDate?'DOB_PRESENT':'UNCONFIRMED'])) as Record<string,DobEvidence>;
@@ -118,5 +128,5 @@ export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,
   return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null};
  });
  const upcomingBirthdays=guests.filter(guest=>guest.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
- return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,attemptedAt:enriched.attemptedAt,lookupCompletedAt:enriched.lookupCompletedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete,reservationObservedAt:directObservedAt};
+ return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,attemptedAt:enriched.attemptedAt,lookupCompletedAt:enriched.lookupCompletedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete&&earlier.complete,reservationObservedAt:directObservedAt};
 }
