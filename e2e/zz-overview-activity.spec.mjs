@@ -20,7 +20,14 @@ test('Overview activity uses guest populations, retains them on refresh, and lab
  await page.goto('/operations/overview');
  await expect(card).toContainText('34 accommodation segments · 16 guests still to check in');
  const map=page.locator('[data-overview-slot="countries"] + [data-overview-slot="map"]');
+ const checkMapPosition=()=>expect.poll(()=>map.evaluate(el=>{
+   const above=el.previousElementSibling;
+   const gap=el.getBoundingClientRect().top-above.getBoundingClientRect().bottom;
+   const rowGap=parseFloat(getComputedStyle(el.parentElement).rowGap)||0;
+   return Math.abs(gap-rowGap);
+ })).toBeLessThan(1);
  await expect(map).toBeVisible();
+ await checkMapPosition();
  await expect(page.locator('[data-overview-slot="map"]')).toHaveCount(1);
  await expect(card).toContainText('57 accommodation segments · 21 guests remaining · 1 extended');
  await expect(metric('Arrivals today').locator('b')).toHaveText('41');
@@ -30,7 +37,7 @@ test('Overview activity uses guest populations, retains them on refresh, and lab
  await page.reload();await expect(metric('Arrivals today').locator('b')).toHaveText('41');
  await expect(map).toBeVisible();
  await page.setViewportSize({width:390,height:844});
- await expect.poll(()=>map.evaluate(el=>el.getBoundingClientRect().top>=el.previousElementSibling.getBoundingClientRect().bottom)).toBe(true);
+ await checkMapPosition();
  const created=await page.request.post('/api/auth/users',{data:{displayName:'E2E activity Reception',userCode:'94',pin:'9753',role:'Reception',permissions:['HOUSE_OVERVIEW_VIEW','IN_HOUSE_GUEST_VIEW','HOUSE_MAP_VIEW'],properties:['8335835769864192']}});
  expect(created.ok(),await created.text()).toBe(true);
  const reception=await page.request.post('/api/auth/login',{data:{userCode:'94',pin:'9753'}});expect(reception.ok()).toBe(true);
@@ -38,6 +45,7 @@ test('Overview activity uses guest populations, retains them on refresh, and lab
  await page.context().addCookies([{name:'houseos_session',value:receptionToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
  await page.reload();await expect(metric('Arrivals today').locator('b')).toHaveText('41');await expect(metric('Guests in house').locator('b')).toHaveText('78');
  await expect(map).toBeVisible();
+ await checkMapPosition();
  freshness='STALE';await page.reload();await expect(card).toContainText('LAST CONFIRMED · Synthetic saved PMS');await expect(metric('Arrivals today').locator('b')).toHaveText('41');
  activity=undefined;await page.reload();await expect(card).toContainText('Guest-level arrival evidence unavailable');await expect(metric('Arrivals today').locator('b')).not.toHaveText('28');
 });
