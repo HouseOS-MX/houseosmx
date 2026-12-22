@@ -1,4 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
+import {personalHandoverAccess} from '@/domain/handover-context';
 import {houseNavigation} from '@/config/house-navigation';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {resolvedAccessProfileForUser} from '@/server/access-control';
@@ -31,6 +32,15 @@ it.each([
  for(const p of ['TOOLS','BAR_VIEW','SCHEDULE_PUBLISH','TRAINING_CREATE','MAINTENANCE_ASSIGN','MAINTENANCE_COMPLETE','MAINTENANCE_VERIFY','MAINTENANCE_HISTORY_VIEW'])expect(profile?.permissions).not.toContain(p);
  const ticket=(actorUserId:string)=>({id:actorUserId,humanAttribution:{created:{actorUserId}}});
  expect(projectToolsState({maintenanceTickets:[ticket(user.id),ticket('other')]},profile!,user)).toMatchObject({maintenanceTickets:[ticket(user.id)]});
+});
+it('retains existing personal handovers inside Front Desk without staff overview or the team queue',async()=>{
+ const profile=await resolvedAccessProfileForUser(user);
+ expect(personalHandoverAccess(profile)).toBe(true);
+ expect(profile?.permissions).not.toContain('STAFF_OVERVIEW_VIEW');
+ expect(profile?.permissions).not.toContain('HANDOVER_VIEW');
+ expect(canAccessProductionPath(profile,'/operations/staff-overview')).toBe(false);
+ f.assignment.mockResolvedValue({permissions:['FRONT_DESK_VIEW','SHIFT_EXECUTION'],properties});
+ expect(personalHandoverAccess(await resolvedAccessProfileForUser(user))).toBe(false);
 });
 it('does not replace property or guest restrictions',async()=>{
  f.assignment.mockResolvedValue({permissions:['FRONT_DESK_VIEW'],properties:[]});

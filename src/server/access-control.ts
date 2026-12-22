@@ -50,7 +50,8 @@ async function resolvedAccessProfileForUserUntimed(user:StoredUser):Promise<Acce
  const permissions=deskPermissions.filter(permission=>hasPermission(profile,permission));
  // Intake alone scopes reads to this reporter's tickets. No team queue or close authority.
  if(hasPermission(profile,"FRONT_DESK_VIEW")||hasPermission(profile,"MAINTENANCE_CREATE"))permissions.push("MAINTENANCE_CREATE");
- return {...profile,frontDeskOnly:true,permissions};
+ const deskPersonalHandover=hasPermission(profile,"STAFF_OVERVIEW_VIEW")&&permissions.includes("SHIFT_EXECUTION")&&permissions.includes("FRONT_DESK_VIEW");
+ return {...profile,frontDeskOnly:true,deskPersonalHandover,permissions};
 }
 export function accessWithAssignment(user:StoredUser,assignment:UserAccessAssignment|null):AccessProfile|null{
  const base=accessProfileForUser(user);if(!base)return null;if(!assignment)return base;const permissions=assignment.permissions==="ROLE_DEFAULT"?base.permissions:assignment.permissions==="ALL"?"ALL":expandPermissionCompatibility(assignment.permissions);return{id:`user-${user.id}`,label:`${user.displayName} access`,mode:"USER",permissions,properties:assignment.properties};}

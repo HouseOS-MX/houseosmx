@@ -11,6 +11,11 @@ export function RouteAccessBoundary({children}:{children:React.ReactNode}){
   const pathname=usePathname();
   const {profile}=useAccessSession();
   if(profile?.frontDeskOnly&&pathname==="/operations"&&canAccessProductionPath(profile,"/app"))redirect("/app");
+  if(profile?.frontDeskOnly&&profile.deskPersonalHandover&&canAccessProductionPath(profile,"/app")){
+    if(pathname==="/operations/staff-overview/handover")redirect("/app?handover=personal");
+    const task=pathname.match(/^\/operations\/staff-overview\/handoff\/([^/]+)$/);
+    if(task)redirect("/app?handoff="+task[1]);
+  }
   const permission=permissionForProductionPath(pathname);
   // A specific Event Command resolves occurrence assignment at its server API.
   // This permits an assigned lead's deep link without granting the Events module.

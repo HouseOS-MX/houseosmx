@@ -9,7 +9,7 @@ export function isHandoverSummary(value:unknown):value is HandoverSummary{
 }
 export function existingHandoverAccess(profile:AccessProfile|null){return Boolean(profile&&hasPropertyAccess(profile,HANDOVER_PROPERTY)&&hasPermission(profile,'OPERATIONS_VIEW')&&hasPermission(profile,'HANDOVER_VIEW'));}
 /** Read authority only. A canonical Person binding is additionally required on the server. */
-export function personalHandoverAccess(profile:AccessProfile|null){return Boolean(profile&&hasPropertyAccess(profile,HANDOVER_PROPERTY)&&hasPermission(profile,'STAFF_OVERVIEW_VIEW')&&hasPermission(profile,'SHIFT_EXECUTION'));}
+export function personalHandoverAccess(profile:AccessProfile|null){return Boolean(profile&&hasPropertyAccess(profile,HANDOVER_PROPERTY)&&(profile.frontDeskOnly?profile.deskPersonalHandover:hasPermission(profile,'STAFF_OVERVIEW_VIEW'))&&hasPermission(profile,'SHIFT_EXECUTION'));}
 export function contextualHandoverAccess(profile:AccessProfile|null,context:HandoverContext){return context==='personal'?personalHandoverAccess(profile):existingHandoverAccess(profile);}
 /** Keep a fallback for custom accounts with full queue access but no contextual landing page. */
 export function standaloneHandoverNeeded(profile:AccessProfile|null){return existingHandoverAccess(profile)&&!(['HOUSE_OVERVIEW_VIEW','FRONT_DESK_VIEW'] as const).some(p=>profile&&hasPermission(profile,p));}
