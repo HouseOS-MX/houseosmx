@@ -7,12 +7,21 @@ export const volunteerUrl='/api/operations/volunteers';
 export const volunteerPage='/operations/volunteers';
 export const departments:ToolFunction[]=['Activities','Bar','Front Desk','Night','Cleaning','Maintenance','Management'];
 export const talents=['Hosting','Music & DJ','Photography','Social media','Languages','Sports & games'];
+export const defaultOptions={
+ interests:talents,
+ aptitudes:['Sociable','Organized','Proactive','Reliable','Creative','Detail-oriented','Strong communicator','Independent'],
+ suitability:['Front Desk','Bar','Activities & events','Guest engagement','Housekeeping','Maintenance','Marketing & content'],
+};
+export type ProfileOptions=typeof defaultOptions;
+export const stages=['Verbal warning','Written warning','Final warning','Dismissal','General note'] as const;
+export type DisciplineNote={stage:typeof stages[number];date:string;notes:string};
+export type DisciplineRecord=DisciplineNote&{at:string;by:string};
 export type VolunteerFields={
  name:string;primaryFunction:ToolFunction;functions:ToolFunction[];active:boolean;
- arrival:string;departure:string;dob:string;nationality:string;about:string;interests:string[];other:string;comments:string;
+ arrival:string;departure:string;dob:string;nationality:string;about:string;interests:string[];aptitudes:string[];suitability:string[];other:string;comments:string;
 };
-export type Volunteer=VolunteerFields&{id:string;version:string;portrait:boolean;passport:boolean};
-export const blankVolunteer=():Volunteer=>({id:'',version:'',portrait:false,passport:false,name:'',primaryFunction:'Activities',functions:['Activities'],active:true,arrival:'',departure:'',dob:'',nationality:'',about:'',interests:[],other:'',comments:''});
+export type Volunteer=VolunteerFields&{id:string;version:string;portrait:boolean;passport:boolean;discipline:DisciplineRecord[]};
+export const blankVolunteer=():Volunteer=>({id:'',version:'',portrait:false,passport:false,name:'',primaryFunction:'Activities',functions:['Activities'],active:true,arrival:'',departure:'',dob:'',nationality:'',about:'',interests:[],aptitudes:[],suitability:[],discipline:[],other:'',comments:''});
 export function stayStatus(v:VolunteerFields,today:string){
  if(!v.active||v.departure&&v.departure<today)return 'Past';
  if(v.arrival&&v.arrival>today)return 'Upcoming';
@@ -39,13 +48,34 @@ function date(value:unknown){
  if(s&&(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s))throw new VolunteerError('Enter a valid date.');
  return s;
 }
-export function parseVolunteer(raw:unknown,today:string):VolunteerFields{
+function labels(value:unknown){
+ if(!Array.isArray(value)||value.length>80)throw new VolunteerError('Choose up to 80 options per section.');
+ const result=value.map(x=>field(x,60));
+ if(result.some(x=>!x||/[\r\n]/.test(x))||new Set(result.map(x=>x.toLowerCase())).size!==result.length)
+  throw new VolunteerError('Use distinct, non-empty options up to 60 characters.');
+ return result;
+}
+export function parseOptions(raw:unknown):ProfileOptions{
+ const o=raw as ProfileOptions;
+ return {interests:labels(o?.interests),aptitudes:labels(o?.aptitudes),suitability:labels(o?.suitability)};
+}
+export function parseNote(raw:unknown,today:string):DisciplineNote{
+ const v=raw as DisciplineNote;
+ if(!v||!stages.includes(v.stage))throw new VolunteerError('Choose a disciplinary stage.');
+ const day=date(v.date),notes=field(v.notes,4000);
+ if(!day||day>today||!notes)throw new VolunteerError('Include notes and a date no later than today.');
+ return {stage:v.stage,date:day,notes};
+}
+export function parseVolunteer(raw:unknown,today:string,options=defaultOptions,previous?:Partial<VolunteerFields>):VolunteerFields{
  if(!raw||typeof raw!=='object')throw new VolunteerError('Profile required.');
  const v=raw as VolunteerFields,name=field(v.name,120),arrival=date(v.arrival),departure=date(v.departure),dob=date(v.dob);
  if(name.length<2)throw new VolunteerError('Enter a name.');
  if(arrival&&departure&&arrival>departure)throw new VolunteerError('Departure cannot be before arrival.');
  if(dob&&(dob>=today||arrival&&dob>=arrival))throw new VolunteerError('Check the date of birth.');
  if(typeof v.active!=='boolean'||!departments.includes(v.primaryFunction)||!Array.isArray(v.functions)||v.functions.some(f=>!departments.includes(f)))throw new VolunteerError('Check the scheduling details.');
- if(!Array.isArray(v.interests)||v.interests.some(t=>!talents.includes(t)))throw new VolunteerError('Check the interests.');
- return {name,arrival,departure,dob,primaryFunction:v.primaryFunction,active:v.active,functions:[...new Set([v.primaryFunction,...v.functions])],nationality:field(v.nationality,90),about:field(v.about,2400),other:field(v.other,300),comments:field(v.comments,4000),interests:[...new Set(v.interests)]};
+ const selected=parseOptions({interests:v.interests,aptitudes:v.aptitudes??previous?.aptitudes??[],suitability:v.suitability??previous?.suitability??[]});
+ for(const key of ['interests','aptitudes','suitability'] as const){
+  if(selected[key].some(t=>!options[key].includes(t)&&!previous?.[key]?.includes(t)))throw new VolunteerError('Options changed. Refresh before saving.',409);
+ }
+ return {name,arrival,departure,dob,primaryFunction:v.primaryFunction,active:v.active,functions:[...new Set([v.primaryFunction,...v.functions])],nationality:field(v.nationality,90),about:field(v.about,2400),other:field(v.other,300),comments:field(v.comments,4000),...selected};
 }

@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
 import {GET,POST} from '@/app/api/operations/volunteers/route';
 import {POST as convert} from '@/app/api/operations/volunteers/type/route';
-import {blankVolunteer,parseVolunteer,stayStatus,volunteerEditor,volunteerScope,volunteerUrl} from '@/domain/volunteers';
+import {defaultOptions,parseOptions,parseNote,stages,blankVolunteer,parseVolunteer,stayStatus,volunteerEditor,volunteerScope,volunteerUrl} from '@/domain/volunteers';
 import {isAllowedSharedScope} from '@/server/shared-state-policy';
 import {createUser,createSession,getSharedDocumentRaw,sessionUser,listAllUsers,authenticateUser,type StoredUser} from '@/server/house-store';
 import {saveSharedDocument} from '@/server/house-db';
@@ -22,10 +22,11 @@ const users:StoredUser[]=[];
 const people:RosterPerson[]=[];
 const login=async(i:number)=>f.token=(await createSession(users[i].id)).token;
 const read=(query='')=>GET(new Request(url+query));
-const input={...blankVolunteer(),name:'Example Volunteer',comments:'private comment',dob:'2001-02-02',nationality:'Sample'};
-async function write(profile=input,file?:Buffer,action?:string){
+const input={...blankVolunteer(),name:'Example Volunteer',comments:'private comment',dob:'2001-02-02',nationality:'Denmark'};
+async function write(profile=input,file?:Buffer,action?:string,extras:Record<string,unknown>={}){
  const data=new FormData();if(action)data.set('action',action);
  for(const [key,value] of Object.entries({requestId:randomUUID(),id:profile.id,version:profile.version,profile:JSON.stringify(profile)}))data.set(key,value);
+ for(const [key,value] of Object.entries(extras))data.set(key,JSON.stringify(value));
  if(file)data.set('passport',new Blob([new Uint8Array(file)],{type:'image/png'}),'example.png');
  return POST(new Request(url,{method:'POST',headers:{origin},body:data}));
 }
@@ -105,4 +106,59 @@ it('excludes inactive legacy profiles and retires only an enrolled person, prese
  expect((await directory()).find(v=>v.id===person.id)?.active).toBe(true);
  expect((await getSharedDocumentRaw('tools'))!.state).toMatchObject({scheduleAssignments:shifts});
  expect((await listAllUsers()).find(u=>u.id===users[8].id)).toMatchObject({active:false,userCode:''});
+});
+
+it('adds reusable profile choices, keeps scheduling intact and refuses stale option edits',async()=>{
+ await login(0);
+ const updated={interests:[...defaultOptions.interests,'Art'],aptitudes:['Organized','Speaks in public'],suitability:['Bar','Kitchen']};
+ const sample={...input,name:'Volunteer example two',interests:['Art'],aptitudes:['Organized'],suitability:['Bar','Kitchen']};
+ const change={options:{base:defaultOptions,next:updated}};
+ const res=await write(sample,undefined,undefined,change);
+ expect(res.status).toBe(200);
+ const {volunteer}=await res.json();
+ expect(volunteer).toMatchObject({aptitudes:['Organized'],suitability:['Bar','Kitchen'],interests:['Art']});
+ const roster=(await getSharedDocumentRaw('tools'))!.state as {people:RosterPerson[]};
+ expect(roster.people.at(-1)).toMatchObject({primaryFunction:'Activities',functions:['Activities']});
+ expect(JSON.stringify(roster)).not.toMatch(/Speaks in public|Organized|Kitchen|Art"/);
+ await login(6);
+ expect((await (await read()).json()).options).toEqual(updated);
+ expect((await write(volunteer,undefined,undefined,change)).status).toBe(409);
+ const next=await write({...volunteer,primaryFunction:'Bar',functions:['Bar']},undefined,undefined,{options:{base:updated,next:defaultOptions}});
+ expect(next.status).toBe(200);
+ const {volunteer:existing}=await next.json();
+ expect(existing).toMatchObject({primaryFunction:'Activities',functions:['Activities'],interests:['Art']});
+ expect((await write(existing)).status).toBe(200);
+ expect((await write({...sample,name:'Another person'})).status).toBe(409);
+});
+it('keeps the dated log private, attributed and append-only through edits and dismissal',async()=>{
+ await login(0);
+ let person={...input,name:'Sample volunteer three'};
+ for(const stage of stages){
+  const before=person.discipline.length;
+  const note={stage,notes:'Sensitive history '+stage,date:'2022-01-03',by:'wrong',at:'incorrect'};
+  const res=await write({...person,discipline:[]},undefined,undefined,{note});
+  expect(res.status).toBe(200);
+  person=(await res.json()).volunteer;
+  expect(person.active).toBe(true);
+  expect(person.discipline).toHaveLength(before+1);
+  expect(person.discipline.at(-1)).toMatchObject({by:users[0].displayName,date:note.date,notes:note.notes,stage});
+  expect(person.discipline.at(-1)?.at).not.toBe('incorrect');
+ }
+ await login(6);
+ const saved=await write({...person,discipline:[],comments:'Non-disciplinary edit'});
+ expect((await saved.json()).volunteer.discipline).toEqual(person.discipline);
+ const roster=await getSharedDocumentRaw('tools');
+ expect(JSON.stringify(roster?.state)).not.toMatch(/Sensitive history|Dismissal|Non-disciplinary edit/);
+ await login(7);expect((await read()).status).toBe(403);
+ expect((await write(person,undefined,undefined,{note:{stage:'General note',notes:'No',date:'2022-01-01'}})).status).toBe(403);
+});
+it('validates countries, custom choices and dated notes',async()=>{
+ await login(0);
+ expect((await write({...input,name:'Country example',nationality:'Unknown example'})).status).toBe(400);
+ expect(()=>parseOptions({...defaultOptions,aptitudes:['Arts',' arts ']})).toThrow();
+ expect(()=>parseOptions({...defaultOptions,suitability:[' ']})).toThrow();
+ for(const note of [{stage:'Unknown',date:'2024-01-01',notes:'test'},{stage:'Dismissal',date:'2025-02-29',notes:'test'},
+  {stage:'Final warning',date:'2099-12-01',notes:'test'},{stage:'Written warning',date:'2024-01-01',notes:'  '}]){
+  expect(()=>parseNote(note,'2026-12-22')).toThrow();
+ }
 });
