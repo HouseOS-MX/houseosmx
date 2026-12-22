@@ -64,16 +64,17 @@ export function TodayContextPanel({operatingDate,pms,pmsFailed,weather,weatherFa
  const previousSummary=retainedCount&&previousCounts?'Last confirmed · '+birthdayCountsLabel(previousCounts):null;
  const previousCount=birthdayAssessment?.lastConfirmed?.today??evidence?.birthdayLastConfirmed?.today??(retainedCount?suppliedCount:null);
  const booked=birthdayAllowed?(bookedBirthdays??evidence?.bookedBirthdays):undefined;
- const currentBooked=bookedBirthdayRows(booked,birthdayCalendarDate??evidence?.birthdayDate??'',Date.now(),bookedBirthdayFailed).filter(g=>g.phase==='CURRENT');
- if(booked&&birthdayAllowed)birthdayValue=currentBooked.length?`${currentBooked.length} birthday${currentBooked.length===1?'':'s'} during booked stays`:`In-house birthdays today: ${todayCount??'unknown'}`;
+ const visibleBooked=bookedBirthdayRows(booked,birthdayCalendarDate??evidence?.birthdayDate??'',Date.now(),bookedBirthdayFailed);
+ const bookedCount=new Set(visibleBooked.map(g=>JSON.stringify([g.guestID,g.birthdayDate,g.stayStatus]))).size;
+ if(booked&&birthdayAllowed)birthdayValue=bookedCount?`${bookedCount} birthday${bookedCount===1?'':'s'} during booked stays`:`In-house birthdays today: ${todayCount??'unknown'}`;
  const verifiedEmpty=birthdayAllowed&&countPhase==='CURRENT'&&todayCount===0&&
   (birthdayAssessment?.verifiedEmptyToday??evidence?.birthdayEvidence?.verifiedEmptyToday);
- if(verifiedEmpty&&!currentBooked.length)birthdayValue='No birthdays today';
- if(retainedCount&&birthdayAllowed)birthdayValue='In-house birthdays today: unknown';
+ if(verifiedEmpty&&!bookedCount)birthdayValue='No birthdays today';
+ if(retainedCount&&birthdayAllowed&&!bookedCount)birthdayValue='In-house birthdays today: unknown';
  const dailyCountLine=booked&&!retainedCount?<small>In-house birthdays today: {todayCount??'unknown'}</small>:null;
  const verify=birthdayAllowed&&birthdayPhase!=='RESTRICTED'&&evidence?.birthdayEvidence?.state!=='RESTRICTED'?(birthdayVerification!==undefined?birthdayVerification:evidence?.birthdayVerification):undefined;
  const needsBirthdayVerification=Boolean(verify?.length);
- if(needsBirthdayVerification&&!currentBooked.length&&!(todayCount&&todayCount>0))birthdayValue='Birthday today to verify';
+ if(needsBirthdayVerification&&!visibleBooked.some(g=>g.phase==='CURRENT')&&!(todayCount&&todayCount>0))birthdayValue='Birthday today to verify';
  const nameLine=booked?<><BookedStayBirthdays arrivalFirst rows={booked} date={birthdayCalendarDate??evidence?.birthdayDate??''} failed={bookedBirthdayFailed} showDetails={false}/>{!compactBirthday&&dailyCountLine}</>:names.length||tomorrowNames.length?<p className={birthdayStyles.names} data-birthday-names>{retainedNames?'LAST CONFIRMED · ':''}{names.length?<>{names.join(' · ')} · Today</>:null}{names.length&&tomorrowNames.length?' · ':''}{tomorrowNames.length?<>{tomorrowNames.join(' · ')} · Tomorrow</>:null}</p>:compactBirthday&&todayCount===0?<small>No confirmed birthdays today.</small>:null;
  const partialCoverage=compactBirthday&&birthdayAllowed&&/partial.*coverage/i.test(birthdayMeta);
  const confirmation=birthdayAssessment?.asOf??evidence?.birthdayEvidence?.asOf;
