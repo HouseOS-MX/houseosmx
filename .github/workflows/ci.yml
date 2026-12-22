@@ -1,6 +1,10 @@
 name: House OS CI
 
 on:
+  # 02:17 Mexico City. Non-PR events always run all tests, without deploying.
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
   push:
     branches: [main, house-os-3-11-parity]
   pull_request:
@@ -39,6 +43,7 @@ jobs:
     outputs:
       tree: ${{ steps.checkout-tree.outputs.tree }}
       plan: ${{ steps.route.outputs.plan }}
+      digest: ${{ steps.route.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +84,7 @@ jobs:
     outputs:
       tree: ${{ steps.checkout-tree.outputs.tree }}
       plan: ${{ steps.route.outputs.plan }}
+      digest: ${{ steps.route.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -146,6 +152,8 @@ jobs:
           BROWSER_TREE: ${{ needs.build-browser.outputs.tree }}
           UNIT_PLAN: ${{ needs.unit-workloads.outputs.plan }}
           BROWSER_PLAN: ${{ needs.build-browser.outputs.plan }}
+          UNIT_DIGEST: ${{ needs.unit-workloads.outputs.digest }}
+          BROWSER_DIGEST: ${{ needs.build-browser.outputs.digest }}
           PRIOR_RUN: ${{ needs.check-reuse.outputs.run }}
           LOOKUP_RESULT: ${{ needs.check-reuse.result }}
         run: |
@@ -154,7 +162,8 @@ jobs:
             echo "Matched passing checks at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
           else
             [[ "$UNIT_RESULT" == success && "$BROWSER_RESULT" == success ]] || exit 1
-            [[ "$UNIT_PLAN" =~ ^(full-all|(visual|layout)-[a-z]+)$ && "$UNIT_PLAN" == "$BROWSER_PLAN" ]] || exit 1
+            [[ "$UNIT_DIGEST" =~ ^[0-9a-f]{64}$ && "$UNIT_DIGEST" == "$BROWSER_DIGEST" ]] || exit 1
+            [[ "$UNIT_PLAN" =~ ^(full-all|(visual|layout|affected)-[a-z]+)$ && "$UNIT_PLAN" == "$BROWSER_PLAN" ]] || exit 1
             [[ "$UNIT_TREE" =~ ^[0-9a-f]{40}$ && "$UNIT_TREE" == "$BROWSER_TREE" ]]
           fi
       - name: "Checked base ${{ github.event.pull_request.base.sha }} path ${{ needs.unit-workloads.outputs.plan }}"

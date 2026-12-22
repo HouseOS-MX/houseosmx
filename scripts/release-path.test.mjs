@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {route,plan,classify} from './release-path.mjs';
+import {impact} from './release-impact.mjs';
+import {execFileSync} from 'node:child_process';
 
 const css='src/app/operations/bar/bar-week.module.css';
 const page='src/app/operations/bar/page.tsx';
@@ -65,12 +67,82 @@ function reader({parents=base+' '+head,tree=head,mode=':100644 100644 a b M',ext
   };
 }
 test('only an exact two-parent PR with known files uses a faster route',()=>{
-  assert.equal(route(env,reader()).lane,'visual');
+  const analyse=()=>({units:['tests/performance/sample.test.ts'],affected:new Set()});
+  const read=(...args)=>args[0]==='ls-files'?'tests/performance/sample.test.ts\0tests/other.test.ts\0':reader()(...args);
+  assert.equal(route(env,read,analyse).lane,'visual');
   for(const overrides of [{PR_REPO:'fork'},{GITHUB_EVENT_NAME:'push'},{PR_BASE:''},{GITHUB_BASE_REF:'main'}])
-    assert.equal(route({...env,...overrides},reader()).lane,'full');
+    assert.equal(route({...env,...overrides},read,analyse).lane,'full');
   for(const options of [{tree:base},{parents:head},{mode:':100644 100755 a b M'},
     {mode:':120000 120000 a b M'},{mode:':000000 100644 0 b A'},
     {extra:':100644 100644 a b M\0src/app/api/route.ts\0'}])
-    assert.equal(route(env,reader(options)).lane,'full');
+    assert.equal(route(env,reader(options),analyse).lane,'full');
   assert.equal(route(env,()=>{throw Error('missing parent')}).lane,'full');
+});
+
+const daily='src/domain/bar-report-daily.ts';
+const fixture={
+  [daily]:"import './helper';",
+  'src/domain/helper.ts':"export * from './leaf';",
+  'src/domain/leaf.ts':'export const value=1;',
+  'src/domain/retired.ts':'export const previous=1;',
+  'src/domain/barrel/index.ts':"export * from '@/domain/bar-report-daily';",
+  'src/app/tools/reports/page.tsx':"import '@/domain/barrel';",
+  'tests/consumer.test.ts':"import('../src/domain/barrel');",
+  'tests/dependency.test.ts':"import '@/domain/leaf';",
+  'tests/previous.test.ts':"import '@/domain/retired';",
+  'tests/permissions.test.ts':'',
+  'tests/performance/sample.test.ts':'',
+  'tests/unrelated.test.ts':'',
+};
+const changes=[file(daily,"import './retired';",fixture[daily])];
+const sample=(files=fixture)=>impact(changes,['bar'],Object.keys(files),p=>files[p]);
+test('follows consumers, barrels, old and new dependencies and mandatory checks',()=>{
+  const {units,affected}=sample();
+  assert.deepEqual(units,Object.keys(fixture).filter(p=>p.startsWith('tests/')&&!p.includes('unrelated')).sort());
+  assert(affected.has('src/app/tools/reports/page.tsx'));
+  assert(sample({...fixture,'src/domain/leaf.ts':"import './helper';"}).affected.has(daily));
+});
+test('missing imports, unknown consumers, absent tests and untrusted filters cannot narrow',()=>{
+  for(const code of ["import './unknown';","import(name);","const ="]){
+    assert.throws(()=>sample({...fixture,[daily]:code}));
+  }
+  assert.throws(()=>sample({...fixture,'tests/consumer.test.ts':''}));
+  assert.throws(()=>sample({...fixture,'tests/unsafe name.test.ts':''}));
+  assert.equal(plan({lane:'affected',areas:['bar'],units:['--help']}).lane,'full');
+});
+test('verified change includes connected browser screens, new tests and excludes unrelated work',()=>{
+  const changed='tests/new.test.ts';
+  const files={...fixture,[changed]:'','tests/other.test.ts':''};
+  const read=(cmd,arg)=>{
+    if(cmd==='ls-files')return Object.keys(files).join('\0')+'\0';
+    if(cmd==='diff')return ':100644 100644 a b M\0'+daily+'\0:000000 100644 0 b A\0'+changed+'\0';
+    if(cmd==='show'&&arg!=='-s')return arg.endsWith(changed)?'test()':fixture[daily];
+    return reader()(cmd,arg);
+  };
+  const analyse=(changes,areas,paths)=>impact(changes,areas,paths,p=>files[p]);
+  const chosen=plan(route(env,read,analyse));
+  assert.equal(chosen.lane,'affected');
+  assert(chosen.units.includes(changed));
+  assert(chosen.browser.includes('e2e/zz-bar-progress.spec.mjs'));
+  assert(chosen.browser.includes('e2e/zz-house-scorecard.spec.mjs'));
+  assert.equal(route(env,read,()=>({...sample(),affected:['src/app/unknown/page.tsx']})).lane,'full');
+  assert.equal(plan(route(env,read,()=>({...sample(),affected:['src/server/x.ts']}))).browser.length,0);
+  for(const event of ['push','schedule','workflow_dispatch'])
+    assert.deepEqual(plan(route({...env,GITHUB_EVENT_NAME:event},read,analyse)),plan({lane:'full'}));
+});
+
+test('real Bar Report graph covers both screens, test files and safety checks',()=>{
+  const read=(cmd,...args)=>{
+    if(cmd==='diff')return ':100644 100644 a b M\0'+daily+'\0';
+    if(cmd==='ls-files')return execFileSync('git',[cmd,...args],{encoding:'utf8'});
+    if(cmd==='show'&&args[0]!=='-s')return execFileSync('git',['show','HEAD:'+daily],{encoding:'utf8'});
+    return reader()(cmd,...args);
+  };
+  const result=plan(route(env,read));
+  assert.equal(result.lane,'affected');
+  assert(result.units.includes('tests/bar-report-daily.test.ts'));
+  assert(result.units.some(path=>path.startsWith('tests/performance/')));
+  assert(result.units.some(path=>path.includes('permissions')));
+  assert(result.browser.includes('e2e/zz-bar-progress.spec.mjs'));
+  assert(result.browser.includes('e2e/zz-house-scorecard.spec.mjs'));
 });
