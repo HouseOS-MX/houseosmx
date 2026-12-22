@@ -1,11 +1,13 @@
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {appendFileSync, existsSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import ts from 'typescript';
 import postcss from 'postcss';
+import {impact,moduleArea,testFile} from './release-impact.mjs';
 
 // Only known screens with an exercised browser route can take a short path.
-// The test names and filters below are constants, never supplied by a PR.
+// Browser names are constants. Unit paths are validated against the tracked tree.
 const screens = [
   ['bar', /^src\/app\/operations\/bar\/(?:page\.tsx|bar-(?:dashboard|week)\.module\.css)$/, ['zz-bar-progress'], 'bar-'],
   ['overview', /^src\/(?:app\/operations\/overview\/(?:page\.tsx|overview\.module\.css)|components\/Overview(?:Attention|CardSlot|KpiStatus|FinancialPulses|OperationalSurface)\.(?:tsx|module\.css))$/, ['zz-overview-activity','zz-overview-attention-layout','zz-house-inventory-map'], 'overview-'],
@@ -69,7 +71,7 @@ export function classify(files) {
 }
 
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:4*1024*1024});
-export function route(env,read=git){
+export function route(env,read=git,analyse=impact){
   try{
     const {PR_BASE:base,PR_HEAD:head}=env;
     if (env.GITHUB_EVENT_NAME!=='pull_request' || env.GITHUB_BASE_REF!=='house-os-3-11-parity' ||
@@ -77,19 +79,52 @@ export function route(env,read=git){
         read('show','-s','--format=%P','HEAD').trim()!==base+' '+head ||
         read('rev-parse','HEAD^{tree}').trim()!==read('rev-parse',head+'^{tree}').trim()) return full;
     const raw=read('diff','--raw','-z','--no-renames',base,'HEAD','--').split('\0');
-    if(raw.pop()!=='' || raw.length%2 || raw.length>8) return full;
+    if(raw.pop()!=='' || raw.length%2 || raw.length>24) return full;
     const files=[];
     for(let i=0;i<raw.length;i+=2){
       const path=raw[i+1];
-      if(!/^:100644 100644 [a-f0-9]+ [a-f0-9]+ M$/.test(raw[i]) ||
-         !screens.some(([,pattern])=>pattern.test(path))) return full;
-      files.push({path,before:read('show',base+':'+path),after:read('show','HEAD:'+path)});
+      const added=testFile(path) && /^:000000 100644 0+ [a-f0-9]+ A$/.test(raw[i]);
+      if(!added && !/^:100644 100644 [a-f0-9]+ [a-f0-9]+ M$/.test(raw[i]))return full;
+      if(!screens.some(([,pattern])=>pattern.test(path)) && !moduleArea(path) && !testFile(path))return full;
+      const before=added?'':read('show',base+':'+path),after=read('show','HEAD:'+path);
+      if(!after.trim()||(!added&&!before.trim())||before.includes('\0')||after.includes('\0'))return full;
+      files.push({path,before,after});
     }
-    return classify(files);
-  }catch{return full}
+    const sources=files.filter(f=>!testFile(f.path));
+    if(!sources.length)return full;
+    const screensChanged=sources.filter(f=>!moduleArea(f.path));
+    const simple=classify(screensChanged);
+    if(screensChanged.length && simple.lane==='full')return full;
+    const areas=new Set(sources.map(f=>moduleArea(f.path)).filter(Boolean));
+    if(simple.area!=='all')areas.add(simple.area);
+    const paths=read('ls-files','-z','--','src','tests').split('\0').filter(Boolean);
+    const {units,affected}=analyse(files,[...areas],paths,undefined,
+      path=>screens.find(([,pattern])=>pattern.test(path))?.[0]);
+    if(!units.length || units.length>=paths.filter(testFile).length*0.8)return full;
+    let allBrowsers=false;
+    for(const file of affected){
+      if(file.startsWith('src/server/')||file.startsWith('src/app/api/'))allBrowsers=true;
+      if(!file.startsWith('src/app/') || !file.endsWith('/page.tsx'))continue;
+      const screen=screens.find(([,pattern])=>pattern.test(file));
+      if(!screen)return full;
+      areas.add(screen[0]);
+    }
+    return {lane:sources.every(f=>!moduleArea(f.path))?simple.lane:'affected',
+      area:areas.size===1?[...areas][0]:'multi',areas:[...areas],units,allBrowsers};
+  }catch(error){console.warn('Using full tests:',error.message);return full}
 }
 
-export function plan({lane,area}){
+export function plan({lane,area,areas,units,allBrowsers}){
+  if(areas){
+    const checks=areas.map(area=>plan({lane:lane==='visual'?'visual':'layout',area}));
+    if(!areas.length||checks.some(c=>c.lane==='full')||!units?.length||!units.every(testFile))
+      return plan(full);
+    const browser=new Set(checks.flatMap(c=>c.browser));
+    if(areas.includes('bar'))browser.add('e2e/zz-bar-weekly-delivery.spec.mjs');
+    if(areas.includes('desk'))browser.add('e2e/zz-front-desk-resolve-readback.spec.mjs');
+    if([...browser].some(file=>!existsSync(file)))return plan(full);
+    return {lane,area,units,browser:allBrowsers?[]:[...browser].sort()};
+  }
   const screen=screens.find(([name])=>name===area);
   if(!screen || !['visual','layout'].includes(lane))return {...full,units:[],browser:[]};
   const browser=new Set([...screen[2],'zz-auth-session-reliability','zz-zoom-quick-actions']);
@@ -103,10 +138,11 @@ export function plan({lane,area}){
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const {lane,area,units,browser}=plan(route(process.env));
-  const output='lane='+lane+'\nplan='+lane+'-'+area+'\nunits='+units.join(' ')+'\nbrowser='+browser.join(' ')+'\n';
+  const digest=createHash('sha256').update(JSON.stringify([lane,area,units,browser])).digest('hex');
+  const output='lane='+lane+'\nplan='+lane+'-'+area+'\ndigest='+digest+'\nunits='+units.join(' ')+'\nbrowser='+browser.join(' ')+'\n';
   appendFileSync(process.env.GITHUB_OUTPUT, output);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Release path **'+lane+'** · '+area+' · '+
-    (units.length?'focused and safety tests':'all unit workloads')+' · '+
+    (units.length?units.length+' unit filters including safety tests':'all unit workloads')+' · '+
     (browser.length?browser.length+' browser files':'all browser files')+' plus isolated checks.\n');
   console.log(output);
 }

@@ -12,7 +12,7 @@ isolated rehearsal. Never put live data or production credentials there.
    alongside **House OS CI**. A new head needs new checks. An obsolete PR
    run can be cancelled. Production jobs stay serialized.
 2. Both CI jobs classify the actual merge diff independently. They must
-   agree on the tree and path. Every path runs the build, route budgets,
+   agree on the tree, path and digest of the actual test list. Every path runs the build, route budgets,
    workload models, release tests, affected browser tests, and the isolated
    House Manager, login-security and historical transport suites. Every
    path requires the two-version inspection. See the run summary for the
@@ -39,12 +39,28 @@ isolated rehearsal. Never put live data or production credentials there.
 - **Visual** runs focused unit tests, access controls, and screen, session
   and mobile navigation checks for plain JSX labels or simple existing
   color, typography and spacing declarations in a covered screen.
-- **Layout** runs all unit tests and additional browser journeys for
+- **Layout** runs affected tests and additional browser journeys for
   literal HTML class or existing layout declaration changes.
-- **Full** runs all unit tests and both browser groups. This includes
-  behavior changes, sensitive or unknown files, changes to multiple areas,
-  new files, missing history and any uncertainty. Debug serially with
+- **Affected** covers the existing calculation and display modules listed
+  in `scripts/release-impact.mjs`. All three focused paths include changed
+  tests, transitive consumers, tests of old and new runtime dependencies,
+  screen families, file-based assertions and safety tests. Server consumers
+  require both browser groups. Type-only imports count as consumers and
+  the application build checks types. A shared type alone does not pull in
+  every sibling. Test filters cannot be supplied by PR labels or authors.
+- **Full** runs all unit tests and both browser groups. This includes changes
+  to permissions, storage, server code, unlisted logic, new source files,
+  deleted files, unknown screens, missing history, uncertain imports,
+  changes over 12 files and selections covering at least 80% of test files.
+  Debug serially with
   `npx playwright test`.
+
+House OS CI runs the full suite on the default branch nightly at 08:17 UTC
+(02:17 Mexico City). Use **Run workflow** to request a full run manually.
+Neither event reuses PR evidence or deploys anything. Check the Actions
+results for overnight failures. Treat a failing baseline as a release issue
+and investigate before merging. The inspection rehearsal remains a separate
+release check, independent of the nightly run.
 
 The allowlist in `scripts/release-path.mjs` covers specific files for
 Front Desk, Overview, Bar, Schedule, Events, Maintenance and Reports.
