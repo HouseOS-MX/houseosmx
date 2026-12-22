@@ -14,6 +14,12 @@ export function projectBookedBirthdays(snapshot:CloudbedsDobSnapshot):BookedBirt
   if(!start||!end||!validDay(start)||!validDay(end)||end<start)continue;
   const birthdayDate=birthdayDateWithinStay(guest.birthDate,start,end,snapshot.date,snapshot.horizonEnd),dobAt=slice.observedAtByGuest?.[key],reservationAt=slice.membershipObservedAt;
   if(!birthdayDate||!dobAt||!reservationAt||!Number.isFinite(Date.parse(dobAt))||!Number.isFinite(Date.parse(reservationAt)))continue;
+  // A newer profile correction wins even when it moves the birthday out of the window.
+  const other=slice===snapshot.roster?snapshot.birthdays:snapshot.roster;
+  const newer=other.observedAtByGuest?.[key];
+  if(newer && Date.parse(newer)>=Date.parse(dobAt) &&
+     (other.evidence?.[key]==='DOB_ABSENT_CONFIRMED' ||
+      (other.evidence?.[key]==='DOB_PRESENT' && other.guests.some(row=>row.guestID===guest.guestID&&row.birthDate&&row.birthDate!==guest.birthDate))))continue;
   const id=JSON.stringify([guest.reservationID,guest.guestID,birthdayDate]),confirmedAt=dobAt<reservationAt?dobAt:reservationAt;
   const stayStatus=verified.has(JSON.stringify([guest.reservationID,key]))?'In house':start===snapshot.date?'Arriving':'Expected';
   const row:BookedBirthday={date:snapshot.date,reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,birthdayDate,birthdayInDays:Math.round((Date.parse(birthdayDate+'T12:00:00Z')-Date.parse(snapshot.date+'T12:00:00Z'))/86400000),checkIn:start,checkOut:end,reservationStatus:state,stayStatus,confirmedAt,reservationConfirmedAt:reservationAt,retained:snapshot.refreshSucceeded===false};
