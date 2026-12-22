@@ -1,3 +1,4 @@
+import {dailyVacancyFilter} from './turnover-condition-checks';
 import type {CloudbedsAssignedUnit,CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {cloudbedsDepartureSubjects,sameBedExtensions} from "@/server/cloudbeds-departures";
@@ -102,7 +103,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       ownerFunction:mapped?"Cleaning":"Front Desk",
       dueAt:!mapped?"Reconcile now":release.released?(next?(next.etaKnown?`Before ${next.deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Today"):late?`Release after confirmed departure · approved through ${late.checkoutTime}`:"Await confirmed departure",
       outcome:reason==="PRIOR_RELEASE"?`${location} needs a physical inspection after its last release. Confirm readiness before use.`:!mapped?`Map Cloudbeds unit ${unit.roomName} (${unit.roomID}) to its exact House OS room/bed before Cleaning acts on it.`:roomMoveLabel?`${roomMoveLabel} ${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before its next use.`:holdLabel?`${holdLabel} After release, ${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before the next arrival.`:`${location} is stripped/reset after checkout, cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before release.`,
-      evidence:reason==="PRIOR_RELEASE"?"Previous release · no passing inspection recorded":mapped?(roomMoveLabel?`Cloudbeds assignment change · ${move?.id}`:release.released?"Departure confirmed by Cloudbeds":late?`Authorized late checkout · ${late.checkoutTime} · Cloudbeds still checked in`:"Cloudbeds departure confirmation pending"):"Confirmed Cloudbeds → House OS mapping",
+      evidence:reason==="PRIOR_RELEASE"&&snapshot.unfinishedReleases?.[unit.roomID]?.checkReason==="DAILY_VACANCY"?"Daily vacancy check · clean only if needed":reason==="PRIOR_RELEASE"?"Previous release · no passing inspection recorded":mapped?(roomMoveLabel?`Cloudbeds assignment change · ${move?.id}`:release.released?"Departure confirmed by Cloudbeds":late?`Authorized late checkout · ${late.checkoutTime} · Cloudbeds still checked in`:"Cloudbeds departure confirmation pending"):"Confirmed Cloudbeds → House OS mapping",
       nextGuest:next?.stay.guestName,
       nextArrivalTime:next?.arrivalTime,
       arrivalDeadline:next?.deadline??null,
@@ -228,6 +229,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   if(snapshot.unfinishedReleases&&history&&snapshot.completedMapUses&&snapshot.lastOccupiedAt&&
      currentUnits&&snapshot.counts.housekeepingAvailable&&options.sourceConfirmation?.current&&
      history.through===new Date(Date.parse(snapshot.date)-86400000).toISOString().slice(0,10)){
+    const eligibleDaily=dailyVacancyFilter(snapshot);
     const seen=new Set<string>();
     const repeated=new Set<string>();
     for(const unit of snapshot.housekeeping){
@@ -245,6 +247,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
          unit.roomBlocked!==false||bedEntryHold(unit,snapshot.property?.id)||
          snapshot.housekeeping.filter(row=>row.roomID===id).length!==1)continue;
       const last=snapshot.lastOccupiedAt[id];
+      if(prior.checkReason==='DAILY_VACANCY'&&!eligibleDaily(id))continue;
       if(prior.checkAfter){
         const after=Date.parse(prior.checkAfter);
         if(!prior.checkReason||!(after<=Date.parse(snapshot.asOf))||

@@ -6,7 +6,7 @@ import {useTag} from './map-unit-use';
 import {operatingDateFor} from '@/domain/operating-day';
 import type {MapInspectionProof} from '@/domain/house-inventory-map-presentation';
 
-export type PriorRelease={date:string;token:string;checkAfter?:string;checkReason?:'BLOCK_ENDED'|'OCCUPANCY_ENDED'};
+export type PriorRelease={date:string;token:string;checkAfter?:string;checkReason?:'BLOCK_ENDED'|'OCCUPANCY_ENDED'|'DAILY_VACANCY'};
 export type UnfinishedReleases=Record<string,PriorRelease>;
 
 // One physical release per unit. Never use an arrival, an unused booking or a

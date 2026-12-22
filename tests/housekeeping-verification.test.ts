@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {applyTurnoverVerification} from "@/domain/housekeeping-verification";
+import {applyTurnoverVerification,requiresIndependentInspector} from "@/domain/housekeeping-verification";
 import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from "@/domain/turnover-acceptance";
 import type {CloudbedsWorkState} from "@/domain/cloudbeds-work";
 
@@ -41,4 +41,13 @@ describe("turnover independent verification",()=>{
  it("cannot verify work that Cleaning has not submitted",()=>{
   expect(()=>applyTurnoverVerification({status:"IN_PROGRESS",evidence:[],updatedBy:"Cleaner A"},"VERIFY","Front Desk A",undefined,undefined,accepted)).toThrow(/must be SUBMITTED/);
  });
+});
+
+it('warns the starter and submitter before checks, with the same identity rules as release',()=>{
+ for(const status of ['IN_PROGRESS','SUBMITTED'] as const){
+  const row=submitted({status});
+  expect(requiresIndependentInspector(row,' cleaner a ')).toBe(true);
+  expect(requiresIndependentInspector(row,'Desk B')).toBe(false);
+ }
+ expect(requiresIndependentInspector(submitted({status:'REJECTED'}),'Cleaner A')).toBe(false);
 });
