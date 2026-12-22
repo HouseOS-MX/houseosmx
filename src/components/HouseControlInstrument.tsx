@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
 import {controlWaveGeometry} from "./house-control-wave";
 import type {StaffSourceState} from "@/domain/staff-overview";
@@ -11,6 +11,7 @@ type Props=HouseControlInput&{
   tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
   signalCount:number;
   sourceState?:StaffSourceState;
+  goal?:ReactNode;
 };
 export function houseControlScoreClass(score:number|null){
   if(score===null)return styles.ringUnknown;
@@ -51,7 +52,8 @@ export function HouseControlInstrument(props:Props){
       <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>OPERATIONAL</tspan><tspan x={geometry.cx} dy="11">CONTROLS</tspan></text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
-    <div className={styles.readout}><span>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span></div>
+    {props.goal?<div className={styles.goalSlot} style={{left:`${100*(geometry.cx+geometry.radius+8)/width}%`}}>{props.goal}</div>:null}
+    <div className={styles.readout}><span className={props.goal?styles.srOnly:undefined}>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span></div>
   </div>;
 }
 
