@@ -1,7 +1,7 @@
 import {BIRTHDAY_CONFIRMATION_MS} from './birthday-source';
 import {birthdayCalendarDate} from './birthday-activation';
 import type {BirthdayPresenceEvidence} from './birthday-presence';
-export type BookedBirthday={date:string;reservationID:string;guestID:string;guestName:string;birthdayDate:string;birthdayInDays:number;checkIn:string;checkOut:string;reservationStatus?:string;stayStatus:'Expected'|'Arriving'|'In house';confirmedAt:string;reservationConfirmedAt:string;retained?:boolean};
+export type BookedBirthday={date:string;reservationID:string;guestID:string;guestName:string;birthdayDate:string;birthdayInDays:number;checkIn:string;checkOut:string;reservationStatus?:string;stayStatus:'Expected'|'Arriving'|'Arrival unconfirmed'|'In house';confirmedAt:string;reservationConfirmedAt:string;retained?:boolean};
 export const terminalBirthdayStay=(status:string)=>['checked_out','checkedout','cancelled','canceled','no_show'].includes(status.trim().toLowerCase().replace(/[ -]/g,'_'));
 /** Saved evidence only. Neither a screen read nor PMS presence renews DOB time. */
 export function bookedBirthdayRows(rows:BookedBirthday[]|undefined,date:string,now=Date.now(),failed=false,presence?:BirthdayPresenceEvidence){
