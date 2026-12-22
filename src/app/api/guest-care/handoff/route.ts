@@ -1,3 +1,4 @@
+import {personalHandoverAccess} from '@/domain/handover-context';
 import {cookies} from 'next/headers';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {guestCaseProperty} from '@/domain/front-desk-guest-resolution';
@@ -23,7 +24,7 @@ export async function GET(request:Request){
   const row=await readGuestHandoffCase(id),h=row.operationalHandoff;
   if(!h||taskId&&taskId!==h.requirementId)return reply({ok:false,error:'Handoff unavailable.'},404);
   const person=await canonicalPersonForUser(user.id);
-  const receiver=person?.active&&person.auth?.active&&person.auth.userId===user.id&&person.id===h.recipientPersonId&&hasPermission(profile,'STAFF_OVERVIEW_VIEW')&&hasPermission(profile,'SHIFT_EXECUTION');
+  const receiver=person?.active&&person.auth?.active&&person.auth.userId===user.id&&person.id===h.recipientPersonId&&personalHandoverAccess(profile)&&hasPermission(profile,'SHIFT_EXECUTION');
   if(!desk&&!receiver)return reply({ok:false,error:'This work is not assigned to this account.'},403);
   const proof=await guestHandoffProof(row);
   return reply({ok:true,propertyId:guestCaseProperty,handoff:{...proof,instruction:h.instruction,caseId:row.id,status:row.status,operationalOutcome:row.operationalOutcome||'UNCONFIRMED',guestFollowUpOwner:desk?row.guestOwner:undefined,canAccept:Boolean(receiver&&proof?.confirmed&&proof.actionable&&!proof.acceptanceConfirmed)}});

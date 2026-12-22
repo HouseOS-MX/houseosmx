@@ -1,3 +1,4 @@
+import {personalHandoverAccess} from '@/domain/handover-context';
 import {createHash} from 'node:crypto';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {applyCaseTransition,type CaseMutation} from '@/domain/guest-case-lifecycle';
@@ -21,7 +22,7 @@ export async function eligibleGuestHandoffRecipients(){
  const eligible=await Promise.all(people.filter(p=>p.active&&p.operational&&!p.bindingIssue&&p.auth?.active).map(async p=>{
   const user=users.find(u=>u.id===p.auth!.userId);if(!user)return null;
   const profile=await resolvedAccessProfileForUser(user);
-  return profile&&hasPropertyAccess(profile,guestCaseProperty)&&hasPermission(profile,'SHIFT_EXECUTION')&&hasPermission(profile,'STAFF_OVERVIEW_VIEW')
+  return profile&&hasPropertyAccess(profile,guestCaseProperty)&&hasPermission(profile,'SHIFT_EXECUTION')&&personalHandoverAccess(profile)
    ?{id:p.id,name:p.displayName,primaryFunction:p.primaryFunction||'',userId:user.id,canRoute:hasPermission(profile,'FRONT_DESK_VIEW')&&(hasPermission(profile,'GUEST_VIEW')||hasPermission(profile,'GUEST_CASE_VIEW'))}:null;
  }));
  return eligible.filter((p):p is NonNullable<typeof p>=>Boolean(p));
@@ -47,7 +48,7 @@ export async function guestHandoffProof(row:GuestCase){
  * interrupted acceptance can be checked or explicitly finished without copies. */
 export async function acceptGuestHandoffRequirement(requirementId:string,user:StoredUser){
  const [profile,person,task]=await Promise.all([resolvedAccessProfileForUser(user),canonicalPersonForUser(user.id),getRequirementById(requirementId)]);
- if(!profile||!hasPropertyAccess(profile,guestCaseProperty)||!hasPermission(profile,'SHIFT_EXECUTION')||!hasPermission(profile,'STAFF_OVERVIEW_VIEW')||!person?.active||!person.auth?.active||person.auth.userId!==user.id)throw Error('Active property-authorized staff execution access is required.');
+ if(!profile||!hasPropertyAccess(profile,guestCaseProperty)||!hasPermission(profile,'SHIFT_EXECUTION')||!personalHandoverAccess(profile)||!person?.active||!person.auth?.active||person.auth.userId!==user.id)throw Error('Active property-authorized staff execution access is required.');
  if(task?.propertyId!==guestCaseProperty||!task.policy.guestOperationalHandoff||!task.guestCaseId)throw Error('Operational handoff unavailable.');
  const row=await readGuestHandoffCase(task.guestCaseId),h=row.operationalHandoff;
  const beforeProof=await guestHandoffProof(row);
