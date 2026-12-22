@@ -1,3 +1,5 @@
+import {volunteerCountries} from '@/domain/volunteer-countries';
+import {defaultOptions,parseOptions,parseNote,type ProfileOptions,type DisciplineRecord} from '@/domain/volunteers';
 import {volunteerOrigin} from '@/server/volunteer-origin';
 import {createHash,randomUUID} from 'node:crypto';
 import {blankVolunteer,parseVolunteer,volunteerEditor,volunteerProperty,volunteerScope,VolunteerError,type Volunteer,type VolunteerFields} from '@/domain/volunteers';
@@ -12,8 +14,8 @@ import {normalizeStaffPhoto,uploadStaffPhoto,readStaffPhoto} from '@/server/staf
 export const runtime='nodejs',dynamic='force-dynamic';
 const headers={'cache-control':'private, no-store',vary:'Cookie','x-content-type-options':'nosniff'};
 const reply=(body:object,status=200)=>Response.json(body,{status,headers});
-type Entry={id:string;fields:VolunteerFields;at:string;by:string;portrait?:string;passport?:string;request:string};
-type Directory={version:1;entries:Entry[];enrolled?:string[]};
+type Entry={id:string;fields:VolunteerFields;at:string;by:string;portrait?:string;passport?:string;request:string;options?:ProfileOptions;note?:DisciplineRecord};
+type Directory={version:1;entries:Entry[];enrolled?:string[];options?:ProfileOptions};
 const conflict=()=>new VolunteerError('The profile changed elsewhere. Reload before saving.',409);
 const forbidden=()=>new VolunteerError('Volunteer management access required.',403);
 function roster(state:unknown){
@@ -26,10 +28,13 @@ function directory(state:unknown):Directory{
  if(data?.version!==1||!Array.isArray(data.entries))throw Error('Directory unavailable');
  return data;
 }
-function display(p:RosterPerson,last?:Entry):Volunteer{
+function readJson(value:FormDataEntryValue|null){
+ try{return JSON.parse(String(value))}catch{throw new VolunteerError('Invalid profile data.')}
+}
+function display(p:RosterPerson,last?:Entry,discipline:DisciplineRecord[]=[]):Volunteer{
  const version=createHash('sha256').update(JSON.stringify([p.id,p.name,p.active,p.photo,p.functions,p.primaryFunction,last?.request])).digest('hex');
  return {...blankVolunteer(),...last?.fields,id:p.id,name:p.name,primaryFunction:p.primaryFunction,functions:p.functions,active:p.active,
-  version,portrait:!!photoVersion(p.photo),passport:!!last?.passport};
+  version,discipline,portrait:!!photoVersion(p.photo),passport:!!last?.passport};
 }
 async function image(form:FormData,key:string){
  const file=form.get(key);
@@ -56,6 +61,13 @@ async function handle(request:Request,write=false){
   const saved=await getSharedDocumentRaw(volunteerScope);
   const history:Directory=saved?directory(saved.state):{version:1,entries:[]};
   const latest=new Map(history.entries.map(e=>[e.id,e]));
+  const records=new Map<string,DisciplineRecord[]>();
+  for(const entry of history.entries){
+   if(!entry.note)continue;
+   const notes=records.get(entry.id)??[];
+   notes.push(entry.note);records.set(entry.id,notes);
+  }
+  const options=history.options??defaultOptions;
   const volunteers=people.filter(p=>p.staffType==='VOLUNTEER'&&(p.active===true||latest.has(p.id)||history.enrolled?.includes(p.id)));
   const today=dayInMexico(new Date());
   if(!write){
@@ -74,7 +86,7 @@ async function handle(request:Request,write=false){
     }
     return reply({},404);
    }
-   return reply({today,volunteers:volunteers.map(p=>display(p,latest.get(p.id)))});
+   return reply({today,options,volunteers:volunteers.map(p=>display(p,latest.get(p.id),records.get(p.id)))});
   }
   if(Number(request.headers.get('content-length'))>4400000)throw new VolunteerError('Images are too large.',413);
   const form=await request.formData(),key=String(form.get('requestId')||''),target=String(form.get('id')||'');
@@ -82,9 +94,24 @@ async function handle(request:Request,write=false){
   const operation=createHash('sha256').update(user.id+':'+key).digest('hex');
   const id=target||'PERSON-'+operation.slice(0,32),old=people.find(p=>p.id===id),last=latest.get(id);
   if(old&&!volunteers.includes(old)||!!target!==!!old||old&&display(old,last).version!==form.get('version')||history.entries.some(e=>e.request===operation))throw conflict();
-  let input;
-  try{input=JSON.parse(String(form.get('profile')))}catch{throw new VolunteerError('Invalid profile.')}
-  const fields=parseVolunteer(input,today);
+  const input=readJson(form.get('profile'));
+  let nextOptions=options;
+  if(form.has('options')){
+   const update=readJson(form.get('options'));
+   if(JSON.stringify(parseOptions(update?.base))!==JSON.stringify(options))throw conflict();
+   nextOptions=parseOptions(update?.next);
+  }
+  const fields=parseVolunteer(input,today,nextOptions,last?.fields);
+  if(fields.nationality&&fields.nationality!==last?.fields.nationality&&!volunteerCountries.includes(fields.nationality))
+   throw new VolunteerError('Choose a country from the nationality list.');
+  // Fit is advisory. Preserve the existing roster even if an old editor submits different functions.
+  if(old){
+   fields.primaryFunction=old.primaryFunction;
+   fields.functions=old.functions;
+  }
+  const note=form.has('note')?parseNote(readJson(form.get('note')),today):undefined;
+  if(form.has('action')&&(note||form.has('options')))throw new VolunteerError('Save profile changes separately.');
+
   if(!old&&!fields.active)throw new VolunteerError('New profiles must start active.');
   if(old&&old.active!==fields.active&&form.get('action')!==(fields.active?'restore':'retire'))throw new VolunteerError('Confirm this change to scheduling availability.');
   if(!old&&people.some(p=>p.name.trim().toLowerCase()===fields.name.toLowerCase()))throw new VolunteerError('That name is already in People. Check the existing profile or add a surname.',409);
@@ -98,11 +125,15 @@ async function handle(request:Request,write=false){
   }
   const passportId=passport?randomUUID():last?.passport;
   const entry:Entry={id,fields,at,by:user.id,portrait:person.photo,passport:passportId,request:operation};
+  if(nextOptions!==options)entry.options=nextOptions;
+  if(note)entry.note={...note,at,by:user.displayName};
   const next={...doc.state as ToolsState,people:old?people.map(p=>p.id===id?person:p):[...people,person]};
-  const result=await commitVolunteer(doc,next,volunteerScope,saved?.revision||0,{...history,entries:[...history.entries,entry]},
+  const result=await commitVolunteer(doc,next,volunteerScope,saved?.revision||0,{...history,options:nextOptions,entries:[...history.entries,entry]},
    passport&&passportId?{version:passportId,id,bytes:passport.toString('base64')}:undefined);
   if(!result.ok)throw conflict();
-  return reply({volunteer:display(person,entry),today});
+  const notes=records.get(id)??[];
+  if(entry.note)notes.push(entry.note);
+  return reply({volunteer:display(person,entry,notes),today,options:nextOptions});
  }catch(e){
   if(e instanceof VolunteerError)return reply({error:e.message},e.status);
   return reply({error:write?'Save could not be confirmed. Refresh and check the profile before retrying.':'Volunteer information is unavailable. Try again.'},503);
