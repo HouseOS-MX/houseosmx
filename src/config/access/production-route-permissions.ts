@@ -11,6 +11,7 @@ import {canReadHouseScorecard} from '@/domain/house-scorecard-access';
  * later.
  */
 export const productionRoutePermission:Record<string,Permission>={
+  "/operations/people":"HOUSE_MANAGER_DAILY",
   "/operations/volunteers":"HOUSE_OVERVIEW_VIEW",
   "/operations/ops":"OPERATIONS_VIEW",
   "/operations/automation":"OPERATIONS_VIEW",
@@ -53,6 +54,7 @@ export function canAccessProductionPath(profile:AccessProfile|null,pathname:stri
  if(pathname==='/tools/reports/bar-performance'||pathname.startsWith('/tools/reports/bar-performance/'))return canReadBarPerformance(profile);
  const module=pathname.split('/').slice(0,3).join('/');
  const narrow:Record<string,readonly Permission[]>={
+  '/operations/people':['HOUSE_MANAGER_DAILY','HOUSE_OVERVIEW_VIEW'],
   '/tools/schedule':['TOOLS_SCHEDULE','SCHEDULE_OWN_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_PROPERTY_VIEW'],
   '/tools/training':['TRAINING_ASSIGNED_VIEW','TRAINING_COMPLETE','TRAINING_OWN_COMPETENCY_VIEW','TRAINING_TEAM_COMPETENCY_VIEW','TRAINING_ASSIGN','TRAINING_COMPETENCY_VERIFY','TRAINING_CERTIFY','TRAINING_CREATE','TRAINING_EDIT'],
   '/tools/maintenance':['MAINTENANCE_VIEW','MAINTENANCE_CREATE','MAINTENANCE_ASSIGN','MAINTENANCE_VERIFY','MAINTENANCE_HISTORY_VIEW'],
