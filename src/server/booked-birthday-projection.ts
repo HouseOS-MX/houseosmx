@@ -21,7 +21,8 @@ export function projectBookedBirthdays(snapshot:CloudbedsDobSnapshot):BookedBirt
      (other.evidence?.[key]==='DOB_ABSENT_CONFIRMED' ||
       (other.evidence?.[key]==='DOB_PRESENT' && other.guests.some(row=>row.guestID===guest.guestID&&row.birthDate&&row.birthDate!==guest.birthDate))))continue;
   const id=JSON.stringify([guest.reservationID,guest.guestID,birthdayDate]),confirmedAt=dobAt<reservationAt?dobAt:reservationAt;
-  const stayStatus=verified.has(JSON.stringify([guest.reservationID,key]))?'In house':start===snapshot.date?'Arriving':'Expected';
+  const stayStatus=verified.has(JSON.stringify([guest.reservationID,key]))?'In house':
+   start<snapshot.date?'Arrival unconfirmed':start===snapshot.date?'Arriving':'Expected';
   const row:BookedBirthday={date:snapshot.date,reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,birthdayDate,birthdayInDays:Math.round((Date.parse(birthdayDate+'T12:00:00Z')-Date.parse(snapshot.date+'T12:00:00Z'))/86400000),checkIn:start,checkOut:end,reservationStatus:state,stayStatus,confirmedAt,reservationConfirmedAt:reservationAt,retained:snapshot.refreshSucceeded===false};
   const prior=rows.get(id);if(!prior||row.confirmedAt>=prior.confirmedAt)rows.set(id,row);
  }

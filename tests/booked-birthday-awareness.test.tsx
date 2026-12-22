@@ -29,6 +29,32 @@ function html(projection:any,mode:'house'|'staff'|'frontdesk'){
  const a=assessBirthdaySource(projection,date,Date.now()),evidence:StaffContext={birthdayDate:date,turnovers:null,awaitingVerification:null,birthdays:a.counts.today,birthdaysTomorrow:a.counts.tomorrow,bookedBirthdays:projection.bookedBirthdays,birthdayEvidence:{state:a.phase==='EXPIRED'?'LAST_CONFIRMED':a.phase,asOf:a.asOf,detail:a.message}};
  return renderToStaticMarkup(<TodayContextPanel operatingDate={date} birthdayCalendarDate={date} pms={null} pmsFailed={false} weather={null} weatherFailed={false} guestIntel={null} guestIntelFailed={false} workQueue={null} workQueueAttempted={false} workState={{}} blockedUnitIDs={new Set()} compactBirthday {...(mode==='frontdesk'?{birthdayAssessment:a,bookedBirthdays:projection.bookedBirthdays}:{canonicalEvidence:true,evidence})}/>);
 }
+it('keeps birthdays on earlier overlapping bookings after midnight without counting arrivals as checked in',async()=>{
+ const f=fixture(),original=vi.mocked(fetch).getMockImplementation()!;
+ f.opts.currentBirthday=true;
+ f.future.length=0;
+ const late=(id:string,status='confirmed',end='2026-11-07')=>({
+  propertyID:property,reservationID:id,status,startDate:'2026-11-03',endDate:end,
+  guestList:[{guestID:id,guestName:'Synthetic '+id,birthDate:'1990-11-06'}]
+ });
+ const prior=[late('late'),late('old','confirmed','2026-11-05'),late('cancelled','cancelled'),late('gone','checked_out'),late('missed','no_show')];
+ vi.mocked(fetch).mockImplementation(async(input,init)=>{
+  const u=new URL(String(input));
+  if(u.pathname.endsWith('/getReservations')&&u.searchParams.get('checkOutFrom')===date&&u.searchParams.get('checkInTo')==='2026-11-05')
+   return Response.json({success:true,data:prior});
+  return original(input,init);
+ });
+ const {projection,snapshot}=await run(f.membership());
+ expect(projection.bookedBirthdays.map(g=>[g.guestID,g.stayStatus])).toEqual([['current','In house'],['late','Arrival unconfirmed']]);
+ expect(snapshot.todayCheck?.birthdays.map(g=>g.guestID)).toEqual(['current']);
+ for(const surface of ['house','frontdesk'] as const){
+  const h=html(projection,surface);
+  expect(h).toContain('Synthetic current');expect(h).toContain('Synthetic late');
+  expect(h).toContain('Arrival unconfirmed');expect(h).toContain('2 birthdays during booked stays');
+ }
+ vi.setSystemTime(now+300000);prior[0].status='no_show';
+ expect((await run(f.membership())).projection.bookedBirthdays.map(g=>g.guestID)).toEqual(['current']);
+});
 it('shows a named birthday before check-in across House/Staff/Front Desk while keeping the in-house count separate',async()=>{
  const f=fixture(),{snapshot,projection}=await run(f.membership());const rows=bookedBirthdayRows(projection.bookedBirthdays,date);
  expect(rows.map(g=>[g.guestID,g.stayStatus])).toEqual([['arriving','Arriving'],['expected','Expected']]);expect(assessBirthdaySource(projection,date,Date.now()).counts.today).toBe(0);expect(snapshot.todayCheck?.birthdays).toEqual([]);expect(birthdayView({...projection,birthdayHistory:undefined,ok:true},date,Date.now(),'SUCCESS').value).not.toBeNull();
@@ -58,7 +84,7 @@ it('labels verified occupancy In house and keeps expected birthdays out of that 
  const f=fixture();f.opts.currentBirthday=true;const {projection}=await run(f.membership());expect(projection.bookedBirthdays.find(g=>g.guestID==='current')?.stayStatus).toBe('In house');expect(assessBirthdaySource(projection,date,Date.now()).counts.today).toBe(1);expect(projection.bookedBirthdays).toHaveLength(3);
 });
 it('does not block booked-stay awareness on an explicit not_checked_in field',async()=>{
- const f=fixture();f.opts.currentBirthday=true;f.current[0].guestList.current.guestStatus='not_checked_in';const {projection}=await run(f.membership());expect(projection.bookedBirthdays.find(g=>g.guestID==='current')?.stayStatus).toBe('Expected');expect(projection.birthdays).toEqual([]);
+ const f=fixture();f.opts.currentBirthday=true;f.current[0].guestList.current.guestStatus='not_checked_in';const {projection}=await run(f.membership());expect(projection.bookedBirthdays.find(g=>g.guestID==='current')?.stayStatus).toBe('Arrival unconfirmed');expect(projection.birthdays).toEqual([]);
 });
 it('does not treat a reservation with unknown parent status as a confirmed booked stay',async()=>{
  const f=fixture();f.future[0].status='unknown';const {projection}=await run(f.membership());expect(projection.bookedBirthdays.some(g=>g.guestID==='expected')).toBe(false);
