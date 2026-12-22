@@ -219,7 +219,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect(self.status()).toBe(403);
     const created=await page.request.post("/api/auth/users",{data:{displayName:"E2E independent recovery verifier",userCode:"88",pin:"8642",role:"Reception",permissions:["GUEST_CASE_CLOSE","HOUSE_OVERVIEW_VIEW","FRONT_DESK_VIEW"],properties:["8335835769864192"]}});
     expect(created.ok()).toBeTruthy();
-  const verificationContext=await page.context().browser().newContext({baseURL:test.info().project.use.baseURL});
+    const verificationContext=await page.context().browser().newContext({baseURL:"http://127.0.0.1:3000"});
     const verifierPage=await verificationContext.newPage();
     const login=await verifierPage.request.post("/api/auth/login",{data:{userCode:"88",pin:"8642"}});
     expect(login.ok()).toBeTruthy();
