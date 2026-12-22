@@ -36,17 +36,6 @@ export function dobDay(date:string,bookings:Set<string>,source:CloudbedsDobSnaps
     const previous=profiles.get(key);
     profiles.set(key,previous&&previous!==state?'unknown':state);
   }
-  // The event belongs to the booking. Count confirmed profile links only on
-  // their saved date, without declaring individual attendance or inventing IDs.
-  for(const c of source.companionDobs??[]){
-    if(c.date!==date||!bookings.has(c.reservationID)||!c.guestID)continue;
-    const key='g:'+c.guestID;
-    if(profiles.has(key)||roster.excludedMembershipGuestKeys?.includes(JSON.stringify([c.reservationID,key])))continue;
-    matched.add(c.reservationID);
-    const state=c.evidence==='DOB_PRESENT'&&c.birthDate?'present':c.evidence==='DOB_ABSENT_CONFIRMED'?'missing':'unknown';
-    profiles.set(key,state);
-    incomplete=true;
-  }
   row.unmatched=bookings.size-matched.size;
   row.guests=profiles.size;
   for(const state of profiles.values()){

@@ -11,7 +11,6 @@ import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFaile
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import type {DobReportedPopulation} from './dob-reported-population';
-import {collectCompanionDobs,type CompanionDob} from './shared-dob-capture';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const DOB_REFRESH_MS=10*60*1000;
@@ -33,7 +32,6 @@ export type CloudbedsDobSnapshot={
  refreshFailureDiagnostics?:SupportingFailureSummary;
  message:string;
  reportedPopulation?:DobReportedPopulation;
- companionDobs?:CompanionDob[];
  roster:DobSlice;
  birthdays:BirthdaySlice;
  todayCheck?:TodayBirthdayCheck;
@@ -183,7 +181,7 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
   const horizon=(await Promise.allSettled([birthdayWork(checkpoint)]))[0];
   const next=await refresh(input,checkpoint,attemptAt,undefined,[rosterResult,horizon]);
   // Later horizon work never manufactures a new current-roster/check clock.
-  return{...next,companionDobs:checkpoint.companionDobs,roster:checkpoint.roster,todayCheck:checkpoint.todayCheck,lastAttemptAt:checkpoint.lastAttemptAt};
+  return{...next,roster:checkpoint.roster,todayCheck:checkpoint.todayCheck,lastAttemptAt:checkpoint.lastAttemptAt};
  });
  if(rosterResult.status==="rejected"&&birthdayResult.status==="rejected"&&!prior)throw new Error("Cloudbeds DOB refresh failed before any confirmed state existed.");
 
@@ -241,10 +239,7 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
   todayCheck={date:input.date,lastAttemptAt:attemptAt,status:!source?.refreshSucceeded||!horizon||(!checked&&horizon.refreshSucceeded===false)?'FAILED':checked?'COMPLETE':'INCOMPLETE',partialCoverage:!checked||currentGuests.some(g=>!g.birthDate),confirmedAt:checked?(currentGuests.length?Object.values(times).sort()[0]:attemptAt):alertTimes.sort()[0]??previous?.confirmedAt??null,birthdays:[...alerts.values()]};
   if(input.membership)todayCheck=checkedCurrentSubset(input,source,prior,attemptAt);
  }
- const membership=input.membership;
- const companionDobs=!completedWork&&rosterResult.status==='fulfilled'&&membership?.property?.id===PROPERTY_ID&&membership.date===input.date&&Array.isArray(membership.inHouse)
-  ?await collectCompanionDobs(membership,input.fallbackGuests,rosterResult.value.guests,roster.excludedMembershipGuestKeys??[],prior?.companionDobs):undefined;
- return{schemaVersion:1,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:attemptAt,status,message:detail,roster,birthdays,...(companionDobs?.length?{companionDobs}:{}),...(todayCheck?{todayCheck}:{})};
+ return{schemaVersion:1,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:attemptAt,status,message:detail,roster,birthdays,...(todayCheck?{todayCheck}:{})};
 }
 
 /** Durable read only: never waits for provider enrichment or changes Three-S state. */
