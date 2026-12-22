@@ -31,7 +31,7 @@ test('Overview activity uses guest populations, retains them on refresh, and lab
  await expect(map).toBeVisible();
  await page.setViewportSize({width:390,height:844});
  await expect.poll(()=>map.evaluate(el=>el.getBoundingClientRect().top>=el.previousElementSibling.getBoundingClientRect().bottom)).toBe(true);
- const created=await page.request.post('/api/auth/users',{data:{displayName:'E2E activity Reception',userCode:'94',pin:'9753',role:'Reception',permissions:['HOUSE_OVERVIEW_VIEW','GUEST_VIEW','HOUSE_MAP_VIEW'],properties:['8335835769864192']}});
+ const created=await page.request.post('/api/auth/users',{data:{displayName:'E2E activity Reception',userCode:'94',pin:'9753',role:'Reception',permissions:['HOUSE_OVERVIEW_VIEW','IN_HOUSE_GUEST_VIEW','HOUSE_MAP_VIEW'],properties:['8335835769864192']}});
  expect(created.ok(),await created.text()).toBe(true);
  const reception=await page.request.post('/api/auth/login',{data:{userCode:'94',pin:'9753'}});expect(reception.ok()).toBe(true);
  const receptionToken=reception.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
