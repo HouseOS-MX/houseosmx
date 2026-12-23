@@ -44,7 +44,7 @@ describe('Overview defers only map geometry',()=>{
   await mount();const button=root!.root.findByProps({'data-country-row':'MX'});
   if(mode==='explicit')await act(async()=>root!.root.findAllByType('button').find(node=>text(node)==='Show map shapes')!.props.onClick());
   else await act(async()=>button.props[mode==='focus'?'onFocus':'onClick']());
-  expect(geometry.renders).toBeGreaterThan(0);expect(root!.root.findByProps({'data-country-row':'MX'})).toBe(button);if(mode!=='explicit')expect(geometry.props.active.name).toBe('Mexico');expect(fetch).not.toHaveBeenCalled();
+  expect(geometry.renders).toBeGreaterThan(0);expect(root!.root.findByProps({'data-country-row':'MX'})).toBe(button);if(mode==='click')expect(geometry.props.active.name).toBe('Mexico');else expect(geometry.props.active).toBeUndefined();expect(fetch).not.toHaveBeenCalled();
  });
  it('updates offscreen counts and source qualifications immediately, with unchanged gaps arguments',async()=>{
   const gaps=vi.fn();await mount({onViewGaps:gaps});const changed={...summary,unknownGuests:2,totalGuests:10};
