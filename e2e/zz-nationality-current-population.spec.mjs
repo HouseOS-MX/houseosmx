@@ -3,7 +3,8 @@ import {overviewFixture} from './overview-fixture.mjs';
 
 // Synthetic current projection. The canonical membership/assignment pipeline is
 // exercised in nationality-current-population.test.ts; this checks both views.
-for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
+test.use({hasTouch:true});
+for(const viewport of [{width:1280,height:900},{width:1024,height:768},{width:390,height:844}]){
  test(`Nationality Report and Overview reconcile current countries after reload at ${viewport.width}px`,async({page})=>{
   await page.setViewportSize(viewport);await page.clock.setFixedTime(new Date('2026-10-03T23:01:00Z'));
   let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
@@ -38,17 +39,42 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    // Country numbers/freshness are immediate; geometry intentionally waits for
    // the viewport or exploration. Never use SVG tooltip text as the data gate.
    await expect(makeup.locator('[data-country-count]')).toHaveText(['50','38']);
-   await expect(makeup.getByRole('button',{name:'United States: 50 guests',exact:true})).toBeAttached();
-   await expect(makeup.getByRole('button',{name:'United Kingdom: 38 guests',exact:true})).toBeAttached();
+   await expect(makeup.locator('aside').getByRole('button',{name:'United States: 50 guests',exact:true})).toBeAttached();
+   await expect(makeup.locator('aside').getByRole('button',{name:'United Kingdom: 38 guests',exact:true})).toBeAttached();
    await expect(makeup.locator('[data-world-guest-map]')).toHaveAttribute('data-source-state','CURRENT');
    await expect(makeup).toContainText(/Current guest context.*03 Oct.*17:00/);
   };
   await checkOverview();
-  await makeup.getByRole('button',{name:'United Kingdom: 38 guests',exact:true}).focus();
+  const uk=makeup.locator('aside [data-country-row="GB"]'),us=makeup.locator('aside [data-country-row="US"]');
+  const label=makeup.locator('svg [data-callout-kind]');
+  const checkLabel=async(name,count)=>{
+   await expect(label).toHaveCount(1);await expect(label).toBeVisible();
+   // A vertical SVG leader has zero bounding-box width even with a visible stroke.
+   const leader=label.locator('path');
+   await expect(leader).toHaveCount(1);
+   expect(await leader.evaluate(path=>{
+    const css=getComputedStyle(path);
+    return path.getTotalLength()>0&&css.stroke!=='none'&&parseFloat(css.strokeWidth)>0&&css.display!=='none'&&css.visibility==='visible';
+   })).toBe(true);
+   await expect(label.locator('[data-callout-name]')).toHaveText(name);
+   await expect(label.locator('[data-callout-count]')).toHaveText(count);
+  };
+  await uk.focus();
+  const shape=makeup.locator('svg [data-map-country="GB"]');
+  await expect(shape).toBeAttached();
+  await us.hover();await expect(label).toHaveCount(0);
+  await uk.focus();
   await page.keyboard.press('Enter');
   await expect(makeup.locator('svg [data-map-country="GB"]')).toHaveAttribute('aria-pressed','true');
   await expect(makeup).toContainText('38 guests');
-  await page.reload();await checkOverview();
+  await checkLabel('United Kingdom','38');
+  await us.tap();await checkLabel('United States','50');
+  await us.tap();await expect(label).toHaveCount(0);
+  await shape.focus();await expect(label).toHaveCount(0);
+  await shape.press('Space');await checkLabel('United Kingdom','38');
+  await page.keyboard.press('Escape');await expect(label).toHaveCount(0);
+  await uk.tap();await checkLabel('United Kingdom','38');
+  await page.reload();await checkOverview();await uk.focus();await expect(shape).toBeAttached();await expect(label).toHaveCount(0);
   if(viewport.width===1280){await makeup.scrollIntoViewIfNeeded();await page.screenshot({path:test.info().outputPath('nationality-overview.png')});}
  });
 }
