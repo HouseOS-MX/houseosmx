@@ -46,3 +46,60 @@ it('publishes the new frozen arrivals baseline once with all positive names and 
  const brief=await publishDailyBrief(date),first=JSON.stringify(documents.get(scope));expect(brief?.data.guests?.returningArrivalsBaseline).toEqual(baseline);expect(brief?.operationalView?.sections.find(s=>s.title==='Returning guests arriving today.')?.paragraphs.join(' ')).toContain('Arrival Example 10');expect(mocks.save).toHaveBeenCalledTimes(1);
  Object.assign(snapshot.data.guests,{returningArrivalsBaseline:null});expect(await publishDailyBrief(date)).toEqual(brief);expect(JSON.stringify(documents.get(scope))).toBe(first);expect(mocks.save).toHaveBeenCalledTimes(1);
 });
+
+describe('Daily Brief programming uses the event start date',()=>{
+ const overnight={id:'yesterday',type:'EVENT',date:'2026-10-02',endDate:date,title:'Evening celebration',start:'19:00',end:'01:00',status:'PUBLISHED',location:'Rooftop',owner:'Lead'};
+ it('publishes tonight’s overnight event and activity while keeping overnight staff coverage',async()=>{
+  const tools=documents.get('tools').state;
+  tools.calendarEvents=[overnight,{...overnight,id:'tonight',date,endDate:'2026-10-04'},
+   {...overnight,id:'sing',type:'ACTIVITY',title:'Karaoke',date,start:'18:00',end:'23:00'},
+   {...overnight,id:'draft',status:'DRAFT',date,endDate:'2026-10-04'}];
+  tools.scheduleAssignments=[{id:'night',date:overnight.date,start:'23:00',end:'07:00',endDate:date,status:'PUBLISHED',function:'Night',position:'Night',person:'Example',personId:'p1'}];
+  const brief=await republishDailyBrief(date,'Owner',stamp);
+  expect(brief?.data.programming.map(item=>[item.id,item.date])).toEqual([['sing',date],['tonight',date]]);
+  expect(brief?.data.coverage).toEqual(tools.scheduleAssignments);
+  expect(await readPublishedDailyBrief(date)).toEqual(brief);
+ });
+
+ it('corrects both displays from the saved edition without changing it or consulting the live calendar',async()=>{
+  const {composeDailyBrief,dailyBriefDisplayView}=await import('@/domain/daily-brief-operational-view');
+  const {frontDeskDailyBrief}=await import('@/domain/front-desk-daily-brief');
+  const saved=documents.get(scope).state;
+  const item={id:'yesterday',title:'Evening celebration',start:'19:00',location:'Rooftop',owner:'Lead',standardTitle:null,departmentWork:[],
+   readiness:{state:'READY',required:22,authority:'APPROVED_EXECUTION_BRIEF',readyBy:'2026-10-02T21:00:00.000Z'}};
+  saved.data.programming=[item,{...item,id:'same-time',title:'Music',readiness:{...item.readiness,readyBy:'2026-10-03T21:00:00.000Z'}},
+   {...item,id:'early',start:'01:00',title:'Early activity',readiness:{...item.readiness,readyBy:'2026-10-03T03:00:00.000Z'}},
+   {...item,id:'undated',title:'Missing deadline',readiness:undefined}];
+  saved.operationalView=composeDailyBrief(saved);
+  saved.operationalView.sections.push({title:'Returning guests arriving today.',paragraphs:['Saved section']});
+  saved.publicationHistory=[{revision:3,brief:structuredClone(saved)}];
+  const original=structuredClone(saved);
+  expect(JSON.stringify(saved.operationalView)).toContain('Evening celebration is tonight');
+  const brief=(await readPublishedDailyBrief(date))!;
+  for(const view of [dailyBriefDisplayView(brief),frontDeskDailyBrief(brief,false).view]){
+   const text=JSON.stringify(view);
+   expect(text).not.toContain('Evening celebration');
+   for(const expected of ['Music is tonight','Early activity','Missing deadline'])expect(text).toContain(expected);
+  }
+  expect(brief.operationalView?.sections.at(-1)).toEqual(original.operationalView.sections.at(-1));
+  expect(brief.generatedAt).toBe(stamp);
+  expect(brief.publicationHistory).toEqual(original.publicationHistory);
+  expect(documents.get(scope).state).toEqual(original);
+  expect(mocks.read).toHaveBeenCalledTimes(1);
+  expect(mocks.save).not.toHaveBeenCalled();
+ });
+
+ it('drops a prior-night readiness task even when it was the only event',async()=>{
+  const {composeDailyBrief}=await import('@/domain/daily-brief-operational-view');
+  const saved=documents.get(scope).state;
+  saved.data.programming=[{id:'night',title:'Night show',start:'19:00',owner:'Lead',location:'Bar',
+   readiness:{state:'NOT_READY',required:1,gaps:1,unassigned:1,readyBy:'2026-10-02T21:00:00.000Z'}}];
+  saved.operationalView=composeDailyBrief(saved);
+  expect(saved.operationalView.commitments).toContainEqual(expect.objectContaining({source:'EVENT_READINESS'}));
+  const brief=await readPublishedDailyBrief(date);
+  expect(brief?.data.programming).toEqual([]);
+  expect(JSON.stringify(brief?.operationalView)).not.toContain('Night show');
+  expect(JSON.stringify(brief?.operationalView)).toContain('No Activity or Event is published for today');
+  expect(mocks.save).not.toHaveBeenCalled();
+ });
+});

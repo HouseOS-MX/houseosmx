@@ -6,7 +6,7 @@ import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {readPreviewBirthdayHorizon,readPreviewGuestConfig} from "@/server/preview-guest-fixtures";
 import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloudbeds-travel-party";
 import {readDailyBriefSources} from '@/server/daily-brief-source-read';
-import {evaluateEventReadiness} from '@/domain/event-readiness-three-s';
+import {evaluateEventReadiness,eventStartAt} from '@/domain/event-readiness-three-s';
 import {composeDailyBrief,currentBriefNoShows,briefHumanText,type BriefReadiness,type BriefOperationalSources,type DailyBriefOperationalView} from '@/domain/daily-brief-operational-view';
 import {withReturningArrivalsBrief} from './returning-arrivals-brief';
 import {scheduleIssues,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
@@ -23,6 +23,7 @@ const birthdayKey=(guest:{reservationID:string;guestID:string|null;guestName:str
 
 export type PublishedProgrammingItem={
  id:string;
+ date?:string;
  title:string;
  start:string;
  location:string;
@@ -97,9 +98,38 @@ function parsedPublished(value:unknown,date:string):PublishedDailyHouseBrief|nul
  };
 }
 
+// Older editions kept only the start clock and the exact four-hour readiness deadline.
+// Exclude a carryover only when both agree on yesterday's Mexico City start.
+// An early morning event can itself have a deadline on the previous date.
+function previousNight(item:PublishedProgrammingItem,date:string){
+ if(item.date)return item.date!==date;
+ const readyBy=item.readiness?.readyBy;
+ if(!readyBy||!Number.isFinite(Date.parse(date)))return false;
+ const yesterday=eventStartAt({date:addDays(date,-1),start:item.start});
+ return !!yesterday&&Date.parse(readyBy)+4*3_600_000===yesterday.getTime();
+}
+
 export async function readPublishedDailyBrief(date:string){
  const document=await getSharedDocument(scopeFor(date));
- return parsedPublished(document?.state,date);
+ const brief=parsedPublished(document?.state,date);
+ if(!brief)return null;
+ const excluded=new Set(brief.data.programming.filter(item=>previousNight(item,date)));
+ if(!excluded.size)return brief;
+ const programming=brief.data.programming.filter(item=>!excluded.has(item));
+
+ // Correct the active display from retained facts only. Never rewrite a publication or its history.
+ const corrected={...brief,data:{...brief.data,programming}};
+ const saved=brief.operationalView;
+ if(saved){
+  const view=composeDailyBrief(corrected);
+  const section=view.sections.find(row=>row.title==='Programming today.');
+  corrected.operationalView={...saved,
+   sections:saved.sections.map(row=>section&&row.title===section.title?section:row),
+   ...([...excluded].some(item=>item.readiness&&item.readiness.state!=='READY')
+    ?{commitments:view.commitments,successConditions:view.successConditions}:{}),
+  };
+ }
+ return corrected;
 }
 
 async function readPublishedAtScope(scope:string,date:string){
@@ -112,7 +142,7 @@ function toolsState(value:unknown):Partial<ToolsState>{
 }
 
 function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
- const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>scheduleTouchesDate(item,date)&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
+ const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>item.date===date&&scheduleTouchesDate(item,date)&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
  const standards=tools.standards??[];
  return events.map(event=>{
   const plan=(tools.eventPlans??[]).find(row=>row.eventId===event.id)??null;
@@ -121,6 +151,7 @@ function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgramm
   const incompleteOutcomes=e.incompleteReasons.filter(reason=>reason.includes('no required outcome')).length;
   return{
    id:event.id,
+   date:event.date,
    title:event.title,
    start:event.start,
    location:event.location,
