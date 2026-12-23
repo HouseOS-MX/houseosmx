@@ -486,7 +486,7 @@ describe('current PMS availability is independent of the House operating-date jo
  });
  it('keeps the all-clear score hidden when the operating day has incomplete coverage',async()=>{
   mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[],eventPreflight:{}});
-  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.data?.tone).toBe('CLEAR');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(card(v)).toContain(controlStyles.ringUnknown);expect(card(v)).not.toContain('House stable');expect(card(v)).toContain('CLEAR AT');expect(card(v)).not.toContain('100 percent');
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.data?.tone).toBe('CLEAR');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(card(v)).toContain(controlStyles.ringUnknown);expect(card(v)).not.toContain('House stable');expect(card(v)).toContain('House controls --.');
  });
  it('shows the 90 percent score in neutral while keeping the WATCH warning',async()=>{
   mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[]});

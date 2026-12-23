@@ -62,41 +62,16 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
  ] as const)('uses the existing %s WATCH rule',(_name,input)=>assertTone(render(snapshot(input)),'WATCH',styles.ringUnknown));
  it('withholds a perfect score while overall coverage is incomplete',()=>{
   const s=snapshot();s.condition.data!.tone='CLEAR';const html=render(s);assertTone(html,'INCOMPLETE',styles.ringUnknown);
-  expect(html).not.toContain('100 percent');expect(html).toContain('House controls 6/6 clear at 12:00');expect(html).not.toContain('House stable');
+  expect(html).not.toContain('100 percent');expect(html).toContain('House controls --.');expect(html).not.toContain('House stable');
  });
  it('does not present a retained perfect score as current on Front Desk',()=>{
   const s=snapshot();s.condition.state='LAST_CONFIRMED';
   Object.assign(s.condition.data!,{condition:'STABLE',tone:'CLEAR',dataHealth:'COMPLETE'});
   const html=renderToStaticMarkup(<FrontDeskGuestExperience snapshot={s}/>);
-  expect(html).toContain('House controls 6/6 clear at 12:00');
+  expect(html).toContain('House controls --.');
   expect(html).toContain('LAST CONFIRMED');
   expect(html).not.toContain('100%');
   expect(html).not.toContain('100 percent');
- });
- it('shows the five saved controls at the original local time on both screens until expiry, then restores a fresh score',()=>{
-  const s=snapshot({...clear,event:{...clear.event,recorded:0}});
-  s.condition.state='LAST_CONFIRMED';
-  s.condition.asOf='2026-12-23T02:40:28.065Z';
-  const stamp=Date.parse(s.condition.asOf);
-  for(const draw of [()=>render(s),()=>renderToStaticMarkup(<FrontDeskGuestExperience snapshot={s}/>)]) {
-   vi.setSystemTime(stamp+CONTROL_CONFIRMATION_MAX_MS);
-   const html=draw();
-   expect(html).toContain(styles.ringUnknown);
-   expect(html).toContain('>5/5</text>');
-   expect(html).toContain('>CLEAR AT</tspan>');
-   expect(html).toContain('>20:40</tspan>');
-   expect(html).not.toContain('Controls unavailable');
-   expect(html).not.toContain('100 percent');
-   vi.advanceTimersByTime(1);
-   expect(draw()).toContain('House controls --.');
-   expect(draw()).not.toContain('20:40');
-  }
-  s.condition.state='CURRENT';s.condition.asOf=new Date().toISOString();
-  Object.assign(s.condition.data!,{condition:'STABLE',tone:'CLEAR',dataHealth:'COMPLETE'});
-  const live=render(s);
-  expect(live).toContain('House controls 100 percent');
-  expect(live).toContain(styles.ringClear);
-  expect(live).not.toContain('CLEAR AT');
  });
  it.each(['UNAVAILABLE','INCOMPLETE'] as const)('does not promote unestablished %s facts to a warning',state=>{
   const s=snapshot(failed);s.condition.state=state;assertTone(render(s),'INCOMPLETE',styles.ringUnknown);

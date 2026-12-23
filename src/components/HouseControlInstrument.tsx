@@ -11,7 +11,6 @@ type Props=HouseControlInput&{
   tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
   signalCount:number;
   sourceState?:StaffSourceState;
-  confirmedAt?:string|null;
   coverageUnconfirmed?:boolean;
   goal?:ReactNode;
 };
@@ -29,12 +28,7 @@ export function HouseControlInstrument(props:Props){
   // A perfect subset cannot certify the house when a required source is missing.
   const unconfirmed=props.coverageUnconfirmed??(props.tone==='INCOMPLETE'||(props.sourceState!==undefined&&props.sourceState!=='CURRENT'));
   const score=unconfirmed&&measurement.score===100?null:measurement.score;
-  // The card validates the original timestamp and expires the snapshot. Never date a reading from render time.
-  const checkedAt=unconfirmed&&measurement.score===100&&props.confirmedAt
-    ? new Date(props.confirmedAt).toLocaleTimeString('en-GB',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit'})
-    : null;
-  const count=`${measurement.satisfied}/${measurement.total}`;
-  const scoreText=checkedAt?count:score===null?"--":String(score);
+  const scoreText=score===null?"--":String(score);
   const indicator=unconfirmed&&score!==null&&score>=90?styles.ringUnknown:houseControlScoreClass(score);
   const evidence=score===null&&unconfirmed&&props.sourceState==="CURRENT"?"INCOMPLETE":props.sourceState??"INCOMPLETE";
   useEffect(()=>{
@@ -56,16 +50,16 @@ export function HouseControlInstrument(props:Props){
     const tick=()=>{const now=performance.now();if(!document.hidden)elapsed.current+=Math.min(64,now-last);last=now;paint();timer=setTimeout(tick,1000/30)};
     timer=setTimeout(tick,1000/30);return()=>clearTimeout(timer);
   },[width,reduced]);
-  return <div ref={viewport} className={`${styles.instrument} ${indicator}`} data-control-instrument data-wave-paused={reduced} aria-label={checkedAt?`House controls ${count} clear at ${checkedAt} Mexico City. Current coverage unconfirmed.`:`House controls ${scoreText}${score===null?"":" percent"}. Control subset.`}>
+  return <div ref={viewport} className={`${styles.instrument} ${indicator}`} data-control-instrument data-wave-paused={reduced} aria-label={`House controls ${scoreText}${score===null?"":" percent"}. Control subset.`}>
     <svg className={styles.scope} viewBox={`0 0 ${width} ${geometry.height}`} aria-hidden="true">
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
-      <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${checkedAt?100:score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
+      <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
       <text className={styles.score} x={geometry.cx} y={geometry.cy+3}>{scoreText}{score===null?'':'%'}</text>
-      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>{checkedAt?'CLEAR AT':'OPERATIONAL'}</tspan><tspan x={geometry.cx} dy="11">{checkedAt??'CONTROLS'}</tspan></text>
+      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>OPERATIONAL</tspan><tspan x={geometry.cx} dy="11">CONTROLS</tspan></text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
     {props.goal?<div className={styles.goalSlot} style={{left:`${100*(geometry.cx+geometry.radius+8)/width}%`}}>{props.goal}</div>:null}
-    <div className={styles.readout}><span className={props.goal?styles.srOnly:undefined}>{score===null&&!checkedAt?"Controls unavailable":`${count} controls clear`} · {evidence.replaceAll("_"," ")}</span></div>
+    <div className={styles.readout}><span className={props.goal?styles.srOnly:undefined}>{score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {evidence.replaceAll("_"," ")}</span></div>
   </div>;
 }
 
