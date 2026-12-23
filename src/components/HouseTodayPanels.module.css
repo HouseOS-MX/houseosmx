@@ -1,3 +1,10 @@
+.today.today {display:flex;flex-direction:column}
+.today .context {flex:auto;align-content:stretch;grid-template-rows:auto auto 1fr}
+.today .context[data-flows="true"] {grid-template-rows:auto auto auto 1fr}
+.today .context>[data-birthday-card] {display:flex;flex-direction:column}
+.today .context [data-birthday-copy] {flex:1;grid-template-columns:minmax(0,1fr);align-content:space-between;gap:12px}
+.today .context [data-birthday-copy]:has(details[open]) {align-content:start}
+.today .context [data-birthday-copy] [data-booked-birthdays] {gap:0}
 .context.context {
   display:grid;
   grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);
@@ -37,9 +44,9 @@
 .context.context [data-booked-birthday-row]>span {color:var(--ink);font:12px/1.4 var(--sans,sans-serif);text-transform:none;letter-spacing:normal}
 .context.context [data-birthday-explanation] {border-top:1px solid var(--line)}
 .program.program {overflow-wrap:anywhere}
-.program.program>div:first-child {font:10px/1.25 var(--mono);letter-spacing:.04em}
+.calendar {display:flex;justify-content:space-between;gap:3px;flex-wrap:wrap;font:10px/1.25 var(--mono);text-transform:uppercase;letter-spacing:.04em}
 .program.program.program>h2 {font-size:clamp(19px,1.7vw,23px);line-height:1.1;margin:9px 0 12px;text-wrap:balance}
-.entry {border-top:1px solid rgba(38,38,34,.34);padding:10px 0;font-size:13px;line-height:1.4}
+.entry {border-top:1px solid rgba(38,38,34,.34);padding:9px 0;font-size:13px;line-height:1.4}
 .entry>span {display:block;text-transform:uppercase;font:10px/1.3 var(--mono);letter-spacing:.05em}
 .entry h3 {margin:4px 0;font-size:21px;line-height:1.08;letter-spacing:-.04em;text-transform:none;color:inherit}
 .entry>b {display:block;font-size:15px;font-variant-numeric:tabular-nums;margin:0 0 2px}
