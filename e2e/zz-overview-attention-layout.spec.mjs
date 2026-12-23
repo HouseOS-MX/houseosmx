@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import {overviewFixture} from './overview-fixture.mjs';
 import {readFileSync} from "node:fs";
 
 // Current HouseConditionCard structure, using its actual styles. The old
@@ -30,12 +31,56 @@ test("Overview attention leaves no reserved empty cell and preserves narrow refl
   expect(login.ok()).toBe(true);
   await page.goto('/operations/overview');
   const footer=page.locator('[data-house-condition-footer]');
-  await expect(footer).toBeVisible();await expect(footer.locator(':scope > *')).toHaveCount(2);
+  const requirements=footer.locator(':scope > :first-child'),journeys=footer.locator('[aria-label="Guest Journeys"]');
+  await expect(footer.locator(':scope > *')).toHaveCount(2);
+  await expect(requirements).toBeVisible();
+  await expect(journeys).toBeVisible();
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:900});
-    const bounds=await footer.evaluate(el=>({gap:el.getBoundingClientRect().right-el.lastElementChild.getBoundingClientRect().right,overflow:document.documentElement.scrollWidth>innerWidth}));
+    // Both footer items participate directly in the shared Guest Experience grid.
+    const bounds=await journeys.evaluate(el=>({gap:(el.closest('[data-guest-metrics]')??el.parentElement).getBoundingClientRect().right-el.getBoundingClientRect().right,overflow:document.documentElement.scrollWidth>innerWidth}));
     expect(bounds.overflow,`actual Overview ${width}px overflow`).toBe(false);
-    expect(bounds.gap,`actual Overview ${width}px reserved cell`).toBeLessThanOrEqual(2);
+    expect(Math.abs(bounds.gap),`actual Overview ${width}px reserved cell`).toBeLessThanOrEqual(2);
     await page.screenshot({path:test.info().outputPath(`actual-overview-${width}.png`),fullPage:true});
+  }
+});
+
+test('Front Desk and Overview align both Guest Experience metrics above Requirements',async({page})=>{
+  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
+  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
+  expect(login.ok()).toBe(true);
+  const asOf=new Date().toISOString();
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(new Date(asOf));
+  const section=data=>({state:'CURRENT',source:'Synthetic layout example',date,asOf,data});
+  const houseCondition={
+    condition:{...section({condition:'STABLE',tone:'CLEAR',signalCount:0,reason:'Synthetic',dataHealth:'COMPLETE'}),
+      guestJourneys:{from:'2026-11-21',through:'2026-12-20',uniqueCdmx:95,reachedPuebla:2}},
+    priorities:section({population:'COMPLETE',active:25,atRisk:19,criticalAtRisk:0,verificationRequired:6,
+      governanceGaps:4,sourceTruth:5,governed:16,ambiguous:0,escalated:0,overdue:0})
+  };
+  const respond=(path,json)=>page.route('**/api/'+path,route=>route.fulfill({json}));
+  await respond('operations/staff-overview*',overviewFixture(date,asOf,houseCondition));
+  await respond('integrations/cloudbeds/today?houseCondition=1',{ok:true,date,property:{id:'8335835769864192'},houseCondition});
+  await respond('deeper-house?view=risk-count',{atRisk:19});
+  await respond('operations/guest-experience-pulse?section=hostelworld',{ok:true,hostelworldReadState:'AVAILABLE',
+    hostelworld:{rating:9.28,scale:10,reviewCount:1398,sourceStatus:'CURRENT',asOf:'2026-12-21'},
+    reviewCountChange:{state:'AVAILABLE',net:10,fromDate:'2026-12-14',toDate:'2026-12-21'}});
+  for(const path of ['/operations/overview','/app']){
+    await page.goto(path);
+    const grid=page.locator('[data-guest-metrics]');
+    for(const text of ['9.28 / 10','1,398 reviews','+10','Dec 14–21','2.11%','30 days through Dec 20, 2026','19 at risk · 6 verification required']){
+      await expect(grid.getByText(text,{exact:true})).toBeVisible({timeout:15000});
+    }
+    for(const width of [768,960,1180,390]){
+      await page.setViewportSize({width,height:1180});
+      const [rating,journeys,requirements]=await Promise.all([
+        '[data-guest-kpi=hostelworld] b','[aria-label="Guest Journeys"] b','[data-house-condition-footer] > :first-child'
+      ].map(selector=>grid.locator(selector).boundingBox()));
+      expect(rating.y).toBeCloseTo(journeys.y,0);
+      expect(rating.height).toBeCloseTo(journeys.height,0);
+      expect(rating.x+rating.width).toBeLessThan(journeys.x);
+      expect(requirements.y).toBeGreaterThan(journeys.y+journeys.height);
+      expect(await grid.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    }
   }
 });
