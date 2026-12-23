@@ -36,7 +36,7 @@
 .eyebrow{font-size:9px;letter-spacing:.12em;text-transform:uppercase;opacity:.58;}
 .count{font-size:9px;letter-spacing:.08em;text-transform:uppercase;opacity:.68;white-space:nowrap;}
 .notice,.error{padding:8px 10px;border:1px solid var(--line,#d3cec5);border-radius:10px;font-size:10px;line-height:1.4;}
-.error{color:#a3382d;border-color:currentColor;}
+.error{color:var(--red);border-color:currentColor;}
 .list{display:grid;gap:10px;}
 .moment{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line,#d3cec5);}
 .moment:first-child{border-top:0;padding-top:2px;}

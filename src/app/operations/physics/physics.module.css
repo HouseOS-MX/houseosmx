@@ -69,7 +69,7 @@
 .review, .row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line) }
 .wide { grid-column: 1/-1 }
 .new { margin-top: 18px }
-.error, .notice { padding: 14px; background: #f8e9e9; color: #712b2b; border-radius: 8px; scroll-margin-top: 175px }
+.error, .notice { padding: 14px; background: #fff; color: var(--red); border-radius: 8px; scroll-margin-top: 175px }
 .notice { color: var(--ink); background: #fff;box-shadow:inset 3px 0 var(--green) }
 @media(max-width: 1120px) {
   .page button.jump { display: inline-flex }
