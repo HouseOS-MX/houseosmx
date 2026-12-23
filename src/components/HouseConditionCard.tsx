@@ -34,11 +34,10 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
  const confirmedControls=checks.length?controls:undefined;
  const reasons=confirmedControls?presentHouseControls(confirmedControls).reasons:[];
  const coverageUnconfirmed=!confirmedControls||condition?.condition==='INCOMPLETE'||condition?.dataHealth!=='COMPLETE'||conditionSection?.state!=='CURRENT';
- const unconfirmed=coverageUnconfirmed||reasons.some(r=>r.meaning==='UNCONFIRMED');
  const meanings:ConditionMeaning[]=['BLOCKED','NEEDS ATTENTION','UNCONFIRMED'];
  const warning=checks.some(check=>check.level==='FAILED')?'CRITICAL':checks.some(check=>check.level==='WATCH')?'WATCH':null;
  const tone=checks.length?warning??(condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'):'INCOMPLETE';
- const houseLabel=unconfirmed?'House health unconfirmed':reasons.some(r=>r.meaning==='BLOCKED')?'Recorded house blocks':condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Needs attention':condition?.condition==='STABLE'?'House stable':'House health unconfirmed';
+ const houseLabel=coverageUnconfirmed?'House health unconfirmed':reasons.some(r=>r.meaning==='BLOCKED')?'Recorded house blocks':condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Needs attention':condition?.condition==='STABLE'?'House stable':'House health unconfirmed';
  const description=useId();
  const Details=surface==='house'?'div':'details';
  return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="operational status · evidence coverage" className={`${styles.houseState} ${layout.conditionCard}`}>
@@ -46,11 +45,11 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {meanings.map(meaning=>{
     const details=reasons.filter(r=>r.meaning===meaning&&r.control!=='bed-truth').map(r=>r.summary);
-    if(meaning==='UNCONFIRMED'&&(coverageUnconfirmed||unconfirmed&&!details.length))details.push('source coverage');
+    if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push('source coverage');
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
-  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
+  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
@@ -77,7 +76,7 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
    return details.length?<li key={meaning}><b>{meaning}</b> · {details.join(' · ')}</li>:null;
   })}</ul>
   <p>Operational controls only · this percentage does not establish whole-house health.</p>
-  {confirmedControls?<HouseControlDetails coverageUnconfirmed={unconfirmed} {...confirmedControls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable · control state {tone}. Complete control evidence has not been established.</p>}
+  {confirmedControls?<HouseControlDetails {...confirmedControls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable · control state {tone}. Complete control evidence has not been established.</p>}
   <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><SourceState section={priorities}/>
   <h4>Data health</h4><p>{verificationDetail||'Required operating sources must be complete.'}</p>
  </div></Details></div></Card>}

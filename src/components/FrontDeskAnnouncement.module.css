@@ -6,12 +6,12 @@
   font-display: swap;
 }
 .banner {grid-column:1/-1;min-width:0;background:transparent;color:var(--ink,#24231f)}
-.ticker {display:flex;align-items:center;width:100%;overflow:hidden;text-align:left;border:0;background:transparent;color:inherit;padding:5px 0;font:600 20px/1.2 'House Bitcount',monospace;cursor:pointer}
+.ticker {display:flex;align-items:center;width:100%;overflow:hidden;text-align:left;border:0;background:transparent;color:inherit;padding:9px 0;font:600 24px/1.2 'House Bitcount',monospace;cursor:pointer}
 .ticker:focus-visible {outline:2px solid currentColor;outline-offset:2px}
-.label {display:flex;align-items:center;box-sizing:border-box;flex:0 0 52px;padding-left:4px;font:700 11px/1.3 Arial,sans-serif;letter-spacing:.045em;text-transform:uppercase;white-space:nowrap;border-right:1px solid var(--line,#c7c3b9);min-height:22px}
+.label {display:flex;align-items:center;box-sizing:border-box;flex:0 0 100px;padding-left:13px;font:700 11px/1.3 Arial,sans-serif;letter-spacing:.045em;text-transform:uppercase;white-space:nowrap;border-right:1px solid var(--line,#c7c3b9);min-height:22px}
 .lane {display:block;min-width:0;flex:1;overflow:hidden}
 .track {display:flex;width:max-content;animation:travel linear infinite}
-.copy {box-sizing:border-box;flex:none;display:flex;align-items:center;padding-left:9px;white-space:nowrap}
+.copy {box-sizing:border-box;flex:none;display:flex;align-items:center;padding-left:14px;white-space:nowrap}
 .copy::after {content:'';flex:none;width:5px;height:5px;background:currentColor;border-radius:50%;margin-left:14px}
 @keyframes travel {from{transform:translateX(0)}to{transform:translateX(var(--advance))}}
 @media(prefers-reduced-motion:reduce){
@@ -19,9 +19,9 @@
   .copy {display:block;min-width:0;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
   .copy::after,.copy + .copy {display:none}
 }
-.desk {color:var(--color-inverse-raised)}
-.bar {color:var(--green)}
-.owner {color:var(--red)}
+.desk {color:var(--ink,#24231f)}
+.bar {color:#0071bb}
+.owner {color:#c0262c}
 .legend {display:flex;flex-wrap:wrap;gap:6px 18px;font:12px/1.5 var(--mono,monospace);margin-top:12px}
 .legend span {display:inline-flex;align-items:center;gap:6px}
 .legend span::before {content:'';width:8px;height:8px;border-radius:50%;background:currentColor}

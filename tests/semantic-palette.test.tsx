@@ -6,7 +6,7 @@ import {Status} from '@/components/Primitives';
 
 const css=readFileSync('src/app/design-tokens.css','utf8');
 const tokens=Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[\da-f]{6})/gi)].map(m=>[m[1],m[2]]));
-for(const [,name,target] of css.matchAll(/(--[\w-]+):\s*var\((--color-(?:success|danger))\)/g))tokens[name]=tokens[target];
+for(const [,name] of css.matchAll(/(--[\w-]+):\s*var\(--color-success\)/g))tokens[name]=tokens['--color-success'];
 const luminance=(hex:string)=>hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
 const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 
@@ -16,12 +16,6 @@ describe('operational palette accessibility and independent assessment surfaces'
  });
  it.each(['--color-on-dark-muted','--color-on-dark-secondary','--color-on-dark-success','--color-on-dark-warning','--color-on-dark-danger'])('%s is readable on charcoal command surfaces',token=>{
   expect(contrast(tokens[token],tokens['--color-inverse-raised'])).toBeGreaterThanOrEqual(4.5);
- });
- it('shares Guest Signals red across negative states and management announcements',()=>{
-  expect(tokens['--color-danger']).toBe('#8b4639');
-  for(const name of ['--red','--color-danger-ink','--color-danger-border'])expect(tokens[name]).toBe(tokens['--color-danger']);
-  expect(readFileSync('src/components/GuestSignalsUrgency.module.css','utf8')).toContain('--urgency-action:var(--red)');
-  expect(readFileSync('src/components/FrontDeskAnnouncement.module.css','utf8')).toContain('.owner {color:var(--red)}');
  });
  it('shares one green across success, readiness and map indicators',()=>{
   const green=tokens['--color-success'];

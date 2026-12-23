@@ -120,7 +120,7 @@
 .bar-analysis-table thead{background:var(--paper)}
 .bar-analysis .bar-analysis-note{font-size:13px;color:var(--muted)}
 .bar-analysis .bar-analysis-gain{color:var(--green)}
-.bar-analysis .bar-analysis-loss{color:var(--red)}
+.bar-analysis .bar-analysis-loss{color:#a03928}
 @media(max-width:600px){
  .bar-analysis-table{font-size:12px}
  .bar-analysis-table :is(th,td){padding:7px 2px}

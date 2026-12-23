@@ -186,7 +186,7 @@ export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshD
     <div><button type="button" onClick={onRefresh} disabled={loading||refreshDisabled}>Refresh DOB details</button><button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button></div>
    </div>
    {loading&&<div role="status" style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>{detail?'Refreshing DOB details · last confirmed list remains visible…':'Reading current Cloudbeds guest profiles…'}</div>}
-   {error&&<div role="alert" style={{padding:"22px 0",color:"var(--red)",fontSize:11}}>{error}{detail?' Last confirmed details remain below.':''}</div>}
+   {error&&<div role="alert" style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}{detail?' Last confirmed details remain below.':''}</div>}
    {detail&&<>
     {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing??'Unknown'} missing{detail.governedRequirement.freshness==='LAST_RECORDED'?' · Last recorded '+(checkedInAt(detail.governedRequirement.asOf??null)||'time unavailable'):''}</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
@@ -295,7 +295,7 @@ export function BirthdayCoverageBridge(){
   target.style.overflow="visible";
   const syncBirthdayTone=()=>{
    const value=target.querySelector<HTMLElement>("b");
-   if(value)value.style.color=hasActiveBirthday(value.textContent||"")?"var(--red)":previous.birthdayColor;
+   if(value)value.style.color=hasActiveBirthday(value.textContent||"")?"var(--red, #b83a32)":previous.birthdayColor;
   };
   syncBirthdayTone();
   const observer=new MutationObserver(syncBirthdayTone);
