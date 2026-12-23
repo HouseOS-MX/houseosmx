@@ -126,7 +126,7 @@ export function WorldGuestMapGeometry({selectionOnly,id,ranked,active,activate,r
  return (
     <svg className={styles.map} viewBox={`0 0 900 ${annotationHeight}`} role="group" aria-labelledby={`${id}-title ${id}-description`}>
      <title id={`${id}-title`}>Countries represented by current guests</title>
-     <desc id={`${id}-description`}>Green dotted countries have guests in the current country projection. Dots show geographic coverage, not individual guests or their locations. {selectionOnly?"Select a country on the map or in the ranked list. Select again to clear.":"Hover or focus a country, or use the ranked list for exact counts."} Small territories use a location marker.</desc>
+     <desc id={`${id}-description`}>Green dotted countries have guests in the current country projection. Dots show geographic coverage, not individual guests or their locations. {selectionOnly?"Select a country on the map or in the ranked list. Select again to clear.":"Hover or focus a country, or use the ranked list for exact counts. Small territories use a location marker."}</desc>
      <defs aria-hidden="true">
       <pattern id={`${id}-neutral-dots`} data-map-dot-pattern="neutral" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" className={styles.neutralDots}/></pattern>
       <pattern id={`${id}-represented-dots`} data-map-dot-pattern="represented" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" className={styles.representedDots}/></pattern>
@@ -147,9 +147,10 @@ export function WorldGuestMapGeometry({selectionOnly,id,ranked,active,activate,r
      <g className={styles.motionWave} mask={`url(#${id}-green-motion)`} aria-hidden="true" pointerEvents="none">
       <rect className={styles.waveBand} x="0" y="0" width="900" height="120" fill={`url(#${id}-green-wave)`}/>
      </g>
+     {/* Keep small countries tappable without overlaying solid dots on the selection-only map. */}
      <g aria-hidden="true" className={styles.markers}>{ranked.filter(row=>shapes.get(codeFor(row.code))?.small).map(row=>{
       const country=shapes.get(codeFor(row.code))!;
-      return <circle key={country.code} data-territory-marker={country.code} cx={country.anchor[0]} cy={country.anchor[1]} r="4" onMouseEnter={selectionOnly?undefined:()=>activate(country.code)} onClick={()=>activate(country.code)}/>;
+      return <circle key={country.code} data-territory-marker={country.code} cx={country.anchor[0]} cy={country.anchor[1]} r="4" fill={selectionOnly?"transparent":undefined} onMouseEnter={selectionOnly?undefined:()=>activate(country.code)} onClick={()=>activate(country.code)}/>;
      })}</g>
      {annotations.map(label=><CountryCallout key={label.shape.code} label={label} kind={selectionOnly?"selected":"country"} active={label.row===active}/>)}
      {!selectionOnly&&selected&&<CountryCallout label={selected} kind="compact" active/>}
