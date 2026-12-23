@@ -43,7 +43,7 @@
 .signalSection p{margin:4px 0;overflow-wrap:anywhere}
 .signalSection .signalToggle{background:transparent;color:inherit;border-color:var(--line);min-height:32px;padding:5px 10px}
 .signalEmpty{border-top:1px solid var(--line);padding-top:8px}
-@container signals (max-width:740px){
+@container signals (max-width:640px){
  .signalList{grid-template-columns:1fr}
  .signalOverview{gap:4px 12px}
 }

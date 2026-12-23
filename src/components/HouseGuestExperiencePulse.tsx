@@ -133,17 +133,18 @@ export function HouseGuestSignals(){
         </div>
         {items.length>0?<ul id={listId} className={styles.signalList}>{visibleItems.map(({latest:item,strongest,rows,due},index)=>{
           const groupedIssue=rows.length>1;
-          const name=groupedIssue?item.title:item.description??item.title;
           const category=item.category??item.standardLabel;
+          const name=groupedIssue||category===item.title?item.title:item.description??item.title;
+          const detail=category===name?item.description:category;
           const content=<span className={styles.signalContent}>
             <strong className={styles.signalTitle}>{name}{item.href&&<span className={styles.signalArrow} aria-hidden="true"> →</span>}</strong>
             <small className={styles.meta}>{strongest.severity} · {groupedIssue?"OPEN":strongest.status}{due&&<strong> · Review due</strong>}{strongest.responsibleFunction&&` · ${strongest.responsibleFunction}`}</small>
           </span>;
           return <li key={item.id??item.href??index}>
             {item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}</Link>:<div className={styles.signalItem}>{content}</div>}
-            {(groupedIssue||category&&category!==name)&&<details className={styles.signalRecords}>
+            {(groupedIssue||detail&&detail!==name)&&<details className={styles.signalRecords}>
               <summary aria-label={`Details for ${name}${groupedIssue?`, ${rows.length} records`:""}`}>{groupedIssue?`${rows.length} records`:"Details"}</summary>
-              {category&&category!==name&&<p>{category}{item.standardLabel&&item.standardLabel!==category&&` · ${item.standardLabel}`}</p>}
+              {detail&&detail!==name&&<p>{detail}{item.standardLabel&&item.standardLabel!==category&&item.standardLabel!==detail&&` · ${item.standardLabel}`}</p>}
               {groupedIssue&&<p>Latest · {item.severity} · {item.status}{item.reviewDue?" · Review due":""}</p>}
               {rows.slice(1).map(row=><p key={row.id??row.href}>{row.href?<Link href={row.href}>{row.title} →</Link>:row.title} · {row.severity} · {row.status}{row.reviewDue?" · Review due":""}</p>)}
             </details>}
