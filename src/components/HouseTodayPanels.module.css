@@ -42,8 +42,7 @@
 .context.context .headline>b {font-size:19px;line-height:1.15;letter-spacing:-.03em}
 .context [data-compact="true"] .cake {order:-1;flex:0 0 72px;margin:0;padding:0;align-self:center}
 .context .cake [data-frontdesk-dob-cake] {width:72px;margin:0}
-.context [data-birthday-heading][data-compact="true"] .cake strong,
-.context [data-birthday-heading][data-compact="true"] [data-dob-coverage-band] {display:none}
+.context .cake [data-dob-coverage-band] {font:600 10px/1.2 var(--mono);letter-spacing:normal;text-transform:none;text-wrap:balance}
 .context.context [data-booked-birthdays] {gap:0}
 .context.context [data-booked-birthday-row] {display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;border-top:1px solid var(--line);padding:13px 0;font-size:16px}
 .context.context [data-booked-birthday-row]>span {color:var(--ink);font:12px/1.4 var(--sans,sans-serif);text-transform:none;letter-spacing:normal}
