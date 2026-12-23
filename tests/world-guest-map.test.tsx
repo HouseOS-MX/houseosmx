@@ -110,8 +110,24 @@ describe("World Guest Map canonical projection",()=>{
   expect(preventDefault).toHaveBeenCalledOnce();expect(text(view!.root.findByProps({role:"status"}))).toContain("Mexico1 guest");
   expect(text(country("MX").findByType("title"))).toBe("Mexico: 1 guest");
  });
+ it("keeps small-country tap targets invisible until a country is labelled on selection",async()=>{
+  await mount({selectionOnly:true});
+  const marker=view!.root.findByProps({"data-territory-marker":"PR"});
+  const labels=()=>view!.root.findAllByProps({"data-callout-kind":"selected"});
+  expect(marker.props.fill).toBe("transparent");
+  expect(labels()).toHaveLength(0);
+  await act(async()=>marker.props.onClick());
+  expect(labels()[0].props["data-map-callout"]).toBe("PR");
+  expect(labels()[0].findByType("path").props.d).toMatch(/^M/);
+  const row=countryRows().find(button=>button.props["data-country-row"]==="PR")!;
+  expect(row.props["aria-pressed"]).toBe(true);
+  await act(async()=>row.props.onClick());
+  expect(labels()).toHaveLength(0);
+  expect(marker.props.fill).toBe("transparent");
+ });
  it("places Puerto Rico at its real geographic position and keeps a small-territory marker",async()=>{
   await mount();const marker=view!.root.findByProps({"data-territory-marker":"PR"});
+  expect(marker.props.fill).toBeUndefined();
   expect(marker.props.cx).toBeGreaterThan(280);expect(marker.props.cx).toBeLessThan(290);
   expect(marker.props.cy).toBeGreaterThan(160);expect(marker.props.cy).toBeLessThan(175);
   await act(async()=>marker.props.onMouseEnter());expect(country("PR").props["aria-pressed"]).toBe(true);
