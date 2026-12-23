@@ -9,6 +9,7 @@ import {presentHouseControls,type ConditionMeaning} from './house-condition-pres
 import {HouseGuestExperiencePulse} from './HouseGuestExperiencePulse';
 import {OwnerAttentionReview} from './OwnerAttentionReview';
 import {HousePreflights} from './HousePreflights';
+import {HouseBarGoal} from './HouseBarGoal';
 import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {staffOverviewAccess,type StaffOverview} from '@/domain/staff-overview';
@@ -21,9 +22,9 @@ const unknownControls:HouseControlInput={pmsStatus:'LOADING',exceptions:{active:
 function AuthorizedLink({href,children,className}:{href:string;children:ReactNode;className?:string}){const {profile}=useAccessSession();return canAccessProductionPath(profile,href)?<Link href={href} prefetch={false} className={className}>{children}</Link>:<div className={className}>{children}</div>}
 function SourceState({section}:{section:StaffOverview['condition']|StaffOverview['priorities']|undefined}){if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>}
 export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorities:StaffOverview['priorities'];verificationDetail?:string};
-/** Shared, read-free presentation. Financial reads and source ownership stay with callers. */
+/** Callers own financial reads. Only the daily percentage is shared with House Condition viewers. */
 export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{preflights?:StaffOverview['preflights'];preflightFailed?:boolean;deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
- const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
+ const {profile,user,verification}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
  const journeys=conditionSection?.guestJourneys;
  const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
  const atRisk=deeperRisk?deeperRisk.count:summary?.atRisk;
@@ -48,7 +49,8 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
-  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}/>}
+  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
+   goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
  <div className={layout.conditionContext}>

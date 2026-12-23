@@ -23,6 +23,8 @@ describe('shared control-first revenue slots',()=>{
  it('keeps zero, source date, retained qualification and unavailable amount distinct',()=>{
   const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...input()}/>);
   expect(html).toContain('MX$0');expect(html).toContain('0.0%');
+  expect(html).not.toContain('<details');
+  expect(html).not.toContain('<summary');
   expect(html).toContain('LAST CONFIRMED');expect(html).toContain('Oct 28, 2026');
   expect(html).toContain('dateTime="2026-10-29T01:00:00Z"');
   // Bar has no attempt or confirmation in this fixture: it is loading, not a failed read.
