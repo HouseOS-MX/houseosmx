@@ -281,7 +281,7 @@ function Training({person,today,patch,data,program,choose,assign,dirty}:{
    {dirty&&<small>Save profile changes before assigning training.</small>}
   </>}
   {!!total&&<><b>{stats.finished} of {total} modules completed · {progress}%</b>
-   <progress aria-label="Training completed" style={{width:'100%',accentColor:'#397952'}} value={stats.finished} max={total}/></>}
+   <progress aria-label="Training completed" style={{width:'100%',accentColor:'var(--green)'}} value={stats.finished} max={total}/></>}
   {stats.assigned?<details key={program} open={!!program}>
    <summary>{stats.assigned} assigned · {stats.open} outstanding · {stats.finished} completed · {stats.certified} certified</summary>
    {rows.map(c=>{

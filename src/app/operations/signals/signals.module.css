@@ -21,7 +21,7 @@
 .figures {display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .figures b {display:block;font:700 29px/1.25 system-ui,sans-serif}
 .figures div:first-child b {color:#ff9979}
-.figures div:last-child b {color:#94d4ac}
+.figures div:last-child b {color:#fff;text-decoration:underline var(--green);text-underline-offset:3px}
 .panel,.manual>:global(.card) {background:var(--color-surface,#f7f5ef);border:1px solid var(--line);min-width:0}
 .panel>summary,.panel>h2,.archive>summary,.feedbackHead,.repeat,.pages {padding:14px 18px}
 .panel>summary span,.panel>h2 span {float:right;margin-left:12px;padding-top:3px;color:var(--muted)}
@@ -45,7 +45,7 @@
 .tag {font-weight:bold;padding-top:2px}
 .tag[data-tone='ATTENTION'] {color:#904600}
 .tag[data-tone='CRITICAL'] {color:#b0321d}
-.tag[data-tone='positive'] {color:#216449}
+.tag[data-tone='positive'] {color:var(--green)}
 .topic {display:grid;gap:3px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
 .topic strong {font-size:16px;line-height:1.35}
 .action {font-weight:600}

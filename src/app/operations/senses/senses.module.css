@@ -14,7 +14,7 @@
 .lead h2 {font-size:14px;font-weight:500;color:inherit}
 .lead p {margin-top:4px;font-size:clamp(20px,3vw,30px);letter-spacing:-.035em;font-weight:700;line-height:1.2}
 .clear,.alert,.online,.warn {display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
-.clear,.online {--dot:#5fa582}
+.clear,.online {--dot:var(--green)}
 .warn,.alert {--dot:#f38942}
 .warn {color:#893e11}
 .clear::before,.alert::before,.online::before,.warn::before {

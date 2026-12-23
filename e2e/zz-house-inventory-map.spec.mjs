@@ -44,6 +44,11 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
    await expect(assigned).toContainText('Hold');
    await expect(section.locator('[data-room-id="'+room+'"]')).toContainText('Do Not Disturb');
   }
+  for(const [state,line] of [['OCCUPIED','none'],['INCOMING','dashed']]){
+   const icon=section.locator('[data-state="'+state+'"] svg').first();
+   await expect(icon).toHaveCSS('color','rgb(57, 129, 94)');
+   await expect(icon).toHaveCSS('border-bottom-style',line);
+  }
   const volunteers=section.locator('[data-room-id="room-11"]');
   const floorTwoFigures=await section.locator(':is([data-room-id="room-10"],[data-room-id="room-11"],[data-room-id="room-12"]) h4 + div > span > :first-child').evaluateAll(figures=>figures.map(figure=>{
    const icon=figure.getBoundingClientRect();
@@ -57,7 +62,7 @@ for(const width of[1440,1180,820,390])test('common static inventory across all f
    expect(Math.max(...values)-Math.min(...values),key).toBeLessThan(1);
   }
   await expect(volunteers.getByText('Permanent volunteer places',{exact:true})).toHaveCount(0);
-  expect(await volunteers.locator('svg').evaluateAll(figures=>figures.map(f=>getComputedStyle(f).color))).toEqual(Array(8).fill('rgb(35, 133, 44)'));
+  expect(await volunteers.locator('svg').evaluateAll(figures=>figures.map(f=>getComputedStyle(f).color))).toEqual(Array(8).fill('rgb(57, 129, 94)'));
   expect(await volunteers.locator('[aria-hidden="true"] > span > span').allTextContents()).toEqual(['01','02','03','04','05','06','07','08']);
   for(const room of apapacho.rooms.filter(r=>r.kind==='PRIVATE')){
    const unit=section.locator('[data-room-id="'+room.id+'"] [data-unit-id]');

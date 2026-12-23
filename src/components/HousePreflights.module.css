@@ -11,7 +11,7 @@
  width:clamp(20px,4.8cqw,24px);aspect-ratio:1;border-radius:50%;
  background:var(--red);color:#fffcf6;font:700 15px/1 var(--sans,Arial,sans-serif);
 }
-.keys li[data-ready=true]::before{content:"✓";content:"✓" / "";background:#91b99c;color:#191d19}
+.keys li[data-ready=true]::before{content:"✓";content:"✓" / "";background:var(--green);color:#fff}
 .keys li span:first-child{font:clamp(10px,2cqw,11px)/1.15 var(--mono);color:var(--color-on-dark-secondary)}
 .keys li b{font-size:clamp(13px,3cqw,16px);line-height:1.2;letter-spacing:-.02em}
 /* Keep the full status available to screen readers alongside each name. */

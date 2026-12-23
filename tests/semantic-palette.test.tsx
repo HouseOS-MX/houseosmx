@@ -6,6 +6,7 @@ import {Status} from '@/components/Primitives';
 
 const css=readFileSync('src/app/design-tokens.css','utf8');
 const tokens=Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[\da-f]{6})/gi)].map(m=>[m[1],m[2]]));
+for(const [,name] of css.matchAll(/(--[\w-]+):\s*var\(--color-success\)/g))tokens[name]=tokens['--color-success'];
 const luminance=(hex:string)=>hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
 const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 
@@ -16,8 +17,17 @@ describe('operational palette accessibility and independent assessment surfaces'
  it.each(['--color-on-dark-muted','--color-on-dark-secondary','--color-on-dark-success','--color-on-dark-warning','--color-on-dark-danger'])('%s is readable on charcoal command surfaces',token=>{
   expect(contrast(tokens[token],tokens['--color-inverse-raised'])).toBeGreaterThanOrEqual(4.5);
  });
+ it('shares one green across success, readiness and map indicators',()=>{
+  const green=tokens['--color-success'];
+  for(const role of ['ready','success'])for(const part of ['ink','border'])expect(tokens[`--color-${role}-${part}`]).toBe(green);
+  expect(contrast(green,tokens['--color-inverse-raised'])).toBeGreaterThanOrEqual(3);
+  expect(contrast(green,'#ffffff')).toBeGreaterThanOrEqual(4.5);
+  const map=readFileSync('src/components/HouseInventoryMap.module.css','utf8');
+  expect(map).toContain('.OCCUPIED,.INCOMING {color:var(--green)}');
+  expect(map).toContain('.INCOMING svg {border-bottom:2px dashed currentColor}');
+ });
  it('retains the structural and identity foundation and readable light-surface secondary text',()=>{
-  expect(tokens).toMatchObject({'--color-inverse-raised':'#262622','--color-canvas':'#eceae3','--color-surface':'#f7f5ef','--color-text':'#171715','--color-accent':'#ff5a2c','--color-success':'#10845a','--color-info':'#283e57'});
+  expect(tokens).toMatchObject({'--color-inverse-raised':'#262622','--color-canvas':'#eceae3','--color-surface':'#f7f5ef','--color-text':'#171715','--color-accent':'#ff5a2c','--color-success':'#39815e','--color-info':'#283e57'});
   for(const surface of ['--color-canvas','--color-surface'])expect(contrast(tokens['--color-text-muted'],tokens[surface])).toBeGreaterThanOrEqual(4.5);
   expect(contrast(tokens['--color-text'],tokens['--color-accent'])).toBeGreaterThanOrEqual(4.5);
  });
