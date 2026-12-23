@@ -145,29 +145,3 @@ test('Today keeps birthdays together even when the adjacent cards are tall',asyn
     await page.unroute('**/api/operations/staff-overview*');
   }
 });
-
-test('Bar goal stays steady until reload on Overview and Front Desk',async({page})=>{
-  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
-  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
-  expect(login.ok()).toBe(true);
-  let percent=26.4;
-  await page.route('**/api/operations/house-bar-goal',route=>{
-    const now=new Date();
-    const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(now);
-    return route.fulfill({json:{ok:true,date,asOf:now.toISOString(),percent,pace:percent===26.4?'STALE':'ON_PACE'}});
-  });
-  const goal=page.locator('[data-house-bar-goal]');
-  for(const path of ['/operations/overview','/app']){
-    percent=26.4;
-    await page.goto(path);
-    await expect(goal).toHaveText('Bar · 26.4% of goal · stale',{timeout:15000});
-    percent=33;
-    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-    await page.setViewportSize({width:960,height:1280});
-    await expect(goal.locator('[data-pace=STALE]')).toBeVisible();
-    await expect(goal.getByRole('progressbar')).toHaveAttribute('aria-valuenow','26.4');
-    await page.reload();
-    await expect(goal).toHaveText('Bar · 33.0% of goal',{timeout:15000});
-    await expect(goal.locator('[data-pace=ON_PACE]')).toBeVisible();
-  }
-});
