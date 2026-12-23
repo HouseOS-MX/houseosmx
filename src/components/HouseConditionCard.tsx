@@ -25,6 +25,7 @@ export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorit
 /** Callers own financial reads. Only the daily percentage is shared with House Condition viewers. */
 export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{preflights?:StaffOverview['preflights'];preflightFailed?:boolean;deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
  const {profile,user,verification}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
+ const showExperience=experienceAllowed&&access.experience;
  const journeys=conditionSection?.guestJourneys;
  const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
  const atRisk=deeperRisk?deeperRisk.count:summary?.atRisk;
@@ -54,8 +55,8 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
- <div className={layout.conditionContext}>
- {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
+ <div className={layout.conditionContext} data-guest-metrics={surface==='house'&&showExperience||undefined}>
+ {showExperience&&<HouseGuestExperiencePulse/>}
  <div className={layout.supportingDetails} data-house-condition-footer>
   <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{atRisk!=null?`${atRisk} at risk`:'Unavailable'}{summary&&` · ${summary.verificationRequired} verification required`}</b>{deeperRisk?.lastConfirmed?<small>LAST CONFIRMED</small>:summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
   {surface==='house'?<div className={styles.reasonCell} aria-label="Guest Journeys">

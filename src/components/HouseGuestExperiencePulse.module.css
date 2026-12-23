@@ -66,3 +66,23 @@
 .ratingLine .meta,.reviewLine .meta{margin:0;padding:0}
 .ratingLine .sourceState,.reviewLine .sourceState{font-size:12px}
 .reviewLine .reviewValue{font-size:14px}
+
+[data-guest-metrics] > .pulse { display: contents; }
+[data-guest-metrics] .pulse > :not(.reputationLink) {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-width: 0;
+}
+[data-guest-metrics] .head { line-height: 14px; }
+[data-guest-metrics] .pulse > [role] { order: 2; }
+[data-guest-metrics] .reputationLink { gap: 2px; min-width: 0; }
+[data-guest-metrics] .pulse .reputationLink > [data-guest-kpi] { gap: 2px 5px; }
+[data-guest-metrics] .ratingLine .label { font: var(--metric-label); }
+[data-guest-metrics] .ratingLine .value:not(.sourceState) { font: var(--metric-number); font-variant-numeric: tabular-nums; }
+[data-guest-metrics] .reputationLink .support,
+[data-guest-metrics] .reputationLink .meta { font: var(--metric-detail); white-space: normal; }
+[data-guest-metrics] .reviewLine .reviewValue { font-size: 12px; line-height: 14px; }
+[data-guest-metrics] .ratingLine .sourceState { white-space: normal; }
+@container guest-metrics (max-width: 255px) {
+  .reputationLink { grid-column: 1 / -1; }
+}
