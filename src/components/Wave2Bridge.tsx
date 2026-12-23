@@ -16,7 +16,7 @@ const pct=(value:number|null|undefined)=>value==null?"—":`${new Intl.NumberFor
 const tiny:React.CSSProperties={fontSize:9,letterSpacing:".09em",textTransform:"uppercase",opacity:.62};
 const card:React.CSSProperties={border:"1px solid var(--line,#c8c3b9)",borderRadius:16,background:"var(--paper,#f6f3ed)",padding:15};
 const grid:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:9};
-const tone=(status:string)=>status==="COMPLETE"?"#24724d":status==="OVERDUE"||status==="BLOCKED"?"#b5402d":status==="DUE"?"#a76512":"#77736b";
+const tone=(status:string)=>status==="COMPLETE"?"var(--green)":status==="OVERDUE"||status==="BLOCKED"?"#b5402d":status==="DUE"?"#a76512":"#77736b";
 
 function useWave2Host(pathname:string){
  const [host,setHost]=useState<HTMLElement|null>(null);

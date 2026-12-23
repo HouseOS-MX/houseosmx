@@ -24,7 +24,7 @@ test('Bar progress keeps pace, sales, and goal aligned after refresh on a narrow
   await page.goto('/operations/bar');
   const bar=page.getByRole('progressbar',{name:"Today's bar sales toward goal"});
   await expect(bar).toHaveAttribute('aria-valuetext','50.3% of MX$15,000');
-  await expect(bar.locator('div')).toHaveCSS('background-color','rgb(16, 132, 90)');
+  await expect(bar.locator('div')).toHaveCSS('background-color','rgb(57, 129, 94)');
   share=.60;
   await page.setViewportSize({width:390,height:844});
   await page.reload();

@@ -10,19 +10,20 @@
   --color-inverse-raised:#262622;
   --color-inverse-text:#f6f3ea;
   --color-accent:#ff5a2c;
-  --color-success:#10845a;
+  /* House OS green. Use the same pigment for all positive indicators. */
+  --color-success:#39815e;
   --color-warning:#85602e;
   --color-danger:#8b4639;
   --color-info:#283e57;
   --color-special:#66516f;
 
   /* Operational states; KPI assessment surfaces remain independently governed. */
-  --color-ready-ink:#35533e;
-  --color-ready-surface:#d8dfd1;
-  --color-ready-border:#8e9f86;
-  --color-success-ink:#0c6242;
-  --color-success-surface:#d7e4d9;
-  --color-success-border:#6e987c;
+  --color-ready-ink:var(--color-success);
+  --color-ready-surface:#ffffff;
+  --color-ready-border:var(--color-success);
+  --color-success-ink:var(--color-success);
+  --color-success-surface:#ffffff;
+  --color-success-border:var(--color-success);
   --color-work-ink:#6a5727;
   --color-work-surface:#e4d8b7;
   --color-work-border:#aa945b;
@@ -43,7 +44,7 @@
   --color-occupied-border:#aaa497;
   --color-on-dark-muted:#b9b5a8;
   --color-on-dark-secondary:#a39f94;
-  --color-on-dark-success:#83bc98;
+  --color-on-dark-success:#ffffff;
   --color-on-dark-warning:#d6bb77;
   --color-on-dark-danger:#e2a28e;
 

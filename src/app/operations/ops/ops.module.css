@@ -14,7 +14,7 @@
 .editRow textarea{flex:1}
 .editRow button{padding:8px;min-width:44px}
 @media(max-width:680px){.editRow{flex-wrap:wrap}.editRow textarea{flex:1 0 100%}}
-.by{margin-left:auto;color:#236340;white-space:nowrap;flex:none;font-size:13px}
+.by{margin-left:auto;color:var(--green);white-space:nowrap;flex:none;font-size:13px}
 .box{margin:0;border:1px solid var(--line);border-radius:12px;padding:clamp(14px,2vw,24px);background:var(--panel);min-width:0;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .page h2,.box h2{font-size:20px;letter-spacing:-.03em;margin:0}
 .page p,.box p{margin:6px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -41,10 +41,10 @@
 .action{background:#f5eee4;padding:8px 14px;border-radius:9px}
 .footer{border-top:1px solid var(--line);padding:12px 0;background:var(--panel)}
 .footer small{flex:1 1 150px}
-.notice,.error{background:#e2eee4;color:#204832;padding:12px 14px;border-radius:8px}
+.notice,.error{background:#fff;box-shadow:inset 3px 0 var(--green);color:var(--ink);padding:12px 14px;border-radius:8px}
 .error{background:#fce5d8;color:#802c12}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:6px 0;font-weight:400}
-.tag{color:#236340;margin-left:10px;font-size:14px}
+.tag{color:var(--green);margin-left:10px;font-size:14px}
 .row{margin:8px 0}
 @media(max-width:680px){.stats{grid-template-columns:1fr 1fr}.choice{width:100%}.choice button{padding:7px;font-size:13px}.footer small{flex-basis:100%}.footer button{flex:1}.box{font-size:14px}.line{padding:10px 0}}
 .editorBar{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);z-index:3}
