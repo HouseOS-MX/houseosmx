@@ -45,7 +45,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   expect(s.condition.asOf).toBe(at);expect(s.condition.data?.tone).toBe('INCOMPLETE');
  });
  it.each(['CURRENT','LAST_CONFIRMED'] as const)('shows an established WATCH without forcing critical for %s evidence',state=>{
-  const s=snapshot(watch);s.condition.state=state;const html=render(s);assertTone(html,'WATCH',styles.ringUnknown);
+  const s=snapshot(watch);s.condition.state=state;const html=render(s);assertTone(html,'WATCH',styles.ringClear);
   expect(html).not.toContain(styles.ringCritical);expect(html).toContain('Maintenance: NEEDS ATTENTION');expect(html).toContain('92 percent as of 12:00');
  });
  it('lets FAILED outrank WATCH using the existing checks',()=>assertTone(render(snapshot({...watch,exceptions:{active:1,critical:1}})),'CRITICAL',styles.ringCritical));
@@ -59,10 +59,10 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   ['exceptions',{...clear,exceptions:{active:1,critical:0}}],
   ['event',{...clear,event:{...clear.event,atRisk:1}}],
   ['inspection',{...clear,turnover:{...clear.turnover,inspectionDue:1}}],
- ] as const)('uses the existing %s WATCH rule',(_name,input)=>assertTone(render(snapshot(input)),'WATCH',styles.ringUnknown));
+ ] as const)('uses the existing %s WATCH rule',(_name,input)=>assertTone(render(snapshot(input)),'WATCH',styles.ringClear));
  it('qualifies a full control score while overall coverage is incomplete',()=>{
-  const s=snapshot();s.condition.data!.tone='CLEAR';const html=render(s);assertTone(html,'INCOMPLETE',styles.ringUnknown);
-  expect(html).not.toContain(styles.ringClear);expect(html).toContain('House controls 100 percent as of 12:00');expect(html).not.toContain('House stable');
+  const s=snapshot();s.condition.data!.tone='CLEAR';const html=render(s);assertTone(html,'INCOMPLETE',styles.ringClear);
+  expect(html).not.toContain(styles.ringUnknown);expect(html).toContain('House controls 100 percent as of 12:00');expect(html).not.toContain('House stable');
  });
  it('does not present a retained perfect score as current on Front Desk',()=>{
   const s=snapshot();s.condition.state='LAST_CONFIRMED';
@@ -71,7 +71,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   expect(html).toContain('House controls 100 percent as of 12:00');
   expect(html).toContain('LAST CONFIRMED');
   expect(html).toContain('>100%</text>');
-  expect(html).not.toContain(styles.ringClear);
+  expect(html).not.toContain(styles.ringUnknown);
  });
  it('shows the saved five-control percentage at the original local time on both screens until expiry, then restores a fresh score',()=>{
   const s=snapshot({...clear,event:{...clear.event,recorded:0}});
@@ -81,14 +81,16 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   for(const draw of [()=>render(s),()=>renderToStaticMarkup(<FrontDeskGuestExperience snapshot={s}/>)]) {
    vi.setSystemTime(stamp+CONTROL_CONFIRMATION_MAX_MS);
    const html=draw();
-   expect(html).toContain(styles.ringUnknown);
+   expect(html).toContain(styles.ringClear);
    expect(html).toContain('>100%</text>');
    expect(html).toContain('>AS OF</tspan>');
    expect(html).toContain('>20:40</tspan>');
    expect(html).not.toContain('Controls unavailable');
-   expect(html).not.toContain(styles.ringClear);
+   expect(html).not.toContain(styles.ringUnknown);
    vi.advanceTimersByTime(1);
    expect(draw()).toContain('House controls --.');
+   expect(draw()).toContain(styles.ringUnknown);
+   expect(draw()).not.toContain(styles.ringClear);
    expect(draw()).not.toContain('20:40');
   }
   s.condition.state='CURRENT';s.condition.asOf=new Date().toISOString();
@@ -125,8 +127,8 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
  });
  it('honors newer authoritative warning, incomplete and complete-clear changes',()=>{
   const before=snapshot(failed),next=snapshot(watch);next.condition.asOf=new Date(now+2000).toISOString();vi.setSystemTime(now+2000);
-  assertTone(render(retainHouseCondition(before,next,Date.now())),'WATCH',styles.ringUnknown);
-  next.condition.data!.controls=clear;assertTone(render(retainHouseCondition(before,next,Date.now())),'INCOMPLETE',styles.ringUnknown);
+  assertTone(render(retainHouseCondition(before,next,Date.now())),'WATCH',styles.ringClear);
+  next.condition.data!.controls=clear;assertTone(render(retainHouseCondition(before,next,Date.now())),'INCOMPLETE',styles.ringClear);
   Object.assign(next.condition.data!,{condition:'STABLE',tone:'CLEAR',dataHealth:'COMPLETE'});
   expect(render(retainHouseCondition(before,next,Date.now()))).toContain(styles.ringClear);
  });
@@ -168,9 +170,9 @@ describe.each(['house','staff'] as const)('%s warning continuity through the exi
  });
  it('accepts newer authoritative clear/incomplete changes and isolates a new account',async()=>{
   await mount();auth.body=body(snapshot(watch));auth.body.condition.asOf=new Date(now+1000).toISOString();vi.setSystemTime(now+1000);
-  await update();expect(text()).toContain(styles.ringUnknown);expect(text()).toContain('92 percent');
+  await update();expect(text()).toContain(styles.ringClear);expect(text()).toContain('92 percent');
   auth.body=body(snapshot());auth.body.condition.asOf=new Date(now+2000).toISOString();vi.setSystemTime(now+2000);
-  await update();expect(text()).toContain(styles.ringUnknown);expect(text()).toContain('100 percent as of');
+  await update();expect(text()).toContain(styles.ringClear);expect(text()).toContain('100 percent as of');
   auth.body=body(snapshot(failed));auth.body.condition.asOf=new Date(now+2000).toISOString();await update();expect(text()).toContain(styles.ringWatch);
   auth.id='synthetic-new-account';auth.body.condition={...auth.body.condition,state:'UNAVAILABLE',asOf:null,data:null};await update();
   expect(text()).toContain(styles.ringUnknown);expect(text()).not.toContain('Physical bed truth');
