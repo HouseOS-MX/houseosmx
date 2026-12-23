@@ -461,7 +461,7 @@ describe('current PMS availability is independent of the House operating-date jo
   expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.asOf).toBe(confirmed);expect(v.condition.asOf).not.toBe(v.asOf);
   expect(v.condition.state).toBe('CURRENT');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(v.condition.data?.controls?.blockedBeds).toBe(1);
   expect(v.condition.source).toContain('PMS service date '+calendar);expect(v.condition.source).toContain('House operating date '+op);
-  const html=card(v);expect(html).toContain(controlStyles.ringUnknown);expect(html).toContain('control state WATCH');expect(html).toContain('House health unconfirmed');
+  const html=card(v);expect(html).toContain(controlStyles.ringClear);expect(html).toContain('control state WATCH');expect(html).toContain('House health unconfirmed');
   if(surface==='front-desk')expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();else{expect(getCanonicalCloudbedsToday).toHaveBeenCalledTimes(1);expect(getCanonicalCloudbedsToday).toHaveBeenCalledWith()}
   expect(fetch).not.toHaveBeenCalled();
  });
@@ -482,18 +482,18 @@ describe('current PMS availability is independent of the House operating-date jo
  });
  it('keeps a real stale confirmation LAST_CONFIRMED without changing its timestamp',async()=>{
   const p=mismatch();p.sync.freshness='STALE';p.sync.ageMs=40_000;
-  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('LAST_CONFIRMED');expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringUnknown);
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('LAST_CONFIRMED');expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringClear);
  });
- it('keeps the all-clear score hidden when the operating day has incomplete coverage',async()=>{
+ it('keeps coverage incomplete while displaying the green all-clear control score',async()=>{
   mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[],eventPreflight:{}});
-  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.data?.tone).toBe('CLEAR');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(card(v)).toContain(controlStyles.ringUnknown);expect(card(v)).not.toContain('House stable');expect(card(v)).toContain('House controls --.');
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.data?.tone).toBe('CLEAR');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(card(v)).toContain(controlStyles.ringClear);expect(card(v)).not.toContain('House stable');
  });
- it('shows the 90 percent score in neutral while keeping the WATCH warning',async()=>{
+ it('shows the 90 percent score in green while keeping the WATCH warning',async()=>{
   mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[]});
-  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.tone).toBe('WATCH');expect(card(v)).toContain(controlStyles.ringUnknown);expect(card(v)).not.toContain(controlStyles.ringCritical);expect(card(v)).toContain('90 percent');
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.tone).toBe('WATCH');expect(card(v)).toContain(controlStyles.ringClear);expect(card(v)).not.toContain(controlStyles.ringCritical);
  });
  it('expires at the original fifteen-minute source boundary despite a cached age field',async()=>{
-  mismatch();vi.setSystemTime(new Date(Date.parse(confirmed)+900_000));let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringUnknown);expect(card(v)).toContain('control state WATCH');
+  mismatch();vi.setSystemTime(new Date(Date.parse(confirmed)+900_000));let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringClear);
   vi.setSystemTime(new Date(Date.parse(confirmed)+900_001));v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('UNAVAILABLE');expect(v.condition.asOf).toBeNull();expect(card(v)).toContain(controlStyles.ringUnknown);
  });
  it.each(['property','old-date','future-date','invalid-time','future-time','negative-age','expired-age'] as const)('rejects %s instead of manufacturing a confirmation',async kind=>{

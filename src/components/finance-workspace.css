@@ -59,7 +59,7 @@
 .fw-page .fw-tasks>*{border:1px solid var(--line);background:var(--paper2);border-radius:9px;padding:12px;display:flex;flex-direction:column;text-align:left;gap:6px;color:inherit;font-family:inherit;overflow-wrap:anywhere;justify-content:space-between;min-width:0}
 .fw-page .fw-tasks>div{background:var(--dark);color:white}
 .fw-page .fw-tasks strong{font-size:clamp(18px,1.8cqw,25px);line-height:1.15;letter-spacing:-.03em}
-.fw-page .fw-tasks strong[data-alert=true]{color:var(--red)}
+.fw-page .fw-tasks strong[data-alert=true]{color:#a73524}
 .fw-page .fw-tasks small{font-size:12px;opacity:.85}
 .fw-page .fw-tasks button:enabled{cursor:pointer}
 .fw-page .fw-tasks button[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor}
@@ -98,7 +98,7 @@
 }
 
 .fw-page .fw-comparison [data-result=met]{color:var(--green);font-weight:650}
-.fw-page .fw-comparison [data-result=below]{color:var(--red);font-weight:650}
+.fw-page .fw-comparison [data-result=below]{color:#934223;font-weight:650}
 .fw-page .fw-tasks small{min-height:2.4em;line-height:1.2}
 .fw-page .fw-tasks span{min-height:2.7em}
 .fw-page .fw-tasks button:disabled{opacity:.7}

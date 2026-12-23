@@ -6,13 +6,12 @@ const luminance=(hex:string)=>hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/2
 const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 
 describe('Overview scoped color roles and contrast',()=>{
- it('uses the official red and readable neutral text on Guest Signals',()=>{
+ it('uses readable muted red only on the shared Guest Signals section',()=>{
   const css=readFileSync('src/components/HouseGuestExperiencePulse.module.css','utf8');
   const rule=css.match(/\.signalSection\{([^}]+)\}/)![1];
   const surface=readFileSync('src/app/globals.css','utf8').match(/--red:(#[\da-f]{6})/)![1];
   expect(rule).toContain('background:var(--red);border-color:var(--red)');
-  expect(rule).toContain('--muted:var(--white)');
-  const muted=tokens['--color-inverse-text'];
+  const muted=rule.match(/--muted:(#[\da-f]{6})/)![1];
   const line=rule.match(/--line:(#[\da-f]{6})/)![1];
   expect(surface).toBe('#8b4639');expect(rule).toContain('color:var(--white)');
   expect(contrast(tokens['--color-inverse-text'],surface)).toBeGreaterThanOrEqual(4.5);

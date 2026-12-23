@@ -20,6 +20,6 @@
 .day th,.day td{padding:7px 4px;text-align:left;border-bottom:1px solid var(--line)}
 .day thead th{font-weight:400;font-size:13px}
 .day tr>:last-child{text-align:right}
-.day strong{color:var(--red)}
+.day strong{color:#88442e}
 @media(max-width:680px){.metrics{grid-template-columns:1fr 1fr}.filters label{flex:1 1 130px}.actions select{max-width:100%}.day table,.day thead th,.day small{font-size:12px}.day th,.day td{padding:6px 2px}.actions{min-width:0}}
 @media print{.filters,.actions{display:none}.panel{padding:0;border:none}.metrics{background:none;color:black;border:1px solid #999}.day tr{break-inside:avoid}}

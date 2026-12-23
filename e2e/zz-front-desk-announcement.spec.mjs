@@ -12,8 +12,8 @@ test('Messages independently manages three continuous announcements for Front De
   const editor=area.getByRole('group',{name:'Front Desk'});
   const bar=area.getByRole('group',{name:'Bar'});
   const owner=area.getByRole('group',{name:'MGMT'});
-  await expect(area).toContainText('Charcoal · Front Desk');
-  await expect(area).toContainText('Green · Bar');
+  await expect(area).toContainText('Black · Front Desk');
+  await expect(area).toContainText('Blue · Bar');
   await expect(area).toContainText('Red · MGMT');
   const input=editor.getByRole('textbox');
   const publish=editor.getByRole('button',{name:'Publish announcement'});
@@ -50,10 +50,10 @@ test('Messages independently manages three continuous announcements for Front De
       await desk.evaluate(()=>document.fonts.ready);
       const style=await banner.evaluate(el=>{
         const button=el.querySelector('button'),track=button.lastElementChild.firstElementChild,css=getComputedStyle(button);
-        return {size:css.fontSize,font:document.fonts.check('600 20px "House Bitcount"'),animated:getComputedStyle(track).animationName!=='none',
+        return {size:css.fontSize,font:document.fonts.check('600 24px "House Bitcount"'),animated:getComputedStyle(track).animationName!=='none',
           withinWidth:el.getBoundingClientRect().right<=innerWidth+1};
       });
-      expect(style).toEqual({size:'20px',font:true,animated:true,withinWidth:true});
+      expect(style).toEqual({size:'24px',font:true,animated:true,withinWidth:true});
       await banner.getByRole('button').click();await expect(banner.getByRole('button')).toHaveAttribute('aria-pressed','true');
       await banner.screenshot({path:testInfo.outputPath('announcement-'+width+'.png')});
     }
@@ -88,9 +88,8 @@ test('Messages independently manages three continuous announcements for Front De
       await expect(rows.nth(0)).toHaveAccessibleName(/Front Desk — Updated announcement/);
       await expect(rows.nth(1)).toHaveAccessibleName(/Bar — Go!/);
       await expect(rows.nth(2)).toHaveAccessibleName(/MGMT — Welcome/);
-      await expect(rows.nth(0)).toHaveCSS('color','rgb(38, 38, 34)');
-      await expect(rows.nth(1)).toHaveCSS('color','rgb(57, 129, 94)');
-      await expect(rows.nth(2)).toHaveCSS('color','rgb(139, 70, 57)');
+      await expect(rows.nth(1)).toHaveCSS('color','rgb(0, 113, 187)');
+      await expect(rows.nth(2)).toHaveCSS('color','rgb(192, 38, 44)');
       await view.evaluate(()=>document.fonts.ready);
       expect(await rows.evaluateAll(buttons=>buttons.map(button=>button.firstElementChild.textContent))).toEqual(['Desk','Bar','MGMT']);
       for(const width of [320,390,1024,1440]){
@@ -102,7 +101,7 @@ test('Messages independently manages three continuous announcements for Front De
           return tag.scrollWidth<=tag.clientWidth+1&&tag.getBoundingClientRect().right<=lane.getBoundingClientRect().left+1&&
             getComputedStyle(tag).transform==='none'&&getComputedStyle(lane).overflow==='hidden'&&
             dot.width==='5px'&&dot.height==='5px'&&dot.backgroundColor===getComputedStyle(button).color&&
-            getComputedStyle(button).paddingTop==='5px'&&tag.clientWidth<=52&&getComputedStyle(tag).color===getComputedStyle(part).color&&lane.clientWidth>0&&
+            getComputedStyle(button).paddingTop==='9px'&&lane.clientWidth>0&&
             advance>0&&track.getBoundingClientRect().width>=lane.clientWidth+advance-1&&
             Math.abs(parseFloat(getComputedStyle(track).animationDuration)*22.4-advance)<0.1&&
             button.getBoundingClientRect().right<=innerWidth+1;

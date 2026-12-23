@@ -9,7 +9,7 @@
 .cell:hover,.cell:focus-visible{background:rgba(255,255,255,.025)}.cell:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 .cell .sourceState{font-size:12px;line-height:1.4;letter-spacing:.02em}
 .reviewValue{font-size:18px}
-.signalSection{grid-column:span 12;min-width:0;padding:10px 16px;background:var(--red);border-color:var(--red);color:var(--white);--muted:var(--white);--line:#c7c3b9;box-shadow:none;container:signals / inline-size}
+.signalSection{grid-column:span 12;min-width:0;padding:10px 16px;background:var(--red);border-color:var(--red);color:var(--white);--muted:#efd5d2;--line:#d7aaa8;box-shadow:none;container:signals / inline-size}
 .signalSection .meta,.signalSection .label{color:var(--muted)}
 .signalOverview,.signalHeading,.signalAssessment,.signalEmpty{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
 .signalOverview{gap:4px 18px;padding-bottom:7px}
