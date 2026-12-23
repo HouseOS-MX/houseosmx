@@ -11,7 +11,7 @@
 .VACANT {color:#77756f}
 .CLEANING {color:var(--orange)}
 .INSPECTION {color:#b78913}
-.BLOCKED {color:#b13928}
+.BLOCKED {color:var(--red)}
 .UNKNOWN {color:#45433f}
 .floors {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}
 .floor {min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--paper)}

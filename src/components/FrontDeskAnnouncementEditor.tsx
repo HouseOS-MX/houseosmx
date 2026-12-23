@@ -10,8 +10,8 @@ export function FrontDeskAnnouncementEditor(){
     <p>Each message scrolls on Front Desk and House Overview. Empty rows stay hidden.</p>
     {channels.map(channel=><MessageRow key={channel} channel={channel}/>)}
     <div className={styles.legend} aria-label="Announcement colors">
-      <span className={styles.desk}>Black · Front Desk</span>
-      <span className={styles.bar}>Blue · Bar</span>
+      <span className={styles.desk}>Charcoal · Front Desk</span>
+      <span className={styles.bar}>Green · Bar</span>
       <span className={styles.owner}>Red · {names.owner}</span>
     </div>
   </section>;

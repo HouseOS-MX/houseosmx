@@ -42,8 +42,8 @@ for(const phase of ['EXPIRED','LAST_CONFIRMED'] as const)for(const surface of ['
  Object.assign(data.context.data!,{birthdayDate:m.date,birthdays:3,birthdayNames:guests.map(g=>g.guestName),birthdayLastConfirmed:{date:m.date,asOf:stamp,today:3,tomorrow:0,later:0,upcoming:3},birthdayEvidence:{state:m.failed?'LAST_CONFIRMED':'CURRENT',asOf:stamp,detail:'Synthetic birthday evidence'}});m.data=data;
  m.snapshot={ok:true,date:m.date,birthdays:guests as never,upcomingBirthdays:guests as never,birthdayHorizonDays:7,dobSync:{status:'COMPLETE',lastConfirmedAt:stamp,quality:{birthdays:{status:'COMPLETE',populationComplete:true,unresolved:0}}},guestDataCoverage:{birthdayAlertsComplete:true,populationComplete:true}};
  await act(async()=>{view=create(surface==='frontdesk'?<FrontDeskCommand311/>:<Overview surface={surface}/>)});
- const context=view!.root.findByType(TodayContextPanel),programming=view!.root.findByType(TodayBirthdayProgramming);
- expect(programming.props.count).toBeNull();expect(programming.props.lastConfirmedCount).toBe(3);
- for(const component of [context,programming]){const rendered=text(component);expect(rendered).toContain('In-house birthdays today: unknown');expect(rendered).toContain('Last confirmed in-house birthdays today: 3');expect(rendered.replace('Last confirmed in-house birthdays today: 3','')).not.toContain('In-house birthdays today: 3');for(const guest of guests)expect(rendered).toContain(guest.guestName);expect(rendered).toContain(phase==='EXPIRED'&&surface==='frontdesk'?'EXPIRED':'LAST');}
+ const context=view!.root.findByType(TodayContextPanel);
+ expect(view!.root.findAllByType(TodayBirthdayProgramming)).toHaveLength(0);
+ const rendered=text(context);expect(rendered).toContain('In-house birthdays today: unknown');expect(rendered).toContain('Last confirmed in-house birthdays today: 3');expect(rendered.replace('Last confirmed in-house birthdays today: 3','')).not.toContain('In-house birthdays today: 3');for(const guest of guests)expect(rendered).toContain(guest.guestName);expect(rendered).toContain(phase==='EXPIRED'&&surface==='frontdesk'?'EXPIRED':'LAST');
  const original=JSON.stringify(view!.toJSON());await act(async()=>view!.update(surface==='frontdesk'?<FrontDeskCommand311/>:<Overview surface={surface}/>));expect(JSON.stringify(view!.toJSON())).toBe(original);
 });
