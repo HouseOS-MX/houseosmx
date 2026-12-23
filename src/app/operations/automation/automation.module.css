@@ -127,7 +127,7 @@
 .workHeading {align-items:start; flex-wrap:nowrap; gap:8px;}
 .workHeading b {min-width:0; line-height:1.4;}
 .page .risk,.page .tag {display:inline-block; padding:3px 8px; border-radius:5px; background:#e8e5db; color:#38372f; font-family:inherit; font-weight:600; flex-shrink:0; max-width:45%;}
-.page .risk {background:#f8dfd5; color:#8b331b;}
+.page .risk {background:#fff; color:var(--red);}
 .meta {padding-top:4px;}
 .next {font-size:14px; line-height:1.45;}
 .gaps {margin-top:12px; padding-top:14px; border-top:1px solid var(--line); font-size:15px;}

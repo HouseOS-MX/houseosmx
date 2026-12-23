@@ -47,7 +47,7 @@ a{color:inherit;text-decoration:none}button,input,select{font:inherit}.mono{font
 .card.dark{--muted:var(--color-on-dark-muted)}
 .card.dark .status.ok:before{background:var(--green)}
 .card.dark .status.warn:before{background:var(--color-on-dark-warning)}
-.card.dark .status.bad:before{background:var(--color-on-dark-danger)}
+.card.dark .status.bad:before{background:var(--red);outline:1px solid var(--white)}
 .status[data-state="INSPECTION_DUE"]:before,.status[data-state="SUBMITTED"]:before{background:var(--color-info)}
 .card.dark .status[data-state="INSPECTION_DUE"]:before,.card.dark .status[data-state="SUBMITTED"]:before{background:var(--color-info-border)}
 .status[data-state="AT_RISK"]:before{background:var(--color-warning)}

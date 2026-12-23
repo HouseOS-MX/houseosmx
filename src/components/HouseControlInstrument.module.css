@@ -8,7 +8,7 @@
 .track>[data-pace=ON_PACE]{background:var(--green)}
 .track>[data-pace=BEHIND]{background:var(--orange)}
 @container (max-width:145px){.goal{font-size:10px}.track{margin-top:3px;height:7px}}
-.ringClear{color:var(--green)}.ringWatch{color:var(--color-on-dark-warning)}.ringCritical{color:#ff7373}.ringUnknown{color:#aaa79e}
+.ringClear{color:var(--green)}.ringWatch{color:var(--color-on-dark-warning)}.ringCritical{color:var(--red)}.ringCritical .ringTrack{stroke:var(--color-on-dark-secondary);stroke-width:12}.ringCritical .trace{filter:drop-shadow(0 1px 0 white)}.ringUnknown{color:#aaa79e}
 .tone{font:11px/1.4 var(--mono);letter-spacing:.06em;color:var(--color-on-dark-secondary)}
 .scope{display:block;width:100%;height:auto;overflow:visible}
 .ringTrack,.ring{fill:none;stroke-width:10}.ringTrack{stroke:rgba(255,255,255,.1)}.ring{stroke:currentColor}

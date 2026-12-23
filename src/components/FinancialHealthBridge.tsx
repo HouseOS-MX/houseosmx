@@ -26,13 +26,13 @@ const number=(value:number|null,digits=1)=>value===null?"—":new Intl.NumberFor
 const nullable=(value:string)=>value.trim()===""?null:Number.isFinite(Number(value))?Number(value):null;
 const signedMoney=(value:number|null,currency:string)=>value===null?"—":`${value>=0?"+":"−"}${money(Math.abs(value),currency)}`;
 const signedPct=(value:number|null)=>value===null?"—":`${value>=0?"+":""}${number(value)}%`;
-const tone=(state:State)=>state==="AHEAD"||state==="ON_TARGET"?"var(--green)":state==="BEHIND"?"var(--danger, #a84532)":"var(--muted, #77736b)";
+const tone=(state:State)=>state==="AHEAD"||state==="ON_TARGET"?"var(--green)":state==="BEHIND"?"var(--red)":"var(--muted, #77736b)";
 const tiny:React.CSSProperties={fontSize:10,letterSpacing:".08em",textTransform:"uppercase",opacity:.62};
 const card:React.CSSProperties={border:"1px solid var(--line, #c8c3b9)",borderRadius:18,background:"var(--paper, #f6f3ed)",padding:16,minWidth:0};
 const grid:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10};
 const inputStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",padding:"9px 10px",marginTop:4,border:"1px solid var(--line,#c8c3b9)",borderRadius:8,background:"var(--paper,#f6f3ed)",color:"inherit"};
 
-function assessmentTone(label:string){return label.includes("AT RISK")?"var(--danger,#a84532)":label.includes("ON TRACK")||label.includes("SAFE")?"var(--green)":"inherit";}
+function assessmentTone(label:string){return label.includes("AT RISK")?"var(--red)":label.includes("ON TRACK")||label.includes("SAFE")?"var(--green)":"inherit";}
 
 export function FinancialHealthBridge(){
   const pathname=usePathname();
@@ -101,7 +101,7 @@ function FinancialHealthWorkspace({host}:{host:HTMLElement|null}){
       <div style={{display:"flex",justifyContent:"space-between",gap:14,alignItems:"flex-start",flexWrap:"wrap"}}><div><div style={tiny}>WAVE 1 · FINANCIAL TARGET ENGINE + REVENUE / DEMAND ENGINE</div><h2 style={{margin:"5px 0 4px",fontSize:25}}>Financial health</h2><p style={{margin:0,fontSize:12,opacity:.72}}>Floor → Target → Pace → Forecast → Gap → Recovery → Action</p></div><div style={{textAlign:"right"}}><b style={{fontSize:13}}>{model?.policyActive?"TARGETS ACTIVE":model?.policy.status||(readState==='FAILED'?'UNAVAILABLE':'CONNECTING')}</b><div style={{...tiny,marginTop:3}}>{h?.period||(readState==='FAILED'?'Saved source unavailable':'Loading')}</div></div></div>
       {model&&(readState!=='CONFIRMED'||model.freshness?.state==='LAST_CONFIRMED')&&<p role="status" style={tiny}>LAST CONFIRMED · {model.asOf} · {readState==='FAILED'?'Refresh unavailable':model.freshness?.state==='LAST_CONFIRMED'?'Scheduled source refresh pending':'Refreshing'}</p>}
       {saveReadbackPending&&<p role="status" style={tiny}>Save accepted · Canonical readback pending</p>}
-      {error&&<div style={{marginTop:10,padding:9,border:"1px solid var(--danger,#a84532)",borderRadius:10,fontSize:11}}>{error}</div>}
+      {error&&<div style={{marginTop:10,padding:9,border:"1px solid var(--red)",borderRadius:10,fontSize:11}}>{error}</div>}
     </div>
 
     <div style={{...card,borderWidth:2}}>
@@ -118,7 +118,7 @@ function FinancialHealthWorkspace({host}:{host:HTMLElement|null}){
         <div><div style={tiny}>REMAINING TO TARGET</div><b>{money(h?.remainingToTarget??null,currency)}</b><div style={{fontSize:10,opacity:.65}}>{h?.daysRemainingIncludingToday??"—"} calendar days incl. today</div></div>
         <div><div style={tiny}>REQUIRED AVERAGE / DAY</div><b>{money(h?.requiredPerRemainingDay??null,currency)}</b><div style={{fontSize:10,opacity:.65}}>to close current target gap</div></div>
         <div><div style={tiny}>EXPECTED FUTURE AT PACE</div><b>{money(h?.expectedFutureRevenueAtPace??null,currency)}</b><div style={{fontSize:10,opacity:.65}}>historical-pace estimate, not confirmed</div></div>
-        <div><div style={tiny}>ACTIONABLE FORECAST GAP</div><b style={{color:(h?.actionableGapAtForecast??0)>0?"var(--danger,#a84532)":"var(--green)"}}>{money(h?.actionableGapAtForecast??null,currency)}</b><div style={{fontSize:10,opacity:.65}}>what normal pace is not expected to recover</div></div>
+        <div><div style={tiny}>ACTIONABLE FORECAST GAP</div><b style={{color:(h?.actionableGapAtForecast??0)>0?"var(--red)":"var(--green)"}}>{money(h?.actionableGapAtForecast??null,currency)}</b><div style={{fontSize:10,opacity:.65}}>what normal pace is not expected to recover</div></div>
       </div>
     </div>
 
@@ -128,7 +128,7 @@ function FinancialHealthWorkspace({host}:{host:HTMLElement|null}){
     </div>
 
     <div style={card}><div style={{display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><div><div style={tiny}>RECOVERY MAP · NEXT DAYS</div><h3 style={{margin:"4px 0"}}>Where can the month balance out?</h3></div><div style={{textAlign:"right"}}><b>{money(h?.next14BookedRevenueEstimate??null,currency)}</b><div style={tiny}>next-14 booked revenue proxy</div></div></div>
-      <div style={{display:"grid",gap:6,marginTop:10}}>{h?.recoveryDays?.length?h.recoveryDays.slice(0,7).map(day=><div key={day.date} style={{display:"grid",gridTemplateColumns:"minmax(88px,1fr) minmax(78px,.7fr) minmax(90px,.8fr) minmax(70px,.6fr)",gap:8,alignItems:"center",borderTop:"1px solid var(--line,#c8c3b9)",paddingTop:7,fontSize:11}}><div><b>{day.date}</b><div style={{fontSize:9,opacity:.6}}>{day.occupancyPct===null?"occ —":`${number(day.occupancyPct)}% occ`}</div></div><div>{day.bookedUnits} booked units</div><div><b>{money(day.estimatedBookedRevenue,currency)}</b><div style={{fontSize:9,opacity:.6}}>at reference ADR</div></div><div style={{fontSize:10,fontWeight:700,color:day.recoveryStrength==="STRONG"?"var(--green)":day.recoveryStrength==="LIGHT"?"var(--danger,#a84532)":"inherit"}}>{day.recoveryStrength}</div></div>):<p style={{fontSize:11,opacity:.68}}>Forward booked-unit data unavailable.</p>}</div>
+      <div style={{display:"grid",gap:6,marginTop:10}}>{h?.recoveryDays?.length?h.recoveryDays.slice(0,7).map(day=><div key={day.date} style={{display:"grid",gridTemplateColumns:"minmax(88px,1fr) minmax(78px,.7fr) minmax(90px,.8fr) minmax(70px,.6fr)",gap:8,alignItems:"center",borderTop:"1px solid var(--line,#c8c3b9)",paddingTop:7,fontSize:11}}><div><b>{day.date}</b><div style={{fontSize:9,opacity:.6}}>{day.occupancyPct===null?"occ —":`${number(day.occupancyPct)}% occ`}</div></div><div>{day.bookedUnits} booked units</div><div><b>{money(day.estimatedBookedRevenue,currency)}</b><div style={{fontSize:9,opacity:.6}}>at reference ADR</div></div><div style={{fontSize:10,fontWeight:700,color:day.recoveryStrength==="STRONG"?"var(--green)":day.recoveryStrength==="LIGHT"?"var(--red)":"inherit"}}>{day.recoveryStrength}</div></div>):<p style={{fontSize:11,opacity:.68}}>Forward booked-unit data unavailable.</p>}</div>
       <p style={{fontSize:10,opacity:.64,margin:"10px 0 0"}}>This is deliberately conservative: booked units × current/reference ADR. It identifies strong upcoming dates; it does not claim exact reservation revenue.</p>
     </div>
 
