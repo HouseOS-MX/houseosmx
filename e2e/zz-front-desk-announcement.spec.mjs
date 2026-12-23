@@ -91,7 +91,7 @@ test('Messages independently manages three continuous announcements for Front De
       await expect(rows.nth(1)).toHaveCSS('color','rgb(0, 113, 187)');
       await expect(rows.nth(2)).toHaveCSS('color','rgb(192, 38, 44)');
       await view.evaluate(()=>document.fonts.ready);
-      expect(await rows.evaluateAll(buttons=>buttons.map(button=>button.firstElementChild.textContent))).toEqual(['Front Desk','Bar','MGMT']);
+      expect(await rows.evaluateAll(buttons=>buttons.map(button=>button.firstElementChild.textContent))).toEqual(['Desk','Bar','MGMT']);
       for(const width of [320,390,1024,1440]){
         await view.setViewportSize({width,height:844});
         await expect.poll(()=>rows.evaluateAll(buttons=>buttons.every(button=>{
