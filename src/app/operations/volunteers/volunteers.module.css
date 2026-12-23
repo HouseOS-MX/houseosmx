@@ -30,7 +30,7 @@
 .block button{justify-self:start}
 .document{width:100%;max-height:76vh;object-fit:contain}
 .save{position:static;background:#f7f5ef;border-top:var(--rule);padding:12px 0 6px;margin-top:12px;font-size:14px}
-.save strong{color:#953616}
+.save strong{color:var(--red)}
 @container (min-width:721px){.directory[hidden]{display:block!important}}
 @container (max-width:980px){.layout{grid-template-columns:215px minmax(0,1fr)}.identity{grid-template-columns:1fr}.photo{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px}.photo .avatar{grid-row:span 2}.directory,.editor{padding:10px}}
 @container (max-width:720px){.layout{display:block}.layout>.directory{position:static}.layout>.directory[hidden],.intro{display:none!important}.rows{max-height:none}.fields{grid-template-columns:1fr}.page input:not([type=checkbox]),.page textarea,.page select{font-size:16px}.tabs{gap:4px}.tabs button{padding:6px}.save{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
@@ -40,8 +40,8 @@
 .upload input[hidden],.page input[hidden],.page button[hidden]{display:none!important}
 .upload button{max-width:100%;height:auto;white-space:normal;line-height:1.35}
 .upload small,.editRows span,.choices label,.record{overflow-wrap:anywhere}
-.page .retire{color:#982f19;border-color:#c28878}
-.page .retire:hover{background:#982f19;color:white}
+.page .retire{color:var(--red);border-color:var(--red)}
+.page .retire:hover{background:var(--red);color:white}
 .notice{color:var(--ink);font-weight:600}
 .country{position:relative;display:grid;align-content:start;gap:6px;min-width:0}
 .country>span{position:absolute;right:13px;top:33px;pointer-events:none}

@@ -55,8 +55,8 @@
   --paper: var(--red);
   --paper2: var(--red);
   --ink: var(--white);
-  --muted: #efd5d2;
-  --line: #d7aaa8;
+  --muted: var(--white);
+  --line: #c7c3b9;
   color: var(--ink);
 }
 
@@ -66,7 +66,7 @@
 .careAttention > div > button {
   background-color: var(--red);
   color: var(--white);
-  border-color: #d7aaa8;
+  border-color: #c7c3b9;
 }
 
 .careAttention .row button:enabled:hover,
