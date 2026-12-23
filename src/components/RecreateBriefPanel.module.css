@@ -13,6 +13,6 @@
 .panel summary { cursor:pointer; font:11px/1.5 var(--mono); }
 .panel li { margin:10px 0; }
 .panel :is(button,a,input,select,summary):focus-visible { outline:2px solid var(--orange); outline-offset:3px; }
-.panel [role=alert] { color:#a6351a; font-weight:600; }
+.panel [role=alert] { color:var(--red); font-weight:600; }
 .panel [role=status] { padding:12px; border:1px solid var(--line); border-radius:7px; }
 .panel [role=status] a { text-decoration:underline; }

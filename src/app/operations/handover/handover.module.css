@@ -3,7 +3,7 @@
 .title b {font-size:17px}
 .title :global(.eyebrow) {margin-top:4px}
 .meta {display:flex;align-items:baseline;gap:5px 20px;flex-wrap:wrap;font-size:14px}
-.late {color:#a73519;font-weight:700}
+.late {color:var(--red);font-weight:700}
 .transfer {border-left:3px solid #b97622;padding:9px 14px;background:#f4ecdc;font-size:14px}
 .item form {width:min(100%,600px);padding:12px;background:var(--paper);border-radius:8px}
 .item label {display:grid;gap:4px;grid-template-columns:minmax(0,1fr)}

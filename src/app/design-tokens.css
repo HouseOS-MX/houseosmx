@@ -33,9 +33,9 @@
   --color-warning-ink:#755326;
   --color-warning-surface:#ead7bf;
   --color-warning-border:#b38a58;
-  --color-danger-ink:#7b3c30;
-  --color-danger-surface:#dec2b8;
-  --color-danger-border:#a46c5d;
+  --color-danger-ink:var(--color-danger);
+  --color-danger-surface:#ffffff;
+  --color-danger-border:var(--color-danger);
   --color-special-ink:#66516f;
   --color-special-surface:#dfd5e1;
   --color-special-border:#a28aa9;
@@ -46,7 +46,7 @@
   --color-on-dark-secondary:#a39f94;
   --color-on-dark-success:#ffffff;
   --color-on-dark-warning:#d6bb77;
-  --color-on-dark-danger:#e2a28e;
+  --color-on-dark-danger:#ffffff;
 
   /* Atlas has its own identity: private intelligence, not operational action. */
   --color-atlas:#6553a6;
