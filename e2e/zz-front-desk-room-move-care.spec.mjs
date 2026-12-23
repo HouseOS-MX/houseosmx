@@ -159,7 +159,11 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
  await page.goto('/app');const first=page.getByTestId('turnover-check-'+data.queue.turnover[0].id+'-CORRECT_BED');await expect(first).toBeEnabled({timeout:30000});await expect(page.locator('[data-testid^="inspection-summary-"]')).toHaveCount(30);await expect(page.locator('input[data-testid^="turnover-check-"]')).toHaveCount(12);await expect(page.locator('[data-guest-case]')).toHaveCount(10);const care=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});await expect(care).toContainText('10 OPEN');expect(reads.filter(r=>r.includes('houseCondition=1'))).toHaveLength(1);await expect(page.locator('[data-overview-section="condition"]')).toBeVisible();await page.screenshot({path:'.isolated/black-card-'+width+'.png',fullPage:true});
  const grid=page.locator('.fd-grid311');
  const verification=grid.locator('.fd-verification311');
+ // Match the iPad's full-width view. With the sidebar open, available space governs stacking.
+ const collapse=page.getByRole('button',{name:'Collapse navigation',exact:true});
+ if(await collapse.isVisible())await collapse.click();
  const viewports=width===390 ? [{width:390,height:844}] : [
+  {width:744,height:1133}, {width:820,height:1180}, {width:960,height:1280},
   {width:1024,height:1366}, {width:1920,height:1080}, {width:1280,height:950},
  ];
  for(const viewport of viewports){
@@ -171,6 +175,28 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   expect(departureBox.x).toBeGreaterThanOrEqual(arrivalBox.x+arrivalBox.width-1);
   await expect(context.getByText('Turnover units',{exact:true})).toHaveCount(0);
   const bounds=await grid.boundingBox();
+  const header=grid.locator('[data-frontdesk-today]');
+  await expect(header.locator('[data-financial-access="NOT_LOADED"]')).toHaveCount(2);
+  await expect(header.locator('[data-financial-access="AUTHORIZED"]')).toHaveCount(0);
+  const cards=await header.locator(':scope > .card').evaluateAll(nodes=>nodes.map(el=>{
+   const {x,y,width,height}=el.getBoundingClientRect();
+   return {x,y,width,height,overflow:el.scrollWidth-el.clientWidth};
+  }));
+  expect(cards).toHaveLength(3);
+  const [condition,today,calendar]=cards;
+  if(viewport.width===390){
+   expect(today.y).toBeGreaterThan(condition.y);
+   expect(calendar.y).toBeGreaterThan(today.y);
+  }else if(viewport.width<=1366){
+   for(const [i,span] of [5,4,3].entries()){
+    expect(cards[i].y).toBe(condition.y);
+    expect(cards[i].height).toBe(condition.height);
+    expect(Math.abs(cards[i].width-((bounds.width+8)*span/12-8))).toBeLessThan(1);
+    expect(cards[i].overflow).toBeLessThanOrEqual(1);
+   }
+   expect(condition.x).toBeLessThan(today.x);
+   expect(today.x).toBeLessThan(calendar.x);
+  }
   for(const card of [care,verification]){
    const box=await card.boundingBox();
    expect(Math.abs(box.x-bounds.x)).toBeLessThan(1);

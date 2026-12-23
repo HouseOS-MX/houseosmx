@@ -34,3 +34,27 @@
   border-radius: 50%;
   background: var(--orange);
 }
+
+/* Match Overview's tablet row without resizing the work cards below it. */
+.todayRow { display: contents; }
+@media (max-width: 743px) {
+  .todayRow > :global(.card) { grid-column: 1 / -1; min-width: 0; }
+}
+@media screen and (min-width: 744px) and (max-width: 1366px) {
+  .todayRow {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    container: house-overview / inline-size;
+    gap: 8px;
+    min-width: 0;
+  }
+  .todayRow > :global(.card) { grid-column: 1 / -1; min-width: 0; }
+}
+@container house-overview (min-width: 710px) {
+  .todayRow > :global(.card) { grid-column: span 5; padding: 9px; }
+  .todayRow > .context:global(.card) { grid-column: span 4; }
+  .todayRow > .programming:global(.card) { grid-column: span 3; }
+  .todayRow :global(.cardhead) { flex-wrap: wrap; }
+  .todayRow :global(.cardhead) > * { min-width: 0; overflow-wrap: anywhere; }
+}
