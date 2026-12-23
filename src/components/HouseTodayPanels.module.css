@@ -1,9 +1,8 @@
 .today.today {display:flex;flex-direction:column}
-.today .context {flex:auto;align-content:stretch;grid-template-rows:auto auto 1fr}
-.today .context[data-flows="true"] {grid-template-rows:auto auto auto 1fr}
-.today .context>[data-birthday-card] {display:flex;flex-direction:column}
-.today .context [data-birthday-copy] {flex:1;grid-template-columns:minmax(0,1fr);align-content:space-between;gap:12px}
-.today .context [data-birthday-copy]:has(details[open]) {align-content:start}
+.today .context {flex:auto;align-content:stretch;container-type:inline-size}
+.today .context>div {align-content:center}
+.today .context>[data-birthday-card] {align-content:start}
+.today .context [data-birthday-copy] {grid-template-columns:minmax(0,1fr);align-content:start;gap:8px}
 .today .context [data-birthday-copy] [data-booked-birthdays] {gap:0}
 .context.context {
   display:grid;
@@ -23,11 +22,17 @@
   border-top:1px solid var(--line);
 }
 .context.context>div:first-child {border:0;padding-top:0}
-.context.context b.date {font-size:clamp(18px,1.6vw,22px);line-height:1.15;letter-spacing:-.04em;margin:0 0 6px}
+.context.context b.date {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:center;margin:6px 0 12px}
+.date .fullDate {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.context .date>span {color:inherit;text-transform:none;font-family:inherit}
+.context .date .day {grid-row:span 2;font-size:clamp(42px,18cqi,62px);line-height:1;letter-spacing:-.07em;font-weight:700}
+.context .date .weekday {align-self:end;font-size:clamp(18px,7cqi,25px);line-height:1.15;letter-spacing:-.04em;font-weight:700}
+.context .date .month {align-self:start;font-size:clamp(14px,5cqi,17px);line-height:1.3}
 .context.context.context>div small.brief {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;font:12px/1.4 var(--sans, sans-serif);text-underline-offset:3px}
 .context.context.context>.turnover {grid-column:2;padding-left:12px;border-left:1px solid var(--line)}
 .context.context[data-flows="false"]>.weather {grid-column:1;padding-right:10px}
 .context.context .weather>b,.context.context .turnover>b,.context .flows>div>b {font-size:20px;line-height:1.15}
+.context.context .turnover[data-numeric="true"]>b {font-size:clamp(28px,10cqi,34px);letter-spacing:-.045em}
 .context.context .weather>span,.context.context .turnover>span,.context .flows>div>span {font-size:10px}
 .context.context.context .weather>small,.context .flows>div>small {font:12px/1.4 var(--sans,sans-serif);color:var(--ink)}
 .context .flows>div {padding:0;background:none}
@@ -40,7 +45,7 @@
 .context [data-birthday-heading][data-compact="true"] .cake strong,
 .context [data-birthday-heading][data-compact="true"] [data-dob-coverage-band] {display:none}
 .context.context [data-booked-birthdays] {gap:0}
-.context.context [data-booked-birthday-row] {display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;border-top:1px solid var(--line);padding:9px 0;font-size:16px}
+.context.context [data-booked-birthday-row] {display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;border-top:1px solid var(--line);padding:13px 0;font-size:16px}
 .context.context [data-booked-birthday-row]>span {color:var(--ink);font:12px/1.4 var(--sans,sans-serif);text-transform:none;letter-spacing:normal}
 .context.context [data-birthday-explanation] {border-top:1px solid var(--line)}
 .program.program {overflow-wrap:anywhere}

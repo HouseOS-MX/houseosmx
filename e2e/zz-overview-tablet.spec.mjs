@@ -111,3 +111,37 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   expect(track.y+track.height).toBeLessThanOrEqual(instrument.y+instrument.height);
   await checkLayout(true);
 });
+
+test('Today keeps birthdays together even when the adjacent cards are tall',async({page})=>{
+  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
+  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
+  expect(login.ok()).toBe(true);
+  const asOf=new Date().toISOString();
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(new Date(asOf));
+  const checkOut=new Date(Date.parse(date)+86400000).toISOString().slice(0,10);
+  const context=page.locator('[data-overview-slot=context]');
+  const rows=context.locator('[data-booked-birthday-row]');
+  for(const count of [2,0,5]){
+    const bookedBirthdays=Array.from({length:count},(_,i)=>({
+      date,guestID:'g'+i,reservationID:'r'+i,guestName:'Sample Guest '+i,birthdayDate:date,checkIn:date,checkOut,
+      confirmedAt:asOf,reservationConfirmedAt:asOf,birthdayInDays:0,stayStatus:'In house'
+    }));
+    const sample=overviewFixture(date,asOf,{context:{state:'CURRENT',source:'Synthetic',date,asOf,
+      data:{turnovers:29,bookedBirthdays,birthdayDate:date,birthdays:count,birthdayEvidence:{state:'CURRENT',asOf}}}});
+    await page.route('**/api/operations/staff-overview*',route=>route.fulfill({json:sample}));
+    await page.goto('/operations/overview');
+    await expect(context.getByText('29',{exact:true}).last()).toBeVisible();
+    await expect(rows).toHaveCount(count);
+    await context.locator('.card').evaluate(card=>{card.style.minHeight='760px'});
+    const heading=await context.locator('[data-birthday-heading]').boundingBox();
+    const details=context.locator('[data-birthday-explanation] summary');
+    if(count){
+      const first=await rows.first().boundingBox(),last=await rows.last().boundingBox();
+      expect(first.y-heading.y-heading.height).toBeLessThan(20);
+      expect((await details.boundingBox()).y-last.y-last.height).toBeLessThan(20);
+    }
+    await details.click();
+    await expect(context.locator('[data-birthday-freshness]')).toBeVisible();
+    await page.unroute('**/api/operations/staff-overview*');
+  }
+});
