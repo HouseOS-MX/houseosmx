@@ -40,7 +40,7 @@ describe('shared House/Staff/Front Desk Weather card',()=>{
  it('matches the existing screenshot condition and preserves every temperature, label and forecast detail',()=>{
   const before=JSON.stringify(weather),html=cell(renderToStaticMarkup(<TodayContextPanel {...props}/>));
   expect(html).toContain('data-current-weather-icon="partly-cloudy"');expect(html).toContain('14°C · Partly cloudy');
-  expect(html).toContain('High 23° / Low 12° · 49% rain');expect(JSON.stringify(weather)).toBe(before);
+  expect(html).toContain('No rain window expected from now · max 49% · High 23° / Low 12°');expect(JSON.stringify(weather)).toBe(before);
  });
  it('does not substitute forecast rain or daily high/low for the current clear condition',()=>{
   const forecast:TodayForecast={...weather,current:{temperature_2m:14,weather_code:0},daily:{precipitation_probability_max:[100],temperature_2m_max:[28],temperature_2m_min:[5]},hourly:{time:[date+'T10:00'],precipitation_probability:[90],precipitation:[2]}};
