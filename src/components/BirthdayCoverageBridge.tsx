@@ -147,7 +147,13 @@ export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen,c
  const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${dobGapSummary(coverage!)}${qualification}`:'Current DOB coverage unavailable';
  const title=available?`${known} of ${expected} current in-house guests have a DOB (${expected>0?`${(known/expected*100).toFixed(1)}%`:'rate unavailable'}). ${dobGapSummary(coverage!)}${qualification}.`:'Authoritative current DOB coverage unavailable.';
  const appearance:CSSProperties={position:'relative',width:concise?72:80,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
- const content=<><CakeCoverage compact={!concise} percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><DobCoverageRate known={known} expected={expected} available={available}/>{!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?dobGapSummary(coverage!):secondary}</span>}</>;
+ const gaps=available?coverage?.dobUnknown:null;
+ const content=<>
+  <CakeCoverage compact={!concise} percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/>
+  <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong>
+  <DobCoverageRate known={known} expected={expected} available={available}/>
+  {concise&&onOpen&&gaps!=null&&gaps>0&&<span className={styles.gapLink}>View {gaps} {gaps===1?'gap':'gaps'}</span>}
+  {!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?dobGapSummary(coverage!):secondary}</span>}</>;
  return onOpen?<button type="button" data-houseos-dob-cake={surface==="overview"?"true":undefined} title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake={surface==="overview"?"true":undefined} title={title} role="img" aria-label={title} style={appearance}>{content}</div>;
 }
 
