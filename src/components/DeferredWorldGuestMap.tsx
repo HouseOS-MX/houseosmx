@@ -28,7 +28,7 @@ export function DeferredWorldGuestMap(props:WorldGuestMapProps){
   const observer=new IntersectionObserver(entries=>{if(!disposed&&entries.some(entry=>entry.isIntersecting)){setNearby(true);observer.disconnect();}},{rootMargin:"200px"});
   observer.observe(target);return()=>{disposed=true;observer.disconnect();};
  },[nearby]);
- return <WorldGuestMapPresentation {...props} selectionOnly onExplore={()=>setNearby(true)} renderMap={geometry=><div ref={map} className={styles.mapViewport} data-deferred-map={nearby?"requested":"waiting"}>
+ return <WorldGuestMapPresentation {...props} onExplore={()=>setNearby(true)} renderMap={geometry=><div ref={map} className={styles.mapViewport} data-deferred-map={nearby?"requested":"waiting"}>
   {nearby?<MapBoundary><Geometry {...geometry}/></MapBoundary>:<><MapPlaceholder/><button type="button" className={styles.loadMap} onClick={()=>setNearby(true)}>Show map shapes</button></>}
  </div>}/>;
 }
