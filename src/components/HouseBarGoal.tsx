@@ -21,6 +21,7 @@ async function readGoal(signal:AbortSignal):Promise<Goal|null>{
 export function HouseBarGoal(){
  const [goal,setGoal]=useState<Goal|null>();
  useEffect(()=>{
+  if(typeof document==='undefined')return;
   const controller=new AbortController();
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(minute)]);
   void readGoal(signal).catch(()=>null).then(value=>{
