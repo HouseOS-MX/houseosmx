@@ -36,7 +36,7 @@ function Ticker({text,channel}:{text:string;channel:Channel}){
   return <button className={styles.ticker+' '+styles[channel]} type="button"
     aria-label={names[channel]+' — '+text+' — '+(paused?'Resume scrolling':'Pause scrolling')}
     aria-pressed={paused} onClick={()=>setPaused(!paused)}>
-    <span className={styles.label} aria-hidden="true">{names[channel]}</span>
+    <span className={styles.label} aria-hidden="true">{channel==='desk'?'Desk':names[channel]}</span>
     <span className={styles.lane} ref={lane} aria-hidden="true">
       <span className={styles.track} style={{'--advance':-loop.width+'px',animationDuration:loop.width/scrollPixelsPerSecond+'s',animationPlayState:paused?'paused':'running'} as React.CSSProperties}>
         {Array.from({length:loop.copies},(_,i)=><span className={styles.copy} key={i} ref={i===0?part:undefined}>{text}</span>)}

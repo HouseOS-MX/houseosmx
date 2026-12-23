@@ -105,7 +105,9 @@ describe("One operational country context",()=>{
   mocks.guestData.guestCountriesRepresented=source.data.guestCountriesRepresented;
   await mount(OverviewPage);
   const overview=countryCard(),overviewCounts=overview.findAll(node=>node.type==="b"&&node.props["data-country-count"]!==undefined).map(node=>text(node));
-  expect(text(overview)).toContain(`${report.summary.representedGuests} / ${report.summary.totalGuests} guests represented · ${report.summary.uniqueCountries} countries · ${report.summary.unresolvedGuests} unresolved`);
+  expect(overview.findByProps({'aria-label':'House country context totals'}).findAllByType('dd').map(node=>text(node))).toEqual([
+   `${report.summary.representedGuests} / ${report.summary.totalGuests}`,String(report.summary.uniqueCountries),String(report.summary.unresolvedGuests)
+  ]);
   for(const row of report.countries)expect(text(overview)).toContain(row.name);
   await act(async()=>{view!.unmount();view=create(createElement("div",null,createElement(NationalityReportBody,{report,loading:false,error:"",operatingDate:source.data.date})))});
   const reportRows=view!.root.findByType("tbody").findAllByType("tr");
@@ -123,7 +125,9 @@ describe("One operational country context",()=>{
  it("renders one Overview section, all country counts and unresolved without separate populations",async()=>{
   const output=await mount(OverviewPage);
   expect(view!.root.findAllByType("h3").filter(heading=>heading.children.join("")==="House makeup · countries represented")).toHaveLength(1);
-  expect(output).toContain("9 / 11 guests represented · 8 countries · 2 unresolved");
+  expect(output).not.toContain("9 / 11 guests represented · 8 countries · 2 unresolved");
+  expect(output).not.toMatch(/House command · live context|Saved operational sources loaded/i);
+  expect(countryCard().findByProps({'aria-label':'House country context totals'}).findAllByType('dd').map(node=>text(node))).toEqual(['9 / 11','8','2']);
   const card=countryCard();
   expect(card.findAll(node=>node.type==="b"&&node.props["data-country-count"]!==undefined).map(node=>node.children.join(""))).toEqual(makeup.countries.map(row=>String(row.count)));
   expect(card.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
@@ -138,7 +142,10 @@ describe("One operational country context",()=>{
  });
  it("labels retained country counts honestly without exposing provenance",async()=>{
   mocks.guestData.retained=true;
-  expect(await mount(OverviewPage)).toContain("2 unresolved · Last confirmed");
+  await mount(OverviewPage);
+  expect(countryCard().findByProps({'data-world-guest-map':true}).props['data-source-state']).toBe('RETAINED');
+  expect(text(countryCard())).toContain('Last confirmed');
+  expect(countryCard().findByProps({'aria-label':'House country context totals'}).findAllByType('dd').map(node=>text(node))).toEqual(['9 / 11','8','2']);
  });
  it("does not substitute a nationality-only population when the combined projection is missing",async()=>{
   delete mocks.guestData.guestCountriesRepresented;

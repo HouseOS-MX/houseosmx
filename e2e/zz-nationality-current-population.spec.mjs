@@ -32,7 +32,9 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
   await page.goto('/operations/overview');
   const makeup=page.locator('section.card').filter({has:page.getByRole('heading',{name:'House makeup · countries represented',exact:true})});
   const checkOverview=async()=>{
-   await expect(makeup).toContainText('88 / 98 guests represented · 2 countries · 10 unresolved');
+   await expect(makeup.locator('dl[aria-label="House country context totals"] dd')).toHaveText(['88 / 98','2','10']);
+   await expect(makeup.locator('.cardhead span')).toHaveCount(0);
+   await expect(page.getByText(/House command · live context|Saved operational sources loaded/i)).toHaveCount(0);
    // Country numbers/freshness are immediate; geometry intentionally waits for
    // the viewport or exploration. Never use SVG tooltip text as the data gate.
    await expect(makeup.locator('[data-country-count]')).toHaveText(['50','38']);
