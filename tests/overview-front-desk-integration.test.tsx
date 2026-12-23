@@ -28,8 +28,9 @@ describe('combined shared Overview and released Front Desk presenters',()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date(instant));vi.stubGlobal('fetch',vi.fn());
   expect(operatingDateFor()).toBe(operating);expect(birthdayCalendarDate(new Date().toISOString())).toBe(calendar);
   const front=renderToStaticMarkup(<TodayContextPanel {...props} operatingDate={operating} guestIntel={raw(calendar) as never} birthdayCalendarDate={calendar} birthdayEvidenceMessage="additional birthdays may be unconfirmed" dateLabelBasis="operating"/>);
-  expect(front).toContain('Birthday calendar date · '+calendar);expect(front).toContain('Operating date · '+operating);expect(front).toContain('Synthetic Today');expect(front).toContain('additional birthdays may be unconfirmed');
+  expect(front).toContain('Birthday calendar date · '+calendar);expect(front).not.toContain('Operating date ·');expect(front).toContain('Mexico City · '+instant.slice(11,16));expect(front).toContain('Synthetic Today');expect(front).toContain('additional birthdays may be unconfirmed');
   const shared=renderToStaticMarkup(<TodayContextPanel {...props} operatingDate={operating} evidence={evidence} canonicalEvidence/>);
+  expect(shared).toContain('Mexico City · '+instant.slice(11,16));expect(shared).not.toContain('Operating date ·');
   expect(shared).toContain('1 birthday today');expect(shared).toContain('83/94 DOBs');expect(shared).toContain('Turnover units</span><b>14</b></div>');expect(shared).not.toContain('Synthetic Today');
   const projection={date:next(operating),birthdayDate:next(calendar),items:[],birthdays:2};
   const aggregate=renderToStaticMarkup(<TomorrowLookAhead baseDate={operating} projection={projection} guestIntel={null} guestFailed={false}/>);

@@ -8,7 +8,7 @@ import {dobGapSummary} from '@/domain/dob-unresolved-positions';
 import panel from './HouseTodayPanels.module.css';
 import birthdayStyles from './BirthdayPresentation.module.css';
 import {birthdayHistoryLabel} from './TodayBirthdayProgramming';
-import {useMemo,type KeyboardEvent,type ReactNode} from "react";
+import {useEffect,useMemo,useState,type KeyboardEvent,type ReactNode} from "react";
 import {CanonicalBirthdayCoverage,hasActiveBirthday} from './BirthdayCoverageBridge';
 import {Card} from "@/components/Primitives";
 import {birthdayCountsLabel,type assessBirthdaySource} from '@/domain/birthday-source';
@@ -29,6 +29,30 @@ export function todayTurnoverStats(workQueue:CloudbedsWorkQueue|null,workState:R
  const verifiedTurnovers=turnoverUnits.filter(i=>effectiveTurnoverStatus(i)==="VERIFIED").length,remainingTurnovers=Math.max(0,turnoverUnits.length-verifiedTurnovers);
  const inspectionDue=turnoverUnits.filter(i=>effectiveTurnoverStatus(i)==="SUBMITTED").length,atRiskTurnovers=turnoverUnits.filter(i=>{const status=effectiveTurnoverStatus(i);return Boolean(i.roomID&&blockedUnitIDs.has(i.roomID))||status!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(i,status))}).length;
  return{turnoverUnits,verifiedTurnovers,remainingTurnovers,inspectionDue,atRiskTurnovers};
+}
+
+const mexicoCityTime=new Intl.DateTimeFormat("en-GB",{
+ timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+});
+
+function MexicoCityClock(){
+ const [time,setTime]=useState(()=>mexicoCityTime.format(Date.now()));
+ useEffect(()=>{
+  let timer:ReturnType<typeof setTimeout>;
+  const sync=()=>{
+   clearTimeout(timer);
+   const now=Date.now();
+   setTime(mexicoCityTime.format(now));
+   timer=setTimeout(sync,60_000-now%60_000);
+  };
+  sync();
+  if(typeof document!=="undefined")document.addEventListener?.("visibilitychange",sync);
+  return ()=>{
+   clearTimeout(timer);
+   if(typeof document!=="undefined")document.removeEventListener?.("visibilitychange",sync);
+  };
+ },[]);
+ return <time dateTime={time} suppressHydrationWarning>Mexico City · {time}</time>;
 }
 
 /** The Overview's exact presentation and calculation, reused by Front Desk. */
@@ -97,7 +121,7 @@ export function TodayContextPanel({operatingDate,contextState,pmsFailed,weather,
   <small className={birthdayStyles.freshness} data-birthday-freshness>{birthdayPhase||birthdayAssessment?.phase||evidence?.birthdayEvidence?.state||'UNAVAILABLE'} · {confirmation?<>confirmed <time dateTime={confirmation}>{new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(confirmation))}</time></>:'confirmation unavailable'}{partialCoverage?' · Partial DOB coverage':''}</small>
   {previousSummary&&<p>{previousSummary}</p>}{birthdayCalendarDate&&<p>Birthday calendar date · {birthdayCalendarDate} · CDMX</p>}<p>{birthdayEvidenceMessage||birthdayAssessment?.message||birthdayMeta}</p>{partialCoverage&&<p data-birthday-coverage>Partial DOB coverage; missing DOBs or unidentified guest positions may hide additional birthdays.</p>}{booked&&<BookedBirthdayConfirmations rows={booked} date={birthdayCalendarDate??evidence?.birthdayDate??''} failed={bookedBirthdayFailed}/>} {coverageDetails}{canonicalEvidence&&birthdayAllowed&&<p data-birthday-dob-details>DOB coverage · {dobCoverage?.dobCoverageStatus==='AVAILABLE'?`${dobCoverage.dobKnown}/${dobCoverage.expectedGuests} DOBs · ${dobCoverage.coveragePct==null?'Rate unavailable':dobCoverage.coveragePct.toFixed(1)+'%'} · ${dobGapSummary(dobCoverage)}${!dobCoverage.populationComplete?' · incomplete profiles':''}`:'Current DOB coverage unavailable'} · In-house as of {dobCoverage?.populationAsOf??'unavailable'} · DOB evidence {dobCoverage?.dobEvidenceAsOf??'unavailable'}</p>}{history.map((h,i)=><p key={i}>Historical birthday · {h.name} · {birthdayHistoryLabel(h.reason)}</p>)}</details>
  </>:<small>{previousSummary&&<>{previousSummary} · </>}{birthdayCalendarDate&&<>Birthday calendar date · {birthdayCalendarDate} · CDMX<br/></>}{birthdayMeta}{birthdayEvidenceMessage&&<> · {birthdayEvidenceMessage}</>}</small>}</>;
- return ( <Card title="Today · context" meta={contextState&&contextState!=="CURRENT"?contextState.replaceAll("_"," "):pmsFailed?"PMS unavailable":"CDMX"} className={`${styles.context} ${className} ${panel.today}`}><div className={`${styles.contextGrid} ${panel.context}`} data-flows={frontDeskFlows!==undefined} data-source-state={contextState} data-overview-context-authority={canonicalEvidence?"CANONICAL_SERVER":undefined}><div className={styles.contextCell} {...(onOpenBrief?{role:"button",tabIndex:0,"aria-label":"Open Daily House Brief",onClick:onOpenBrief,onKeyDown:(event:KeyboardEvent<HTMLDivElement>)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();onOpenBrief();}},style:{cursor:"pointer"}}:{})}>{todayLabel}<small className={panel.brief}>Operating date · {operatingDate}{onOpenBrief&&<u>Open Daily Brief →</u>}</small></div><div className={`${styles.contextCell} ${panel.weather}`}><span>Weather</span><b>{weatherAllowed?<><CurrentWeatherIcon code={currentWeather?.weather_code} isDay={currentWeather?.is_day}/>{weatherValue}</>:"Restricted"}</b><small>{weatherAllowed?weatherMeta:"Weather is restricted for this profile."}</small></div>
+ return ( <Card title="Today · context" meta={contextState&&contextState!=="CURRENT"?contextState.replaceAll("_"," "):pmsFailed?"PMS unavailable":"CDMX"} className={`${styles.context} ${className} ${panel.today}`}><div className={`${styles.contextGrid} ${panel.context}`} data-flows={frontDeskFlows!==undefined} data-source-state={contextState} data-overview-context-authority={canonicalEvidence?"CANONICAL_SERVER":undefined}><div className={styles.contextCell} {...(onOpenBrief?{role:"button",tabIndex:0,"aria-label":"Open Daily House Brief",onClick:onOpenBrief,onKeyDown:(event:KeyboardEvent<HTMLDivElement>)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();onOpenBrief();}},style:{cursor:"pointer"}}:{})}>{todayLabel}<small className={panel.brief}><MexicoCityClock/>{onOpenBrief&&<u>Open Daily Brief →</u>}</small></div><div className={`${styles.contextCell} ${panel.weather}`}><span>Weather</span><b>{weatherAllowed?<><CurrentWeatherIcon code={currentWeather?.weather_code} isDay={currentWeather?.is_day}/>{weatherValue}</>:"Restricted"}</b><small>{weatherAllowed?weatherMeta:"Weather is restricted for this profile."}</small></div>
    {frontDeskFlows !== undefined ? (
     <div className={`${styles.contextFlows} ${panel.flows}`}>
      <div className={styles.contextCell}><span>Arrivals</span><b>{frontDeskFlows?frontDeskFlows.arrivals:"—"}</b><small>{frontDeskFlows?`${frontDeskFlows.pendingArrivalUnits} units pending`:"Cloudbeds"}</small></div>
