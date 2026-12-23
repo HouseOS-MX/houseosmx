@@ -48,3 +48,51 @@
 @container house-overview (max-width: 709px) {
  .grid>[data-overview-slot=condition],.grid>[data-overview-slot=context],.grid>[data-overview-slot=programming]{grid-column:span 12}
 }
+
+/* Front Desk and Overview share one heading, two metrics and a full-width Requirements line. */
+.conditionContext[data-guest-metrics] {
+  container: guest-metrics / inline-size;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+  --metric-label: 600 10px/13px var(--sans);
+  --metric-number: 650 20px/23px var(--sans);
+  --metric-detail: 11px/14px var(--sans);
+  overflow-wrap: anywhere;
+}
+.conditionContext[data-guest-metrics] .supportingDetails { display: contents; }
+.conditionContext[data-guest-metrics] .supportingDetails > :first-child {
+  grid-column: 1 / -1;
+  order: 1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.conditionContext[data-guest-metrics] .supportingDetails span {
+  font: var(--metric-label);
+  letter-spacing: .05em;
+}
+.conditionContext[data-guest-metrics] .supportingDetails b { margin: 0 !important; }
+.conditionContext[data-guest-metrics] [aria-label="Guest Journeys"] {
+  display: grid;
+  gap: 2px;
+}
+.conditionContext[data-guest-metrics] [aria-label="Guest Journeys"] b {
+  font: var(--metric-number);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.conditionContext[data-guest-metrics] .supportingDetails small {
+  font: var(--metric-detail) !important;
+  text-wrap: balance;
+}
+@container guest-metrics (max-width: 255px) {
+  .conditionContext [aria-label="Guest Journeys"] { grid-column: 1 / -1; }
+}
+@container guest-metrics (max-width: 324px) {
+  .conditionContext[data-guest-metrics] > * {
+    --metric-number: 650 18px/21px var(--sans);
+    --metric-detail: 10px/14px var(--sans);
+  }
+  .conditionContext[data-guest-metrics] .supportingDetails > :first-child b { font-size: 11px; }
+}
