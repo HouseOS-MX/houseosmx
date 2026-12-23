@@ -35,7 +35,7 @@ export function HouseControlInstrument(props:Props){
     : null;
   const count=`${measurement.satisfied}/${measurement.total}`;
   const scoreText=score===null?"--":String(score);
-  const indicator=unconfirmed&&score!==null&&score>=90?styles.ringUnknown:houseControlScoreClass(score);
+  const indicator=houseControlScoreClass(score);
   const evidence=props.sourceState??"INCOMPLETE";
   useEffect(()=>{
     if(typeof window==='undefined')return;
