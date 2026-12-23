@@ -50,7 +50,7 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
-  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
+  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument confirmedAt={confirmedControls?conditionSection?.asOf:null} coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
