@@ -122,15 +122,34 @@ export function HouseGuestSignals(){
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(count)}</b>
         {!signalPending&&!signalUnavailable&&signal?.active!==null&&signal?.active!==undefined&&<span className={styles.support}>{grouped?(count===1?"open issue · ":"open issues · ")+items.length+" records":"active "+(signal.active===1?"signal":"signals")}</span>}
         </Link>
-        <p className={styles.signalAssessment}>{!current||!countsKnown?<><strong>{signalPending?'Checking signals':current?'Attention unknown':signal?'LAST CONFIRMED':'SOURCE UNAVAILABLE'}</strong><span>{signal?'Current attention is not established.':'No confirmed attention count.'}</span></>:<><strong>{attention!>0?`${attention} ${attention===1?"needs":"need"} attention`:signal!.active!>0?'Monitoring':'No open guest signals'}</strong><span>{signal!.active!>0?`${attention} ATTENTION / CRITICAL · ${count!-attention!} WATCH / INFO`:'In the saved Guest Experience source; this is not an all-clear for the house.'}</span></>}</p>
-        {current&&complete&&due>0&&<strong className={styles.support}>{due} due for review</strong>}
+        <div className={styles.signalAssessment}>
+          {!current||!countsKnown?<><strong>{signalPending?'Checking signals':current?'Attention unknown':signal?'LAST CONFIRMED':'SOURCE UNAVAILABLE'}</strong><span>{signal?'Current attention is not established.':'No confirmed attention count.'}</span></>:
+           attention!>0?<strong>{attention} {attention===1?"needs":"need"} attention</strong>:
+           signal!.active!>0?<strong>Monitoring</strong>:<><strong>No open guest signals</strong><span>In the saved Guest Experience source, this is not an all-clear for the house.</span></>}
+          {current&&complete&&due>0&&<strong>{due} due for review</strong>}
+        </div>
+        {cards.length>4&&<button type="button" className={`btn ${styles.signalToggle}`} aria-expanded={expanded} aria-controls={listId} onClick={()=>setExpanded(value=>!value)}>{expanded?'Show fewer':`View all (${cards.length})`}</button>}
+        <details className={styles.signalSource}><summary>Signal scope &amp; source</summary>{current&&countsKnown&&signal!.active!>0&&<p>{attention} ATTENTION / CRITICAL · {count!-attention!} WATCH / INFO</p>}<p>Three-S · Guest Experience · ACTIVE and WATCHING records only. Each issue counts once at its highest open severity. ATTENTION and CRITICAL determine the attention count. Review is due when any open manual record goes 30 days without an update.</p>{signals.lastConfirmedAt&&<p>Saved view checked <time dateTime={signals.lastConfirmedAt}>{signals.lastConfirmedAt}</time>. This is the read confirmation, not a new incident observation.</p>}<p>Record evidence, investigation and next required action remain in each authorized Signal detail. Other domains and the separate guest inbox are not included in this count.</p></details>
         </div>
         {items.length>0?<ul id={listId} className={styles.signalList}>{visibleItems.map(({latest:item,strongest,rows,due},index)=>{
-          const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{rows.length>1?item.title:item.description??item.title}</span><small className={styles.meta}>{rows.length>1?rows.length+" open records · ":""}{strongest.severity} · {rows.length>1?"OPEN":strongest.status}{due?" · Review due":""}{strongest.responsibleFunction?` · ${strongest.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small>{item.href&&<span className={styles.signalNext}>{rows.length>1?'Review latest evidence →':'Review evidence →'}</span>}</span>;
-          return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}{rows.length>1&&<details className={styles.signalSource}><summary>Earlier records ({rows.length-1})</summary>{rows.slice(1).map(row=><p key={row.id}>{row.href?<Link href={row.href}>{row.title} →</Link>:row.title} · {row.severity}{row.reviewDue?" · Review due":""}</p>)}</details>}</li>;
-        })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":signals.state}</small></>}
-        {cards.length>4&&<button type="button" className={`btn ${styles.signalToggle}`} aria-expanded={expanded} aria-controls={listId} onClick={()=>setExpanded(value=>!value)}>{expanded?'Show fewer':`View all (${cards.length})`}</button>}
-        <details className={styles.signalSource}><summary>Signal scope &amp; source</summary><p>Three-S · Guest Experience · ACTIVE and WATCHING records only. Each issue counts once at its highest open severity. ATTENTION and CRITICAL determine the attention count. Review is due when any open manual record goes 30 days without an update.</p>{signals.lastConfirmedAt&&<p>Saved view checked <time dateTime={signals.lastConfirmedAt}>{signals.lastConfirmedAt}</time>. This is the read confirmation, not a new incident observation.</p>}<p>Record evidence, investigation and next required action remain in each authorized Signal detail. Other domains and the separate guest inbox are not included in this count.</p></details>
+          const groupedIssue=rows.length>1;
+          const category=item.category??item.standardLabel;
+          const name=groupedIssue||category===item.title?item.title:item.description??item.title;
+          const detail=category===name?item.description:category;
+          const content=<span className={styles.signalContent}>
+            <strong className={styles.signalTitle}>{name}{item.href&&<span className={styles.signalArrow} aria-hidden="true"> →</span>}</strong>
+            <small className={styles.meta}>{strongest.severity} · {groupedIssue?"OPEN":strongest.status}{due&&<strong> · Review due</strong>}{strongest.responsibleFunction&&` · ${strongest.responsibleFunction}`}</small>
+          </span>;
+          return <li key={item.id??item.href??index}>
+            {item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}</Link>:<div className={styles.signalItem}>{content}</div>}
+            {(groupedIssue||detail&&detail!==name)&&<details className={styles.signalRecords}>
+              <summary aria-label={`Details for ${name}${groupedIssue?`, ${rows.length} records`:""}`}>{groupedIssue?`${rows.length} records`:"Details"}</summary>
+              {detail&&detail!==name&&<p>{detail}{item.standardLabel&&item.standardLabel!==category&&item.standardLabel!==detail&&` · ${item.standardLabel}`}</p>}
+              {groupedIssue&&<p>Latest · {item.severity} · {item.status}{item.reviewDue?" · Review due":""}</p>}
+              {rows.slice(1).map(row=><p key={row.id??row.href}>{row.href?<Link href={row.href}>{row.title} →</Link>:row.title} · {row.severity} · {row.status}{row.reviewDue?" · Review due":""}</p>)}
+            </details>}
+          </li>;
+        })}</ul>:<div className={styles.signalEmpty}><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":signals.state}</small></div>}
         <SourceFeedback source={signals} label="Guest signals"/>
       </section></div>;
 }

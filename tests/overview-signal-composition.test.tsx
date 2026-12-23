@@ -37,11 +37,16 @@ describe('Overview independent reported-problem composition',()=>{
   expect(text(card)).toContain('1 due for review');
   expect(text(view!.toJSON())).toContain('1 guest signal needs attention');
   expect(card.findAllByType('li')).toHaveLength(1);
+  const issue=card.findByType('li'),history=issue.findByType('details');
+  expect(history.props.open).toBeUndefined();
+  expect(text(history.findByType('summary'))).toBe('7 records');
+  expect(history.findAllByType('a').map(a=>a.props.href)).toEqual(projected.items!.slice(1).map(r=>r.href));
+  expect(text(issue.findAllByType('a')[0])).toContain('Review due');
   expect(card.findAllByType('a').map(a=>a.props.href)).toEqual(['/operations/signals',...projected.items!.map(r=>r.href)]);
  });
  it('preserves attention on WATCHING lifecycle records and agrees with the observed seven-record severity split',async()=>{
   await mount(model(Array.from({length:7},(_,i)=>row('aggregate-'+i,{title:'Distinct concern '+i,severity:i<5?'ATTENTION':'WATCH',status:'WATCHING'}))));
-  const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(card)).toContain('7active signals5 need attention5 ATTENTION / CRITICAL · 2 WATCH / INFO');expect(text(view!.toJSON())).toContain('5 guest signals need attention');expect(card.findAllByType('li')).toHaveLength(4);
+  const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(card)).toContain('7active signals5 need attention');expect(text(card.findAllByType('details').find(d=>text(d).startsWith('Signal scope & source')))).toContain('5 ATTENTION / CRITICAL · 2 WATCH / INFO');expect(text(view!.toJSON())).toContain('5 guest signals need attention');expect(card.findAllByType('li')).toHaveLength(4);
  });
  it.each(['House','Staff','Front Desk'])('distinguishes WATCH/INFO monitoring from ATTENTION/CRITICAL in the shared %s view',async surface=>{
   const records=model([row('watch',{severity:'WATCH'}),row('info',{title:'Other concern',severity:'INFO'})]),projected=projectGuestSignals(records,true);
@@ -76,7 +81,9 @@ describe('Overview independent reported-problem composition',()=>{
    {category:'Reception service',description:'Guest reported poor reception service.',severity:'ATTENTION',status:'WATCHING'},
   ].entries()){
    const item=projected.items![index],link=signals.findAllByType('a').find(a=>a.props.href===item.href)!;
-   expect(text(link)).toContain(expected.category);expect(text(link)).toContain(expected.description);expect(text(link)).toContain(`${expected.severity} · ${expected.status}`);
+   const details=signals.findAllByType('li')[index].findByType('details');
+   expect(text(details)).toContain(expected.category);expect(details.props.open).toBeUndefined();
+   expect(text(link)).not.toContain(expected.category);expect(text(link)).toContain(expected.description);expect(text(link)).toContain(`${expected.severity} · ${expected.status}`);
    expect(link.props.title).toBe(item.title);expect(link.findAllByProps({'aria-hidden':'true'})).toHaveLength(1);expect(link.findAllByType('a')).toHaveLength(1);
   }
   expect(m).toEqual(before);expect(fetch).toHaveBeenCalledTimes(2);expect(text(view!.toJSON())).not.toContain('PRIVATE');
