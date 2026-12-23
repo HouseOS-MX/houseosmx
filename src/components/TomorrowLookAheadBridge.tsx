@@ -49,7 +49,7 @@ const birthdayTiming=(guest:BirthdayGuest)=>dateOnly(guest.birthdayDate)===dateO
 
 function findEventCard(){
  const candidates=Array.from(document.querySelectorAll<HTMLElement>("div"));
- const label=candidates.find(node=>node.children.length===0&&node.textContent?.trim().startsWith("TODAY · HOUSE CALENDAR · ACTIVITY + EVENT"));
+ const label=candidates.find(node=>node.hasAttribute("data-program-heading")||(node.children.length===0&&node.textContent?.trim().startsWith("TODAY · HOUSE CALENDAR · ACTIVITY + EVENT")));
  const card=label?.closest<HTMLElement>("section.card")||null;
  return card?.closest('[data-overview-authority="CANONICAL_SERVER"]')?null:card;
 }
