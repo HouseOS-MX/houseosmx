@@ -23,7 +23,7 @@
 }
 .context.context>div:first-child {border:0;padding-top:0}
 .context.context b.date {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:center;margin:6px 0 12px}
-.date .fullDate {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.date .fullDate,.context .cake [data-dob-range] {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .context .date>span {color:inherit;text-transform:none;font-family:inherit}
 .context .date .day {grid-row:span 2;font-size:clamp(42px,18cqi,62px);line-height:1;letter-spacing:-.07em;font-weight:700}
 .context .date .weekday {align-self:end;font-size:clamp(18px,7cqi,25px);line-height:1.15;letter-spacing:-.04em;font-weight:700}

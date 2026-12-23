@@ -138,7 +138,9 @@ export function DobCoverageRate({known,expected,available}:{known:number;expecte
  const valid=available&&Number.isFinite(known)&&Number.isFinite(expected)&&expected>0&&known>=0&&known<=expected;
  const ratio=valid?known/expected:null;
  const band=ratio===null?'UNAVAILABLE':ratio<.9?'LOW':ratio<=.95?'ATTENTION':'GOOD';
- return <span className={styles.coverageRate} data-dob-coverage-band={band}>{ratio===null?'Rate unavailable':`${(ratio*100).toFixed(1)}% · ${band==='LOW'?'Below 90%':band==='ATTENTION'?'90–95%':'Above 95%'}`}</span>;
+ return <span className={styles.coverageRate} data-dob-coverage-band={band}>
+  {ratio===null?'Rate unavailable':<>{(ratio*100).toFixed(1)}%<span data-dob-range> · {band==='LOW'?'Below 90%':band==='ATTENTION'?'90–95%':'Above 95%'}</span></>}
+ </span>;
 }
 
 export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen,concise=false,surface="overview"}:{surface?:"overview"|"frontdesk";coverage?:StaffDobCoverage;birthdayToday?:boolean;onOpen?:()=>void;concise?:boolean}){

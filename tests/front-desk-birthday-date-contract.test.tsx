@@ -42,6 +42,15 @@ beforeEach(()=>{
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals()});
 
 describe('Front Desk birthday calendar contract',()=>{
+ it('advances the Mexico City clock at midnight without changing the operating day',async()=>{
+  vi.setSystemTime(new Date('2026-10-28T05:59:59.750Z'));
+  await mount(<FrontDeskCommand311/>);
+  const context=view!.root.findByType(TodayContextPanel);
+  expect(text(context)).toContain('Mexico City · 23:59');
+  await tick(250);
+  expect(text(context)).toContain('Mexico City · 00:00');
+  expect(context.props.operatingDate).toBe('2026-10-27');
+ });
  it.each([
   ['2026-10-27T23:59:00-06:00','2026-10-27','2026-10-27'],
   ['2026-10-28T00:01:00-06:00','2026-10-27','2026-10-28'],
@@ -53,7 +62,8 @@ describe('Front Desk birthday calendar contract',()=>{
   const context=view!.root.findByType(TodayContextPanel),lookAhead=view!.root.findByType(TomorrowLookAhead);
   expect(context.props.operatingDate).toBe(operating);expect(context.props.birthdayCalendarDate).toBe(birthday);
   expect(context.props.guestIntel?.date).toBe(birthday);expect(context.props.guestIntel?.birthdays[0].guestName).toBe('Synthetic Birthday');
-  expect(text(context)).toContain('Birthday calendar date · '+birthday);expect(text(context)).toContain('Operating date · '+operating);
+  expect(text(context)).toContain('Birthday calendar date · '+birthday);expect(text(context)).not.toContain('Operating date ·');
+  expect(text(context)).toContain('Mexico City · '+instant.slice(11,16));
   expect(view!.root.findByType(HouseProgrammingPanel).props.operatingDate).toBe(operating);
   expect(lookAhead.props.baseDate).toBe(operating);expect(lookAhead.props.birthdayBaseDate).toBe(birthday);
   expect(view!.root.findByType(BirthdayPlanningPanel).props.calendarDate).toBe(birthday);
