@@ -22,7 +22,7 @@ describe("World Guest Map canonical projection",()=>{
    expect(pattern.findByType("circle").props).toMatchObject({cx:"3",cy:"3",r:"1.7"});
   }
   const css=readFileSync("src/components/WorldGuestMap.module.css","utf8");
-  expect(css).toContain("--map-green:#4b946b;--map-land:#bdbbb4");
+  expect(css).toContain("--map-green:var(--green);--map-land:#bdbbb4");
   expect(css).toContain("--map-dot-radius:1.7px;r:var(--map-dot-radius);animation:greenBreath 4.2s ease-in-out infinite");
   expect(css).toContain(".neutralDots{r:1.85}.representedDots{--map-dot-radius:1.85px}");
   expect(css).toContain("@keyframes greenBreath{0%,100%{r:calc(var(--map-dot-radius)*.85);opacity:.62}50%{r:calc(var(--map-dot-radius)*1.2);opacity:1}}");

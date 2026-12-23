@@ -5,7 +5,7 @@
 /* The existing unit state disambiguates legacy bed-dot class names; no state derivation changes. */
 .rooms-card .bed-dot[data-state="DIRTY"]{background:var(--color-work-surface);border-color:var(--color-work-border);color:var(--color-work-ink)}
 .rooms-card .bed-dot[data-state="AT_RISK"]{background:var(--color-warning-surface);border-color:var(--color-warning-border);color:var(--color-warning-ink)}
-.room-unit.ready{background:var(--color-ready-surface)}
+.room-unit.ready{background:var(--color-ready-surface);box-shadow:inset 3px 0 var(--green)}
 .room-unit.dirty,.room-unit.cleaning{background:var(--color-work-surface);border-color:var(--color-work-border)}
 .room-unit.inspection-due{background:var(--color-info-surface);border-color:var(--color-info-border)}
 .room-unit.at-risk{background:var(--color-warning-surface);border-color:var(--color-warning-border)}

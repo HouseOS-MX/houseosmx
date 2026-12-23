@@ -97,7 +97,7 @@
  .fw-page .fw-stack .forecast-big311,.fw-page .fw-stack .owner-payment-grid311{grid-template-columns:1fr}
 }
 
-.fw-page .fw-comparison [data-result=met]{color:#176348;font-weight:650}
+.fw-page .fw-comparison [data-result=met]{color:var(--green);font-weight:650}
 .fw-page .fw-comparison [data-result=below]{color:#934223;font-weight:650}
 .fw-page .fw-tasks small{min-height:2.4em;line-height:1.2}
 .fw-page .fw-tasks span{min-height:2.7em}
@@ -112,7 +112,7 @@
 .fw-page .fw-stack .fw-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .fw-page .fw-adjustments>div:last-child{grid-column:1/-1}
 .fw-page .fw-stack .fw-fold .card>div:not(.cardhead):has(>div:nth-child(6)){grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
-.fw-page .fw-nav a:focus-visible,.fw-page button:focus-visible{outline:2px solid #19755b;outline-offset:2px}
+.fw-page .fw-nav a:focus-visible,.fw-page button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 @container finance (max-width:950px){
  .fw-page.fw-money .fw-queue,.fw-page.fw-money .fw-guide{grid-column:1/-1}
  .fw-page.fw-money .fw-advance{grid-template-columns:repeat(2,minmax(0,1fr))}

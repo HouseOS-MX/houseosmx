@@ -17,7 +17,7 @@ const money=(value:number|null,currency="MXN")=>value===null?"—":new Intl.Numb
 const num=(value:number|null)=>value===null?"—":new Intl.NumberFormat("en-US",{maximumFractionDigits:1}).format(value);
 const nullableNumber=(value:string)=>value.trim()===""?null:Number.isFinite(Number(value))?Number(value):null;
 const stateLabel=(state:State)=>state==="AHEAD"?"AHEAD":state==="ON_TARGET"?"ON TARGET":state==="BEHIND"?"BEHIND":state==="UNAVAILABLE"?"SOURCE N/A":"SET TARGET";
-const stateTone=(state:State)=>state==="AHEAD"||state==="ON_TARGET"?"#24724d":state==="BEHIND"?"#b5402d":"#77736b";
+const stateTone=(state:State)=>state==="AHEAD"||state==="ON_TARGET"?"var(--green)":state==="BEHIND"?"#b5402d":"#77736b";
 
 function findHostAnchor(){const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>("button"));const button=buttons.find(node=>node.textContent?.trim()==="Revenue strategy");return button?.parentElement instanceof HTMLElement?button.parentElement:null;}
 

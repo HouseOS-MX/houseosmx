@@ -5,8 +5,8 @@
 @container(max-width:290px){.legend{grid-template-columns:1fr}}
 .legendItem {display:inline-flex;align-items:center;gap:5px;font-size:11px}
 .legendItem svg {width:20px;height:21px}
-.OCCUPIED {color:#23852c}
-.INCOMING {color:#91ae95}
+.OCCUPIED,.INCOMING {color:var(--green)}
+.INCOMING svg {border-bottom:2px dashed currentColor}
 .map .review {color:var(--ink);font-weight:600;margin-top:5px;overflow-wrap:anywhere}
 .VACANT {color:#77756f}
 .CLEANING {color:var(--orange)}

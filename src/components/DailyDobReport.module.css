@@ -8,13 +8,13 @@
 .summary div+div{border-left:1px solid #625f56;padding-left:16px}
 .summary small,.report table small{display:block;font-size:13px;line-height:1.45;margin:3px 0}
 .summary small{color:#dddcd5}
-.summary strong{display:block;font-size:clamp(22px,2.3vw,34px);color:#a7dfbd}
+.summary strong{display:block;font-size:clamp(22px,2.3vw,34px);color:#fff;text-decoration:underline var(--green);text-underline-offset:3px}
 .summary span{font-size:15px}
 .report table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
 .report th,.report td{padding:12px 10px;text-align:left;white-space:normal;vertical-align:top;border-bottom:1px solid #ccc9c0;overflow-wrap:anywhere}
 .report th:first-child{width:22%}
 .report thead th{background:#ebe9e1;font-weight:650}
-.report td b{font-size:17px;color:#176345;margin-right:10px}
+.report td b{font-size:17px;color:var(--green);margin-right:10px}
 .report table small{color:#57564d;font-weight:400}
 @media(max-width:720px){
   .controls select{width:100%}.controls label{min-width:0;flex:1 1 125px}.controls input{min-width:0;width:100%}

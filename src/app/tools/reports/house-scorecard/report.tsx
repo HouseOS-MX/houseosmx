@@ -175,11 +175,11 @@ function Chart({s,r}:Section){
   return <svg className="sc-chart" viewBox="0 0 720 148" role="img" aria-label="Net sales by service night, MXN. Values are in the table below.">
     <rect width="720" height="148" fill="#f7f5ef"/>
     <text x="12" y="16" fontWeight="bold">Net sales by service night in MXN</text>
-    {[[left,'#147565'],[right,'#1b1b19'],['Daily target','#ee572b']].map(([label,color],i)=><g key={label} transform={'translate('+(330+i*121)+' 12)'}>
+    {[[left,'var(--green)'],[right,'#1b1b19'],['Daily target','#ee572b']].map(([label,color],i)=><g key={label} transform={'translate('+(330+i*121)+' 12)'}>
       <line x2="18" stroke={color} strokeWidth="5"/><text x="24" y="4">{label}</text></g>)}
     {[0,1,2,3,4].map(tick=><g key={tick} transform={'translate(0 '+y(max*tick/4)+')'}><line x1="72" x2="705" stroke="#dedbd2"/><text textAnchor="end" x="65" y="4">{number(max*tick/4)}</text></g>)}
     {xs.map((d,i)=><g key={d.date} transform={'translate('+(82+(i+.5)*w)+' 0)'}>
-      {[prev[i]?.net,d.net].map((n,j)=>n!=null&&n>=0?<rect key={j} x={j===0?-w*.31:w*.01} y={y(n)} height={124-y(n)} width={w*.30} fill={j?'#1b1b19':'#147565'}/>:null)}
+      {[prev[i]?.net,d.net].map((n,j)=>n!=null&&n>=0?<rect key={j} x={j===0?-w*.31:w*.01} y={y(n)} height={124-y(n)} width={w*.30} fill={j?'#1b1b19':'var(--green)'}/>:null)}
       <text x="0" y="140" textAnchor="middle">{xs.length>10?Number(d.date.slice(8)):dow(d.date).slice(0,3)}</text>
     </g>)}
     {xs.map((d,i)=><line key={d.date} x1={82+i*w} x2={82+(i+1)*w} y1={y(barDailyGoal(d.date))} y2={y(barDailyGoal(d.date))} stroke="#ff5a2c" strokeWidth="2" strokeDasharray="6 4"/>)}

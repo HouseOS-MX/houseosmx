@@ -9,8 +9,8 @@
 .progress a {justify-self:start;text-decoration:underline;text-underline-offset:3px}
 .progress progress {appearance:none;height:7px;width:100%;border:0;border-radius:6px;overflow:hidden;background:#54534e}
 .progress progress::-webkit-progress-bar {background:#54534e}
-.progress progress::-webkit-progress-value {background:#87d8aa}
-.progress progress::-moz-progress-bar {background:#87d8aa}
+.progress progress::-webkit-progress-value {background:var(--green)}
+.progress progress::-moz-progress-bar {background:var(--green)}
 .controls {position:sticky;top:0;z-index:2;background:var(--paper);padding:10px 0;border-bottom:1px solid var(--line)}
 .pending,.check small {color:#9b390b;font-weight:650}
 .form {border:0;min-width:0;margin:0;padding:0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
@@ -20,9 +20,9 @@
 .group>summary::before {content:"+";font:20px monospace}
 .group[open]>summary::before {content:"−"}
 .group>summary span {margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--secondary)}
-.group>summary span[data-complete=true] {color:#236340}
+.group>summary span[data-complete=true] {color:var(--green)}
 .check {display:flex;align-items:center;gap:12px;min-height:44px;padding:7px 0;cursor:pointer;border-top:1px solid var(--line)}
-.check input {width:19px;height:19px;flex:none;accent-color:#286043}
+.check input {width:19px;height:19px;flex:none;accent-color:var(--green)}
 .check small {display:inline-block;margin-left:10px}
 .notes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px;margin-top:16px}
 .note {display:grid;gap:6px;align-content:start}

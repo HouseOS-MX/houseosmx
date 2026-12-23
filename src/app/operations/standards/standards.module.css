@@ -29,7 +29,7 @@
 .item[open]>summary,.scale {background:var(--bg)}
 .badge {font:700 12px/1.4 "Courier New",monospace;border-radius:4px;padding:4px 8px;letter-spacing:.02em;background:#ede9df;color:#454237}
 .badge[data-result="NON_COMPLIANT"],.badge[data-result="FAILED"] {color:#852e18;background:#fbe2d8}
-.badge[data-result="COMPLIANT"],.badge[data-result="PASSED"] {color:#14563e;background:#dcece2}
+.badge[data-result="COMPLIANT"],.badge[data-result="PASSED"] {color:#fff;background:var(--green)}
 .notice {border-left:4px solid #c84923}
 .scale {padding:6px 12px;border-radius:8px}
 .scale div {display:flex;gap:6px}

@@ -119,7 +119,7 @@
 .bar-analysis-table td:last-child{font-weight:700}
 .bar-analysis-table thead{background:var(--paper)}
 .bar-analysis .bar-analysis-note{font-size:13px;color:var(--muted)}
-.bar-analysis .bar-analysis-gain{color:#287449}
+.bar-analysis .bar-analysis-gain{color:var(--green)}
 .bar-analysis .bar-analysis-loss{color:#a03928}
 @media(max-width:600px){
  .bar-analysis-table{font-size:12px}
@@ -189,7 +189,7 @@
 .bar-analysis-table tbody td:not(:last-child){white-space:nowrap}
 .bar-analysis>.bar-analysis-table tbody tr:first-child>*{font-weight:700}
 .bar-analysis .bar-analysis-note{color:var(--ink);line-height:1.5}
-.bar-analysis .bar-analysis-gain{color:#21683f}
+.bar-analysis .bar-analysis-gain{color:var(--green)}
 @media(max-width:1130px){
  .bar-analysis-grid{grid-template-columns:minmax(0,1fr)}
 }
