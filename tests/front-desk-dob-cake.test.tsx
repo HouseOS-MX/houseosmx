@@ -65,3 +65,20 @@ describe('same bounded source lifetime for coverage and birthdays',()=>{
  it('preserves coverage on refresh failure, expires it, and clears it on property change',async()=>{let count=0;vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('retained')||++count===1?Response.json(snapshot()):Response.json({ok:false},{status:503})));await act(async()=>{view=create(<Probe/>)});await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(last!.coverage.phase).toBe('LAST_CONFIRMED');expect(last!.coverage.value?.dobUnknown).toBe(4);await act(async()=>{await vi.advanceTimersByTimeAsync(540001)});expect(last!.coverage.phase).toBe('EXPIRED');mock.properties=['OTHER'];await act(async()=>view!.update(<Probe/>));expect(last!.coverage).toMatchObject({phase:'RESTRICTED',value:null});});
  it('rejects an older population independently from a newer birthday timestamp',async()=>{const c=projection();let n=0;vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('retained')?Response.json(snapshot(c)):++n===1?Response.json(snapshot(c)):Response.json({...snapshot({...c,populationAsOf:new Date(at-60000).toISOString(),dobKnown:1,dobUnknown:9,dobUnresolved:7,coveragePct:10}),dobSync:{status:'PARTIAL',lastConfirmedAt:new Date(at+60000).toISOString()}})));await act(async()=>{view=create(<Probe/>)});await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(last!.coverage.value?.dobKnown).toBe(6);});
 });
+
+it('keeps only a stale same-day cake and drops it on restriction, inconsistent totals, rollover or recovery',()=>{
+ const c=projection(),now=at+3600000;
+ vi.setSystemTime(now);
+ const expired=frontDeskDobCoverage(snapshot(c),mock.date,now);
+ expect(expired.value).toBeNull();
+ const render=()=>renderToStaticMarkup(<FrontDeskDobCoverage compact source={{...source(),coverage:expired}} calendarDate={mock.date} render={indicator=><div>{indicator}</div>}/>);
+ expect(render()).toContain('6/10 DOBs');
+ expect(render()).toContain('STALE');
+ expect(render()).toContain('10:00 CDMX');
+ expect(render()).not.toContain('Synthetic Guest');
+ mock.permissions=['GUEST_VIEW'];
+ expect(render()).not.toContain('6/10 DOBs');
+ expect(frontDeskDobCoverage(snapshot({...c,dobUnknown:2}),mock.date,now).historical).toBeUndefined();
+ expect(frontDeskDobCoverage(snapshot(c),mock.date,at+86400000).historical).toBeUndefined();
+ expect(frontDeskDobCoverage(snapshot({...c,populationAsOf:new Date(now).toISOString()}),mock.date,now).historical).toBeUndefined();
+});
