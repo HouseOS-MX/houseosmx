@@ -8,7 +8,7 @@ vi.mock('@/lib/use-overview-source',()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,
 vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
 import {useOperationalOverview} from '@/components/OverviewOperationalSurface';
 import {HouseConditionCard} from '@/components/HouseConditionCard';
-import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
+import {CanonicalBirthdayCoverage} from '@/components/CanonicalBirthdayCoverage';
 import styles from '@/components/BirthdayCoverageBridge.module.css';
 let view:ReactTestRenderer|undefined,last:ReturnType<typeof useOperationalOverview>;
 const controls={pmsStatus:'LIVE' as const,exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0},blockedBeds:0};

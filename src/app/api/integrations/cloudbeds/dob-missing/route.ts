@@ -1,3 +1,4 @@
+import {staleTime} from '@/domain/cloudbeds-display';
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -61,7 +62,14 @@ export async function GET(request:Request){
   const projection=await bounded(readCurrentDobCoverage(date),request.signal,12000);
   const coverage={...projection.coverage,dobCoverage:projection.coverage};
   const current=frontDeskDobCoverage({date,guestDataCoverage:coverage},date,Date.now());
-  if(!current.value)throw new Error(current.message);
+  if(!current.value){
+   const past=current.historical;
+   if(past&&!view){
+    // Historical counts only. Keep the failed live read and never serve expired identities.
+    return Response.json({ok:false,error:`STALE · ${staleTime(past.populationAsOf)} CDMX · ${past.dobKnown}/${past.expectedGuests} DOBs · ${past.dobUnknown} gaps (${past.dobIdentifiedMissing} missing DOBs, ${past.dobUnresolved} unresolved profiles). In-house confirmation expired. Names will return after Cloudbeds confirms the roster.`},{status:502,headers});
+   }
+   throw new Error(current.message);
+  }
   const missing=[...projection.missingGuests].sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
   const basis={populationAsOf:coverage.populationAsOf,dobEvidenceAsOf:coverage.dobEvidenceAsOf,dobAttemptAsOf:coverage.dobAttemptAsOf};
   if(view==='attribution'){

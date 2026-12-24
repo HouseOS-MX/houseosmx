@@ -1,13 +1,12 @@
 "use client";
 
-import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS,OVERVIEW_DOB_POPULATION_REFRESH_MS,chooseBirthdayProjection,chooseDobCoverage} from "@/lib/overview-guest-intelligence-client";
 import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import styles from './BirthdayCoverageBridge.module.css';
-import type {StaffDobCoverage} from '@/domain/staff-overview';
 import {assessBirthdaySource} from '@/domain/birthday-source';
 import type {BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import {useAccessSession} from './AccessGate';
@@ -141,22 +140,6 @@ export function DobCoverageRate({known,expected,available}:{known:number;expecte
  return <span className={styles.coverageRate} data-dob-coverage-band={band}>
   {ratio===null?'Rate unavailable':<>{(ratio*100).toFixed(1)}%<span data-dob-range> · {band==='LOW'?'Below 90%':band==='ATTENTION'?'90–95%':'Above 95%'}</span></>}
  </span>;
-}
-
-export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen,concise=false,surface="overview"}:{surface?:"overview"|"frontdesk";coverage?:StaffDobCoverage;birthdayToday?:boolean;onOpen?:()=>void;concise?:boolean}){
- const available=coverage?.dobCoverageStatus==='AVAILABLE',expected=coverage?.expectedGuests??0,known=coverage?.dobKnown??0,percent=clampPct(coverage?.coveragePct??0);
- const qualification=available&&!coverage?.populationComplete?' · incomplete profiles':'';
- const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${dobGapSummary(coverage!)}${qualification}`:'Current DOB coverage unavailable';
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${expected>0?`${(known/expected*100).toFixed(1)}%`:'rate unavailable'}). ${dobGapSummary(coverage!)}${qualification}.`:'Authoritative current DOB coverage unavailable.';
- const appearance:CSSProperties={position:'relative',width:concise?72:80,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
- const gaps=available?coverage?.dobUnknown:null;
- const content=<>
-  <CakeCoverage compact={!concise} percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/>
-  <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong>
-  <DobCoverageRate known={known} expected={expected} available={available}/>
-  {concise&&onOpen&&gaps!=null&&gaps>0&&<span className={styles.gapLink}>View {gaps} {gaps===1?'gap':'gaps'}</span>}
-  {!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?dobGapSummary(coverage!):secondary}</span>}</>;
- return onOpen?<button type="button" data-houseos-dob-cake={surface==="overview"?"true":undefined} title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake={surface==="overview"?"true":undefined} title={title} role="img" aria-label={title} style={appearance}>{content}</div>;
 }
 
 export const hasActiveBirthday=(value:string)=>{

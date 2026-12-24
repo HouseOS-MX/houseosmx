@@ -1,5 +1,5 @@
 import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
-import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
+import {CanonicalBirthdayCoverage} from '@/components/CanonicalBirthdayCoverage';
 import {retainOverviewDisplay} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
 import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';
@@ -610,4 +610,39 @@ describe('Overview daily inspection facts remain separate from current turnover'
   savedDay();const profile={...profileFor('Owner'),permissions:['HOUSE_OVERVIEW_VIEW'] as AccessProfile['permissions']};const v=await loadStaffOverview(profile,userFor('Owner'),{surface:'house'});
   expect(v.inspections?.completed).toMatchObject({state:'RESTRICTED',data:null});expect(v.inspections?.awaiting).toMatchObject({state:'RESTRICTED',data:null});
  });
+});
+
+it('projects only dated historical totals on a cold outage read, leaving live controls and bed actions unconfirmed',async()=>{
+ const asOf='2026-10-27T17:35:00.000Z';
+ const rows=[dobGuest('one','1990-01-01',{checkIn:staffDate,checkOut:'2026-10-29'}),dobGuest('two',null,{checkIn:staffDate,checkOut:'2026-10-29'})];
+ const data=staffSourceFixture().today;
+ Object.assign(data,{source:'cloudbeds',asOf,inHouse:dobToday(rows,0,asOf,staffDate).inHouse.map(stay=>({...stay,assignedRooms:[]}))});
+ data.counts.inHouseGuests=2;
+ const saved={schemaVersion:1,domain:'pms-today',propertyId:staffProperty,source:'CLOUDBEDS_PMS',serviceDate:staffDate,syncedAt:asOf,data};
+ mocks.docs.set('canonical:'+staffProperty+':pms-today',saved);
+ vi.mocked(readCloudbedsDobSnapshot).mockResolvedValue(dobSnapshot(rows,{complete:false,stamp:asOf,serviceDate:staffDate}));
+ const load=()=>loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house',canonicalToday:null});
+ const view=await load(),context=view.context.data!;
+ expect(context.historicalDob).toMatchObject({expectedGuests:2,dobKnown:1,dobUnknown:1,populationAsOf:asOf});
+ expect(context.historicalTurnover).toMatchObject({asOf,date:staffDate,count:expect.any(Number)});
+ expect(context.dobCoverage).toBeUndefined();
+ expect(context.turnovers).toBeNull();
+ expect(context.awaitingVerification).toBeNull();
+ expect(view.condition.state).toBe('UNAVAILABLE');
+ expect(view.map.data?.some(row=>row.readiness==='READY')).toBeFalsy();
+ expect(JSON.stringify(context.historicalDob)).not.toMatch(/reservationID|guestName|guestID|birthDate/);
+ const limited=await loadStaffOverview({...profileFor('Reception'),permissions:['HOUSE_OVERVIEW_VIEW','TODAY_CONTEXT_VIEW']},userFor('Reception'),{surface:'house',canonicalToday:null});
+ expect(limited.context.data?.historicalTurnover).toBeUndefined();
+ expect(limited.context.data?.historicalDob).toBeUndefined();
+ for(const patch of [{propertyId:'other'},{domain:'other'},{serviceDate:'2026-10-26'},{syncedAt:staffInstant}]){
+  mocks.docs.set('canonical:'+staffProperty+':pms-today',{...saved,...patch});
+  const result=await load();
+  expect(result.context.data?.historicalDob).toBeUndefined();
+  expect(result.context.data?.historicalTurnover).toBeUndefined();
+ }
+ mocks.docs.set('canonical:'+staffProperty+':pms-today',saved);
+ const recovered=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'});
+ expect(recovered.context.data?.historicalDob).toBeUndefined();
+ expect(recovered.context.data?.historicalTurnover).toBeUndefined();
+ expect(recovered.context.data?.turnovers).toEqual(expect.any(Number));
 });
