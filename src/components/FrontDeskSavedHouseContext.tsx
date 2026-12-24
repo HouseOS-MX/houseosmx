@@ -33,14 +33,20 @@ export function FrontDeskSavedHouseContext({scope,children,preflights}:{scope:st
  const {profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_STATE_VIEW')&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
  const waiting=useDeferInitialDashboardRead();
- const [stored,setStored]=useState<{scope:string;snapshot:HouseConditionSnapshot|null;failed:boolean;attempted:boolean;loading:boolean}>({scope,snapshot:null,failed:false,attempted:false,loading:true});
+ const [stored,setStored]=useState<{scope:string;snapshot:HouseConditionSnapshot|null;failed:boolean;attempted:boolean;loading:boolean;outage?:boolean}>({scope,snapshot:null,failed:false,attempted:false,loading:true});
  const [,expire]=useState(0);
  useFrontDeskMilestone('condition',!allowed||(stored.scope===scope&&stored.attempted));
  useEffect(()=>{
   let active=true,inFlight=false;const controller=new AbortController();setStored({scope,snapshot:null,failed:!allowed,attempted:!allowed,loading:allowed});
   if(!allowed||waiting)return;
   const load=async()=>{if(inFlight)return;inFlight=true;try{
-   const response=await readFrontDeskSource<{ok:boolean;date:string;property?:{id:string};houseCondition?:unknown}>('/api/integrations/cloudbeds/today?houseCondition=1',controller.signal);
+   const response=await readFrontDeskSource<{ok:boolean;date:string;source?:string;property?:{id:string};houseCondition?:unknown}>('/api/integrations/cloudbeds/today?houseCondition=1',controller.signal);
+   if(response.status===503||response.status===401||response.status===403){
+    const outage=response.status===503&&response.body?.source==='cloudbeds';
+    if(active)setStored(previous=>({scope,snapshot:outage&&previous.scope===scope?previous.snapshot:null,
+     failed:true,attempted:true,loading:false,outage}));
+    return;
+   }
    if(!response.ok||!response.body.ok||response.body.property?.id!=='8335835769864192'||!canonicalHousekeepingActionDateAllowed(response.body.date))throw Error('Saved House context unavailable.');
    const incoming=response.body.houseCondition;
    if(incoming!=null&&!validSnapshot(incoming))throw Error('Saved House context is unconfirmed.');
@@ -52,5 +58,5 @@ export function FrontDeskSavedHouseContext({scope,children,preflights}:{scope:st
  const stamp=current?.snapshot?.condition.asOf;
  useEffect(()=>{const remaining=Date.parse(stamp||'')+CONTROL_CONFIRMATION_MAX_MS+1-Date.now();if(!Number.isFinite(remaining)||remaining<=0)return;const timer=setTimeout(()=>expire(n=>n+1),remaining);return()=>clearTimeout(timer)},[stamp,scope]);
  const source={state:!snapshot||!['CURRENT','LAST_CONFIRMED'].includes(snapshot.condition.state)?'UNAVAILABLE' as const:current?.failed||snapshot.condition.state==='LAST_CONFIRMED'?'LAST_CONFIRMED' as const:'CURRENT' as const,value:snapshot,lastConfirmedValue:snapshot,lastConfirmedAt:snapshot?.condition.asOf??null,lastAttemptAt:null,latestAttempt:current?.attempted?(current.failed?'FAILED' as const:'SUCCESS' as const):null,error:current?.failed?'House context could not be reconfirmed with the current access and source.':'',loading:current?.loading??allowed};
- return <FrontDeskGuestExperience preflights={preflights} snapshot={snapshot} source={source}>{children}</FrontDeskGuestExperience>;
+ return <FrontDeskGuestExperience outage={allowed&&current?.outage} preflights={preflights} snapshot={snapshot} source={source}>{children}</FrontDeskGuestExperience>;
 }
