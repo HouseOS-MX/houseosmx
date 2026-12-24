@@ -1,4 +1,3 @@
-import {historicalDob} from './cloudbeds-display';
 import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 import type {BirthdaySnapshot} from './front-desk-birthdays';
 import {BIRTHDAY_FRESH_MS} from './front-desk-birthdays';
@@ -7,7 +6,6 @@ export type DobCoverageSnapshot=Pick<BirthdaySnapshot,'date'|'guestDataCoverage'
 export type FrontDeskDobCoverageView={
  phase:'CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'UNAVAILABLE'|'EXPIRED'|'RESTRICTED';
  value:CurrentDobCoverage|null;
- historical?:ReturnType<typeof historicalDob>;
  message:string;
 };
 
@@ -19,7 +17,7 @@ export function frontDeskDobCoverage(snapshot:DobCoverageSnapshot|null,date:stri
  if(!c?.populationAvailable||c.dobCoverageStatus!=='AVAILABLE')return unavailable(c?.dobCoverageStatus==='PARTIAL'?'Incomplete current in-house population; DOB coverage unavailable.':'Authoritative current in-house population unavailable.');
  const age=now-Date.parse(c.populationAsOf??'');
  if(!Number.isFinite(age)||age<0)return unavailable('Current in-house population confirmation unavailable.');
- if(age>BIRTHDAY_FRESH_MS)return {...unavailable('Current in-house population confirmation expired.','EXPIRED'),historical:historicalDob(c,date,now)};
+ if(age>BIRTHDAY_FRESH_MS)return unavailable('Current in-house population confirmation expired.','EXPIRED');
  const counts=[c.expectedGuests,c.dobKnown,c.dobUnknown,c.dobIdentifiedMissing,c.dobUnresolved];
  if(counts.some(n=>typeof n!=='number'||!Number.isInteger(n)||n<0)||c.dobKnown+(c.dobUnknown??0)!==c.expectedGuests||c.dobIdentifiedMissing+(c.dobUnresolved??0)!==c.dobUnknown||c.coveragePct===null||!Number.isFinite(c.coveragePct)||Math.abs(c.coveragePct-(c.expectedGuests?c.dobKnown/c.expectedGuests*100:0))>.0001)return unavailable('Canonical DOB coverage is incomplete or inconsistent.');
  const incomplete=!c.populationComplete||c.sourceStatus!=='COMPLETE';

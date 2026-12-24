@@ -22,7 +22,6 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false,render}:
  const [request,setRequest]=useState<{scope:string;sequence:number;unresolved?:boolean}|null>(null);
  useEffect(()=>{setRequest(null)},[scope]);
  const coverage=allowed?source.coverage.value:null;
- const display=coverage??(allowed&&source.coverage.phase==='EXPIRED'&&'historical' in source.coverage?source.coverage.historical:undefined);
  const open=allowed&&request?.scope===scope;
  const state=useDobDetails({open,enabled:allowed,scope,date:calendarDate,referenceCoverage:coverage?{dobCoverage:coverage}:undefined});
  const close=()=>setRequest(null);
@@ -37,13 +36,13 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false,render}:
  const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${dobGapSummary(coverage)}.`:'DOB coverage unavailable';
  const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong>{!(compact&&render)&&<span>{coverage?`${percent}% · ${dobGapSummary(coverage)}`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span>}</>;
  const gaps=coverage&&<>{coverage.dobIdentifiedMissing} missing DOBs · <button type="button" style={{border:0,background:'transparent',color:'inherit',padding:'4px 0',font:'inherit',textDecoration:'underline',cursor:'pointer'}} onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1,unresolved:true}))}>{coverage.dobUnresolved} missing guest profiles</button></>;
- const coverageDetails=<div data-birthday-dob-details>{!coverage&&display&&<p>STALE · {time(display.populationAsOf)} CDMX · {display.dobKnown}/{display.expectedGuests} DOBs · {display.dobUnknown} gaps</p>}<p>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs · ${percent}% · ${coverage.dobUnknown} not captured`:title}</p><p>DOB coverage · {allowed?source.coverage.phase:'RESTRICTED'}</p>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></div>;
+ const coverageDetails=<div data-birthday-dob-details><p>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs · ${percent}% · ${coverage.dobUnknown} not captured`:title}</p><p>DOB coverage · {allowed?source.coverage.phase:'RESTRICTED'}</p>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></div>;
  const dialog=open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh} initialUnresolvedOpen={Boolean(request?.unresolved)}/>;
  // Compose the same indicator/actions into the shared card; no additional reader is mounted.
  if(compact&&render){
   const indicator=<div data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>
-   <CanonicalBirthdayCoverage surface="frontdesk" concise coverage={display} birthdayToday={Boolean(birthdayToday)}
-    onOpen={allowed&&display?()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1})):undefined}/>
+   <CanonicalBirthdayCoverage surface="frontdesk" concise coverage={coverage??undefined} birthdayToday={Boolean(birthdayToday)}
+    onOpen={allowed&&coverage?()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1})):undefined}/>
   </div>;
   return <>{render(indicator,coverageDetails)}{dialog}</>;
  }

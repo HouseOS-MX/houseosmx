@@ -14,9 +14,6 @@ import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {staffOverviewAccess,type StaffOverview} from '@/domain/staff-overview';
 import {measureHouseControl,type HouseControlInput} from '@/domain/house-control';
-import {useHistoricalControlScore} from '@/lib/use-historical-control-score';
-import {clientSecurityIdentity} from '@/lib/client-security-context';
-import {staleTime} from '@/domain/cloudbeds-display';
 import {CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
 import styles from '@/app/operations/overview/overview.module.css';
 import layout from './OverviewOperationalSurface.module.css';
@@ -36,12 +33,6 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
  const age=Date.now()-Date.parse(conditionSection?.asOf||'');
  const checks=controls&&(conditionSection?.state==='CURRENT'||conditionSection?.state==='LAST_CONFIRMED')&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?measureHouseControl(controls).checks:[];
  const confirmedControls=checks.length?controls:undefined;
- const allowed=verification==='AUTHENTICATED'&&user&&access.condition&&visible(conditionSection)&&priorities?.state!=='RESTRICTED';
- const stamp=conditionSection?.asOf??null;
- const reading=confirmedControls?.pmsStatus==='LIVE'?measureHouseControl(confirmedControls).score:null;
- const lastScore=useHistoricalControlScore(allowed?clientSecurityIdentity(user,profile):null,stamp,reading);
- const historical=!confirmedControls?lastScore:null;
- const stale=staleTime(historical?.asOf??(confirmedControls?stamp:null));
  const reasons=confirmedControls?presentHouseControls(confirmedControls).reasons:[];
  const coverageUnconfirmed=!confirmedControls||condition?.condition==='INCOMPLETE'||condition?.dataHealth!=='COMPLETE'||conditionSection?.state!=='CURRENT';
  const unconfirmed=coverageUnconfirmed||reasons.some(r=>r.meaning==='UNCONFIRMED');
@@ -54,14 +45,13 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
  return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="operational status · evidence coverage" className={`${styles.houseState} ${layout.conditionCard}`}>
  <div data-overview-section="condition" className={layout.controlFirst} role="group" aria-describedby={surface==='house'?description:undefined}>
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
-   {stale&&<li data-cloudbeds-stale><b>Cloudbeds STALE</b><span>{stale} CDMX</span></li>}
    {meanings.map(meaning=>{
     const details=reasons.filter(r=>r.meaning===meaning&&r.control!=='bed-truth').map(r=>r.summary);
     if(meaning==='UNCONFIRMED'&&(coverageUnconfirmed||unconfirmed&&!details.length))details.push('source coverage');
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
-  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument historical={historical} confirmedAt={confirmedControls?conditionSection?.asOf:null} coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
+  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument confirmedAt={confirmedControls?conditionSection?.asOf:null} coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}

@@ -1,5 +1,3 @@
-import {readHistoricalPms} from './cloudbeds-display';
-import {historicalDob} from '@/domain/cloudbeds-display';
 import {closedDayPicture,guestDayDomain} from './overview-closed-day';
 import {isActiveUrgentRepair} from '@/domain/maintenance-archive';
 import {overnightBedRead} from '@/domain/housekeeping-day-view';
@@ -329,18 +327,6 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // a provider refresh. Both DOB readers need the same dated profile links and
  // original confirmation clock to reconcile duplicate reservation positions.
  const savedProfiles=canonical?.get('guests-current-v5') as CanonicalResult<CloudbedsGuestIntelligence>|undefined;
- // Expired PMS evidence is isolated from live membership, inspections, controls and preflights.
- const history=!retained&&!options.conditionOnly&&access.pms&&(access.turnover||access.birthdays)
-  ?await settled(()=>readHistoricalPms(operatingDate,birthdayDate)) :null;
- const historicalTurnover=history&&access.turnover&&operatingDateConfirmed&&history.date===operatingDate
-  ?await settled(async()=>{
-    const [moves,late]=await Promise.all([getCloudbedsRoomMoveLedger(),getSharedDocumentRaw(lateCheckoutScope(operatingDate))]);
-    const past=buildCloudbedsOperationsQueue(history,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(moves,operatingDate),
-     sourceConfirmation:{at:history.asOf,current:false},at:new Date(history.asOf)});
-    return {date:history.date,asOf:history.asOf,count:past.counts.turnoverItems};
-  }):null;
- const historicalCoverage=history&&access.birthdays&&history.date===birthdayDate&&dob?.date===birthdayDate
-  ?await settled(async()=>historicalDob(projectCurrentDobCoverage(history,dob,savedProfiles?.data.date===birthdayDate?savedProfiles.data.guests:[],savedProfiles?.sync.syncedAt??null).coverage,birthdayDate,Date.now())):null;
  const currentDob=access.birthdays&&guestToday&&dob?.date===birthdayDate?projectCurrentDobCoverage(guestToday,dob,savedProfiles?.data.date===birthdayDate?savedProfiles.data.guests:[],savedProfiles?.sync.syncedAt??null):null;
  const coverageProjection=currentDob?.coverage;
  const birthdayProjection=dob?canonicalBirthdayProjection(dob,retained,currentDob?.emptyTodayAsOf):null;
@@ -360,9 +346,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const birthdayTomorrowNames=access.birthdays&&(birthdayConfirmed||birthdayAssessment.lastConfirmed)?birthdayRows?.filter(g=>g.birthdayInDays===1).map(g=>g.guestName):undefined;
  const birthdayLastConfirmedNames=access.birthdays&&(birthdayAssessment.phase==='EXPIRED'||birthdayAssessment.phase==='LAST_CONFIRMED')&&birthdayAssessment.lastConfirmed?birthdayRows?.filter(g=>g.birthdayInDays===0).map(g=>g.guestName):undefined;
  const birthdayHistory=access.birthdays?birthdayProjection?.birthdayHistory?.filter(h=>h.guest.birthdayDate===birthdayDate).flatMap(h=>h.guest.guestName?[{name:h.guest.guestName,reason:h.reason}]:[]):undefined;
- const contextData:StaffContext={birthdayDate,
-  ...(historicalTurnover?{historicalTurnover}:{}),...(historicalCoverage?{historicalDob:historicalCoverage}:{}),
-  ...(access.birthdays?{birthdayCheckAttemptAt:dob?.todayCheck?.date===birthdayDate?dob.todayCheck.lastAttemptAt:undefined,birthdayNames,birthdayTomorrowNames,birthdayLastConfirmedNames,birthdayHistory,birthdayVerification:dob?await readBirthdayDeskVerification(dob):undefined,bookedBirthdays:birthdayProjection?.bookedBirthdays,dobCoverage,birthdayActive,...((birthdayAssessment.phase==='EXPIRED'||birthdayAssessment.phase==='LAST_CONFIRMED')&&birthdayAssessment.lastConfirmed?{birthdayLastConfirmed:birthdayAssessment.lastConfirmed}:{})}:{}),turnovers:access.turnover&&queue?queue.counts.turnoverItems:null,awaitingVerification:access.turnover&&queue&&workReadable?queue.turnover.filter(i=>trustedWork[i.id]?.status==='SUBMITTED').length:null,birthdays:birthdayConfirmed?birthdayAssessment.counts.today:null,verifiedTurnovers:access.turnover&&queue&&workReadable?turnovers.filter(i=>trustedWork[i.id]?.status==='VERIFIED').length:null,remainingTurnovers:access.turnover&&queue&&workReadable?turnovers.filter(i=>trustedWork[i.id]?.status!=='VERIFIED').length:null,atRiskTurnovers:access.turnover&&queue?atRiskTurnovers:null,birthdaysTomorrow:birthdayConfirmed?birthdayAssessment.counts.tomorrow:null,laterBirthdays:birthdayConfirmed?birthdayAssessment.counts.later:null,turnoverEvidence,verificationEvidence,birthdayEvidence};
+ const contextData:StaffContext={birthdayDate,...(access.birthdays?{birthdayCheckAttemptAt:dob?.todayCheck?.date===birthdayDate?dob.todayCheck.lastAttemptAt:undefined,birthdayNames,birthdayTomorrowNames,birthdayLastConfirmedNames,birthdayHistory,birthdayVerification:dob?await readBirthdayDeskVerification(dob):undefined,bookedBirthdays:birthdayProjection?.bookedBirthdays,dobCoverage,birthdayActive,...((birthdayAssessment.phase==='EXPIRED'||birthdayAssessment.phase==='LAST_CONFIRMED')&&birthdayAssessment.lastConfirmed?{birthdayLastConfirmed:birthdayAssessment.lastConfirmed}:{})}:{}),turnovers:access.turnover&&queue?queue.counts.turnoverItems:null,awaitingVerification:access.turnover&&queue&&workReadable?queue.turnover.filter(i=>trustedWork[i.id]?.status==='SUBMITTED').length:null,birthdays:birthdayConfirmed?birthdayAssessment.counts.today:null,verifiedTurnovers:access.turnover&&queue&&workReadable?turnovers.filter(i=>trustedWork[i.id]?.status==='VERIFIED').length:null,remainingTurnovers:access.turnover&&queue&&workReadable?turnovers.filter(i=>trustedWork[i.id]?.status!=='VERIFIED').length:null,atRiskTurnovers:access.turnover&&queue?atRiskTurnovers:null,birthdaysTomorrow:birthdayConfirmed?birthdayAssessment.counts.tomorrow:null,laterBirthdays:birthdayConfirmed?birthdayAssessment.counts.later:null,turnoverEvidence,verificationEvidence,birthdayEvidence};
  const categoryOccupancy=(date:string,period:'TODAY'|'YESTERDAY')=>{
   const read=canonical?.get(`accommodation-report-v2-${date}-${date}`) as CanonicalResult<AccommodationPerformance>|undefined,model=houseSurface?read?.data:staffOccupancy?.[period==='TODAY'?0:1]??undefined;
   const scoped=Boolean(model?.schemaVersion===2&&model.propertyId===STAFF_OVERVIEW_PROPERTY&&model.startDate===date&&model.endDate===date&&model.reportId===110);

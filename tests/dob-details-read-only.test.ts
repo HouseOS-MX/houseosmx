@@ -90,14 +90,3 @@ describe('provider-independent, read-only DOB details',()=>{
   const body=await(await GET(request('?view=attribution'))).json();expect(body.governedRequirement).toMatchObject({id:'existing-requirement',status:'OPEN',auditResult:'NON_COMPLIANT',missing:2,unknown:1,freshness:'LAST_RECORDED',asOf:stamp});expect(mock.write).not.toHaveBeenCalled();expect(mock.sync).not.toHaveBeenCalled();
  });
 });
-
-it('keeps the original confirmation time and anonymous gap totals without exposing an expired roster',async()=>{
- vi.setSystemTime(new Date(Date.parse(stamp)+3600000));
- const response=await GET(request()),body=await response.json();
- expect(response.status).toBe(502);
- expect(body.ok).toBe(false);
- expect(body.error).toContain('STALE · 08:00 CDMX · 1/3 DOBs · 2 gaps');
- expect(body.missingGuests).toBeUndefined();
- expect(mock.actors).not.toHaveBeenCalled();
- expect(mock.refresh).not.toHaveBeenCalled();
-});
