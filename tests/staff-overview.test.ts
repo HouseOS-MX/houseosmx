@@ -1,5 +1,5 @@
 import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
-import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
+import {CanonicalBirthdayCoverage} from '@/components/CanonicalBirthdayCoverage';
 import {retainOverviewDisplay} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
 import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';

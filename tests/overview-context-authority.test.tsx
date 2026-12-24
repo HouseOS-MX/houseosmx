@@ -2,7 +2,7 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {TurnoverPlanningBridge} from '@/components/TurnoverPlanningBridge';
-import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
+import {CanonicalBirthdayCoverage} from '@/components/CanonicalBirthdayCoverage';
 import {TomorrowLookAhead} from '@/components/TomorrowLookAheadBridge';
 
 const fixture=vi.hoisted(()=>({canonical:true}));

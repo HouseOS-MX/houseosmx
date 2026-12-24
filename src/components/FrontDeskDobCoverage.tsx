@@ -1,7 +1,8 @@
 'use client';
 import {dobGapSummary} from '@/domain/dob-unresolved-positions';
 import {useEffect,useState,type ReactNode} from 'react';
-import {CakeCoverage,CanonicalBirthdayCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
+import {CanonicalBirthdayCoverage} from './CanonicalBirthdayCoverage';
+import {CakeCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
