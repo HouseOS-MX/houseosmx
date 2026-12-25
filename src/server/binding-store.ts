@@ -7,6 +7,7 @@ import path from "node:path";
 import type {Requirement} from "@/domain/requirement";
 import {withRetry} from "@/server/retry";
 import {attributedOperationalEvent,humanVerificationAttribution,isSystemAuthor} from './human-attribution-context';
+import {C503,type C503Row} from '@/domain/c503-reconciliation';
 
 export interface OperationalEvent{
   id:string;
@@ -183,6 +184,17 @@ function requirementRow(r:Requirement){return{id:r.id,requirement_key:r.key,prop
 
 export async function getRequirementByKey(key:string){const remote=remoteConfig();if(remote){const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?select=*&requirement_key=eq.${encodeURIComponent(key)}&limit=1`);return rows[0]?requirementFromRow(rows[0]):null;}const row=localDb().prepare("SELECT * FROM houseos_requirements WHERE requirement_key=? LIMIT 1").get(key) as RequirementRow|undefined;return row?requirementFromRow(row):null;}
 export async function getRequirementById(id:string){const remote=remoteConfig();if(remote){const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);return rows[0]?requirementFromRow(rows[0]):null;}const row=localDb().prepare("SELECT * FROM houseos_requirements WHERE id=? LIMIT 1").get(id) as RequirementRow|undefined;return row?requirementFromRow(row):null;}
+
+/** Complete raw row preserves all retained/graph columns in the fixed CAS. */
+export async function readC503OriginalRequirementRow(){
+ if(!remoteConfig())throw new Error('Managed C503 transaction required.');
+ const rows=await remoteRequest<C503Row[]>(`houseos_requirements?select=*&id=eq.${C503.requirementId}&property_id=eq.${C503.propertyId}&limit=1`);
+ return rows[0]||null;
+}
+export async function commitC503OriginalRequirement(input:{expected:C503Row;actor:Record<string,unknown>;reason:string;evidence:Record<string,unknown>}){
+ if(!remoteConfig())throw new Error('Managed C503 transaction required.');
+ return remoteRequest<{alreadyApplied:boolean;requirement:C503Row;receiptId:string}>('rpc/houseos_reconcile_c503_original',{method:'POST',body:JSON.stringify({p_expected:input.expected,p_actor:input.actor,p_reason:input.reason,p_source:input.evidence})});
+}
 
 /** Establish backing without updating a row another reconciler/operator owns. */
 export async function createRequirementIfAbsent(requirement:Requirement){
