@@ -11,7 +11,6 @@ import {FrontDeskAnnouncement} from '@/components/FrontDeskAnnouncement';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {PageHeader} from '@/components/Primitives';
 import {useAccessSession} from '@/components/AccessGate';
-import {OverviewOccupancy} from '@/components/OverviewOccupancy';
 import {canReadOverviewOccupancy} from '@/domain/overview-occupancy';
 import {HouseGuestExperienceProvider} from '@/components/HouseGuestExperiencePulse';
 import {OverviewOperationalSurface,useOperationalOverview} from '@/components/OverviewOperationalSurface';
@@ -32,6 +31,12 @@ import styles from './overview.module.css';
 import {OverviewMetricGroups as FinancialMetricGroups} from '@/components/OverviewMetricGroups';
 import dynamic from 'next/dynamic';
 import {canReadBusinessPlan} from '@/domain/business-plan';
+const OverviewOccupancy=dynamic(()=>import('@/components/OverviewOccupancy').then(m=>m.OverviewOccupancy),{
+ ssr:false,
+ loading:({error,retry})=><div role="status" style={{minHeight:50,display:'flex',alignItems:'center'}}>
+  {error?<button type="button" className="btn" onClick={retry}>Retry loading occupancy</button>:'Loading occupancy…'}
+ </div>
+});
 const BusinessPlanCard=dynamic(()=>import('@/components/BusinessPlanCard').then(m=>m.BusinessPlanCard),{
  ssr:false,
  loading:({error,retry})=><section className="card" aria-label="Business plan and progress">
