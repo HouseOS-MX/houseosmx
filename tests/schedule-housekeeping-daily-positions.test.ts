@@ -1,5 +1,5 @@
-import {housekeepingPositions} from '@/domain/schedule-housekeeping';
-import {housekeepingColumns,columnSlot} from '@/domain/schedule-columns';
+import {housekeepingPositions,housekeepingSuggestion,housekeepingColumns} from '@/domain/schedule-housekeeping';
+import {columnSlot} from '@/domain/schedule-columns';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {ToolsState} from '@/domain/tools';
 import type {AccessProfile,Permission} from '@/config/access/permissions';
@@ -92,7 +92,7 @@ it('repeats only the usual hours, keeping each dated choice, two Saturday seats 
   const rows=dates.map(date=>columns.map(c=>{
    const slot=columnSlot(c,date);
    if(!slot)return '';
-   const {start,end}=slotOnDate(snap,slot,date);
+   const {start,end}=housekeepingSuggestion(snap,slot,date)??slotOnDate(snap,slot,date);
    return start?start.slice(0,2)+'-'+end.slice(0,2):'';
   }));
   expect(rows).toEqual([
@@ -108,14 +108,18 @@ it('repeats only the usual hours, keeping each dated choice, two Saturday seats 
  }
  expect(s).toEqual(original);
  const old=operatingWeek(s,'2026-12-21'),id=housekeepingPositions[0],start='2026-12-28';
- expect(slotOnDate(old,old.slots.find(r=>r.id===id)!,'2026-12-21').start).toBe('');
+ expect(housekeepingSuggestion(old,old.slots.find(r=>r.id===id)!,'2026-12-21')).toBeUndefined();
  const saved=changeResponsibilityTimes(s,start,id,start,'07:30','16:30');
  const reloaded=JSON.parse(JSON.stringify(saved)) as ToolsState;
  expect(reloaded.scheduleAssignments).toEqual([]);
  const dated=operatingWeek(reloaded,start),slot=dated.slots.find(r=>r.id===id)!;
  expect(slotOnDate(dated,slot,start)).toMatchObject({start:'07:30',end:'16:30'});
- expect(slotOnDate(dated,slot,'2026-12-29')).toMatchObject({start:'08:00',end:'16:00'});
- const assigned=assignResponsibility(reloaded,start,id,'2026-12-29','SYN-P0',()=> 'SYN-choice');
+ expect(housekeepingSuggestion(dated,slot,start)).toBeUndefined();
+ expect(slotOnDate(dated,slot,'2026-12-29').start).toBe('');
+ const usual=housekeepingSuggestion(dated,slot,'2026-12-29')!;
+ expect(usual).toEqual({start:'08:00',end:'16:00'});
+ const timed=changeResponsibilityTimes(reloaded,start,id,'2026-12-29',usual.start,usual.end);
+ const assigned=assignResponsibility(timed,start,id,'2026-12-29','SYN-P0',()=> 'SYN-choice');
  expect(assigned.scheduleAssignments).toEqual([expect.objectContaining({date:'2026-12-29',personId:'SYN-P0',start:'08:00',end:'16:00'})]);
  expect(denial(reloaded,assigned)).toBeNull();
 });

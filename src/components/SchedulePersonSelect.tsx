@@ -1,8 +1,15 @@
 "use client";
 
-import {housekeepingRole} from "@/domain/schedule-templates";
 import type {RosterPerson} from "@/domain/tools";
 import {useEffect,useState} from 'react';
+
+function housekeepingRole(person:Pick<RosterPerson,"primaryFunction"|"functions">) {
+  const has=(role:"Cleaning"|"Night")=>person.primaryFunction===role || person.functions?.includes(role);
+  if (has("Cleaning")) return "Cleaning";
+  if (has("Night")) return "Night";
+  return null;
+}
+
 
 type Props={
   people:RosterPerson[];

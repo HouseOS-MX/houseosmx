@@ -1,4 +1,3 @@
-import {usualHousekeepingTime} from "./schedule-housekeeping";
 import type {RosterPerson,ScheduleAssignment,ToolFunction,ToolsState} from "./tools";
 import type {ScheduleCoverageRule} from "@/config/operations/schedule-coverage";
 import {governedScheduleCoverageRules} from "@/config/operations/schedule-coverage";
@@ -13,7 +12,7 @@ export interface ScheduleTemplateSlot {
  weekdays:number[]; headcount:number; eligibleFunctions:ToolFunction[];
  eligibleStaffType?:"STAFF"|"VOLUNTEER"; required:boolean;
  severity:ScheduleTemplateSeverity; order:number; archived:boolean;
- /** Reusable Cleaning position. An explicit dated override wins over the house pattern. */
+ /** Reusable Cleaning position; hours exist only in explicit dated overrides. */
  dailyHours?:true;
  /** Management's recurring weekday hours; a dated override still takes priority. */
  weekdayHours?:Partial<Record<number,{start:string;end:string}>>;
@@ -98,17 +97,10 @@ export function applyScheduleTemplate(state:ToolsState,templateId:string,weekSta
  return {...state,scheduleStatus:scheduleDraftSummary(state,new Set([weekStart])),schedulePublications:{...state.schedulePublications,[weekStart]:{weekStart,status:"DRAFT"}},scheduleTemplateWeeks:[...(state.scheduleTemplateWeeks??[]).filter(row=>row.id!==previous?.id),snapshot],scheduleAssignments:state.scheduleAssignments.map(row=>weekStartForDate(row.date)===weekStart?{...row,status:"DRAFT",...(row.templateWeekId===previous?.id?{templateWeekId:undefined,templateSlotId:undefined,templateSeat:undefined}:{})}:row)};
 }
 export function slotOnDate(snapshot:ScheduleTemplateWeek,slot:ScheduleTemplateSlot,date:string){
- return {...slot,...(slot.dailyHours?usualHousekeepingTime(snapshot,slot,date):undefined),...slot.weekdayHours?.[new Date(`${date}T12:00:00Z`).getUTCDay()],...snapshot.overrides[slotDayKey(slot.id,date)]};
+ return {...slot,...slot.weekdayHours?.[new Date(`${date}T12:00:00Z`).getUTCDay()],...snapshot.overrides[slotDayKey(slot.id,date)]};
 }
-export function housekeepingRole(person:Pick<RosterPerson,"primaryFunction"|"functions">) {
-  const has=(role:"Cleaning"|"Night")=>person.primaryFunction===role || person.functions?.includes(role);
-  if (has("Cleaning")) return "Cleaning";
-  if (has("Night")) return "Night";
-  return null;
-}
-
 export function personEligibleForSlot(person:RosterPerson,slot:ScheduleTemplateSlot){
- return person.active&&(!slot.dailyHours||housekeepingRole(person)!==null)&&(!slot.eligibleStaffType||person.staffType===slot.eligibleStaffType);
+ return person.active&&(!slot.eligibleStaffType||person.staffType===slot.eligibleStaffType);
 }
 export function templateSlotAssignment(state:ToolsState,snapshotId:string,slotId:string,date:string,seat:number,personId:string):Omit<ScheduleAssignment,"id"> {
  const snapshot=state.scheduleTemplateWeeks?.find(row=>row.id===snapshotId),slot=snapshot?.slots.find(row=>row.id===slotId&&!row.archived);

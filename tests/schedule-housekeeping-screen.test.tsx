@@ -61,4 +61,8 @@ it('shows the six Housekeeping time columns with no automatic staff selection or
  expect(view.root.findByProps({'aria-label':'Housekeeping 1 2026-12-28 person'}).props.value).toBe('');
  expect(m.times).not.toHaveBeenCalled();
  expect(m.update).not.toHaveBeenCalled();
+ const picker=view.root.findByProps({'aria-label':'Housekeeping 1 2026-12-28 person'});
+ await act(async()=>picker.props.onChange({target:{value:'SYN-0'}}));
+ expect(m.times).toHaveBeenCalledTimes(1);
+ expect(m.times).toHaveBeenCalledWith('2026-12-28',housekeepingPositions[0],'2026-12-28','08:00','16:00','SYN-0');
 });

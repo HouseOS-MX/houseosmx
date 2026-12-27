@@ -1,5 +1,4 @@
 "use client";
-import {housekeepingIndex,housekeepingLane} from "@/domain/schedule-housekeeping";
 import {timedOpenings} from "@/domain/schedule-timed-openings";
 import {useStaffDraft} from "@/lib/use-staff-draft";
 import {StaffIdentity} from "@/components/StaffIdentity";
@@ -8,7 +7,7 @@ import {useEffect,useState,useRef} from "react";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
 import {ScheduleResponsibilitySetup} from "@/components/ScheduleResponsibilitySetup";
-import {housekeepingColumns,scheduleColumns,columnSlot,type ScheduleColumn} from '@/domain/schedule-columns';
+import {scheduleColumns,columnSlot,type ScheduleColumn} from '@/domain/schedule-columns';
 import {pendingBarResponsibilities} from "@/domain/schedule-responsibility-definitions";
 import {ScheduleActivitiesCell} from '@/components/ScheduleActivitiesCell';
 import {SchedulePersonSelect} from '@/components/SchedulePersonSelect';
@@ -53,6 +52,14 @@ function ManagedSchedulePage(){
  const recovery=useStaffDraft("managed-schedule-editor");
  const fields=recovery.fields;
  const [editWeek,setEditWeek]=useState(()=>monday()),[department,setDepartment]=useState<ScheduleDepartment>("ALL");
+ const [housekeeping,setHousekeeping]=useState<typeof import("@/domain/schedule-housekeeping")>();
+ async function openDepartment(value:ScheduleDepartment){
+  setDepartment(value);
+  if(value==="Cleaning"&&!housekeeping){
+   try{setHousekeeping(await import("@/domain/schedule-housekeeping"));}
+   catch{setFailure("Weekly hours unavailable. Reopen Housekeeping to retry.");}
+  }
+ }
  // Browsing while a save is uncertain must never clear the original editor or move its draft.
  const [browseWeek,setBrowseWeek]=useState("");
  const weekStart=browseWeek||editWeek;
@@ -80,7 +87,7 @@ function ManagedSchedulePage(){
  useEffect(()=>{
   if(!fields.week)return;
   setEditWeek(fields.week);
-  setDepartment(fields.department as ScheduleDepartment);
+  void openDepartment(fields.department as ScheduleDepartment);
   if(fields.view==="PEOPLE"||fields.view==="RESPONSIBILITY")setView(fields.view);
   if(fields.slotId)setTimeEdit({slotId:fields.slotId,date:fields.date,start:fields.start,end:fields.end});
  },[fields.week,fields.department,fields.view,fields.slotId,fields.date,fields.start,fields.end]);
@@ -138,7 +145,7 @@ function ManagedSchedulePage(){
  // Keep separately scheduled staff posts out of the Calendar activity editor.
  const eventPosts=new Set(columns.filter(column=>column.slot?.department==='Activities').map(column=>column.key));
  const groupedColumns=scheduleColumns(columns,state);
- const displayColumns=department==="Cleaning"?housekeepingColumns(groupedColumns,snapshot,dates):groupedColumns;
+ const displayColumns=department==="Cleaning"&&housekeeping?housekeeping.housekeepingColumns(groupedColumns,snapshot,dates):groupedColumns;
  const groups=scheduleFunctions.map(department=>({department,columns:displayColumns.filter(column=>column.department===department)})).filter(group=>group.columns.length);
  const boardColumns=groups.flatMap(group=>group.columns);
  const clock=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
@@ -261,7 +268,7 @@ function ManagedSchedulePage(){
     {clearPreview.preview.denial&&<p role="alert">{clearPreview.preview.denial}</p>}
     <button className="btn" disabled={busy} onClick={()=>setClearPreview(null)}>Cancel</button><button className="btn danger" disabled={!writable||!!clearPreview.preview.denial||!clearPreview.preview.assignments} onClick={()=>void run(async()=>{await runtime.clearScheduleWeek(clearPreview.preview.from,clearPreview.expected);setClearPreview(null);},`Selected week reset · saved as DRAFT. ${clearPreview.preview.assignments} staffing assignments removed; ${clearPreview.preview.protectedAssignments} protected assignments preserved. Other weeks, People, tasks and events preserved.`)}>Confirm Clear This Week</button>
    </section>}
-  <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].filter(value=>propertyScope||value!=='ALL'&&departments.includes(value)).map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} disabled={busy||scheduleUnknown} onClick={()=>{setDepartment(value);closeEditors();}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
+  <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].filter(value=>propertyScope||value!=='ALL'&&departments.includes(value)).map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} disabled={busy||scheduleUnknown} onClick={()=>{closeEditors();return openDepartment(value);}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
   {!propertyScope&&!departments.length&&<p role="alert">Canonical department membership is unavailable. Department scope cannot be inferred from your role label.</p>}
   {!historical&&<nav className="schedule-view-tabs" aria-label="Schedule layout"><button aria-pressed={view==="RESPONSIBILITY"} className={view==="RESPONSIBILITY"?"active":""} onClick={()=>setView("RESPONSIBILITY")}>By responsibility</button><button aria-pressed={view==="PEOPLE"} className={view==="PEOPLE"?"active":""} onClick={()=>setView("PEOPLE")}>By person</button></nav>}
   {!peopleView&&<nav aria-label="Schedule days" className="roster-days">
@@ -292,7 +299,7 @@ function ManagedSchedulePage(){
     <p className="responsibility-hint">Apapacho{historical?" · Historical assignments · read only":canEdit?" · Select a name to replace someone. On preset shifts, choosing a person saves immediately. To change hours, select the times and save both together.":" · Your responsibilities, times and location"}</p>
    {(peopleView||daySlots.length>0)&&<div className="responsibility-scroll" key={department+view+day}><table className={"responsibility-table "+(peopleView?"by-person":"by-responsibility")}>
     {!peopleView?<>
-     {!day&&<thead><tr className="responsibility-departments"><th scope="col" rowSpan={2}>Date</th>{groups.map(group=><th scope="colgroup" colSpan={group.columns.length} key={group.department}>{departmentLabel(group.department)}</th>)}</tr><tr className="responsibility-headings">{boardColumns.map(column=><th scope="col" key={column.key}><b>{column.name}</b>{column.slot&&<span>{column.byDate?.size?"Hours by date":column.hoursUnset?"Hours not set":column.slot.dailyHours?(housekeepingIndex(snapshot,column.slot)>=0?"Weekly hours":"Daily hours · set each date"):column.slot.weekdayHours?"Recurring weekday hours":column.slot.start+"–"+column.slot.end}</span>}</th>)}</tr></thead>}
+     {!day&&<thead><tr className="responsibility-departments"><th scope="col" rowSpan={2}>Date</th>{groups.map(group=><th scope="colgroup" colSpan={group.columns.length} key={group.department}>{departmentLabel(group.department)}</th>)}</tr><tr className="responsibility-headings">{boardColumns.map(column=><th scope="col" key={column.key}><b>{column.name}</b>{column.slot&&<span>{column.byDate?.size?"Hours by date":column.hoursUnset?"Hours not set":column.slot.dailyHours?"Daily hours":column.slot.weekdayHours?"Recurring weekday hours":column.slot.start+"–"+column.slot.end}</span>}</th>)}</tr></thead>}
      <tbody>{(day?[day]:dates).map(date=><tr key={date}>{!day&&<th scope="row">{dayLabel(date)}</th>}{daySlots.map(column=>{
       const slot=columnSlot(column,date);
       if(column.housekeepingLane!==undefined&&!slot)return <td key={column.key} aria-label="Not scheduled">—</td>;
@@ -330,20 +337,22 @@ function ManagedSchedulePage(){
           <span className="responsibility-unscheduled">{date<today?"Past date":column.hoursUnset?"Hours not set":"No shift"}</span>}
        </td>;
       }
-      const rows=shiftsByDate.get(date)?.get(slot.id)??[],time=slotOnDate(snapshot,slot,date),hoursReady=scheduleDuration(time)!==null;
-       const extraHousekeeping=column.housekeepingLane!==undefined&&housekeepingLane(housekeepingIndex(snapshot,slot),date)===undefined;
+      const rows=shiftsByDate.get(date)?.get(slot.id)??[];
+       const usual=!rows.length&&canEdit&&department==="Cleaning"&&!protectedDate(date)?housekeeping?.housekeepingSuggestion(snapshot,slot,date):undefined;
+       const time=usual??slotOnDate(snapshot,slot,date),hoursReady=scheduleDuration(time)!==null;
+       const extraHousekeeping=column.housekeepingLane!==undefined&&housekeeping&&housekeeping.housekeepingLane(housekeeping.housekeepingIndex(snapshot,slot),date)===undefined;
        const editing=personEdit?.slotId===slot.id&&personEdit.date===date&&!protectedDate(date),row=rows.find(value=>value.id===personEdit?.rowId);
        const editingTime=timeEdit?.slotId===slot.id&&timeEdit.date===date&&!protectedDate(date);
       const offerPerson=editingTime&&canCreate&&!rows.length&&scheduleDuration(timeEdit)!==null;
        const selected=offerPerson&&fields.extraPersonId?state.people.find(p=>p.id===fields.extraPersonId):undefined;
        const conflict=selected&&timeEdit?responsibilityEligibility(state,slot,date,timeEdit.start,timeEdit.end,selected):null;
-       const liveUncovered=published&&date===today&&scheduleActiveAt({date,start:time.start,end:time.end},today,minute)&&!rows.length;
-      return <td key={column.key} data-department={departmentLabel(slot.department)} data-responsibility={column.name} data-open={day&&hoursReady&&rows.length<slot.headcount?"true":undefined} className={liveUncovered?"live-uncovered":""}>
+       const liveUncovered=!usual&&published&&date===today&&scheduleActiveAt({date,start:time.start,end:time.end},today,minute)&&!rows.length;
+      return <td key={column.key} data-department={departmentLabel(slot.department)} data-responsibility={column.name} data-open={day&&!usual&&hoursReady&&rows.length<slot.headcount?"true":undefined} className={liveUncovered?"live-uncovered":""}>
        {extraHousekeeping&&<small>Extra shift</small>}
        {liveUncovered&&<small className="live-warning">Uncovered now</small>}
        {rows.map(value=><button key={value.id} className="responsibility-person" disabled={!canAssign&&!canRemove||!writable||protectedRow(value)} aria-label={"Change "+value.person+" "+slot.name+" "+date} onClick={()=>{recovery.clear();setPersonEdit({slotId:slot.id,date,rowId:value.id});setTimeEdit(null);setRowEdit(null);}}><b><StaffIdentity personId={value.personId} name={value.person} surface="SCHEDULE"/></b>{canEdit&&<small>{protectedRow(value)?'Read only · '+value.status:typeLabel(value)}</small>}{value.notes&&<small>{value.notes}</small>}{(value.start!==time.start||value.end!==time.end)&&<span>{scheduleTimeLabel(value)}</span>}</button>)}
-       {!editing&&!editingTime&&hoursReady&&rows.length<slot.headcount&&<button className="responsibility-open" aria-label={"Assign "+slot.name+" "+date} disabled={!canCreate||!writable||protectedDate(date)} onClick={()=>{recovery.clear();setPersonEdit({slotId:slot.id,date});setTimeEdit(null);setRowEdit(null);}}>{slot.dailyHours&&housekeepingIndex(snapshot,slot)>=0?"Choose person":rows.length&&slot.headcount>1?"+ Person":"+ Add shift"}</button>}
-       {editing&&<div className="responsibility-cell-editor"><SchedulePersonSelect housekeeping={slot.dailyHours} people={state.people} label={row?"Replace person":"Choose person"} ariaLabel={slot.name+" "+date+" person"} value={row?.personId??""} currentName={row?.person} autoFocus showStaffType disabled={!canAssign||!writable} reasonFor={person=>responsibilityEligibility(state,slot,date,time.start,time.end,person,row?.id)} onChange={personId=>void assign(slot,date,personId,row?.id)}/>{row&&canRemove&&date>=today&&<button className="btn danger" disabled={!writable} onClick={()=>void remove(row)}>Remove person</button>}<button className="btn" onClick={()=>setPersonEdit(null)}>Close</button></div>}
+       {!editing&&!editingTime&&hoursReady&&rows.length<slot.headcount&&<button className="responsibility-open" aria-label={"Assign "+slot.name+" "+date} disabled={!canCreate||!writable||protectedDate(date)} onClick={()=>{recovery.clear();setPersonEdit({slotId:slot.id,date});setTimeEdit(null);setRowEdit(null);}}>{column.housekeepingLane!==undefined?"Choose person":rows.length&&slot.headcount>1?"+ Person":"+ Add shift"}</button>}
+       {editing&&<div className="responsibility-cell-editor"><SchedulePersonSelect housekeeping={slot.dailyHours} people={state.people} label={row?"Replace person":"Choose person"} ariaLabel={slot.name+" "+date+" person"} value={row?.personId??""} currentName={row?.person} autoFocus showStaffType disabled={!canAssign||!writable} reasonFor={person=>responsibilityEligibility(state,slot,date,time.start,time.end,person,row?.id)} onChange={personId=>usual?void saveHours({slotId:slot.id,date,...usual},true,personId):void assign(slot,date,personId,row?.id)}/>{row&&canRemove&&date>=today&&<button className="btn danger" disabled={!writable} onClick={()=>void remove(row)}>Remove person</button>}<button className="btn" onClick={()=>setPersonEdit(null)}>Close</button></div>}
        {editingTime?<form className="responsibility-times" onSubmit={event=>{
         event.preventDefault();
         if(writable&&scheduleDuration(timeEdit)!==null&&!conflict&&(!fields.extraPersonId||selected))
