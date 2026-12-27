@@ -42,3 +42,17 @@ it("does not submit a disabled or excluded selection",async()=>{
  await render({disabled:true});const select=view.root.findByType("select");expect(select.props.disabled).toBe(true);
  await act(async()=>select.props.onChange({target:{value:"a"}}));await act(async()=>select.props.onChange({target:{value:"bar"}}));expect(onChange).not.toHaveBeenCalled();
 });
+
+it('limits Housekeeping choices, retains the saved name and makes eligible Night cover an explicit choice',async()=>{
+ const rows=[...people,person('hk','Cleaner',{primaryFunction:'Cleaning',functions:['Cleaning']}),
+  person('hk2','Second',{functions:['Front Desk','Cleaning']}),person('cover','Cover',{primaryFunction:'Night',functions:['Night']}),
+  person('inactive','Inactive',{active:false,primaryFunction:'Cleaning',functions:['Cleaning']})];
+ await render({housekeeping:true,people:rows,value:'bar',reasonFor:row=>row.id==='hk2'?'overlaps':null});
+ const choices=()=>view.root.findAllByType('option').filter(o=>!o.props.disabled).map(o=>o.props.value);
+ expect(choices()).toEqual(['hk']);
+ expect(text(view.root)).toContain('Bar only · current assignment');
+ expect(text(view.root)).not.toContain('Zeta');
+ await act(async()=>view.root.findByType('input').props.onChange({target:{checked:true}}));
+ expect(choices()).toEqual(['hk','cover']);
+ expect(onChange).not.toHaveBeenCalled();
+});
