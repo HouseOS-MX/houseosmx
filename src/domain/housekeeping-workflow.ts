@@ -1,3 +1,4 @@
+import type {TurnoverStandard} from "@/domain/turnover-acceptance";
 import type {CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {applyTurnoverVerification} from "@/domain/housekeeping-verification";
 import type {TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
@@ -19,10 +20,11 @@ export function applyHousekeepingWorkAction(
  at=new Date().toISOString(),
  acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],
  training?:{item:CloudbedsWorkItem;context:TurnoverTrainingContext},
+ standard?:TurnoverStandard,
 ):CloudbedsWorkState{
  const actor=actorName.trim();
  if(!actor)throw new Error("Actor identity is required.");
- if(action==="VERIFY"||action==="REJECT")return applyTurnoverVerification(current,action,actor,reason,at,acceptanceCriteria,training);
+ if(action==="VERIFY"||action==="REJECT")return applyTurnoverVerification(current,action,actor,reason,at,acceptanceCriteria,training,standard);
  if(action==="START"){
   if(current.status!=="OPEN"&&current.status!=="REJECTED")throw new Error(`Turnover cannot start from ${current.status.replaceAll("_"," ")}.`);
   return{...current,status:"IN_PROGRESS",rejectionReason:undefined,verifier:undefined,acceptance:undefined,updatedAt:at,updatedBy:actor};

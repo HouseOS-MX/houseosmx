@@ -189,7 +189,10 @@ it('renders Room 01 in the same inspection state on the real Front Desk map and 
  const check=()=>{
   expect(view!.root.findByProps({'data-unit-id':id}).props['data-state']).toBe('INSPECTION');
   const summary=view!.root.findByProps({'data-testid':'inspection-summary-'+workId});
-  expect(summary.findByType('span').children.join('')).toContain('Awaiting inspection · 0/12');
+  expect(summary.findByType('span').children.join('')).toContain('Awaiting inspection · 0/55');
+  expect(physicalChecks()).toHaveLength(55);
+  expect(output()).toContain('Entire shower dry');
+  expect(output()).toContain('insides of doors');
  };
  check();mapReadAvailable=false;await act(async()=>{for(const refresh of m.callbacks)refresh()});check();m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh()});
  expect(output()).toContain('Current unit evidence is unconfirmed');expect(view!.root.findAllByProps({'data-state':'VACANT'})).toHaveLength(0);

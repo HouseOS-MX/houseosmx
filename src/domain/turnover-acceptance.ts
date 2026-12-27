@@ -1,3 +1,4 @@
+import {PRIVATE_ROOM_CRITERIA, PRIVATE_ROOM_STANDARD, type PrivateRoomCheck} from './private-room-inspection';
 import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 export const TURNOVER_VERIFIED_READY_STANDARD="TURNOVER_VERIFIED_READY_V1" as const;
 
@@ -16,39 +17,47 @@ export const TURNOVER_ACCEPTANCE_CRITERIA=[
  {id:"PHYSICAL_CHECK_COMPLETE",label:"Permitted verifier physically checked the bed"},
 ] as const;
 
-export type TurnoverAcceptanceCriterionId=(typeof TURNOVER_ACCEPTANCE_CRITERIA)[number]["id"];
-export type TurnoverAcceptanceRecord=HumanAttributed&{standard:typeof TURNOVER_VERIFIED_READY_STANDARD;criteria:TurnoverAcceptanceCriterionId[];verifiedAt:string;verifiedBy:string;};
+export type TurnoverStandard = typeof TURNOVER_VERIFIED_READY_STANDARD | typeof PRIVATE_ROOM_STANDARD;
+export type TurnoverAcceptanceCriterion = (typeof TURNOVER_ACCEPTANCE_CRITERIA)[number] | PrivateRoomCheck;
+export type TurnoverAcceptanceCriterionId = TurnoverAcceptanceCriterion["id"];
+export type TurnoverAcceptanceRecord=HumanAttributed&{standard:TurnoverStandard;criteria:TurnoverAcceptanceCriterionId[];verifiedAt:string;verifiedBy:string;};
 
-const allowed=new Set<string>(TURNOVER_ACCEPTANCE_CRITERIA.map(item=>item.id));
+export function acceptanceCriteriaFor(standard:TurnoverStandard):readonly TurnoverAcceptanceCriterion[] {
+ return standard===PRIVATE_ROOM_STANDARD ? PRIVATE_ROOM_CRITERIA : TURNOVER_ACCEPTANCE_CRITERIA;
+}
+
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
 const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():null;
 
-export function normalizeTurnoverAcceptanceCriteria(value:unknown):TurnoverAcceptanceCriterionId[]{
+export function normalizeTurnoverAcceptanceCriteria(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD):TurnoverAcceptanceCriterionId[]{
  if(!Array.isArray(value))return[];
+ const allowed=new Set<string>(acceptanceCriteriaFor(standard).map(item=>item.id));
  const out:TurnoverAcceptanceCriterionId[]=[];const seen=new Set<string>();
  for(const candidate of value){if(typeof candidate!=="string"||!allowed.has(candidate)||seen.has(candidate))continue;seen.add(candidate);out.push(candidate as TurnoverAcceptanceCriterionId);}
  return out;
 }
 
-export function missingTurnoverAcceptanceCriteria(value:unknown){
- const present=new Set(normalizeTurnoverAcceptanceCriteria(value));
- return TURNOVER_ACCEPTANCE_CRITERIA.filter(item=>!present.has(item.id));
+export function missingTurnoverAcceptanceCriteria(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD){
+ const present=new Set(normalizeTurnoverAcceptanceCriteria(value,standard));
+ return acceptanceCriteriaFor(standard).filter(item=>!present.has(item.id));
 }
 
-export function requireCompleteTurnoverAcceptance(value:unknown):TurnoverAcceptanceCriterionId[]{
- const criteria=normalizeTurnoverAcceptanceCriteria(value);const missing=missingTurnoverAcceptanceCriteria(criteria);
+export function requireCompleteTurnoverAcceptance(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD):TurnoverAcceptanceCriterionId[]{
+ const criteria=normalizeTurnoverAcceptanceCriteria(value,standard);const missing=missingTurnoverAcceptanceCriteria(criteria,standard);
  if(missing.length)throw new Error(`VERIFIED READY requires the complete physical acceptance checklist. Missing: ${missing.map(item=>item.label).join("; ")}.`);
  return criteria;
 }
 
 export function turnoverAcceptanceRecord(value:unknown):TurnoverAcceptanceRecord|null{
- const row=record(value);if(!row||row.standard!==TURNOVER_VERIFIED_READY_STANDARD)return null;
+ const row=record(value);if(!row)return null;
+ const standard=row.standard;
+ if(standard!==TURNOVER_VERIFIED_READY_STANDARD&&standard!==PRIVATE_ROOM_STANDARD)return null;
  const verifiedAt=text(row.verifiedAt),verifiedBy=text(row.verifiedBy);if(!verifiedAt||!verifiedBy)return null;
- const criteria=normalizeTurnoverAcceptanceCriteria(row.criteria);if(missingTurnoverAcceptanceCriteria(criteria).length)return null;
- return{...humanAttributionOf(row),standard:TURNOVER_VERIFIED_READY_STANDARD,criteria,verifiedAt,verifiedBy};
+ const criteria=normalizeTurnoverAcceptanceCriteria(row.criteria,standard);if(missingTurnoverAcceptanceCriteria(criteria,standard).length)return null;
+ return{...humanAttributionOf(row),standard,criteria,verifiedAt,verifiedBy};
 }
 
-export function createTurnoverAcceptanceRecord(criteria:unknown,verifiedBy:string,verifiedAt:string):TurnoverAcceptanceRecord{
+export function createTurnoverAcceptanceRecord(criteria:unknown,verifiedBy:string,verifiedAt:string,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD):TurnoverAcceptanceRecord{
  const actor=verifiedBy.trim();if(!actor)throw new Error("A verifier identity is required.");
- return{standard:TURNOVER_VERIFIED_READY_STANDARD,criteria:requireCompleteTurnoverAcceptance(criteria),verifiedAt,verifiedBy:actor};
+ return{standard,criteria:requireCompleteTurnoverAcceptance(criteria,standard),verifiedAt,verifiedBy:actor};
 }
