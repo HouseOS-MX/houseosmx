@@ -24,3 +24,43 @@ describe('canonical access is unknown until the directory read completes',()=>{
  it.each([{nextUserCode:'01'},{users:null,nextUserCode:'01'},{users:[]},{users:[],nextUserCode:'00'}])('does not certify malformed successful access data %j',async payload=>{await mount();await respond(payload);expect(text()).toContain('Access profiles unavailable.');expect(text()).not.toContain('available code 01');expect(buttons('Enable House OS access')).toHaveLength(0);});
  it('does not attach a different login by matching name or offer creation over an existing binding',async()=>{await mount();await respond({users:[{...existing,user:{...existing.user,id:'different-auth'}}],assignments:{},nextUserCode:'64'});expect(text()).not.toContain('LOGIN ATTACHED');expect(buttons('Enable House OS access')).toHaveLength(0);expect(text()).toContain('Existing login unavailable');expect(fixture.state.people[0].authUserId).toBe('auth-existing');});
 });
+
+describe('Front Desk permission editor',()=>{
+ const row={...existing,profile:{...existing.profile,mode:'USER',frontDeskOnly:true,deskPersonalHandover:true,permissions:['FRONT_DESK_VIEW','SHIFT_EXECUTION','MAINTENANCE_CREATE']}};
+ const assigned=['FRONT_DESK_VIEW','STAFF_OVERVIEW_VIEW','HOUSE_OVERVIEW_VIEW'];
+ const data=(permissions:unknown)=>({users:[row],assignments:{[row.user.id]:{permissions}},nextUserCode:'64'});
+ const checkbox=(name:string)=>tree.root.findAllByType('label').find(n=>n.children.includes(name))!.findByType('input');
+ it('reads the stored checklist, explains access limits and does not persist derived grants',async()=>{
+  await mount();await respond(data(assigned));
+  expect(checkbox('View House Overview').props.checked).toBe(true);
+  expect(checkbox('View staff shift details').props.checked).toBe(true);
+  expect(text()).toContain('Personal handover is available inside Front Desk');
+  expect(text()).toContain('Saved but unavailable in this role');
+  await act(async()=>checkbox('View House Overview').props.onChange());
+  const updated=assigned.slice(0,2);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json(data(updated)));
+  await act(async()=>buttons('Save access')[0].props.onClick());
+  const writes=vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='PATCH');
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(String(writes[0][1]?.body))).toMatchObject({permissions:updated,active:true,role:'Reception',userId:row.user.id});
+  expect(text()).toContain('Front Desk limits still apply');
+  expect(checkbox('View House Overview').props.checked).toBe(false);
+  expect(checkbox('View staff shift details').props.checked).toBe(true);
+ });
+ it('does not confirm a save if the assignment readback differs',async()=>{
+  await mount();await respond(data(assigned));
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json(data([])));
+  await act(async()=>buttons('Save access')[0].props.onClick());
+  expect(text()).toContain('Could not confirm the saved selection');
+  expect(text()).not.toContain('access saved.');
+ });
+ it.each([['ROLE_DEFAULT','Role default'],['ALL','Full access']])('keeps the assigned %s mode',async(mode,label)=>{
+  await mount();await respond(data(mode));
+  expect(buttons(label)[0].props['aria-pressed']).toBe(true);
+ });
+ it('refuses to reconstruct unknown grants from the filtered profile',async()=>{
+  await mount();await respond(data(['UNKNOWN']));
+  expect(text()).toContain('Saved Front Desk permissions unavailable');
+  expect(buttons('Save access')).toHaveLength(0);
+ });
+});
