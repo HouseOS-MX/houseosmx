@@ -23,7 +23,7 @@ export async function prepareDraftChecks(owner, run, baseline, header='x-inspect
   return page.locator('.action-drawer');
  };
  const scenarios=[
-  ['Reception cash','/app',quick('+ Cash'),['title','detail']],
+  ['Cash expense','/app',async()=>{await page.getByRole('button',{name:'+ Cash expense',exact:true}).click();return page.getByRole('form',{name:'Cash expense',exact:true});},['label:Description','label:Supplier']],
   ['Reception exception','/app',quick('+ Exception'),['title','deadline','detail']],
   ['Guest request','/app',quick('+ Request'),['placeholder:What is the guest requesting?']],
   ['Guest complaint','/app',async()=>{await page.getByRole('button',{name:'+ Guest complaint / request',exact:true}).click();return page.getByRole('dialog',{name:'Log guest complaint or request'});},['label:What happened / what is requested']],
