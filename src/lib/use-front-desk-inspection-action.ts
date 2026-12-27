@@ -80,7 +80,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       const state = normalizeCloudbedsWorkState(body?.workState);
       const validState = body?.workState && Array.isArray(body.workState.evidence) &&
         state.status === (action === 'VERIFY' ? 'VERIFIED' : 'REJECTED') &&
-        (action !== 'VERIFY' || Boolean(state.verifier && state.acceptance && !missingTurnoverAcceptanceCriteria(state.acceptance.criteria).length)) &&
+        (action !== 'VERIFY' || Boolean(state.verifier && state.acceptance && !missingTurnoverAcceptanceCriteria(state.acceptance.criteria,state.acceptance.standard).length)) &&
         (action !== 'REJECT' || state.rejectionReason === reason);
       const committed = validState && (body?.committed === true || response.ok && body?.ok === true);
       if (committed && Number.isSafeInteger(body.workRevision) && body.workRevision >= 1) {

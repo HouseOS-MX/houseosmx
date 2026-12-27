@@ -16,7 +16,10 @@ cases.push({...current,noShow:{...current.noShow,checkIn:'2026-11-30',checkOut:'
  arrival('follow-up','Guest still owed a response',{followUpStatus:'DUE',followUpNote:'Review the recorded guest request.'}));
 const house={...recordedHouse,operatingDate:date,rooms:{},roomControls:{},guestCases:cases,audit:Array.from({length:550},(_,i)=>({id:'audit-'+i,time:at,type:'SYNTHETIC_HISTORY',actor:'Synthetic operator',record:'Retained operational record '+i}))};
 const tools={scheduleAssignments:[],scheduleStatus:'DRAFT',people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[],standards:[],activitySchedules:[]};
-const turnover=Array.from({length:30},(_,i)=>({id:`turnover-${date}-200-${i+1}`,kind:'TURNOVER',ownerFunction:'Cleaning',reservationID:'D'+i,roomID:'200-'+(i+1),roomName:'Room 03 Bed '+(i+1),houseRoomId:'room-3',houseRoomNumber:3,bedNumber:i+1,mappingConfidence:'EXACT_LABEL',dueAt:'14:00',priority:'STANDARD',workReleased:true,roomOccupied:false,roomBlocked:false,readinessReason:'DEPARTURE'}));
+const turnover=Array.from({length:30},(_,i)=>{
+ const room=i===29?27:12+Math.floor(i/6),bed=room===27?null:(i%6)+1;
+ return {id:`turnover-${date}-200-${i+1}`,kind:'TURNOVER',ownerFunction:'Cleaning',reservationID:'D'+i,roomID:'200-'+(i+1),roomName:room===27?'27 - El Mezcal':`Room ${room} Bed ${bed}`,houseRoomId:`room-${room}`,houseRoomNumber:room,bedNumber:bed,mappingConfidence:'EXACT_LABEL',dueAt:'14:00',priority:'STANDARD',workReleased:true,roomOccupied:false,roomBlocked:false,readinessReason:'DEPARTURE'};
+});
 const blockedDestination={moveId:'synthetic-destination',changedAt:at,reservationID:'DISTINCT-STAY',guestName:'Synthetic incoming guest',unitId:'301-1',label:'Room 07 Bed 1',houseRoomId:'room-7',assignmentConfirmed:true,occupancyKnown:true,sourceBlocked:true,mappingConfirmed:true,latestVacatedAt:null};
 const queue={ok:true,property:{id:property,name:'Synthetic Apapacho'},date,asOf:at,sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:30,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover,arrivalReadiness:[],roomMoveDestinations:[blockedDestination],physicalBlocks:{status:'CURRENT',unitIds:[]}};
 const work=Object.fromEntries(turnover.map(i=>[i.id,{status:'SUBMITTED',evidence:['Synthetic Cleaning submission'],updatedAt:at,updatedBy:'Synthetic Cleaning'}]));
@@ -222,6 +225,21 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
  await expect(refreshing).toHaveCount(0);
  expect(Math.abs(await programmingTop()-beforeRefresh)).toBeLessThan(1);
  await first.check();const next=page.getByTestId('inspection-summary-'+data.queue.turnover[1].id);await next.focus();await next.press('Enter');await expect(first).toHaveCount(0);await expect(page.getByTestId('turnover-check-'+data.queue.turnover[1].id+'-CORRECT_BED')).not.toBeChecked();const again=page.getByTestId('inspection-summary-'+data.queue.turnover[0].id);await again.focus();await again.press('Enter');await expect(first).toBeChecked();
+ // Keep the 12-check dorm exercise above and test a private room independently.
+ const privateId=data.queue.turnover[29].id;
+ const privateSummary=page.getByTestId('inspection-summary-'+privateId);
+ await privateSummary.focus();await privateSummary.press('Enter');
+ const panel=page.getByTestId('turnover-acceptance-'+privateId);
+ await expect(panel.locator('input[type="checkbox"]')).toHaveCount(55);
+ await expect(privateSummary).toContainText('0/55 checks');
+ await panel.getByLabel('Entire shower dry',{exact:false}).check();
+ await expect(panel.locator('summary').filter({hasText:'Bathroom'})).toContainText('1/23 checks');
+ await panel.locator('summary').filter({hasText:'Bedroom'}).click();
+ await panel.getByLabel('Pillowcases clean and fresh').check();
+ await expect(panel.locator('summary').filter({hasText:'Bedroom'})).toContainText('1/32 checks');
+ await expect(privateSummary).toContainText('2/55 checks');
+ await expect(page.getByTestId('turnover-verify-'+privateId)).toBeDisabled();
+ await again.focus();await again.press('Enter');await expect(first).toBeChecked();
  expect(data.queue.roomMoveDestinations).toEqual([expect.objectContaining({unitId:'301-1',sourceBlocked:true})]);
  expect(data.house.guestCases).toHaveLength(399);
  await expectFrontDeskWork(page,data);
