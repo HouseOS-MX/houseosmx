@@ -137,7 +137,7 @@ function HeroPulse({kind,period,reason,freshness,sourceState,refreshing=false,co
   return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()} data-period="MONTH" data-financial-access={restricted?'NOT_LOADED':'AUTHORIZED'}>
     <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{formattedPercent}</b><span>PACE</span></div></div>
     <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"} · MONTH</span><b title={restricted?undefined:sourceLabel||statusCopy}>{restricted?'N/A':period?revenueMoney(period.amount):"—"}</b>
-      {restricted?<small>{statusCopy}</small>:<div className={styles.heroSource} data-pace-source><div className={styles.heroDescription}>
+      {restricted?<small>{statusCopy}</small>:<div className={styles.heroSource}><div className={styles.heroDescription}>
       <small className={styles.heroDate}>{!restricted&&(confirmedAt?sourceLabel:freshness)}{!restricted&&confirmedAt&&<> · <time dateTime={confirmedAt} title={confirmedAt}>{confirmationDate(confirmedAt)}</time></>}{restricted?'Source not loaded':!freshness&&!confirmedAt?'No confirmed source date':''}</small>
       <small>{failed&&!period&&<>{kind==="BED"?"Bed":"Bar"} revenue unavailable · </>}{statusCopy}</small>
       </div></div>}

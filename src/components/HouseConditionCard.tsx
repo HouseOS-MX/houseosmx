@@ -26,7 +26,7 @@ function AuthorizedLink({href,children,className}:{href:string;children:ReactNod
 function SourceState({section}:{section:StaffOverview['condition']|StaffOverview['priorities']|undefined}){if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>}
 export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorities:StaffOverview['priorities'];verificationDetail?:string};
 /** Callers own financial reads. Only the daily percentage is shared with House Condition viewers. */
-export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,occupancy,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{preflights?:StaffOverview['preflights'];preflightFailed?:boolean;deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;occupancy?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
+export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{preflights?:StaffOverview['preflights'];preflightFailed?:boolean;deeperRisk?:DeeperHouseRisk;condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
  const {profile,user,verification}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
  const showExperience=experienceAllowed&&access.experience;
  const journeys=conditionSection?.guestJourneys;
@@ -51,13 +51,13 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
  const houseLabel=unconfirmed?'House health unconfirmed':reasons.some(r=>r.meaning==='BLOCKED')?'Recorded house blocks':condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Needs attention':condition?.condition==='STABLE'?'House stable':'House health unconfirmed';
  const description=useId();
  const Details=surface==='house'?'div':'details';
- return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta={occupancy&&unconfirmed?'Coverage unconfirmed':'operational status · evidence coverage'} className={`${styles.houseState} ${layout.conditionCard} ${occupancy?layout.withOccupancy:''}`}>
+ return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="operational status · evidence coverage" className={`${styles.houseState} ${layout.conditionCard}`}>
  <div data-overview-section="condition" className={layout.controlFirst} role="group" aria-describedby={surface==='house'?description:undefined}>
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {stale&&<li data-cloudbeds-stale><b>Cloudbeds STALE</b><span>{stale} CDMX</span></li>}
    {meanings.map(meaning=>{
     const details=reasons.filter(r=>r.meaning===meaning&&r.control!=='bed-truth').map(r=>r.summary);
-    if(meaning==='UNCONFIRMED'&&!occupancy&&(coverageUnconfirmed||unconfirmed&&!details.length))details.push('source coverage');
+    if(meaning==='UNCONFIRMED'&&(coverageUnconfirmed||unconfirmed&&!details.length))details.push('source coverage');
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
@@ -65,7 +65,6 @@ export function HouseConditionCard({preflights,preflightFailed,deeperRisk,condit
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
- {occupancy}
  <div className={layout.conditionContext} data-guest-metrics={surface==='house'&&showExperience||undefined}>
  {showExperience&&<HouseGuestExperiencePulse/>}
  <div className={layout.supportingDetails} data-house-condition-footer>
