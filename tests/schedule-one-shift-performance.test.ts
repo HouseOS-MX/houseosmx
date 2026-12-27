@@ -45,3 +45,15 @@ it('compact hours result equals the complete authorized canonical result, includ
 
 // Explicit local experiment; deterministic read/byte budgets above run in normal CI.
 it.skipIf(process.env.HOUSEOS_SHIFT_BENCHMARK!=='1')('repeats full versus compact save timing with ordinary and simulated slow transport',async()=>{const results=[];for(const network of [{name:'NORMAL_SIMULATED',rtt:20,bytesPerMs:4000},{name:'SLOW_SIMULATED',rtt:150,bytesPerMs:120}])for(const mode of ['FULL','COMPACT'] as const){const samples=[],writes=[],clientBytes=[],sourceBytes=[];for(let i=0;i<6;i++){await resetShiftRuntime();const s=await edit('HOURS');trace.network=network;let writeMs=0;const request:typeof fetch=async(input,init)=>{const start=performance.now(),response=await transport(input,init);if(init?.method==='PATCH')writeMs=performance.now()-start;return response};const start=performance.now();await s.run({request,...(mode==='FULL'?{accessIdentity:null}:{})});const elapsed=performance.now()-start;if(i){samples.push(elapsed);writes.push(writeMs);clientBytes.push(trace.clientBytes);sourceBytes.push(trace.fieldBytes)}expect(trace.writeCount).toBe(1);expect(trace.readCount).toBe(1);expect(trace.fullReads).toBe(mode==='FULL'?1:0);trace.phase='SETUP';expect(s.accepted[0]).toEqual((await canonical()).state)}const sorted=[...samples].sort((a,b)=>a-b);results.push({network:network.name,mode,samplesMs:samples,medianMs:sorted[2],p90Ms:sorted[4],smallSampleP90:'nearest rank; n=5, effectively slowest',writeIncludingAttestationAndSimulatedReplyMs:writes,clientReadBytes:clientBytes,projectedServerReadBytes:sourceBytes})}writeFileSync('.isolated/shift-repeated-timing.json',JSON.stringify({kind:'ISOLATED_REAL_ROUTES_SQLITE_SIMULATED_NETWORK_NOT_PHONE_OR_WIFI',results},null,2));for(const network of ['NORMAL_SIMULATED','SLOW_SIMULATED']){const full=results.find(r=>r.network===network&&r.mode==='FULL')!,compact=results.find(r=>r.network===network&&r.mode==='COMPACT')!;expect(compact.clientReadBytes[0]).toBeLessThan(full.clientReadBytes[0]/10)}},90000);
+
+it('recovers an unavailable compact read by checking the full saved hours without another write',async()=>{
+ const s=await edit('HOURS');
+ const request:typeof fetch=async(input,init)=>String(input).startsWith('/api/schedule?assignment=')
+  ?Response.json({error:'Unavailable'},{status:503}):transport(input,init);
+ await expect(s.run({request})).rejects.toMatchObject({uncertain:true});
+ expect(s.accepted).toHaveLength(0);
+ await s.recovery.check();
+ expect(trace.fullReads).toBe(1);
+ expect(trace.writeCount).toBe(1);
+ expect(s.accepted[0].scheduleAssignments.find(row=>row.id===targetId)?.end).toBe('13:30');
+});
