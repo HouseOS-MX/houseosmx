@@ -1,6 +1,7 @@
 import {rolePermissions} from '@/config/access/permissions';
 import {establishClientSecurity,clearClientSecurity} from '@/lib/client-security-context';
-import {TURNOVER_ACCEPTANCE_CRITERIA,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
+import {sharedChecks} from '@/domain/dorm-inspection';
+import {DORM_STANDARD,dormBedIds,createTurnoverAcceptanceRecord} from '@/domain/turnover-acceptance';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
@@ -91,8 +92,8 @@ describe('C503 operator feed failure and recovery',()=>{
   let optional!:()=>void;vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).includes('houseCondition=1')?new Promise<Response>(resolve=>{optional=()=>resolve(Response.json({ok:true,date:queue.date,property:source.property,houseCondition:null}));}):url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
   await act(async()=>{view=create(<FrontDeskCommand311/>)});
   const checks=()=>view!.root.findAllByType('input').filter(input=>input.props.type==='checkbox'),disclosures=()=>view!.root.findAllByType('details').filter(d=>d.findAllByType('summary').some(summary=>String(summary.props['data-testid']||'').startsWith('inspection-summary-')));
-  expect(disclosures()).toHaveLength(30);expect(checks()).toHaveLength(12);expect(checks()[0].props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('houseCondition=1'))).toHaveLength(1);
-  await act(async()=>checks()[0].props.onChange());await act(async()=>disclosures()[1].props.onToggle({currentTarget:{open:true}}));expect(checks()).toHaveLength(12);expect(checks()[0].props.checked).toBe(false);await act(async()=>disclosures()[0].props.onToggle({currentTarget:{open:true}}));expect(checks()[0].props.checked).toBe(true);
+  expect(disclosures()).toHaveLength(30);expect(checks()).toHaveLength(28);expect(checks()[0].props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('houseCondition=1'))).toHaveLength(1);
+  await act(async()=>checks()[0].props.onChange());await act(async()=>disclosures()[1].props.onToggle({currentTarget:{open:true}}));expect(checks()).toHaveLength(28);expect(checks()[0].props.checked).toBe(false);await act(async()=>disclosures()[0].props.onToggle({currentTarget:{open:true}}));expect(checks()[0].props.checked).toBe(true);
   expect(optional).toBeTypeOf('function');expect(checks()[0].props.disabled).toBe(false);expect(disclosures()).toHaveLength(30);await act(async()=>optional());expect(checks()[0].props.checked).toBe(true);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
  });
 });
@@ -103,7 +104,8 @@ function inspectionFixture(){
  m.permissions='ALL';const source={...structuredClone(queue),physicalBlocks:{status:'CURRENT',unitIds:[]},turnover:[0,1].map(n=>({...queue.turnover[0],id:'stage-'+n,roomID:'stage-unit-'+n,roomOccupied:false,roomBlocked:false}))};
  m.work=Object.fromEntries(source.turnover.map(item=>[item.id,{status:'SUBMITTED',evidence:[],updatedAt:queue.asOf}]));
  establishClientSecurity({id:m.userId,role:'Reception'},{id:m.userId,label:'Synthetic',mode:'USER',properties:['8335835769864192'],permissions:'ALL'});
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.split('?')[0].endsWith('/operations')?m.fail?Response.json({error:'Transient source unavailable'},{status:503}):Response.json(source):Response.json({ok:false},{status:503})));
+ const review={room:'room-8',day:queue.date,workId:'prior-bed',by:'Synthetic inspector',at:queue.asOf,version:1,checks:sharedChecks.map(c=>c.id)};
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url==='/api/housekeeping/dorm'?Response.json({day:queue.date,rooms:{'room-8':review},revision:1}):url.split('?')[0].endsWith('/operations')?m.fail?Response.json({error:'Transient source unavailable'},{status:503}):Response.json(source):Response.json({ok:false},{status:503})));
  return source;
 }
 it('six local checks survive a failed background read; local-only work continues, save waits and recovers without replay',async()=>{
@@ -112,9 +114,9 @@ it('six local checks survive a failed background read; local-only work continues
  m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh()});
  expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);
  expect(output()).toContain('checks retained, save paused');expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(true);
- await act(async()=>{for(const box of physicalChecks().slice(6))box.props.onChange()});expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);
+ await act(async()=>{for(const box of physicalChecks().slice(6))box.props.onChange()});expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(28);
  await act(async()=>inspectionRows()[1].props.onToggle({currentTarget:{open:true}}));expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);
- await act(async()=>inspectionRows()[0].props.onToggle({currentTarget:{open:true}}));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);
+ await act(async()=>inspectionRows()[0].props.onToggle({currentTarget:{open:true}}));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(28);
  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh()});expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(false);
  expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
 });
@@ -126,7 +128,7 @@ it('pending POST and independent readback lock the original bed but let Receptio
  expect(output()).toContain('Saving inspection');expect(physicalChecks().every(n=>n.props.disabled)).toBe(true);
  await act(async()=>inspectionRows()[1].props.onToggle({currentTarget:{open:true}}));await act(async()=>{for(const box of physicalChecks().slice(0,6))box.props.onChange()});expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);
  expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-1'}).props.disabled).toBe(true);
- const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)};
+ const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(dormBedIds,'Synthetic inspector',queue.asOf,DORM_STANDARD)};
  await act(async()=>finish(Response.json({ok:true,committed:true,workRevision:2,workState:state})));
  expect(output()).toContain('Checking saved inspection');await act(async()=>readback(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{'stage-0':state},removedIds:[]})));await act(async()=>{await saved});
  expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(output()).toContain('Saved and confirmed');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
@@ -145,12 +147,12 @@ it('retains the same six-check draft during a normal stream reconnect, allows lo
  m.workStatus='OFFLINE';await act(async()=>view!.update(<FrontDeskCommand311/>));
  expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(6);expect(physicalChecks().every(n=>!n.props.disabled)).toBe(true);expect(output()).toContain('checks retained, save paused');
  await act(async()=>{for(const box of physicalChecks().slice(6))box.props.onChange()});expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(true);
- m.workStatus='SYNCED';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(12);expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+ m.workStatus='SYNCED';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(28);expect(view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.disabled).toBe(false);expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
 });
 
 it('does not show Ready on the Front Desk map when work persisted but its original Requirement confirmation is incomplete',async()=>{
  const source=inspectionFixture(),unit=source.turnover[0],ordinary=vi.mocked(fetch).getMockImplementation()!;source.turnover=[unit];source.counts.turnoverItems=1;
- const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Synthetic inspector',queue.asOf)};
+ const state={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:queue.asOf,acceptance:createTurnoverAcceptanceRecord(dormBedIds,'Synthetic inspector',queue.asOf,DORM_STANDARD)};
  vi.mocked(fetch).mockImplementation((url,init)=>init?.method==='POST'?Promise.resolve(Response.json({ok:false,committed:true,workRevision:2,workState:state,error:'Requirement confirmation incomplete'},{status:503})):String(url).startsWith('/api/housekeeping/work?')?Promise.resolve(Response.json({scope:'housekeeping-'+queue.date,revision:2,state:{[unit.id]:state},removedIds:[]})):String(url).split('?')[0].endsWith('/today')?Promise.resolve(Response.json({ok:true,date:queue.date,asOf:queue.asOf,property:source.property,arrivals:[],departures:[],inHouse:[],counts:{housekeepingAvailable:true},housekeeping:[{roomID:unit.roomID,roomName:unit.roomName,roomOccupied:false,roomBlocked:false,roomCondition:'dirty',occupancyState:'VACANT'}],sync:{syncedAt:queue.asOf,freshness:'LIVE'}})):ordinary(url,init));
  await act(async()=>{view=create(<FrontDeskCommand311/>)});await act(async()=>{for(const box of physicalChecks())box.props.onChange()});await act(async()=>view!.root.findByProps({'data-testid':'turnover-verify-stage-0'}).props.onClick());
  expect(output()).toContain('Requirement confirmation remains incomplete');const tile=view!.root.findByProps({'data-room-id':'room-8'});expect(tile.props['aria-label']).toContain('UNKNOWN');expect(tile.findAllByProps({role:'img'}).map(n=>n.props['data-state'])).toEqual(['UNKNOWN']);expect(tile.props['aria-label']).not.toContain('verified ready');expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
