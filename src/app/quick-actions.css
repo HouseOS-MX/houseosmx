@@ -4,6 +4,13 @@
 @media(max-width:1150px){.scenario-row{grid-template-columns:1fr}}
 @media(max-width:780px){.action-drawer{width:100%;padding:18px}.formgrid,.expense-taxonomy-fields{grid-template-columns:1fr}.expense-taxonomy-fields .field:last-child{grid-column:span 1}.simtop{display:none!important}}
 
+/* Only sync problems take up space in the header. */
+.topbar .house-sync{color:#8B4639;font:600 11px var(--mono)}
+.topactions .house-search{position:relative;width:44px;height:44px;padding:0}
+.house-search::before,.house-search::after{content:"";position:absolute}
+.house-search::before{width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-radius:50%;left:calc(50% - 9px);top:calc(50% - 9px)}
+.house-search::after{width:8px;height:2px;border-radius:1px;background:currentColor;left:calc(50% + 2px);top:calc(50% + 5px);transform:rotate(45deg)}
+
 /* Touch controls stay tappable as the available width changes. */
 @media (pointer:coarse){
   .topactions button.btn,.topactions .role-select{min-height:44px}
