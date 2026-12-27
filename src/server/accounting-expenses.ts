@@ -1,3 +1,4 @@
+import {canEnterDeskCash,deskCashProperty,deskCategory,deskPurchaseTypes} from '@/domain/desk-cash';
 import {cashAmountError,sameCashPurchase} from '@/domain/cash-expense';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -12,7 +13,7 @@ import type {PaymentRecord} from '@/domain/types';
 import {purchaseExpenseCoverage} from '@/domain/bar-purchase-expense-coverage';
 import type {PurchasingFact} from '@/domain/bar-alcohol-purchasing';
 
-export const ACCOUNTING_PROPERTY='8335835769864192';
+export const ACCOUNTING_PROPERTY=deskCashProperty;
 const scope=`accounting-expenses:${ACCOUNTING_PROPERTY}`;
 const fingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** Account selection is internal metadata, not a report input. Keep existing report keys compatible. */
@@ -128,8 +129,41 @@ async function persist(state:ExpenseLedger,revision:number,actor:string,operatio
  const readback=await ledger();if(!isDeepStrictEqual(readback.state.operations.find(o=>o.id===operationId),state.operations.find(o=>o.id===operationId)))throw new ExpenseError('Save readback is unconfirmed. Refresh the saved result before retrying.',503);
  return readback;
 }
+// This is the only staff entry point. Never grant a synthetic Money Control
+// profile or pass a caller-supplied Accounting command through to the writer.
+export async function deskCashEntry(input:Record<string,unknown>,profile:AccessProfile,user:{id:string;displayName:string;role:string;active:boolean}){
+ if(!canEnterDeskCash(user,profile))throw new ExpenseError('Cash entry unavailable.',403);
+ const {action,operationId,values,confirmation}=input;
+ if(typeof operationId!=='string'||!/^[-a-zA-Z0-9]{8,80}$/.test(operationId))throw new ExpenseError('Invalid cash operation.');
+ const id='desk-'+fingerprint([user.id,operationId]);
+ const receipt=async()=>{
+  const {state}=await ledger();
+  const op=state.operations.find(o=>o.id===id&&o.actorId===user.id&&o.outcome!=='CANCELLED');
+  if(!op)return {confirmed:false as const};
+  // Only an opaque acknowledgment of this user's own submission. No record,
+  // receipt photo, ledger revision, purchase or financial totals leave here.
+  return {confirmed:true as const,code:op.recordId.split(':').pop()!};
+ };
+ if(action==='CHECK'&&Object.keys(input).every(k=>['action','operationId'].includes(k)))return receipt();
+ if(action!=='POST'||Object.keys(input).some(k=>!['action','operationId','values','confirmation'].includes(k))||
+    !values||typeof values!=='object'||Array.isArray(values))throw new ExpenseError('Invalid cash entry.');
+ const v=expenseValues(values as Record<string,unknown>);
+ if(!v.cashSource||v.currency!=='MXN'||v.paidFromAccount!=='CASH'||v.paid!==true||v.paymentDate!==v.expenseDate||
+    v.paymentRequestId!==null||v.barPurchaseId!==null||typeof v.treatment!=='string'||!Object.hasOwn(deskPurchaseTypes,v.treatment)||
+    !deskCategory(v.category)||cashAmountError(v.amount)||(v.amount>=1000&&confirmation!==v.amount))throw new ExpenseError('Check the cash entry.');
+ const {document}=await ledger();
+ await applyAccounting({action:'SAVE',propertyId:ACCOUNTING_PROPERTY,operationId:id,expectedRevision:document?.revision??0,values:v},
+  profile,{id:user.id,name:user.displayName});
+ const result=await receipt();
+ if(!result.confirmed)throw new ExpenseError('Save unconfirmed.',503);
+ return result;
+}
+
 export async function changeAccounting(body:Command,profile:AccessProfile,actor:ExpenseActor){
  accountingAccess(profile,String(body.propertyId));
+ return applyAccounting(body,profile,actor);
+}
+async function applyAccounting(body:Command,profile:AccessProfile,actor:ExpenseActor){
  if(Object.keys(body).some(k=>!['action','operationId','propertyId','expectedRevision','expenseId','expectedRecordRevision','values','period','reason','completeness','purchasePeriod','barPurchaseId','expectedPurchaseRevision'].includes(k))||typeof body.operationId!=='string'||!/^[-A-Za-z0-9]{8,80}$/.test(body.operationId)||!Number.isSafeInteger(body.expectedRevision)||Number(body.expectedRevision)<0)throw new ExpenseError('A stable operation ID and expected revision are required.');
  const {document,state}=await ledger(),revision=document?.revision??0,now=new Date().toISOString(),operationId=body.operationId;
  const intent=intentHash(body);
