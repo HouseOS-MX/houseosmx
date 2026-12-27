@@ -8,8 +8,16 @@ test('Quick actions remain visible and usable as the House OS header narrows',as
   const actions=bar.locator('.topactions');
   const payment=actions.getByRole('button',{name:'+ Payment',exact:true});
   await expect(payment).toBeVisible();
+  const search=actions.getByRole('button',{name:'Search',exact:true});
+  await expect(search).toBeVisible();
+  await expect(search).toHaveText('');
+  await expect(actions.getByRole('button',{name:'Tools',exact:true})).toHaveCount(0);
+  await expect(page.locator('.sidebar a[href="/tools"]')).toHaveCount(1);
+  const sync=bar.locator('.house-sync');
+  await expect(sync).toHaveText('SYNCED');
+  await expect(sync).toBeHidden();
   const labels=await actions.locator('button').allTextContents();
-  expect(labels).toEqual(expect.arrayContaining(['Tools','⌘ Search','+ Cash expense','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']));
+  expect(labels).toEqual(expect.arrayContaining(['+ Cash expense','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']));
   for(const width of [1600,1280,1201,1200,1150,1024,834,820,781,780,768,640,390,320]){
     await page.setViewportSize({width,height:850});
     const hidden=await bar.evaluate(el=>{
@@ -23,6 +31,11 @@ test('Quick actions remain visible and usable as the House OS header narrows',as
     });
     expect(hidden,'Hidden or obstructed at '+width+'px').toEqual([]);
   }
+  await search.click();
+  await expect(page.locator('.action-drawer input')).toBeFocused();
+  await page.locator('.action-drawer input').fill('schedule');
+  await expect(page.locator('.search-results')).toContainText('Schedule');
+  await page.locator('.drawerhead .close').click();
   await payment.click();
   await expect(page.getByRole('heading',{name:'Payment request',exact:true}).first()).toBeVisible();
   await page.locator('.drawerhead .close').click();
@@ -70,4 +83,18 @@ test.describe('Phone navigation',()=>{
     await expect(bar).toHaveCSS('position','sticky');
     await expect(mode).toHaveCSS('position','fixed');
   });
+});
+
+test('House sync warning appears offline and clears after recovery',async({page,baseURL})=>{
+  await signInGuestPanelPreview(page,baseURL,'Owner');
+  const house=/\/api\/shared\/house(?:\?|$)/;
+  await page.route(house,route=>route.fulfill({status:503,json:{error:'Synthetic outage'}}));
+  await page.goto('/app');
+  const sync=page.locator('header.topbar .house-sync');
+  await expect(sync).toHaveText('OFFLINE');
+  await expect(sync).toBeVisible();
+  await page.unroute(house);
+  await page.reload();
+  await expect(sync).toHaveText('SYNCED');
+  await expect(sync).toBeHidden();
 });
