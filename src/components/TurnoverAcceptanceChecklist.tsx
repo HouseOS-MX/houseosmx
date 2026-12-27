@@ -1,6 +1,6 @@
-import {PRIVATE_ROOM_SECTIONS, PRIVATE_ROOM_STANDARD, type PrivateRoomCheck} from "@/domain/private-room-inspection";
+import {PRIVATE_ROOM_SECTIONS, type PrivateRoomCheck} from "@/domain/private-room-inspection";
 import {
-  TURNOVER_ACCEPTANCE_CRITERIA, type TurnoverAcceptanceCriterion,
+  PRIVATE_ROOM_STANDARD, TURNOVER_ACCEPTANCE_CRITERIA, type TurnoverAcceptanceCriterion,
   type TurnoverAcceptanceCriterionId, type TurnoverStandard,
 } from "@/domain/turnover-acceptance";
 import styles from "./FrontDeskCommand311.module.css";

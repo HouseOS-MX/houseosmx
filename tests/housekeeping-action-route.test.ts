@@ -1,11 +1,11 @@
-import {PRIVATE_ROOM_CRITERIA,PRIVATE_ROOM_STANDARD} from "@/domain/private-room-inspection";
+import {PRIVATE_ROOM_CRITERIA} from "@/domain/private-room-inspection";
 import {projectSharedRead} from './helpers/project-shared-read';
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import type {AccessProfile} from "@/config/access/permissions";
 import type {Requirement} from "@/domain/requirement";
 import type {RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
-import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from "@/domain/turnover-acceptance";
+import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD, PRIVATE_ROOM_STANDARD} from "@/domain/turnover-acceptance";
 import {activeRequirement} from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';

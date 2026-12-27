@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
-import {PRIVATE_ROOM_CRITERIA, PRIVATE_ROOM_SECTIONS, PRIVATE_ROOM_STANDARD} from "@/domain/private-room-inspection";
+import {PRIVATE_ROOM_CRITERIA, PRIVATE_ROOM_SECTIONS} from "@/domain/private-room-inspection";
 import {turnoverStandardFor} from "@/domain/turnover-room-standard";
-import {createTurnoverAcceptanceRecord, turnoverAcceptanceRecord, TURNOVER_ACCEPTANCE_CRITERIA, TURNOVER_VERIFIED_READY_STANDARD} from "@/domain/turnover-acceptance";
+import {createTurnoverAcceptanceRecord, turnoverAcceptanceRecord, TURNOVER_ACCEPTANCE_CRITERIA, TURNOVER_VERIFIED_READY_STANDARD, PRIVATE_ROOM_STANDARD} from "@/domain/turnover-acceptance";
 
 const ids=PRIVATE_ROOM_CRITERIA.map(check=>check.id);
 const original=TURNOVER_ACCEPTANCE_CRITERIA.map(check=>check.id);

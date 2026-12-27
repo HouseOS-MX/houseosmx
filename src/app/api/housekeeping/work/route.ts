@@ -9,7 +9,8 @@ import {applyHousekeepingWorkAction,type HousekeepingWorkAction} from "@/domain/
 import {activeBlockingTurnoverDefects} from "@/domain/housekeeping-defects";
 import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
-import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,acceptanceCriteriaFor,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
+import {missingInspectionChecks,acceptanceCriteriaFor} from "@/domain/private-room-inspection";
+import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
 import {turnoverStandardFor} from "@/domain/turnover-room-standard";
 import type {ToolsState} from "@/domain/tools";
 import {explicitPersonForAuthUser} from "@/domain/person-auth-binding";
@@ -109,7 +110,7 @@ async function postUntimed(request:Request){
  const checklist=acceptanceCriteriaFor(standard);
  const acceptanceCriteria=action==="VERIFY"?normalizeTurnoverAcceptanceCriteria(row.acceptanceCriteria,standard):undefined;
  if(action==="VERIFY"){
-  const missing=missingTurnoverAcceptanceCriteria(acceptanceCriteria,standard);
+  const missing=missingInspectionChecks(acceptanceCriteria,standard);
   if(missing.length)return Response.json({error:`VERIFIED READY requires all ${checklist.length} physical acceptance checks. Missing: ${missing.slice(0,3).map(item=>item.label).join("; ")}${missing.length>3?` and ${missing.length-3} more`:""}.`,acceptanceStandard:standard,missingAcceptanceCriteria:missing},{status:400});
  }
  if(item.entryHold)return Response.json({error:'Do not enter. Cloudbeds reports '+item.entryHold+'. Front Desk must confirm clearance before work resumes.'},{status:409});

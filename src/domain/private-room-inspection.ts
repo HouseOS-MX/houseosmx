@@ -1,7 +1,9 @@
-// Keep these evidence IDs stable. Changing required checks requires a new standard
-// so earlier inspection records can still be read under their original rules.
-export const PRIVATE_ROOM_STANDARD = "PRIVATE_ROOM_VERIFIED_READY_V1" as const;
+import {
+  PRIVATE_ROOM_STANDARD, TURNOVER_ACCEPTANCE_CRITERIA, missingTurnoverAcceptanceCriteria,
+  type TurnoverAcceptanceCriterion, type TurnoverStandard,
+} from "./turnover-acceptance";
 
+// Labels are needed only by the inspection form and its submission endpoint.
 export const PRIVATE_ROOM_SECTIONS = [
   {
     title: "Bathroom",
@@ -109,3 +111,12 @@ export type PrivateRoomCheck = (typeof PRIVATE_ROOM_SECTIONS)[number]["groups"][
 export const PRIVATE_ROOM_CRITERIA: readonly PrivateRoomCheck[] = PRIVATE_ROOM_SECTIONS.flatMap(
   section => section.groups.flatMap<PrivateRoomCheck>(group => group.checks)
 );
+
+export function acceptanceCriteriaFor(standard:TurnoverStandard):readonly TurnoverAcceptanceCriterion[] {
+  return standard===PRIVATE_ROOM_STANDARD ? PRIVATE_ROOM_CRITERIA : TURNOVER_ACCEPTANCE_CRITERIA;
+}
+
+export function missingInspectionChecks(value:unknown, standard:TurnoverStandard) {
+  const missing=new Set(missingTurnoverAcceptanceCriteria(value,standard));
+  return acceptanceCriteriaFor(standard).filter(check=>missing.has(check.id));
+}

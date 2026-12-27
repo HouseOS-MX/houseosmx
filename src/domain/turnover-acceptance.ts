@@ -1,6 +1,31 @@
-import {PRIVATE_ROOM_CRITERIA, PRIVATE_ROOM_STANDARD, type PrivateRoomCheck} from './private-room-inspection';
 import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 export const TURNOVER_VERIFIED_READY_STANDARD="TURNOVER_VERIFIED_READY_V1" as const;
+
+export const PRIVATE_ROOM_STANDARD = "PRIVATE_ROOM_VERIFIED_READY_V1" as const;
+
+// History and readiness projections need stable evidence IDs, not the inspection UI.
+// Keep these independent of display order. A changed set requires a new standard.
+const privateIds = [
+  "BATH_TOILET","BATH_SINK","BATH_MIRROR","BATH_CABINET",
+  "BATH_CABINET_EMPTY","BATH_SHOWER_SURFACES","BATH_SHOWER_GLASS","BATH_SHOWER_DRY",
+  "BATH_DRAIN","BATH_FLOOR","BATH_BIN","BATH_ODOR",
+  "BATH_MOLD","BATH_LEAKS","BATH_LIGHTS","BATH_LOCK",
+  "BATH_FIXTURES","BATH_TOWELS","BATH_HAND_TOWEL","BATH_MAT",
+  "BATH_PAPER","BATH_HAND_SOAP","BATH_SHOWER_SUPPLIES","ROOM_FITTED_SHEET",
+  "ROOM_TOP_SHEET","ROOM_PILLOWCASES","ROOM_PILLOWS","ROOM_DUVET",
+  "ROOM_BEDDING","ROOM_MATTRESS","ROOM_HEADBOARD","ROOM_FLOOR",
+  "ROOM_UNDER_BED","ROOM_NIGHTSTANDS","ROOM_SURFACES","ROOM_WARDROBE",
+  "ROOM_MIRRORS","ROOM_WINDOWS_CLEAN","ROOM_CURTAINS","ROOM_TOUCHPOINTS",
+  "ROOM_BIN","ROOM_BELONGINGS","ROOM_ODOR","ROOM_PESTS",
+  "ROOM_LIGHTS","ROOM_BEDSIDE_LIGHTS","ROOM_COOLING","ROOM_WINDOWS",
+  "ROOM_PRIVACY","ROOM_FURNITURE","ROOM_LOCK","ROOM_LAYOUT",
+  "ROOM_AMENITIES","ROOM_EQUIPMENT","ROOM_FINAL"
+] as const;
+const originalIds = [
+  "CORRECT_BED","FRESH_FITTED_LINEN","BED_PROPERLY_MADE","NO_GUEST_BELONGINGS",
+  "CLEAN_FLOOR_SURFACES","BINS_EMPTIED","NO_ODOR","AMENITIES_RESTOCKED",
+  "BATHROOM_CLEAN_SUPPLIES","NO_OCCUPANCY_AFFECTING_DEFECTS","PRESENTATION_INTENTIONAL","PHYSICAL_CHECK_COMPLETE"
+] as const;
 
 export const TURNOVER_ACCEPTANCE_CRITERIA=[
  {id:"CORRECT_BED",label:"Correct physical bed verified"},
@@ -18,12 +43,12 @@ export const TURNOVER_ACCEPTANCE_CRITERIA=[
 ] as const;
 
 export type TurnoverStandard = typeof TURNOVER_VERIFIED_READY_STANDARD | typeof PRIVATE_ROOM_STANDARD;
-export type TurnoverAcceptanceCriterion = (typeof TURNOVER_ACCEPTANCE_CRITERIA)[number] | PrivateRoomCheck;
-export type TurnoverAcceptanceCriterionId = TurnoverAcceptanceCriterion["id"];
+export type TurnoverAcceptanceCriterionId = (typeof originalIds)[number] | (typeof privateIds)[number];
+export type TurnoverAcceptanceCriterion = {id:TurnoverAcceptanceCriterionId;label:string};
 export type TurnoverAcceptanceRecord=HumanAttributed&{standard:TurnoverStandard;criteria:TurnoverAcceptanceCriterionId[];verifiedAt:string;verifiedBy:string;};
 
-export function acceptanceCriteriaFor(standard:TurnoverStandard):readonly TurnoverAcceptanceCriterion[] {
- return standard===PRIVATE_ROOM_STANDARD ? PRIVATE_ROOM_CRITERIA : TURNOVER_ACCEPTANCE_CRITERIA;
+function idsFor(standard:TurnoverStandard):readonly TurnoverAcceptanceCriterionId[] {
+ return standard===PRIVATE_ROOM_STANDARD ? privateIds : originalIds;
 }
 
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -31,7 +56,7 @@ const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():n
 
 export function normalizeTurnoverAcceptanceCriteria(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD):TurnoverAcceptanceCriterionId[]{
  if(!Array.isArray(value))return[];
- const allowed=new Set<string>(acceptanceCriteriaFor(standard).map(item=>item.id));
+ const allowed=new Set<string>(idsFor(standard));
  const out:TurnoverAcceptanceCriterionId[]=[];const seen=new Set<string>();
  for(const candidate of value){if(typeof candidate!=="string"||!allowed.has(candidate)||seen.has(candidate))continue;seen.add(candidate);out.push(candidate as TurnoverAcceptanceCriterionId);}
  return out;
@@ -39,12 +64,12 @@ export function normalizeTurnoverAcceptanceCriteria(value:unknown,standard:Turno
 
 export function missingTurnoverAcceptanceCriteria(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD){
  const present=new Set(normalizeTurnoverAcceptanceCriteria(value,standard));
- return acceptanceCriteriaFor(standard).filter(item=>!present.has(item.id));
+ return idsFor(standard).filter(id=>!present.has(id));
 }
 
 export function requireCompleteTurnoverAcceptance(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD):TurnoverAcceptanceCriterionId[]{
  const criteria=normalizeTurnoverAcceptanceCriteria(value,standard);const missing=missingTurnoverAcceptanceCriteria(criteria,standard);
- if(missing.length)throw new Error(`VERIFIED READY requires the complete physical acceptance checklist. Missing: ${missing.map(item=>item.label).join("; ")}.`);
+ if(missing.length)throw new Error(`VERIFIED READY requires the complete physical acceptance checklist. Missing: ${missing.join(", ")}.`);
  return criteria;
 }
 
@@ -53,7 +78,7 @@ export function turnoverAcceptanceRecord(value:unknown):TurnoverAcceptanceRecord
  const standard=row.standard;
  if(standard!==TURNOVER_VERIFIED_READY_STANDARD&&standard!==PRIVATE_ROOM_STANDARD)return null;
  const verifiedAt=text(row.verifiedAt),verifiedBy=text(row.verifiedBy);if(!verifiedAt||!verifiedBy)return null;
- const criteria=normalizeTurnoverAcceptanceCriteria(row.criteria,standard);if(missingTurnoverAcceptanceCriteria(criteria,standard).length)return null;
+ const criteria=normalizeTurnoverAcceptanceCriteria(row.criteria,standard);if(criteria.length!==idsFor(standard).length)return null;
  return{...humanAttributionOf(row),standard,criteria,verifiedAt,verifiedBy};
 }
 
