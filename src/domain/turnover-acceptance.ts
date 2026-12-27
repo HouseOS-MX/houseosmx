@@ -5,8 +5,6 @@ export const PRIVATE_ROOM_STANDARD = "PRIVATE_ROOM_VERIFIED_READY_V1" as const;
 
 // History and readiness projections need stable evidence IDs, not the inspection UI.
 // Keep these independent of display order. A changed set requires a new standard.
-export const DORM_STANDARD="DORM_BED_V1" as const;
-export const dormBedIds=["CORRECT_BED",...Array.from({length:27},(_,i)=>`DB${i+2}` as const)] as const;
 const privateIds = [
   "BATH_TOILET","BATH_SINK","BATH_MIRROR","BATH_CABINET",
   "BATH_CABINET_EMPTY","BATH_SHOWER_SURFACES","BATH_SHOWER_GLASS","BATH_SHOWER_DRY",
@@ -44,13 +42,13 @@ export const TURNOVER_ACCEPTANCE_CRITERIA=[
  {id:"PHYSICAL_CHECK_COMPLETE",label:"Permitted verifier physically checked the bed"},
 ] as const;
 
-export type TurnoverStandard = typeof DORM_STANDARD | typeof TURNOVER_VERIFIED_READY_STANDARD | typeof PRIVATE_ROOM_STANDARD;
-export type TurnoverAcceptanceCriterionId = (typeof dormBedIds)[number] | (typeof originalIds)[number] | (typeof privateIds)[number];
+export type TurnoverStandard = typeof TURNOVER_VERIFIED_READY_STANDARD | typeof PRIVATE_ROOM_STANDARD;
+export type TurnoverAcceptanceCriterionId = (typeof originalIds)[number] | (typeof privateIds)[number];
 export type TurnoverAcceptanceCriterion = {id:TurnoverAcceptanceCriterionId;label:string};
 export type TurnoverAcceptanceRecord=HumanAttributed&{standard:TurnoverStandard;criteria:TurnoverAcceptanceCriterionId[];verifiedAt:string;verifiedBy:string;};
 
 function idsFor(standard:TurnoverStandard):readonly TurnoverAcceptanceCriterionId[] {
- return standard===DORM_STANDARD?dormBedIds:standard===PRIVATE_ROOM_STANDARD ? privateIds : originalIds;
+ return standard===PRIVATE_ROOM_STANDARD ? privateIds : originalIds;
 }
 
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -59,7 +57,9 @@ const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():n
 export function normalizeTurnoverAcceptanceCriteria(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD):TurnoverAcceptanceCriterionId[]{
  if(!Array.isArray(value))return[];
  const allowed=new Set<string>(idsFor(standard));
- return [...new Set(value)].filter((id):id is TurnoverAcceptanceCriterionId=>allowed.has(id));
+ const out:TurnoverAcceptanceCriterionId[]=[];const seen=new Set<string>();
+ for(const candidate of value){if(typeof candidate!=="string"||!allowed.has(candidate)||seen.has(candidate))continue;seen.add(candidate);out.push(candidate as TurnoverAcceptanceCriterionId);}
+ return out;
 }
 
 export function missingTurnoverAcceptanceCriteria(value:unknown,standard:TurnoverStandard=TURNOVER_VERIFIED_READY_STANDARD){
@@ -76,7 +76,7 @@ export function requireCompleteTurnoverAcceptance(value:unknown,standard:Turnove
 export function turnoverAcceptanceRecord(value:unknown):TurnoverAcceptanceRecord|null{
  const row=record(value);if(!row)return null;
  const standard=row.standard;
- if(standard!==DORM_STANDARD&&standard!==TURNOVER_VERIFIED_READY_STANDARD&&standard!==PRIVATE_ROOM_STANDARD)return null;
+ if(standard!==TURNOVER_VERIFIED_READY_STANDARD&&standard!==PRIVATE_ROOM_STANDARD)return null;
  const verifiedAt=text(row.verifiedAt),verifiedBy=text(row.verifiedBy);if(!verifiedAt||!verifiedBy)return null;
  const criteria=normalizeTurnoverAcceptanceCriteria(row.criteria,standard);if(criteria.length!==idsFor(standard).length)return null;
  return{...humanAttributionOf(row),standard,criteria,verifiedAt,verifiedBy};

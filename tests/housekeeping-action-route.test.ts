@@ -1,6 +1,3 @@
-import {sharedChecks} from '@/domain/dorm-inspection';
-import {dormBedIds} from '@/domain/turnover-acceptance';
-const dormInput=(room:string,day:string)=>({day,room,version:0,checks:sharedChecks.map(c=>c.id)});
 import {PRIVATE_ROOM_CRITERIA} from "@/domain/private-room-inspection";
 import {projectSharedRead} from './helpers/project-shared-read';
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
@@ -16,7 +13,7 @@ import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation'
 const mock=vi.hoisted(()=>({
  user:{id:"synthetic-cleaner",displayName:"Synthetic Cleaner",userCode:"98"} as {id:string;displayName:string;userCode:string}|null,
  profile:null as AccessProfile|null,queue:{} as CloudbedsWorkQueue,rows:[] as Requirement[],controls:{} as Record<string,RequirementLifecycleControl>,
- dorm:[] as unknown[],work:{} as Record<string,CloudbedsWorkState>,revision:10,house:{guestCases:[]} as any,tools:{people:[],maintenanceTickets:[]} as any,
+ work:{} as Record<string,CloudbedsWorkState>,revision:10,house:{guestCases:[]} as any,tools:{people:[],maintenanceTickets:[]} as any,
  save:vi.fn(),sync:vi.fn(),events:vi.fn(),lifecycle:vi.fn(),profileRead:vi.fn(),projectionRead:vi.fn(),projectionIncomplete:false,conflicts:0,alwaysConflict:false,refreshFailure:false,lifecycleFailure:false,physicalCommit:vi.fn(),physicalConflict:false,physicalUncertain:false,today:null as any,
  prelaunch:false,modeFailure:false,fields:vi.fn(),fullRead:vi.fn(),batch:vi.fn(),
 }));
@@ -26,17 +23,14 @@ vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>{m
 vi.mock("@/server/house-store",()=>({
  readSharedDocumentFields:async(scope:string,fields:readonly string[])=>{mock.fields(scope,fields);return structuredClone(projectSharedRead({scope,revision:mock.revision,state:scope==='house'?mock.house:mock.tools},fields))},
  sessionUser:async()=>mock.user,
- getSharedDocument:async(scope:string)=>{if(scope.startsWith("dorm-inspections-"))return mock.dorm.length?{scope,state:structuredClone(mock.dorm),revision:mock.dorm.length}:null;mock.fullRead(scope);return{scope,revision:mock.revision,state:structuredClone(scope==="house"?mock.house:scope==="tools"?mock.tools:mock.work)}},
+ getSharedDocument:async(scope:string)=>{mock.fullRead(scope);return{scope,revision:mock.revision,state:structuredClone(scope==="house"?mock.house:scope==="tools"?mock.tools:mock.work)}},
  getSharedDocumentsRaw:async(scopes:string[])=>{mock.batch(scopes);return new Map(scopes.map(scope=>[scope,{scope,revision:mock.revision,state:structuredClone(scope==="tools"?mock.tools:scope==="requirement-lifecycle-v1"?{controls:mock.controls}:mock.work)}]))},
  saveSharedDocument:async(scope:string,state:Record<string,CloudbedsWorkState>,revision:number)=>{
   mock.save(scope,state,revision);await Promise.resolve();
   if(mock.alwaysConflict||revision!==mock.revision){mock.conflicts++;return{ok:false,current:{scope,state:structuredClone(mock.work),revision:mock.revision}}}
   mock.work=structuredClone(state);mock.revision++;return{ok:true,document:{scope,state:structuredClone(state),revision:mock.revision}};
  },
- commitRoomMoveDocuments:async(writes:any[])=>{mock.physicalCommit(writes);if(mock.physicalUncertain)throw Error('Unknown transaction outcome');const write=writes.find(w=>!w.assertOnly);if(mock.physicalConflict||write.expectedRevision!==mock.revision)return{ok:false};const room=writes.find(w=>w.scope.startsWith("dorm-inspections-"));
- if(room&&room.expectedRevision!==mock.dorm.length)return{ok:false};
- if(room&&!room.assertOnly)mock.dorm=structuredClone(room.state);
- mock.work=structuredClone(write.state);mock.revision++;return{ok:true};},
+ commitRoomMoveDocuments:async(writes:any[])=>{mock.physicalCommit(writes);if(mock.physicalUncertain)throw Error('Unknown transaction outcome');const write=writes.find(w=>!w.assertOnly);if(mock.physicalConflict||write.expectedRevision!==mock.revision)return{ok:false};mock.work=structuredClone(write.state);mock.revision++;return{ok:true};},
 }));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsContext:async()=>({queue:mock.queue,today:mock.today})}));
 vi.mock("@/server/binding-store",()=>({listAllRequirements:async()=>mock.rows,appendOperationalEvent:async(input:unknown)=>mock.events(input)}));
@@ -67,7 +61,7 @@ beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-01T18:00:00Z'));
  vi.clearAllMocks();mock.user={id:"synthetic-cleaner",displayName:"Synthetic Cleaner",userCode:"98"};mock.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:["8335835769864192"],permissions:"ALL"};
  mock.queue={ok:true,date,asOf:"2026-10-01T18:00:00Z",sourceFreshness:"LIVE",housekeepingAvailable:true,counts:{turnoverItems:3,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[item("A"),item("B"),item("C")],arrivalReadiness:[]};
- mock.rows=mock.queue.turnover.map(requirement);mock.controls={};mock.work={};mock.dorm=[];mock.revision=10;mock.house={operatingDate:date,guestCases:[]};mock.tools={people:[{id:"cleaner-person",userCode:"98"}],maintenanceTickets:[]};mock.conflicts=0;mock.alwaysConflict=false;mock.refreshFailure=false;mock.lifecycleFailure=false;mock.projectionIncomplete=false;mock.physicalConflict=false;mock.physicalUncertain=false;mock.today=null;mock.prelaunch=false;mock.modeFailure=false;
+ mock.rows=mock.queue.turnover.map(requirement);mock.controls={};mock.work={};mock.revision=10;mock.house={operatingDate:date,guestCases:[]};mock.tools={people:[{id:"cleaner-person",userCode:"98"}],maintenanceTickets:[]};mock.conflicts=0;mock.alwaysConflict=false;mock.refreshFailure=false;mock.lifecycleFailure=false;mock.projectionIncomplete=false;mock.physicalConflict=false;mock.physicalUncertain=false;mock.today=null;mock.prelaunch=false;mock.modeFailure=false;
 });
 
 function bridgeFixture(){
@@ -92,9 +86,9 @@ describe('routine canonical move without duplicate Reception reconciliation',()=
  it('runs the existing Cleaning and independent inspection commands with no case acknowledgment or history mutation',async()=>{
   const {row,target}=routineMoveFixture(),before=JSON.stringify(row);
   expect((await post(target.id,'START')).status).toBe(200);expect((await post(target.id,'SUBMIT')).status).toBe(200);
-  expect((await post(target.id,'VERIFY',{acceptanceCriteria:dormBedIds,dorm:dormInput('room-25',date)})).status).toBe(409);
-  mock.user!.displayName='Synthetic Independent Reception';expect((await post(target.id,'VERIFY',{acceptanceCriteria:dormBedIds.slice(1)})).status).toBe(400);
-  expect((await post(target.id,'VERIFY',{acceptanceCriteria:dormBedIds,dorm:dormInput('room-25',date)})).status).toBe(200);
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria})).status).toBe(409);
+  mock.user!.displayName='Synthetic Independent Reception';expect((await post(target.id,'VERIFY',{acceptanceCriteria:acceptanceCriteria.slice(1)})).status).toBe(400);
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria})).status).toBe(200);
   expect(mock.work[target.id].status).toBe('VERIFIED');expect(JSON.stringify(mock.house.guestCases[0])).toBe(before);
   expect(row.roomMovePhysicalReconciliations).toBeUndefined();expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).toHaveBeenCalledTimes(3);
  });
@@ -121,12 +115,12 @@ describe('physically reconciled room-move canonical Cleaning execution',()=>{
  it('rejects an expired canonical queue before any bridged write even when the client claims prelaunch admission',async()=>{
   const{target}=bridgeFixture();mock.queue.asOf='2026-10-01T17:54:59Z';expect((await post(target.id,'START',{prelaunchCalendarAdmission:true})).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled();
  });
- it('persists START, SUBMIT and independent dorm verification while preserving Guest recovery',async()=>{
+ it('persists START, SUBMIT and independent twelve-check verification while preserving Guest recovery',async()=>{
   const{row,target}=bridgeFixture(),before=structuredClone(row);
   expect((await post(target.id,'START')).status).toBe(200);expect((await post(target.id,'SUBMIT')).status).toBe(200);
-  expect((await post(target.id,'VERIFY',{acceptanceCriteria:dormBedIds,dorm:dormInput('room-25',date)})).status).toBe(409);mock.user!.displayName='Synthetic Independent Front Desk';
-  expect((await post(target.id,'VERIFY',{acceptanceCriteria:dormBedIds.slice(1)})).status).toBe(400);
-  expect((await post(target.id,'VERIFY',{acceptanceCriteria:dormBedIds,dorm:dormInput('room-25',date)})).status).toBe(200);
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria})).status).toBe(409);mock.user!.displayName='Synthetic Independent Front Desk';
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria:acceptanceCriteria.slice(1)})).status).toBe(400);
+  expect((await post(target.id,'VERIFY',{acceptanceCriteria})).status).toBe(200);
   expect(mock.work[target.id].status).toBe('VERIFIED');expect(mock.house.guestCases[0]).toEqual(before);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).toHaveBeenCalledTimes(3);
   expect(mock.physicalCommit.mock.calls[0][0].filter((w:any)=>w.assertOnly).map((w:any)=>w.scope)).toEqual(['house','canonical:8335835769864192:pms-today','tools','requirement-lifecycle-v1']);
  });
@@ -154,40 +148,6 @@ describe('physically reconciled room-move canonical Cleaning execution',()=>{
 afterEach(()=>vi.useRealTimers());
 
 describe("canonical Housekeeping action route and CAS",()=>{
- it("binds two dorm beds to one shared pass without releasing a sibling, including across reload",async()=>{
-  for(const item of mock.queue.turnover){
-   item.houseRoomId=item.id==='C'?'room-4':'room-2';
-   mock.work[item.id]={status:'SUBMITTED',evidence:[],updatedBy:'Other'};
-  }
-  const dorm=dormInput('room-2',date);
-  expect((await post('A','VERIFY',{acceptanceCriteria,dorm})).status).toBe(400);
-  expect((await post('A','VERIFY',{acceptanceCriteria:dormBedIds,dorm:{...dorm,checks:[]}})).status).toBe(409);
-  expect(mock.dorm).toHaveLength(0);
-  expect((await post('A','VERIFY',{acceptanceCriteria:dormBedIds,dorm})).status).toBe(200);
-  expect(mock.dorm).toHaveLength(1);
-  expect(mock.work.B.status).toBe('SUBMITTED');
-  const first=structuredClone(mock.work.A);
-  const next={acceptanceCriteria:dormBedIds,dorm:{...dorm,checks:[],version:1}};
-  expect((await post('C','VERIFY',next)).status).toBe(409);
-  expect((await post('B','VERIFY',{...next,dorm})).status).toBe(409);
-  expect((await post('B','VERIFY',{...next,acceptanceCriteria:dormBedIds.filter(id=>id!=='DB9')})).status).toBe(400);
-  expect((await post('B','VERIFY',next)).status).toBe(200);
-  expect(mock.work.A).toEqual(first);
-  expect(mock.work.B.acceptance?.criteria).toEqual(dormBedIds);
-  expect(mock.dorm).toHaveLength(1);
-  expect(mock.physicalCommit.mock.calls.at(-1)?.[0]).toContainEqual(expect.objectContaining({assertOnly:true,expectedRevision:1}));
- });
- it('records a failed dorm independently and denies a release from another device',async()=>{
-  for(const item of mock.queue.turnover){
-   item.houseRoomId='room-2';
-   mock.work[item.id]={status:'SUBMITTED',evidence:[],updatedBy:'Other'};
-  }
-  const dorm=dormInput('room-2',date);
-  expect((await post('A','REJECT',{reason:'Dirty floor',dorm})).status).toBe(200);
-  expect(mock.dorm[0]).toMatchObject({failure:'Dirty floor',room:'room-2',checks:[]});
-  expect((await post('B','VERIFY',{acceptanceCriteria:dormBedIds,dorm:{...dorm,version:1}})).status).toBe(409);
-  expect(mock.work.B.status).toBe('SUBMITTED');
- });
  it.each(['planned','approved-late','expired'] as const)('does not turn retained %s departure planning into Cleaning execution',async kind=>{
   const {buildCloudbedsOperationsQueue}=await vi.importActual<typeof import('@/server/cloudbeds-operations')>('@/server/cloudbeds-operations');
   vi.setSystemTime(new Date(`${date}T16:14:19.466Z`));const sourceAt=new Date(Date.now()-(kind==='expired'?300001:230972)).toISOString();
@@ -288,7 +248,7 @@ describe('training actual authorized action route',()=>{
   mock.rows=[requirement(target)];mock.house.operatingDate='2026-12-01';mock.today={sync:{scope:'canonical:8335835769864192:pms-today',revision:20}};
   return target;
  }
- const act=(target:CloudbedsWorkItem,action='VERIFY',extra={})=>post(target.id,action,{date:'2026-12-01',acceptanceCriteria:dormBedIds,...(action==='VERIFY'?{dorm:dormInput(target.houseRoomId!,'2026-12-01')}:{}),...extra});
+ const act=(target:CloudbedsWorkItem,action='VERIFY',extra={})=>post(target.id,action,{date:'2026-12-01',acceptanceCriteria,...extra});
  it.each(['current','changed','blocked','partial','missing vacancy','cancelled','wrong unit','manual hold'] as const)('checks the exact automatic room move after retained verification: %s',async scenario=>{
   const {row,target}=routineMoveFixture();training('15:00');
   const moveId='room-move:2026-12-01:SYNTHETIC:123-3>123-6';
@@ -299,11 +259,11 @@ describe('training actual authorized action route',()=>{
   req.currentDemand={projectionOnly:true,storedStatus:req.status,unitId:scenario==='wrong unit'?'other':target.roomID!,sourceRef:req.sourceRef,physicalExecutionBlocked:scenario==='blocked',workStatus:'OPEN',reason:'Released bed after a move'};
   mock.rows=[req];if(scenario==='manual hold')mock.house.rooms['room-25']='SPECIAL_HOLD';
   const before=JSON.stringify(row);
-  const response=await act(target,'VERIFY',{expectedSourceRef:scenario==='changed'?target.id:req.sourceRef,acceptanceCriteria:scenario==='partial'?dormBedIds.slice(1):dormBedIds});
+  const response=await act(target,'VERIFY',{expectedSourceRef:scenario==='changed'?target.id:req.sourceRef,acceptanceCriteria:scenario==='partial'?acceptanceCriteria.slice(1):acceptanceCriteria});
   expect(response.status).toBe(scenario==='current'?200:scenario==='partial'?400:409);
   expect(mock.physicalCommit).toHaveBeenCalledTimes(scenario==='current'?1:0);
   expect(JSON.stringify(row)).toBe(before);
-  if(scenario==='current')expect(mock.work[target.id].acceptance?.criteria).toHaveLength(28);
+  if(scenario==='current')expect(mock.work[target.id].acceptance?.criteria).toHaveLength(12);
  });
  it('explains a second device save without rewriting an existing complete inspection',async()=>{
   const target=training();
@@ -317,10 +277,10 @@ describe('training actual authorized action route',()=>{
   const target=training(),moveId='room-move:2026-12-01:synthetic:old>new';
   Object.assign(target,{readinessReason:'ROOM_MOVE',roomMoveId:moveId,roomMoveVacancyConfirmed:true,previousRoomIDs:[target.roomID],assignmentChangedAt:mock.queue.asOf,requirementSourceRef:`${target.id}:move:${moveId}`});
   mock.rows=[requirement(target)];
-  expect((await act(target,'VERIFY',{acceptanceCriteria:dormBedIds.slice(1)})).status).toBe(400);
+  expect((await act(target,'VERIFY',{acceptanceCriteria:acceptanceCriteria.slice(1)})).status).toBe(400);
   expect((await act(target)).status).toBe(200);
   expect(mock.work[target.id].status).toBe('VERIFIED');
-  expect(mock.work[target.id].acceptance?.criteria).toHaveLength(28);
+  expect(mock.work[target.id].acceptance?.criteria).toHaveLength(12);
   expect(mock.physicalCommit).toHaveBeenCalledTimes(1);
  });
  it.each(['confirmed','independent hold','partial checklist','different unit','unrelated terminal'] as const)('handles a reopened departure bed after an old automatic move: %s',async scenario=>{
@@ -331,14 +291,14 @@ describe('training actual authorized action route',()=>{
   mock.work[target.id]={status:'OPEN',updatedAt:'2026-12-01T20:00:00Z',rejectionReason:'Verification invalidated automatically: House OS reports an unresolved physical-bed discrepancy.',evidence:[],acceptance:{standard:TURNOVER_VERIFIED_READY_STANDARD,verifiedAt:acceptedAt,verifiedBy:'Earlier verifier',criteria:acceptanceCriteria}};
   const req=requirement(target);req.status=scenario==='unrelated terminal'?'CANCELLED':'VERIFIED';req.currentDemand={projectionOnly:true,storedStatus:req.status,unitId:scenario==='different unit'?'other':target.roomID!,sourceRef:req.sourceRef,physicalExecutionBlocked:false,workStatus:'OPEN',reason:'Fresh released bed'};mock.rows=[req];
   if(scenario==='independent hold')mock.house.guestCases.push({id:'separate-hold',status:'OPEN',blockedUnitIds:[target.roomID]});
-  const response=await act(target,'VERIFY',{acceptanceCriteria:scenario==='partial checklist'?dormBedIds.slice(1):dormBedIds});
+  const response=await act(target,'VERIFY',{acceptanceCriteria:scenario==='partial checklist'?acceptanceCriteria.slice(1):acceptanceCriteria});
   expect(response.status).toBe(scenario==='confirmed'?200:scenario==='partial checklist'?400:409);expect(mock.physicalCommit).toHaveBeenCalledTimes(scenario==='confirmed'?1:0);
   if(scenario==='confirmed')expect(mock.work[target.id].acceptance?.verifiedAt).not.toBe(acceptedAt);
  });
  it('saves a real direct OPEN inspection with all source/policy fences and no invented submission',async()=>{
   const target=training();mock.work['other']=normalizeCloudbedsWorkRecord({other:{status:'OPEN',evidence:['Preserved']}}).other;const originalOther=structuredClone(mock.work.other);
   const response=await act(target);expect(response.status).toBe(200);const body=await response.json();expect(body.workState.status).toBe('VERIFIED');expect(body.workState.verifier).toBe(mock.user!.displayName);
-  expect(body.workState.acceptance.criteria).toHaveLength(28);expect(body.workState.updatedAt).toBe(new Date().toISOString());expect(mock.work.other).toEqual(originalOther);
+  expect(body.workState.acceptance.criteria).toHaveLength(12);expect(body.workState.updatedAt).toBe(new Date().toISOString());expect(mock.work.other).toEqual(originalOther);
   const writes=mock.physicalCommit.mock.calls[0][0];expect(writes.filter((w:any)=>w.assertOnly).map((w:any)=>[w.scope,w.expectedRevision])).toEqual([['house',10],['canonical:8335835769864192:pms-today',20],['tools',10],['requirement-lifecycle-v1',10],['turnover-training-apapacho-v1',0]]);
   expect(mock.save).not.toHaveBeenCalled();expect(mock.lifecycle).not.toHaveBeenCalled();expect(mock.events).toHaveBeenCalledTimes(1);expect(body.workState.evidence).toEqual([]);
  });
@@ -348,7 +308,7 @@ describe('training actual authorized action route',()=>{
   if(kind==='hold')mock.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};
   if(kind==='maintenance')mock.tools.maintenanceTickets=[{sourceWorkId:target.id,defectImpact:'BLOCKING',status:'OPEN'}];
   if(kind==='permission')mock.profile!.permissions=['FRONT_DESK_VIEW'];if(kind==='property')mock.profile!.properties=['another'];if(kind==='source')mock.today=null;if(kind==='source-property')mock.queue.property={id:'wrong-property',name:'Wrong source'};if(kind==='missing-property')delete mock.queue.property;if(kind==='disabled')mock.queue.turnoverTraining!.enabled=false;
-  const response=await act(target,'VERIFY',kind==='missing-criteria'?{acceptanceCriteria:dormBedIds.slice(1)}:{});expect(response.status).toBe(kind==='permission'||kind==='property'?403:kind==='missing-criteria'?400:409);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).not.toHaveBeenCalled();
+  const response=await act(target,'VERIFY',kind==='missing-criteria'?{acceptanceCriteria:acceptanceCriteria.slice(1)}:{});expect(response.status).toBe(kind==='permission'||kind==='property'?403:kind==='missing-criteria'?400:409);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).not.toHaveBeenCalled();
  });
  it('records failed inspection and does not auto-verify or submit on the next clock',async()=>{const target=training();expect((await act(target,'REJECT',{reason:'Surface still dirty'})).status).toBe(200);expect(mock.work[target.id]).toMatchObject({status:'REJECTED',rejectionReason:'Surface still dirty',verifier:mock.user!.displayName});expect(mock.work[target.id].acceptance).toBeUndefined();expect(mock.physicalCommit).toHaveBeenCalledTimes(1)});
  it.each(['conflict','unknown'] as const)('does not replay a%s physical transaction',async kind=>{const target=training();mock.physicalConflict=kind==='conflict';mock.physicalUncertain=kind==='unknown';expect((await act(target)).status).toBe(kind==='conflict'?409:503);expect(mock.physicalCommit).toHaveBeenCalledTimes(1);expect(mock.work[target.id]).toBeUndefined()});
