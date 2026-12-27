@@ -32,7 +32,6 @@ async function submitAccountForm(reason=''){
  const fields={...values,reason,paymentDate:'2026-11-02',expenseCurrency:'MXN'} as Record<string,unknown>;
  vi.stubGlobal('FormData',class{get(key:string){return fields[key]??null}});
  const form=tree!.root.findByProps({'aria-label':'Actual expense editor'});
- await act(async()=>form.findByProps({name:'amount'}).props.onChange({target:{value:String(fields.amount)}}));
  await act(async()=>{await form.props.onSubmit({preventDefault(){},currentTarget:{}})});
 }
 it('the real form records BBVA, reopens its selection, and safely recovers a Little account edit with one expense',async()=>{
@@ -97,7 +96,7 @@ beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-13T18:00:00Z'));f.docs.clear();f.storage.clear();f.posts=[];f.dropAfterCommit=false;f.failBeforeCommit=false;f.lagReceipt=false;f.denyReceipt=false;
  f.user={id:'synthetic-accountant',role:'Reception',displayName:'Synthetic Accounting'};f.profile={id:'synthetic',mode:'USER',permissions:['MONEY_CONTROL','FINANCIAL_HISTORY'],properties:[propertyId]};
  vi.stubGlobal('sessionStorage',{getItem:(k:string)=>f.storage.get(k)??null,setItem:(k:string,v:string)=>f.storage.set(k,v),removeItem:(k:string)=>f.storage.delete(k)});
- vi.stubGlobal('window',{confirm:vi.fn(()=>true),location:{href:'https://synthetic.invalid/operations/money/expenses'},history:{replaceState:vi.fn()}});vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ vi.stubGlobal('window',{location:{href:'https://synthetic.invalid/operations/money/expenses'},history:{replaceState:vi.fn()}});vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const request=new Request(new URL(url,'https://synthetic.invalid'),init);
   if(init?.method==='POST'){f.posts.push(String(init.body));if(f.failBeforeCommit){f.failBeforeCommit=false;throw Error('Synthetic transport failure before server');}const r=await POST(request);if(f.dropAfterCommit){f.dropAfterCommit=false;expect(r.status).toBe(200);throw Error('Synthetic committed response lost');}return r;}

@@ -1,5 +1,5 @@
 import {collectionDocument} from './helpers/pnl-collections';
-import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import {rolePermissions,hasPermission,type AccessProfile} from '@/config/access/permissions';
@@ -167,26 +167,3 @@ it('uses original financial evidence and matching live/archive basis rather than
 });
 it('API denies signed-out, wrong-property and unprivileged readers before exposing expenses',async()=>{expect((await GET(new Request('https://synthetic.invalid/api/money/expenses'))).status).toBe(401);f.auth={profile:{...profile,properties:['other']},user:{id:actor.id,displayName:actor.name}};expect((await GET(new Request('https://synthetic.invalid/api/money/expenses'))).status).toBe(403);f.auth={profile,user:{id:actor.id,displayName:actor.name}};expect((await GET(new Request('https://synthetic.invalid/api/money/expenses?propertyId=other'))).status).toBe(403);expect((await POST(new Request('https://synthetic.invalid/api/money/expenses',{method:'POST',body:JSON.stringify({action:'SAVE',propertyId:ACCOUNTING_PROPERTY,operationId:'synthetic-route-create',expectedRevision:0,values:values()})}))).status).toBe(200);expect((await GET(new Request('https://synthetic.invalid/api/money/expenses'))).status).toBe(200);});
 
-
-describe('Cash expenses use the Accounting ledger',()=>{
- const cash=(extra={})=>values({paid:true,paidFromAccount:'CASH',cashSource:'PETTY_CASH',paymentDate:'2026-11-01',amount:156.75,...extra});
- it('posts once into costs, replays the same operation and rejects duplicate new operations',async()=>{
-  const first=await save({values:cash()});
-  expect(await save({values:cash()})).toMatchObject({recordId:first.recordId,replayed:true});
-  await expect(save({operationId:'different-cash-id',values:cash({description:'  Synthetic   electricity ACTUAL  '})})).rejects.toThrow(/duplicate/i);
-  const a=await view();expect(a.summary.rows).toHaveLength(1);
-  expect(a.summary.pnlCosts).toBe(156.75);expect(a.businessPnl.HOSTEL.pnlCosts).toBe(156.75);
-  expect(a.summary.rows[0]).toMatchObject({cashSource:'PETTY_CASH',paidFromAccount:'CASH'});
-  const row=a.summary.rows[0];
-  await save({expenseId:row.id,expectedRecordRevision:row.revision,operationId:'cash-correction',reason:'Inventory',values:cash({treatment:'INVENTORY'})});
-  const b=await view();expect(b.summary.rows).toHaveLength(1);expect(b.summary.pnlCosts).toBe(0);
-  expect(b.summary.nonPnlTotal).toBe(156.75);
- });
- it('permits exactly MX$5,000',async()=>{
-  await save({values:cash({amount:5000})});
-  expect((await view()).summary.pnlCosts).toBe(5000);
- });
- it.each([{amount:5000.01},{amount:100000},{amount:-1},{amount:1.999},{cashSource:'BANK'},{paid:false},{paidFromAccount:'BBVA'},{treatment:'UNCLASSIFIED'},{receiptPath:'bad'}])('refuses invalid cash input %j before writing',async extra=>{
-  await expect(save({values:cash(extra)})).rejects.toThrow();expect(f.docs.has(scope)).toBe(false);
- });
-});

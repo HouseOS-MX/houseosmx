@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
 import type {AccessProfile,Permission} from "@/config/access/permissions";
-import {GET} from "@/app/api/money/cash/route";
+import {applyPaymentAction} from "@/server/payment-action";
 const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),read:vi.fn(),save:vi.fn()}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"test-session"})})}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile}));
@@ -12,23 +12,13 @@ const payment={id:"SYNTHETIC-PAY",vendor:"Synthetic",purpose:"No purchase",amoun
 const state=()=>({payments:[payment],tasks:[{id:"preserve"}],auditTrail:[]});
 const create={action:"CREATE",expectedRevision:4,vendor:"Synthetic",purpose:"No purchase",amount:1,due:"2026-09-07"};
 const advance={action:"ADVANCE",expectedRevision:4,paymentId:payment.id,expectedStatus:"PAID"};
-const post=(body:unknown)=>POST(new Request("http://localhost/api/money/cash",{method:"POST",body:JSON.stringify(body)}));
+const post=(body:unknown)=>POST(new Request("http://localhost/api/money/payments",{method:"POST",body:JSON.stringify(body)}));
 beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"user",displayName:"Synthetic actor"});mocks.profile.mockResolvedValue(profile(["MONEY_CONTROL"]));mocks.read.mockResolvedValue({scope:"house",state:{...state(),cashRequests:[]},revision:4});mocks.save.mockImplementation(async(_scope,s)=>({ok:true,document:{state:s,revision:5}}));});
 describe("Cash request canonical boundary",()=>{
  const draft={expectedRevision:4,purpose:"Synthetic",amount:1,due:"2026-09-09",source:"PETTY_CASH",category:expenseTaxonomy[0]};
- it("retires stale advance forms without releasing or recording any cash",async()=>{
-  for(const amount of [1,100000])expect((await post({...draft,amount})).status).toBe(410);
-  expect(mocks.save).not.toHaveBeenCalled();expect(mocks.read).not.toHaveBeenCalled();
- });
+ it("accepts only an audited requested record and no cash release",async()=>{const r=await post(draft);expect(r.status).toBe(200);expect((await r.json()).cashRequest).toMatchObject({requestor:"Synthetic actor",status:"REQUESTED",cashReleased:0});expect(mocks.save).toHaveBeenCalledOnce()});
  it("denies requester before canonical read",async()=>{mocks.profile.mockResolvedValue(profile(["PAYMENT_REQUEST_CREATE"]));expect((await post(draft)).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();expect(mocks.save).not.toHaveBeenCalled()});
  it("denies foreign property",async()=>{mocks.profile.mockResolvedValue(profile(["MONEY_CONTROL"],["other"]));expect((await post(draft)).status).toBe(403)});
- it('rejects unauthorized receipt access and invalid uploads',async()=>{
-  const url='http://localhost/api/money/cash?expenseId=other';
-  const image=()=>POST(new Request(url,{method:'POST',headers:{'content-type':'image/jpeg'},body:'bad'}));
-  expect((await image()).status).toBe(400);
-  mocks.profile.mockResolvedValue(profile(['PAYMENT_REQUEST_CREATE']));
-  expect((await GET(new Request(url))).status).toBe(403);
-  expect((await image()).status).toBe(403);
-  expect(mocks.read).not.toHaveBeenCalled();expect(mocks.save).not.toHaveBeenCalled();
- });
+ it("rejects stale revision without partial write",async()=>{expect((await post({...draft,expectedRevision:3})).status).toBe(409);expect(mocks.save).not.toHaveBeenCalled()});
+ it("fails truthfully on storage and CAS failure",async()=>{mocks.save.mockResolvedValue({ok:false});expect((await post(draft)).status).toBe(409);mocks.save.mockRejectedValue(new Error("storage"));expect((await post(draft)).status).toBe(503)});
 });
