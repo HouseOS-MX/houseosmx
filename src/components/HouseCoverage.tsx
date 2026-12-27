@@ -47,7 +47,11 @@ function Shift({row,date,showStatus,expanded,previousNight,photoSurface='COVERAG
   {showPosition&&<span className={styles.shiftPosition}>{row.position}</span>}
   <small title={row.date!==date||row.endDate&&row.endDate!==date?full:row.date}>
    {activityTitle&&<>{activityTitle} · </>}{row.support&&<strong>Apoyo · </strong>}
-   {expanded||(!showStatus&&row.date!==date)?full:hours}
+   {expanded||(!showStatus&&row.date!==date)?<>
+    {row.date&&<><time>{row.date}</time> · </>}
+    <span className={styles.hours}>{hours}</span>
+    {row.endDate&&row.endDate!==row.date&&<> · ends <time>{row.endDate}</time></>}
+   </>:hours}
    {status&&status!==hours&&<ShiftStatus status={status}/>}
   </small>
  </div>;

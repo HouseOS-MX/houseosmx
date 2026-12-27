@@ -9,9 +9,23 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   const asOf=new Date().toISOString(),date=asOf.slice(0,10);
   const section=data=>({state:'CURRENT',source:'Synthetic layout example',date,asOf,data});
   const shifts=['Front Desk','Bar','Cleaning'].flatMap(department=>['Sam','Alex','Kai','Morgan'].map((name,i)=>({
-    id:department+i,function:department,position:department+' '+(i+1),person:name+' T',personId:null,
+    id:department+i,templateSlotId:department+i,function:department,position:department+' '+(i+1),person:name+' T',personId:null,
     start:'12:00',end:'19:00',date,active:false
   })));
+  const previous=new Date(Date.parse(date)-86400000).toISOString().slice(0,10);
+  shifts.push(
+    {id:'host',function:'Activities',position:'Host',person:'Dana L',start:'17:00',end:'20:00',date},
+    {id:'overnight',function:'Night',position:'Night',person:'Chris A',start:'20:00',end:'05:00',date:previous,endDate:date},
+    {id:'tonight',function:'Night',position:'Night',person:'Taylor B',start:'20:00',end:'05:00',date}
+  );
+  await page.route('**/api/staff-responsibilities?*',route=>route.fulfill({json:{revision:1,responsibilities:[
+    ...['overall','front-desk','bar','operations'].map((key,i)=>({
+      key,title:['Overall operational oversight','Front Desk responsibility','Bar responsibility','Operations'][i],
+      label:['Sky D','Avery J','Nat S','Robin L'][i],personId:'test-'+key,hasPhoto:false
+    })),
+    {key:'house',title:'Responsible for house',label:'Jules P',personId:'test-house',hasPhoto:false},
+    {key:'night',title:'Night contact',label:'Jordan C',personId:'test-contact',hasPhoto:false}
+  ]}}));
   const sample=overviewFixture(date,asOf,{
     programming:section([
       {id:'a',type:'ACTIVITY',title:'Trivia',start:'20:00',end:'23:00',location:'Rooftop',owner:'Alex',readiness:'READY'},
@@ -20,6 +34,8 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
     coverage:section({scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts,
       cleaningPositions:shifts.filter(row=>row.function==='Cleaning').map(row=>({id:row.id,name:row.position}))})
   });
+  // Include yesterday’s overnight hours even if the test runs after the shift ends.
+  sample.coverage.state='LAST_CONFIRMED';
   await page.route('**/api/operations/staff-overview*',route=>route.fulfill({json:sample}));
   await page.route('**/api/front-desk/announcement*',route=>route.fulfill({json:{
     desk:{text:'Welcome arrivals and share tonight’s activities',revision:1},
@@ -75,9 +91,39 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   const title=slot('programming').getByText('Walking tour and rooftop dinner');
   await expect(title).toBeVisible();
   await expect(slot('coverage').locator('[data-coverage-department="Bar"]')).toBeVisible();
-  for(const width of [744,768,810,820,834,1024,1050,1180,1194,1366,1440,390]){
+  const coverage=slot('coverage');
+  await expect(coverage.getByText('Jordan C')).toBeVisible();
+  async function checkPeople(width){
+    const phone=width<=520;
+    const columns=await coverage.evaluate(root=>{
+      const positions=selector=>Array.from(root.querySelectorAll(selector+' [role="img"]'))
+        .filter(photo=>photo.getClientRects().length)
+        .map(photo=>{
+          const name=(photo.closest('button')||photo).nextElementSibling;
+          const time=photo.closest('[data-coverage-shift]')?.querySelector('small');
+          const left=el=>Math.round(el.getBoundingClientRect().left);
+          if(time&&left(time)!==left(name))throw Error('Shift hours do not align with '+name.textContent);
+          return [left(photo),left(name)];
+        });
+      const department=name=>positions('[data-coverage-department="'+name+'"]');
+      return {desk:department('Front Desk'),bar:department('Bar'),activity:department('Activities'),
+        night:department('Night'),maintenance:department('Maintenance'),cleaning:positions('[data-cleaning-position]')};
+    });
+    const {desk,bar,activity,night,maintenance,cleaning}=columns;
+    expect(desk).toHaveLength(4);
+    expect(new Set(desk.map(([x])=>x)).size).toBe(width<=360?1:phone?2:4);
+    expect(bar).toEqual(desk);
+    expect(activity).toEqual([desk[0]]);
+    expect(night).toHaveLength(3);
+    expect(night).toEqual(phone?[desk[0],desk[0],desk[1]]:[desk[1],desk[1],desk[2]]);
+    expect(maintenance[0]).toEqual(desk[phone?0:3]);
+    if(phone)expect(cleaning).toEqual(desk);
+  }
+  for(const width of [744,768,810,820,834,960,1024,1050,1180,1194,1366,1440,390,360]){
     await page.setViewportSize({width,height:width>=1024?820:1180});
     await checkLayout(width>=744);
+    if([744,960,390].includes(width))await coverage.screenshot({path:test.info().outputPath('coverage-'+width+'.png')});
+    await checkPeople(width);
     if(width>=744){
       expect(await title.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
       expect(await slot('coverage').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
