@@ -9,7 +9,7 @@ test('Quick actions remain visible and usable as the House OS header narrows',as
   const payment=actions.getByRole('button',{name:'+ Payment',exact:true});
   await expect(payment).toBeVisible();
   const labels=await actions.locator('button').allTextContents();
-  expect(labels).toEqual(expect.arrayContaining(['Tools','⌘ Search','+ Cash','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']));
+  expect(labels).toEqual(expect.arrayContaining(['Tools','⌘ Search','+ Cash expense','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']));
   for(const width of [1600,1280,1201,1200,1150,1024,834,820,781,780,768,640,390,320]){
     await page.setViewportSize({width,height:850});
     const hidden=await bar.evaluate(el=>{
