@@ -44,3 +44,34 @@ afterEach(()=>teamExperience.reset());
 
 it('times one original Schedule tap through unknown reply and exact read-only checking, without certifying a generic remount',async()=>{enableTiming();mode='unknown';await mount();await draft();await submit();await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='SAVE')).toMatchObject([{flow:'SHIFT',outcome:'UNCONFIRMED'}]);canonical=requested!;await act(async()=>button('Check saved schedule').props.onClick());await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='SAVE')).toMatchObject([{outcome:'CONFIRMED',confirmation:'AFTER_CHECKING'}]);expect(patches).toBe(1);await act(async()=>view.unmount());await mount();await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='REOPEN')).toHaveLength(0);expect(patches).toBe(1)});
 it('does not turn a Schedule access rejection into confirmed timing',async()=>{enableTiming();mode='denied';await mount();await draft();await submit();await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='SAVE')).toMatchObject([{outcome:'FAILED'}]);expect(all()).toContain('Not saved');expect(field('staff start').props.value).toBe('19:45')});
+
+it('allows read-only week navigation after an unconfirmed time edit and closes only the verified draft',async()=>{
+ mode='unknown';
+ await mount();
+ const adjust='Adjust FD Staff AM 2026-11-30 times';
+ await act(async()=>button('Next →').props.onClick());
+ await act(async()=>view.root.findByProps({'aria-label':adjust}).props.onClick());
+ const end=()=>view.root.findByProps({'aria-label':'FD Staff AM 2026-11-30 end'});
+ await act(async()=>end().props.onChange({target:{value:'13:30'}}));
+ await act(async()=>end().parent!.parent!.props.onSubmit({preventDefault(){}}));
+ expect(patches).toBe(1);
+ expect(all()).toContain('Save unconfirmed');
+ expect(button('This week').props.disabled).toBe(false);
+ await act(async()=>button('This week').props.onClick());
+ expect(view.root.findAllByProps({'aria-label':adjust})).toHaveLength(0);
+ expect(view.root.findByProps({'aria-label':'Adjust FD Staff AM 2026-11-27 times'}).props.disabled).toBe(true);
+ await act(async()=>button('Next →').props.onClick());
+ expect(end().props.value).toBe('13:30');
+ expect(end().props.disabled).toBe(true);
+ await act(async()=>button('Check saved schedule').props.onClick());
+ expect(end().props.value).toBe('13:30');
+ expect(all()).toContain('Save unconfirmed');
+ canonical=requested!;
+ await act(async()=>button('This week').props.onClick());
+ await act(async()=>button('Check saved schedule').props.onClick());
+ expect(patches).toBe(1);
+ expect(view.root.findAllByProps({'aria-label':'FD Staff AM 2026-11-30 end'})).toHaveLength(0);
+ const saved=view.root.findByProps({'aria-label':adjust});
+ expect(text(saved)).toContain('07:00–13:30');
+ expect(saved.props.disabled).toBe(false);
+});
