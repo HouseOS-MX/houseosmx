@@ -47,19 +47,32 @@ test('Cash expense posts once and the receipt survives reload without an advance
   const row=page.locator('tr').filter({hasText:desc});
   await expect(row).toHaveCount(1);await expect(row).toContainText('Reception drawer');
   await page.reload();await expect(row).toHaveCount(1);
-  const receipt=await page.request.get(await row.getByRole('link',{name:'View receipt'}).getAttribute('href'));
+  // The production build sets a Secure cookie. Use the actual signed-in browser
+  // for the receipt and retries, including on the local HTTP loopback runner.
+  const link=row.getByRole('link',{name:'View receipt'});
+  const [receipt,tab]=await Promise.all([
+   page.context().waitForEvent('response',r=>r.url().includes('/api/money/cash?expenseId=')),
+   page.waitForEvent('popup'),link.click()
+  ]);
   expect(receipt.status()).toBe(200);expect(receipt.headers()['content-type']).toBe('image/jpeg');
+  await expect.poll(()=>tab.locator('img').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+  await tab.close();
   expect(cash()).toEqual(initial);
-  const upload=async()=>{
-   const retry=await page.request.post('/api/money/cash',{headers:{'content-type':'image/jpeg'},data:buffer});
-   expect(retry.status()).toBe(200);
-   return (await retry.json()).path;
-  };
-  expect(await upload()).toBe(await upload());
-  const duplicate=await page.request.post('/api/money/expenses',{data:{...posts[0],operationId:'separate-'+Date.now(),expectedRevision:(before?.revision??0)+1,values:{...posts[0].values,reference:'other',description:'different'}}});
-  expect(duplicate.status()).toBe(409);expect((await duplicate.json()).error).toMatch(/duplicate/i);
-  const replay=await page.request.post('/api/money/expenses',{data:posts[0]});
-  expect((await replay.json()).replayed).toBe(true);
+  const upload=()=>page.evaluate(async bytes=>{
+   const retry=await fetch('/api/money/cash',{method:'POST',headers:{'content-type':'image/jpeg'},body:new Uint8Array(bytes)});
+   return {status:retry.status,path:(await retry.json()).path};
+  },Array.from(buffer));
+  const first=await upload();
+  expect(first).toMatchObject({status:200,path:expect.stringMatching(/receipt\.jpg$/)});
+  expect(await upload()).toEqual(first);
+  const submit=data=>page.evaluate(async payload=>{
+   const result=await fetch('/api/money/expenses',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+   return {status:result.status,body:await result.json()};
+  },data);
+  const duplicate=await submit({...posts[0],operationId:'separate-'+Date.now(),expectedRevision:(before?.revision??0)+1,values:{...posts[0].values,reference:'other',description:'different'}});
+  expect(duplicate.status).toBe(409);expect(duplicate.body.error).toMatch(/duplicate/i);
+  const replay=await submit(posts[0]);
+  expect(replay.status).toBe(200);expect(replay.body.replayed).toBe(true);
   await page.setViewportSize({width:960,height:1280});
   await page.goto('/operations/money?tab=pnl');
   const costs=page.getByRole('table',{name:'Recorded expenses by saved category'}).getByRole('row').filter({hasText:'Total recorded P&L costs'});
