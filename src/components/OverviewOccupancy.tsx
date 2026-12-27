@@ -3,14 +3,13 @@ import {useId,useRef,useState,type CSSProperties} from 'react';
 import {operatingDateFor} from '@/domain/operating-day';
 import {occupancyDays,occupancyIndicator,type OverviewOccupancy} from '@/domain/overview-occupancy';
 import {CLOUDBEDS_DISPLAY_MS} from '@/domain/cloudbeds-display';
-import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from '@/lib/use-overview-source';
+import type {OverviewSourceControl} from '@/lib/use-overview-source';
 import styles from './OverviewOccupancy.module.css';
 
 const stamp=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const dateLabel=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'long',month:'short',day:'numeric'});
 
-export function OverviewOccupancy({accessScope}:{accessScope:string}){
- const source=useOverviewSource<OverviewOccupancy>({key:'overview-occupancy',url:'/api/operations/overview-occupancy',refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,accessScope});
+export function OverviewOccupancy({source}:{source:OverviewSourceControl<OverviewOccupancy>}){
  const dialog=useRef<HTMLDialogElement>(null),title=useId();
  const [selected,setSelected]=useState<string|null>(null);
  const data=source.value,now=new Date(),date=operatingDateFor(now);
