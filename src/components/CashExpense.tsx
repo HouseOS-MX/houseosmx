@@ -1,6 +1,5 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {deskCategory,deskPurchaseTypes} from '@/domain/desk-cash';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import {expenseBusiness,accountingTreatments,type AccountingTreatment,type ExpenseRow,type ExpenseValues} from '@/domain/accounting-expenses';
 import {cashSources,cashAmountError,cashAmountWords,cashLimit,pesos,sameCashPurchase,type CashSource} from '@/domain/cash-expense';
@@ -34,17 +33,16 @@ async function upload(file:File){
  return String(body.path);
 }
 
-type Props={entryOnly?:boolean;today:string;rows:ExpenseRow[];busy:boolean;cancel:()=>void;save:(values:ExpenseValues,id:string,confirmation?:number)=>Promise<boolean>};
-export function CashExpense({today,rows,busy,cancel,save,entryOnly=false}:Props){
- const categories=entryOnly?expenseTaxonomy.filter(deskCategory):expenseTaxonomy;
- const draft=useStaffDraft(entryOnly?'desk-cash-entry':'accounting-cash-expense'),f=draft.fields;
+type Props={today:string;rows:ExpenseRow[];busy:boolean;cancel:()=>void;save:(values:ExpenseValues,id:string)=>Promise<boolean>};
+export function CashExpense({today,rows,busy,cancel,save}:Props){
+ const draft=useStaffDraft('accounting-cash-expense'),f=draft.fields;
  const [review,setReview]=useState<ExpenseValues|null>(null),[error,setError]=useState(''),[uploading,setUploading]=useState(false);
  const [confirm,setConfirm]=useState('');
  const selected=useRef<File|null>(null);
  const title=useRef<HTMLHeadingElement>(null),lock=useRef(false);
  useEffect(()=>{title.current?.focus({preventScroll:true});title.current?.scrollIntoView({block:'start'})},[review]);
  const amount=/^\d+(?:\.\d{1,2})?$/.test(f.amount||'')?Number(f.amount):NaN,invalid=cashAmountError(amount);
- const category=categories.find(c=>c.level1+' / '+c.level2+' / '+c.level3===f.category);
+ const category=expenseTaxonomy.find(c=>c.level1+' / '+c.level2+' / '+c.level3===f.category);
  const date=f.date||today;
  const source=f.source as CashSource;
  const treatment=f.treatment as AccountingTreatment;
@@ -71,7 +69,7 @@ export function CashExpense({today,rows,busy,cancel,save,entryOnly=false}:Props)
     }
     if(rows.some(r=>sameCashPurchase(values,r))){setError('This receipt is already recorded. Check Saved expenses.');return}
     setError('');
-    if(await save(values,draft.operationId(),recheck?Number(confirm):undefined))draft.clear();
+    if(await save(values,draft.operationId()))draft.clear();
    }finally{lock.current=false}
    return;
   }
@@ -89,11 +87,11 @@ export function CashExpense({today,rows,busy,cancel,save,entryOnly=false}:Props)
     <strong>{pesos(review.amount)}</strong>
     <div>{cashAmountWords(review.amount)}</div>
     <p>{review.description} · {review.expenseDate} · {cashSources[review.cashSource!]}</p>
-    {entryOnly?<p>{review.category.level3} · {deskPurchaseTypes[review.treatment as keyof typeof deskPurchaseTypes]}</p>:<p>{review.category.level3} · {expenseBusiness(review)==='BAR'?'Bar':'Hostel'} · {review.treatment==='PNL_COST'?'Posts directly to P&L costs':accountingTreatments[review.treatment]+' · outside P&L costs'}</p>}
+    <p>{review.category.level3} · {expenseBusiness(review)==='BAR'?'Bar':'Hostel'} · {review.treatment==='PNL_COST'?'Posts directly to P&L costs':accountingTreatments[review.treatment]+' · outside P&L costs'}</p>
     <p>{[review.supplier,review.reference,review.receiptPath||selected.current?'Receipt photo attached':''].filter(Boolean).join(' · ')}</p>
     {recheck&&<label>Re-enter amount in MXN<input inputMode="decimal" autoComplete="off" required value={confirm} onChange={e=>setConfirm(e.target.value)}/>{confirm&&!matches&&<small>Amounts must match.</small>}</label>}
    </div>:<>
-    <div>Only for cash already spent. {entryOnly?'If already recorded, ask Accounting for a correction.':'If a Bar purchase or expense exists, edit it instead.'}</div>
+    <div>Only for cash already spent. If a Bar purchase or expense exists, edit it instead.</div>
     <div className={styles.cashFields}>
      <label>Amount MXN<input required inputMode="decimal" autoComplete="off" value={f.amount||''} onChange={e=>change('amount',e.target.value)}/></label>
      <label>Cash source<select required value={f.source||''} onChange={e=>change('source',e.target.value)}><option value="">Choose source</option>{Object.entries(cashSources).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
@@ -102,16 +100,13 @@ export function CashExpense({today,rows,busy,cancel,save,entryOnly=false}:Props)
     <div aria-live="polite">{!f.amount?'Limit '+pesos(cashLimit):invalid||pesos(amount)+' · '+cashAmountWords(amount)}</div>
     <label>Description<input required maxLength={300} value={f.description||''} onChange={e=>change('description',e.target.value)}/></label>
     <label>Expense category<select required value={f.category||''} onChange={e=>draft.update({category:e.target.value,treatment:''})}>
-     <option value="">Choose category</option>{categories.map(c=>{const key=c.level1+' / '+c.level2+' / '+c.level3;return <option value={key} key={key}>{key}</option>})}
+     <option value="">Choose category</option>{expenseTaxonomy.map(c=>{const key=c.level1+' / '+c.level2+' / '+c.level3;return <option value={key} key={key}>{key}</option>})}
     </select></label>
-    {entryOnly?<label>Purchase type<select required value={f.treatment||''} onChange={e=>change('treatment',e.target.value)}>
-     <option value="">Choose purchase type</option>
-     {Object.entries(deskPurchaseTypes).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-    </select></label>:<label>P&amp;L treatment<select required value={f.treatment||''} onChange={e=>change('treatment',e.target.value)}>
+    <label>P&amp;L treatment<select required value={f.treatment||''} onChange={e=>change('treatment',e.target.value)}>
      <option value="">Choose treatment</option>
      <option value="PNL_COST">Operating expense · post directly to P&amp;L</option>
      {Object.entries(accountingTreatments).filter(([id])=>!['PNL_COST','UNCLASSIFIED'].includes(id)).map(([id,label])=><option key={id} value={id}>{label} · outside P&amp;L</option>)}
-    </select></label>}
+    </select></label>
     <div className={styles.cashFields}>
      <label>Supplier (optional)<input maxLength={200} value={f.supplier||''} onChange={e=>change('supplier',e.target.value)}/></label>
      <label>Receipt reference (optional)<input maxLength={150} value={f.reference||''} onChange={e=>change('reference',e.target.value)}/></label>

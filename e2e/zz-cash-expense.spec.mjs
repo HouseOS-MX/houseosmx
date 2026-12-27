@@ -3,8 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {basename,dirname} from 'node:path';
 import sharp from 'sharp';
 
-test('Cash expense posts once and the receipt survives reload without an advance',async({page,browser,baseURL})=>{
- test.setTimeout(110000);
+test('Cash expense posts once and the receipt survives reload without an advance',async({page,baseURL})=>{
  const path=process.env.HOUSEOS_DB_PATH;
  if(!path||!basename(dirname(path)).startsWith('houseos-e2e-')||!baseURL.startsWith('http://127.0.0.1:')||process.env.VERCEL||process.env.SUPABASE_URL)throw Error('Local synthetic only');
  const db=new DatabaseSync(path),scope='accounting-expenses:8335835769864192';
@@ -78,58 +77,6 @@ test('Cash expense posts once and the receipt survives reload without an advance
   await page.goto('/operations/money?tab=pnl');
   const costs=page.getByRole('table',{name:'Recorded expenses by saved category'}).getByRole('row').filter({hasText:'Total recorded P&L costs'});
   await expect(costs).toContainText('1,250.75');
-  // Keep the Owner's existing entry in scope while testing a second login.
-  const loginCode=await page.evaluate(async()=>{
-   const r=await fetch('/api/auth/users',{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({displayName:'Synthetic desk cash poster',role:'Reception',pin:'8374',permissions:'ROLE_DEFAULT',properties:['8335835769864192']})});
-   if(!r.ok)throw Error('Synthetic staff setup failed '+r.status);
-   return (await r.json()).user.userCode;
-  });
-  const staff=await browser.newContext({baseURL,viewport:{width:390,height:844},hasTouch:true});
-  const staffDesc='Desk cleaning supplies '+Date.now();
-  try{
-   const desk=await staff.newPage();
-   const login=await desk.request.post('/api/auth/login',{data:{userCode:loginCode,pin:'8374'}});
-   expect(login.ok()).toBe(true);
-   const moneyReads=[];
-   desk.on('request',req=>{if(req.method()==='GET'&&new URL(req.url()).pathname.startsWith('/api/money/'))moneyReads.push(new URL(req.url()).pathname)});
-   await desk.goto('/app');
-   const open=()=>desk.locator('header.topbar').getByRole('button',{name:'+ Cash expense',exact:true}).click();
-   await open();
-   const entry=desk.getByRole('form',{name:'Cash expense',exact:true});
-   await expect(entry).toBeVisible();
-   await expect(entry).not.toContainText('P&L');
-   await expect(desk.getByText(desc,{exact:false})).toHaveCount(0);
-   await expect(desk.getByRole('heading',{name:'Saved expenses'})).toHaveCount(0);
-   await entry.getByLabel('Amount MXN').fill('5000.01');
-   await expect(entry.getByText(/Maximum MX/)).toBeVisible();
-   await entry.getByLabel('Amount MXN').fill('1000');
-   await entry.getByLabel('Cash source').selectOption('RECEPTION_DRAWER');
-   await entry.getByLabel('Description').fill(staffDesc);
-   await entry.getByLabel('Expense category').selectOption('Operations / Cleaning Housekeeping / Cleaning Supplies');
-   await entry.getByLabel('Purchase type').selectOption('PNL_COST');
-   const photo=await sharp({create:{width:25,height:25,channels:3,background:'#262622'}}).jpeg().toBuffer();
-   await entry.getByLabel('Receipt photo').setInputFiles({name:'desk.jpg',mimeType:'image/jpeg',buffer:photo});
-   await entry.getByRole('button',{name:'Review amount'}).click();
-   await entry.getByLabel('Re-enter amount').fill('1000');
-   await entry.getByRole('button',{name:'Post MX$1,000.00',exact:true}).click();
-   const dialog=desk.getByRole('dialog',{name:'Cash expense'});
-   await expect(dialog.getByText('Cash expense saved')).toBeVisible();
-   const code=(await dialog.innerText()).match(/EXP-[a-f0-9]{24}/)?.[0];
-   expect(code).toBeTruthy();
-   await desk.reload();await open();
-   await expect(dialog).toContainText(code);
-   await expect(dialog).not.toContainText(desc);
-   expect(moneyReads.filter(path=>path.startsWith('/api/money/expenses')||path==='/api/money/cash')).toEqual([]);
-   const status=await desk.evaluate(async id=>Promise.all(['/api/money/expenses','/api/money/cash?expenseId='+id].map(async url=>(await fetch(url)).status)),code);
-   expect(status).toEqual([403,403]);
-  }finally{await staff.close()}
-  await page.goto('/operations/money?tab=expenses');
-  const deskRow=page.locator('tr').filter({hasText:staffDesc});
-  await expect(deskRow).toHaveCount(1);await expect(deskRow).toContainText('Reception drawer');
-  await expect(deskRow.getByRole('link',{name:'View receipt'})).toBeVisible();
-  await page.goto('/operations/money?tab=pnl');
-  await expect(costs).toContainText('2,250.75');
  }finally{
   if(before)db.prepare('INSERT OR REPLACE INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?)').run(before.scope,before.revision,before.state_json,before.updated_at,before.updated_by);
   else db.prepare('DELETE FROM shared_documents WHERE scope=?').run(scope);
