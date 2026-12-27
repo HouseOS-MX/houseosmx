@@ -1,10 +1,11 @@
+import {PRIVATE_ROOM_CRITERIA} from "@/domain/private-room-inspection";
 import {projectSharedRead} from './helpers/project-shared-read';
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import type {AccessProfile} from "@/config/access/permissions";
 import type {Requirement} from "@/domain/requirement";
 import type {RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
-import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from "@/domain/turnover-acceptance";
+import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD, PRIVATE_ROOM_STANDARD} from "@/domain/turnover-acceptance";
 import {activeRequirement} from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';
@@ -214,6 +215,25 @@ describe("canonical Housekeeping action route and CAS",()=>{
   expect((await post("A","VERIFY",{acceptanceCriteria})).status).toBe(409);mock.user!.displayName="Synthetic Front Desk";
   expect((await post("A","VERIFY",{acceptanceCriteria:acceptanceCriteria.slice(0,-1)})).status).toBe(400);
   expect((await post("A","VERIFY",{acceptanceCriteria})).status).toBe(200);expect(mock.work.A.status).toBe("VERIFIED");expect(mock.work.A.acceptance?.criteria).toHaveLength(acceptanceCriteria.length);expect(mock.events).toHaveBeenCalledWith(expect.objectContaining({eventType:"TURNOVER_VERIFIED_READY"}));
+ });
+ it("selects the private standard from the queue and saves all 55 checks once",async()=>{
+  Object.assign(mock.queue.turnover[0],{houseRoomId:"room-27",roomName:"27 - El Mezcal"});
+  const ids=PRIVATE_ROOM_CRITERIA.map(check=>check.id);
+  expect((await post()).status).toBe(200);
+  expect((await post("A","SUBMIT")).status).toBe(200);
+  expect((await post("A","VERIFY",{acceptanceCriteria:ids})).status).toBe(409);
+  mock.user!.displayName="Synthetic Front Desk";
+  const old=await post("A","VERIFY",{houseRoomId:"room-2",acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,acceptanceCriteria});
+  expect(old.status).toBe(400);
+  expect((await old.json()).acceptanceStandard).toBe(PRIVATE_ROOM_STANDARD);
+  const partial=ids.filter(id=>id!=="BATH_SHOWER_DRY");
+  expect((await post("A","VERIFY",{acceptanceCriteria:[...partial,partial[0]]})).status).toBe(400);
+  expect(mock.work.A.status).toBe("SUBMITTED");
+  const saved=await post("A","VERIFY",{acceptanceCriteria:ids});
+  expect(saved.status).toBe(200);
+  expect(mock.work.A.acceptance).toMatchObject({standard:PRIVATE_ROOM_STANDARD,criteria:ids});
+  expect(mock.events).toHaveBeenCalledWith(expect.objectContaining({eventType:"TURNOVER_VERIFIED_READY",payload:expect.objectContaining({acceptanceStandard:PRIVATE_ROOM_STANDARD,acceptanceCriteria:ids})}));
+  expect((await post("A","VERIFY",{acceptanceCriteria:ids})).status).toBe(409);
  });
  it("Cleaning permission cannot release READY",async()=>{mock.work.A={status:"SUBMITTED",evidence:[],updatedBy:"Other"};mock.profile!.permissions=["CLEANING_START","CLEANING_SUBMIT"];expect((await post("A","VERIFY",{acceptanceCriteria})).status).toBe(403);expect(mock.save).not.toHaveBeenCalled()});
  it("keeps unresolved Maintenance defects blocking verification",async()=>{mock.work.A={status:"SUBMITTED",evidence:[],updatedBy:"Other"};mock.tools.maintenanceTickets=[{id:"synthetic-defect",sourceWorkId:"A",status:"OPEN",defectImpact:"BLOCKING"}];expect((await post("A","VERIFY",{acceptanceCriteria})).status).toBe(409);expect(mock.save).not.toHaveBeenCalled()});

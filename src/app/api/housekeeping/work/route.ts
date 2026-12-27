@@ -9,7 +9,9 @@ import {applyHousekeepingWorkAction,type HousekeepingWorkAction} from "@/domain/
 import {activeBlockingTurnoverDefects} from "@/domain/housekeeping-defects";
 import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
-import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
+import {missingInspectionChecks,acceptanceCriteriaFor} from "@/domain/private-room-inspection";
+import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
+import {turnoverStandardFor} from "@/domain/turnover-room-standard";
 import type {ToolsState} from "@/domain/tools";
 import {explicitPersonForAuthUser} from "@/domain/person-auth-binding";
 import {activeRequirement} from "@/domain/requirement";
@@ -65,7 +67,7 @@ async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,
    if(attempt===0&&initialDocument!==undefined){initialDocument=undefined;attempt--;continue;}
    return{previous:current,next:current,revision:currentDoc?.revision||0};
   }
-  const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria,training);
+  const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria,training,turnoverStandardFor(item));
   if(physicalAssertions){
    let saved;try{saved=await commitRoomMoveDocuments([{scope,state:{...record,[workId]:next},expectedRevision:currentDoc?.revision||0},...physicalAssertions],actorName);}catch{throw Object.assign(Error('Physical-work save outcome is uncertain. Review saved work before any explicit retry; this action was not replayed.'),{committedUnknown:true});}
    if(!saved.ok)throw Error('Physical source, reconciliation or work changed. Refresh and review; this action was not replayed.');
@@ -85,11 +87,6 @@ async function postUntimed(request:Request){
  if(!date||!workId||!action)return Response.json({error:"date, workId and START, SUBMIT, VERIFY or REJECT action are required."},{status:400});
  setHousekeepingAction(action);
  if(action==="REJECT"&&!reason)return Response.json({error:"REJECT requires the failed acceptance criterion or reason."},{status:400});
- const acceptanceCriteria=action==="VERIFY"?normalizeTurnoverAcceptanceCriteria(row.acceptanceCriteria):undefined;
- if(action==="VERIFY"){
-  const missing=missingTurnoverAcceptanceCriteria(acceptanceCriteria);
-  if(missing.length)return Response.json({error:`VERIFIED READY requires all ${TURNOVER_ACCEPTANCE_CRITERIA.length} physical acceptance checks. Missing: ${missing.map(item=>item.label).join("; ")}.`,acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,missingAcceptanceCriteria:missing},{status:400});
- }
  const permission=actionPermission(action),profile=await resolvedAccessProfileForUser(user);
  if(!profile||!hasPermission(profile,permission)||!hasPropertyAccess(profile,PROPERTY_ID))return permissionDenied(permission);
  // Read canonical bindings without reconciling unrelated house work on every tap.
@@ -109,6 +106,13 @@ async function postUntimed(request:Request){
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  if(!canonicalHousekeepingActionDateAllowed(date)||sourceAge(queue.asOf)>LIVE_REFRESH_MS)return Response.json({error:'Current canonical Housekeeping date/source is unavailable. Refresh before acting.'},{status:409});
  const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
+ const standard=turnoverStandardFor(item);
+ const checklist=acceptanceCriteriaFor(standard);
+ const acceptanceCriteria=action==="VERIFY"?normalizeTurnoverAcceptanceCriteria(row.acceptanceCriteria,standard):undefined;
+ if(action==="VERIFY"){
+  const missing=missingInspectionChecks(acceptanceCriteria,standard);
+  if(missing.length)return Response.json({error:`VERIFIED READY requires all ${checklist.length} physical acceptance checks. Missing: ${missing.slice(0,3).map(item=>item.label).join("; ")}${missing.length>3?` and ${missing.length-3} more`:""}.`,acceptanceStandard:standard,missingAcceptanceCriteria:missing},{status:400});
+ }
  if(item.entryHold)return Response.json({error:'Do not enter. Cloudbeds reports '+item.entryHold+'. Front Desk must confirm clearance before work resumes.'},{status:409});
  if(item.confirmedCheckIn||item.roomOccupied===true)return Response.json({error:"Cloudbeds reports this unit as occupied. Front Desk must reconcile physical release before turnover work."},{status:409});
  if(item.workReleased===false){
@@ -126,9 +130,9 @@ async function postUntimed(request:Request){
  if(inspecting&&row.expectedSourceRef!==undefined&&row.expectedSourceRef!==requirementSourceRef)
   return Response.json({refreshInspection:true,error:'This bed has a new turnover. Review the current inspection before saving.'},{status:409});
  const physical=effectiveCloudbedsWorkState(item,physicalContext.work[item.id]??{status:'OPEN',evidence:[]});
- if(inspecting&&physical.status==='VERIFIED'&&physical.acceptance?.standard===TURNOVER_VERIFIED_READY_STANDARD
+ if(inspecting&&physical.status==='VERIFIED'&&physical.acceptance
   &&physical.verifier&&physical.acceptance.verifiedBy===physical.verifier&&Number.isFinite(Date.parse(physical.acceptance.verifiedAt))
-  &&!missingTurnoverAcceptanceCriteria(physical.acceptance.criteria).length)
+  &&!missingTurnoverAcceptanceCriteria(physical.acceptance.criteria,physical.acceptance.standard).length)
   return Response.json({refreshInspection:true,alreadyInspected:true,error:'A complete inspection is already saved for this bed. No second inspection was recorded.'},{status:409});
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
  const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,today,workDocument,controls:controlsFromLifecycleDocument(lifecycleDocument),runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
@@ -193,7 +197,7 @@ async function postUntimed(request:Request){
   if(!projected)throw new Error("The selected canonical Requirement could not be confirmed.");
   const effectiveRequirement=applyRequirementLifecycle(projected,await measureActionPhase("lifecycle_confirmation_read",()=>getRequirementLifecycleControl(requirement.id)));
   if(action==="VERIFY"||action==="REJECT")await measureActionPhase("verification_event",()=>appendOperationalEvent({propertyId:effectiveRequirement.propertyId,eventType:action==="VERIFY"?"TURNOVER_VERIFIED_READY":"TURNOVER_VERIFICATION_REJECTED",source:"HOUSE_OS",sourceRef:requirementSourceRef,entityType:effectiveRequirement.subjectType,entityId:effectiveRequirement.subjectId,requirementId:effectiveRequirement.id,personId:effectiveRequirement.assignedPersonId,actor:user.displayName,correlationId:effectiveRequirement.key,payload:{action,workId,requirementSourceRef,reservationID:item.reservationID,roomID:item.roomID,houseRoomId:item.houseRoomId||null,roomMoveId:item.roomMoveId||null,assignmentChangedAt:item.assignmentChangedAt||null,previousWorkStatus:transition.previous.status,status:transition.next.status,reason:transition.next.rejectionReason||null,verifier:transition.next.verifier||user.displayName,acceptanceStandard:transition.next.acceptance?.standard||null,acceptanceCriteria:transition.next.acceptance?.criteria||[],verifiedAt:transition.next.acceptance?.verifiedAt||null,requirementId:effectiveRequirement.id,originalCreatedAt:effectiveRequirement.createdAt,deadline:effectiveRequirement.deadline||null}}));
-  return Response.json({ok:true,committed:true,workState:transition.next,workRevision:transition.revision,requirement:effectiveRequirement,acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA},{headers:{"cache-control":"no-store"}});
+  return Response.json({ok:true,committed:true,workState:transition.next,workRevision:transition.revision,requirement:effectiveRequirement,acceptanceStandard:standard,acceptanceCriteria:checklist},{headers:{"cache-control":"no-store"}});
  }catch(error){
   return Response.json({ok:false,committed:true,workState:transition.next,workRevision:transition.revision,error:`Cleaning state saved; Requirement confirmation incomplete. Retry confirmation. ${error instanceof Error?error.message:"Confirmation failed."}`},{status:503,headers:{"cache-control":"no-store"}});
  }
