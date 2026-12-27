@@ -196,6 +196,13 @@
 }
 .toggle[aria-pressed=true] { background: var(--dark2); color: var(--white); }
 .sections .shift small { font-size: 10px; }
+.shift small>time,.shift small>.hours { display:inline-block; max-width:100%; }
+@media(min-width:361px){
+ @supports(grid-template-rows:subgrid){
+  .pairedNight>.nightColumn{display:grid;grid-row:1/3;grid-template-rows:subgrid;row-gap:0}
+  .pairedNight>.nightColumn>:is(.departmentPeople,.nightStanding){align-self:start}
+ }
+}
 .now { margin-left: 5px; font-weight: 700; color: var(--ink); }
 .lead .now { color: var(--white); }
 .sections[data-shift-details=true] .now,
@@ -230,12 +237,34 @@
  .standingGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
  .sections[data-shift-details=false] .coverageGrid{grid-template-columns:19% minmax(0,1fr)}
  .sections[data-shift-details=false] .departmentRows{--person-columns:4;--bottom-start:3}
- .sections[data-shift-details=false] .departmentPeople :is(.shift,.shiftGroup){padding-left:4px;column-gap:5px}
+ .sections[data-shift-details=false] .departmentPeople>:is(.shift,.shiftGroup),
+ .sections[data-shift-details=false] .departmentRows .nightStanding{padding-left:4px;column-gap:5px}
+ .sections[data-shift-details=false] .nightColumn{padding-inline:0}
+ .sections[data-shift-details=false] .nightColumn>span{padding-left:4px;margin-bottom:4px}
+ .sections[data-shift-details=false] .maintenanceLayout>[data-coverage-department="Maintenance"]>span,
+ .sections[data-shift-details=false] .departmentRow[data-coverage-department="Activities"]>span{padding-left:4px;margin-bottom:0}
  @supports(grid-template-columns:subgrid){
   .sections[data-shift-details=false] .departmentRows{grid-template-columns:72px repeat(4,minmax(0,1fr))}
+  /* Keep the same four person tracks even when the viewport rules stack Night. */
+  .sections[data-shift-details=false] .maintenanceLayout:has(>.pairedNight)>[data-coverage-department="Activities"]{grid-column:1/3}
+  .sections[data-shift-details=false] .maintenanceLayout>.pairedNight[data-coverage-department="Night"]{grid-column:3/5;grid-template-columns:subgrid;padding-inline:0}
+  .sections[data-shift-details=false] .maintenanceLayout:has(>.pairedNight)>[data-coverage-department="Maintenance"]{grid-column:5/6;padding-inline:0}
  }
 }
 @container house-overview (max-width:709px) {
  .standingGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .coverageGrid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* One inset per person, including the first person in each phone row. */
+@media(max-width:520px){
+ .sections .departmentRows>.departmentRow[data-coverage-department]{padding-inline:0}
+ .sections .departmentRows>.departmentRow>span{padding-inline:10px}
+ .sections .departmentRows>.departmentRow>.departmentPeople>:is(.shift,.shiftGroup,.singleStanding){padding-inline:10px;margin:0}
+ .sections .departmentRows>.departmentRow>.departmentPeople>:is(small,.activityOwner){padding-inline:10px}
+ .sections .pairedNight[data-coverage-department="Night"]{column-gap:1px}
+ .cleaningGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:360px){
+ .cleaningGrid{grid-template-columns:minmax(0,1fr)}
 }
