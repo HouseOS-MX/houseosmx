@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {PRIVATE_ROOM_CRITERIA, PRIVATE_ROOM_SECTIONS} from "@/domain/private-room-inspection";
 import {turnoverStandardFor} from "@/domain/turnover-room-standard";
-import {createTurnoverAcceptanceRecord, turnoverAcceptanceRecord, TURNOVER_ACCEPTANCE_CRITERIA, TURNOVER_VERIFIED_READY_STANDARD, PRIVATE_ROOM_STANDARD} from "@/domain/turnover-acceptance";
+import {createTurnoverAcceptanceRecord, turnoverAcceptanceRecord, TURNOVER_ACCEPTANCE_CRITERIA, DORM_STANDARD, PRIVATE_ROOM_STANDARD} from "@/domain/turnover-acceptance";
 
 const ids=PRIVATE_ROOM_CRITERIA.map(check=>check.id);
 const original=TURNOVER_ACCEPTANCE_CRITERIA.map(check=>check.id);
@@ -10,7 +10,7 @@ const at="2026-12-27T18:00:00Z";
 describe("private-room inspections",()=>{
  it("selects only the six Apapacho private rooms, including exact label fallback",()=>{
   for(let n=1;n<=27;n++){
-   const expected=[1,3,18,22,26,27].includes(n)?PRIVATE_ROOM_STANDARD:TURNOVER_VERIFIED_READY_STANDARD;
+   const expected=[1,3,18,22,26,27].includes(n)?PRIVATE_ROOM_STANDARD:DORM_STANDARD;
    expect(turnoverStandardFor({roomID:"synthetic",roomName:null,houseRoomId:"room-"+n})).toBe(expected);
    expect(turnoverStandardFor({roomID:"synthetic",roomName:n+" - unit"})).toBe(expected);
   }

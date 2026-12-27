@@ -1,5 +1,6 @@
 'use client';
 
+import type {DormInput} from '@/domain/dorm-inspection';
 import {useEffect, useRef, useState} from 'react';
 import {normalizeCloudbedsWorkState, type CloudbedsWorkState} from '@/domain/cloudbeds-work';
 import {missingTurnoverAcceptanceCriteria, type TurnoverAcceptanceCriterionId} from '@/domain/turnover-acceptance';
@@ -40,8 +41,8 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
   }, [scope]);
 
   const save = async (id: string, title: string, action: 'VERIFY' | 'REJECT', reason?: string,
-    acceptanceCriteria?: readonly TurnoverAcceptanceCriterionId[], baseline?: string, expectedSourceRef?: string, refresh?: () => void) => {
-    const intent=JSON.stringify([id,action,expectedSourceRef,baseline||'initial',reason||'',acceptanceCriteria||[]]);
+    acceptanceCriteria?: readonly TurnoverAcceptanceCriterionId[], baseline?: string, expectedSourceRef?: string, refresh?: () => void, dorm?:DormInput) => {
+    const intent=JSON.stringify([id,action,expectedSourceRef,baseline||'initial',reason||'',acceptanceCriteria||[],dorm]);
     if (busy.current || unresolved.current.has(id) || completed.current.has(intent)) return false;
     const security = getClientSecuritySnapshot();
     if (security.phase !== 'VERIFIED') return false;
@@ -61,7 +62,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       sent = true;
       const response = await fetch('/api/housekeeping/work', {
         method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify({date, workId: id, action, reason, acceptanceCriteria, expectedSourceRef}),
+        body: JSON.stringify({date, workId: id, action, reason, acceptanceCriteria, expectedSourceRef,dorm}),
         signal: AbortSignal.timeout(25_000),
       });
       const body = await response.json().catch(() => null);
