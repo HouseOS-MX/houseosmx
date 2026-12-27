@@ -69,7 +69,6 @@ export function HouseConditionCard({requirementsInContext=false,preflights,prefl
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
- {occupancy}
  <div className={layout.conditionContext} data-guest-metrics={surface==='house'&&showExperience||undefined}>
  {showExperience&&<HouseGuestExperiencePulse/>}
  <div className={layout.supportingDetails} data-house-condition-footer>
@@ -82,6 +81,7 @@ export function HouseConditionCard({requirementsInContext=false,preflights,prefl
   </div>:<AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>}
  </div>
  </div>
+ {occupancy}
  {surface==='house'&&<HousePreflights list={preflights} failed={preflightFailed}/>}
  <div className={surface==='staff'?layout.conditionActions:undefined}>
  {surface==='staff'&&<OwnerAttentionReview/>}

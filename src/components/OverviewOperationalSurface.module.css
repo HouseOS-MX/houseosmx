@@ -101,7 +101,8 @@
 .withOccupancy .conditionMeanings:empty{display:none}
 .withOccupancy :global([data-control-instrument]){--control-readout-height:0px;margin-bottom:0}
 .withOccupancy :global([data-overview-hero-revenue-pulses]){margin-top:0}
-.withOccupancy :global([data-overview-hero-pulse]){padding:0 0 4px}
+.withOccupancy :global([data-overview-hero-pulse]){padding:0}
+.withOccupancy .conditionContext{margin-bottom:4px}
 .withOccupancy :global([data-overview-hero-pulse]) :global([data-pace-source]){position:absolute;height:0}
 
 .context .requirements {
