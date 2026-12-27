@@ -10,6 +10,7 @@ let view:ReactTestRenderer|undefined;
 const text=(node:any):string=>typeof node==="string"?node:(node?.children??[]).map(text).join("");
 const mount=async(props:Partial<React.ComponentProps<typeof WorldGuestMap>>={})=>{await act(async()=>{view=create(<WorldGuestMap summary={sample} onViewGaps={()=>{}} {...props}/>)});return view!};
 const country=(code:string)=>view!.root.findByProps({"data-map-country":code});
+const dotCells=(code:string)=>country(code).findByProps({"data-dot-cells":code});
 const countryRows=()=>view!.root.findAll(node=>node.type==="button"&&node.props["data-country-row"]!==undefined);
 beforeEach(()=>vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true));
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
@@ -18,24 +19,47 @@ describe("World Guest Map canonical projection",()=>{
  it("uses smaller aligned geographic dots and preserves the original breathing and wave progression",async()=>{
   await mount();
   for(const pattern of view!.root.findAllByType("pattern")){
-   expect(pattern.props).toMatchObject({width:"6",height:"6",patternUnits:"userSpaceOnUse"});
-   expect(pattern.findByType("circle").props).toMatchObject({cx:"3",cy:"3",r:"1.7"});
+   expect(pattern.props).toMatchObject({width:5,height:5,patternUnits:"userSpaceOnUse"});
+   expect(pattern.findByType("circle").props).toMatchObject({cx:2.5,cy:2.5,r:"1.4"});
   }
   const css=readFileSync("src/components/WorldGuestMap.module.css","utf8");
   expect(css).toContain("--map-green:var(--green);--map-land:#bdbbb4");
-  expect(css).toContain("--map-dot-radius:1.7px;r:var(--map-dot-radius);animation:greenBreath 4.2s ease-in-out infinite");
-  expect(css).toContain(".neutralDots{r:1.85}.representedDots{--map-dot-radius:1.85px}");
+  expect(css).toContain("--map-dot-radius:1.4px;r:var(--map-dot-radius);animation:greenBreath 4.2s ease-in-out infinite");
+  expect(css).toContain(".neutralDots{r:1.55px}.representedDots{--map-dot-radius:1.55px}");
   expect(css).toContain("@keyframes greenBreath{0%,100%{r:calc(var(--map-dot-radius)*.85);opacity:.62}50%{r:calc(var(--map-dot-radius)*1.2);opacity:1}}");
   expect(css).toContain("@keyframes greenWave{0%{transform:translateY(390px);opacity:0}15%,85%{opacity:1}100%{transform:translateY(-120px);opacity:0}}");
   for(const media of ["@media(prefers-reduced-motion:reduce)","@media print"]){
    expect(css).toContain(`${media}{.representedDots{animation:none;fill:var(--map-green)}.motionWave{display:none}}`);
   }
  });
+ it("paints only complete non-overlapping dot tiles and retains the original country hit areas",async()=>{
+  await mount({selectionOnly:true});
+  const occupied=new Set<string>();
+  for(const {code,path} of countries){
+   expect(country(code).findByProps({d:path}).props.fill).toBe("transparent");
+   const cells=dotCells(code);
+   expect(cells.props.pointerEvents).toBe("none");
+   const runs:string=cells.props.d??"";
+   expect(runs).toMatch(/^(?:M\d+,\d+H\d+v5H\d+Z)*$/);
+   for(const run of runs.matchAll(/M(\d+),(\d+)H(\d+)v5H(\d+)Z/g)){
+    const [left,y,right,end]=run.slice(1).map(Number);
+    expect([left%5,y%5,right%5,end]).toEqual([0,0,0,left]);
+    expect(right>left&&right<=900&&y<=385).toBe(true);
+    for(let x=left;x<right;x+=5){
+     const key=x+","+y;
+     expect(occupied.has(key)).toBe(false);
+     occupied.add(key);
+    }
+   }
+  }
+  expect(occupied.size).toBeGreaterThan(2000);
+  for(const code of ["BR","EG","NO","US","CH","PR"])expect(dotCells(code).props.d).toBeTruthy();
+ });
  it("clips decorative motion to exactly the represented dotted geometry without duplicate interaction targets",async()=>{
   await mount();const mask=view!.root.findByProps({"data-map-motion-mask":true});
   const clipped=mask.findAllByType("path"),pattern=view!.root.findByProps({"data-map-dot-pattern":"represented"});
   expect(clipped.map(path=>path.props["data-motion-country"]).sort()).toEqual(sample.countries.map(row=>row.code).sort());
-  for(const path of clipped){const code=path.props["data-motion-country"];expect(path.props.d).toBe(country(code).props.d);expect(path.props.fill).toBe(`url(#${pattern.props.id})`);expect(path.props.tabIndex).toBeUndefined();expect(path.props.onClick).toBeUndefined();}
+  for(const path of clipped){const code=path.props["data-motion-country"];expect(path.props.d).toBe(dotCells(code).props.d);expect(path.props.fill).toBe(`url(#${pattern.props.id})`);expect(path.props.tabIndex).toBeUndefined();expect(path.props.onClick).toBeUndefined();}
   const decoration=view!.root.findAll(node=>node.type==="g"&&node.props.mask===`url(#${mask.props.id})`);expect(decoration).toHaveLength(1);
   expect(decoration[0].props).toMatchObject({"aria-hidden":"true",pointerEvents:"none"});
   expect(countryRows()).toHaveLength(21);expect(view!.root.findAllByType("dd").map(text)).toEqual(["81 / 89","21","8"]);

@@ -1,9 +1,11 @@
 "use client";
 import {useMemo,type KeyboardEvent} from "react";
+import {dotPitch,prepareDotGrid} from "./world-guest-map/dot-cells";
 import countries from "./world-guest-map/countries.json";
 import type {WorldGuestMapSummary,MapGeometryProps} from "./WorldGuestMapPresentation";
 import styles from "./WorldGuestMap.module.css";
 
+const dotGrid=prepareDotGrid(countries);
 const shapes=new Map(countries.map(country=>[country.code,country]));
 const codeFor=(code:string|null)=>code?.toUpperCase()??"";
 const guests=(count:number)=>`${count} guest${count===1?"":"s"}`;
@@ -116,6 +118,8 @@ function CountryCallout({label,kind,active}:{label:MapCallout;kind:"country"|"co
 
 export function WorldGuestMapGeometry({selectionOnly,id,ranked,active,activate,rows}:MapGeometryProps){
  const represented=new Map(ranked.filter(row=>row.code).map(row=>[codeFor(row.code),row]));
+ const membership=Array.from(represented.keys()).sort().join(",");
+ const dots=useMemo(()=>dotGrid(new Set(membership.split(","))),[membership]);
  const shape=active?shapes.get(codeFor(active.code)):undefined;
  const selectedRow=selectionOnly?active:undefined;
  const {preferred,labels}=useMemo(()=>layoutCallouts(selectionOnly?(selectedRow?[selectedRow]:[]):rows??[]),[selectionOnly,selectedRow,rows]);
@@ -128,11 +132,11 @@ export function WorldGuestMapGeometry({selectionOnly,id,ranked,active,activate,r
      <title id={`${id}-title`}>Countries represented by current guests</title>
      <desc id={`${id}-description`}>Green dotted countries have guests in the current country projection. Dots show geographic coverage, not individual guests or their locations. {selectionOnly?"Select a country on the map or in the ranked list. Select again to clear.":"Hover or focus a country, or use the ranked list for exact counts. Small territories use a location marker."}</desc>
      <defs aria-hidden="true">
-      <pattern id={`${id}-neutral-dots`} data-map-dot-pattern="neutral" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" className={styles.neutralDots}/></pattern>
-      <pattern id={`${id}-represented-dots`} data-map-dot-pattern="represented" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" className={styles.representedDots}/></pattern>
+      <pattern id={`${id}-neutral-dots`} data-map-dot-pattern="neutral" width={dotPitch} height={dotPitch} patternUnits="userSpaceOnUse"><circle cx={dotPitch/2} cy={dotPitch/2} r="1.4" className={styles.neutralDots}/></pattern>
+      <pattern id={`${id}-represented-dots`} data-map-dot-pattern="represented" width={dotPitch} height={dotPitch} patternUnits="userSpaceOnUse"><circle cx={dotPitch/2} cy={dotPitch/2} r="1.4" className={styles.representedDots}/></pattern>
       {/* Reuse the represented dot pattern as an alpha mask: the light never fills land or sea. */}
       <mask id={`${id}-green-motion`} data-map-motion-mask maskUnits="userSpaceOnUse" x="0" y="0" width="900" height={annotationHeight} style={{maskType:"alpha"}}>
-       {countries.filter(country=>represented.has(country.code)).map(country=><path key={country.code} data-motion-country={country.code} d={country.path} fill={`url(#${id}-represented-dots)`}/>)}
+       {countries.filter(country=>represented.has(country.code)).map(country=><path key={country.code} data-motion-country={country.code} d={dots.get(country.code)} fill={`url(#${id}-represented-dots)`}/>)}
       </mask>
       <linearGradient id={`${id}-green-wave`} x1="0" y1="1" x2="0" y2="0">
        <stop offset="0" stopColor="white" stopOpacity="0"/><stop offset=".5" stopColor="white" stopOpacity=".28"/><stop offset="1" stopColor="white" stopOpacity="0"/>
@@ -141,8 +145,12 @@ export function WorldGuestMapGeometry({selectionOnly,id,ranked,active,activate,r
      <g className={styles.graticule} aria-hidden="true">{[100,175,250,325].map(y=><path key={y} d={`M0,${y}H900`}/>)}{[150,300,450,600,750].map(x=><path key={x} d={`M${x},15V370`}/>)}</g>
      {countries.map(country=>{
       const row=represented.get(country.code),isActive=active&&codeFor(active.code)===country.code;
-      const interactive=row?{tabIndex:0,role:"button", "aria-label":`${row.name}: ${guests(row.count)}`,"aria-pressed":Boolean(isActive),onFocus:selectionOnly?undefined:()=>activate(country.code),onMouseEnter:selectionOnly?undefined:()=>activate(country.code),onClick:()=>activate(country.code),onKeyDown:(event:KeyboardEvent<SVGPathElement>)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();if(!event.repeat)activate(country.code)}}}:{};
-      return <path key={country.code} d={country.path} fill={`url(#${id}-${row?"represented":"neutral"}-dots)`} className={`${styles.country} ${row?styles.represented:""} ${isActive?styles.active:""}`} data-map-country={country.code} data-represented={Boolean(row)} {...interactive}>{row&&!selectionOnly&&<title>{row.name}: {guests(row.count)}</title>}</path>;
+      const interactive=row?{tabIndex:0,role:"button", "aria-label":`${row.name}: ${guests(row.count)}`,"aria-pressed":Boolean(isActive),onFocus:selectionOnly?undefined:()=>activate(country.code),onMouseEnter:selectionOnly?undefined:()=>activate(country.code),onClick:()=>activate(country.code),onKeyDown:(event:KeyboardEvent<SVGGElement>)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();if(!event.repeat)activate(country.code)}}}:{};
+      return <g key={country.code} fill={`url(#${id}-${row?"represented":"neutral"}-dots)`} className={`${styles.country} ${row?styles.represented:""} ${isActive?styles.active:""}`} data-map-country={country.code} data-represented={Boolean(row)} {...interactive}>
+       {row&&!selectionOnly&&<title>{row.name}: {guests(row.count)}</title>}
+       <path data-dot-cells={country.code} d={dots.get(country.code)} stroke="none" pointerEvents="none"/>
+       <path d={country.path} fill="transparent" vectorEffect="non-scaling-stroke"/>
+      </g>;
      })}
      <g className={styles.motionWave} mask={`url(#${id}-green-motion)`} aria-hidden="true" pointerEvents="none">
       <rect className={styles.waveBand} x="0" y="0" width="900" height="120" fill={`url(#${id}-green-wave)`}/>
