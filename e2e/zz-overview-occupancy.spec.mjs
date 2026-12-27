@@ -66,6 +66,12 @@ test('managers can inspect all four occupancy figures and Front Desk stays uncha
   const rects=await buttons.evaluateAll(items=>items.map(el=>el.getBoundingClientRect().toJSON()));
   expect(rects.every(r=>r.y===rects[0].y&&r.height>=44&&r.x+r.width<=width)).toBe(true);
   const card=page.locator('[data-overview-slot=condition] .card').first();
+  const [revenue,experience,occupancy,preflights]=await Promise.all([
+   card.locator('[data-overview-hero-revenue-pulses]'),card.locator('[data-guest-metrics]'),strip,card.locator('[data-house-preflights]')
+  ].map(section=>section.boundingBox()));
+  expect(revenue.y+revenue.height).toBeLessThanOrEqual(experience.y);
+  expect(experience.y+experience.height).toBeLessThan(occupancy.y);
+  expect(occupancy.y+occupancy.height).toBeLessThanOrEqual(preflights.y);
   expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   const sizes=await card.evaluate(el=>{
    // Compare natural content height with the same card before adding the occupancy row.
