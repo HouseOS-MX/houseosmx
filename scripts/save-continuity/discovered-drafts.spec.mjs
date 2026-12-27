@@ -3,7 +3,7 @@ import {appendFileSync,readFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 
 const inventory=readFileSync(process.env.HOUSEOS_LOCAL_FORM_INVENTORY,'utf8').trim().split(/\r?\n/).map(JSON.parse);
-const repeatedShell=new Set(['+ Cash expense','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']);
+const repeatedShell=new Set(['+ Cash','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']);
 const scenarios=new Map();
 for(const {path,results} of inventory) {
   const baseline=results.find(r=>r.entry===null)?.fields||[];

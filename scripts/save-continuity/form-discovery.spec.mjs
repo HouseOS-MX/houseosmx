@@ -39,7 +39,7 @@ for(const path of paths){
     });
     const open=async()=>{await page.goto(path,{waitUntil:'domcontentloaded',timeout:12000});await expect(page.getByRole('button',{name:'Logout',exact:true})).toBeVisible()};
     await open();
-    const shell=new Set(['+ Cash expense','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']);
+    const shell=new Set(['+ Cash','+ Payment','+ Maintenance','+ Request','+ Guest issue','+ Exception']);
     const buttons=[...new Set((await page.getByRole('button').allTextContents()).map(s=>s.trim()).filter(s=>openAction.test(s)&&(path==='/app'||!shell.has(s))))];
     const results=[];
     for(const entry of [null,...buttons]){

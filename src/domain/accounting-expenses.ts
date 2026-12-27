@@ -1,4 +1,3 @@
-import {cashSources,type CashSource} from './cash-expense';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import type {ExpenseCategory} from './types';
 import {activeBarPurchases,type BarPurchase} from './bar-purchases';
@@ -13,7 +12,7 @@ export const paidFromAccounts={BBVA:'BBVA',LITTLE:'Little',CASH:'Cash'} as const
 export type PaidFromAccount=keyof typeof paidFromAccounts;
 export const expenseBusinesses={HOSTEL:'Hostel',BAR:'Bar'} as const;
 export type ExpenseBusiness=keyof typeof expenseBusinesses;
-export type ExpenseValues={expenseDate:string;category:ExpenseCategory;amount:number;currency:string;description:string;supplier:string;reference:string;paid:boolean|null;paymentDate:string|null;paymentRequestId:string|null;barPurchaseId:string|null;treatment:AccountingTreatment;paidFromAccount?:PaidFromAccount|null;cashSource?:CashSource;receiptPath?:string};
+export type ExpenseValues={expenseDate:string;category:ExpenseCategory;amount:number;currency:string;description:string;supplier:string;reference:string;paid:boolean|null;paymentDate:string|null;paymentRequestId:string|null;barPurchaseId:string|null;treatment:AccountingTreatment;paidFromAccount?:PaidFromAccount|null};
 export type ExpenseRecord=ExpenseValues&{id:string;propertyId:string;revision:number;/** Last report-relevant revision; internal account-only edits still advance the normal CAS revision. */reportingRevision?:number;createdAt:string;voided?:{at:string;actor:ExpenseActor;reason:string;operationId:string};history:Array<{operationId:string;at:string;actor:ExpenseActor;reason:string;action?:'VOID';before:ExpenseValues|null;after:ExpenseValues}>};
 export type ExpenseRow=Omit<ExpenseValues,'category'>&{category:ExpenseCategory|null;id:string;revision:number;source:'ACCOUNTING'|'BAR_PURCHASE';classificationId:string|null;purchaseHistory?:BarPurchase['history']};
 export type IncomeDay={date:string;amount:number|null;revision:number|null;confirmedAt:string|null};
@@ -36,7 +35,7 @@ export function previousAccountingMonth(at=new Date()){
 }
 const text=(v:unknown,label:string,required=false)=>{if(typeof v!=='string'||v.length>2000||required&&!v.trim())throw new ExpenseError(`${label} is required or invalid.`);return v.trim();};
 export function expenseValues(input:Record<string,unknown>,today=financialCalendarDate(new Date().toISOString())!):ExpenseValues{
- if(Object.keys(input).some(k=>!['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount','cashSource','receiptPath'].includes(k)))throw new ExpenseError('Unsupported expense fields. Nothing saved.');
+ if(Object.keys(input).some(k=>!['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount'].includes(k)))throw new ExpenseError('Unsupported expense fields. Nothing saved.');
  if(!accountingDate(input.expenseDate)||!accountingPeriod(input.expenseDate.slice(0,7))||input.expenseDate>today)throw new ExpenseError('Enter a valid actual expense date from 1900 onward, including past entries, not a future date.');
  const category=expenseTaxonomy.find(c=>sameExpenseCategory(c,input.category as ExpenseCategory));if(!category)throw new ExpenseError('Choose the existing expense category, subcategory and type.');
  if(!validMoney(input.amount))throw new ExpenseError('Enter a positive amount with at most two decimals.');
@@ -44,11 +43,9 @@ export function expenseValues(input:Record<string,unknown>,today=financialCalend
  if(input.paid!==null&&typeof input.paid!=='boolean')throw new ExpenseError('Choose paid, unpaid or not recorded.');
  if(input.paymentDate!==null&&(!input.paid||!accountingDate(input.paymentDate)||input.paymentDate>today))throw new ExpenseError('Enter a valid past payment date only for a paid expense.');
  if(input.paidFromAccount!==undefined&&input.paidFromAccount!==null&&(typeof input.paidFromAccount!=='string'||!Object.hasOwn(paidFromAccounts,input.paidFromAccount)||input.paid!==true||input.barPurchaseId!==null))throw new ExpenseError('Choose BBVA, Little, Cash or unassigned for a paid manual expense.');
- if(input.cashSource!==undefined&&(typeof input.cashSource!=='string'||!Object.hasOwn(cashSources,input.cashSource)||input.paidFromAccount!=='CASH'||input.currency!=='MXN'))throw new ExpenseError('Choose a valid cash source for an MXN cash expense.');
- if(input.receiptPath!==undefined&&(typeof input.receiptPath!=='string'||!/^\d{4}-\d{2}-\d{2}\/cash-expense-[a-f0-9]{64}\/[a-f0-9]{64}-receipt\.jpg$/.test(input.receiptPath)))throw new ExpenseError('Invalid receipt attachment.');
  if(!Object.hasOwn(accountingTreatments,String(input.treatment)))throw new ExpenseError('Choose an explicit Accounting report treatment.');
  const link=(v:unknown)=>v===null?null:text(v,'Linked record',true);
- return{...(input.cashSource?{cashSource:input.cashSource as CashSource}:{}),...(input.receiptPath?{receiptPath:input.receiptPath as string}:{}),expenseDate:input.expenseDate,category:{...category},amount:input.amount,currency:input.currency,description:text(input.description,'Description',true),supplier:text(input.supplier??'','Supplier'),reference:text(input.reference??'','Reference'),paid:input.paid,paymentDate:input.paymentDate as string|null,paymentRequestId:link(input.paymentRequestId),barPurchaseId:link(input.barPurchaseId),treatment:input.treatment as AccountingTreatment,...(input.paidFromAccount!==undefined?{paidFromAccount:input.paidFromAccount as PaidFromAccount|null}:{})};
+ return{expenseDate:input.expenseDate,category:{...category},amount:input.amount,currency:input.currency,description:text(input.description,'Description',true),supplier:text(input.supplier??'','Supplier'),reference:text(input.reference??'','Reference'),paid:input.paid,paymentDate:input.paymentDate as string|null,paymentRequestId:link(input.paymentRequestId),barPurchaseId:link(input.barPurchaseId),treatment:input.treatment as AccountingTreatment,...(input.paidFromAccount!==undefined?{paidFromAccount:input.paidFromAccount as PaidFromAccount|null}:{})};
 }
 /** Display grouping only: shared costs stay under Hostel; canonical Bar purchases stay under Bar. */
 export function expenseBusiness(row:{barPurchaseId?:string|null;category:ExpenseCategory|null}):ExpenseBusiness{
