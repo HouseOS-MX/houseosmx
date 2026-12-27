@@ -59,14 +59,16 @@ export function housekeepingColumns(columns:ScheduleColumn[],snapshot:ScheduleTe
  if(ordered.some(c=>!c?.slot))return columns;
  const lanes:ScheduleColumn[]=housekeepingHours.map(({start,end},i)=>({
    key:"housekeeping-hours-"+i,department:"Cleaning",name:start+"–"+end+(i===1?" A":i===2?" B":""),
-   housekeepingLane:i,slot:null,byDate:new Map<string,ScheduleTemplateSlot>(),
+   housekeeping:true,extra:new Set<string>(),slot:null,byDate:new Map<string,ScheduleTemplateSlot>(),
  }));
  for(const date of dates){
    const used=new Set<number>();
    for(const [index,column] of ordered.entries()){
-     const lane=housekeepingLane(index,date)??lanes.findIndex((_,i)=>!used.has(i));
+     const usual=housekeepingLane(index,date);
+     const lane=usual??lanes.findIndex((_,i)=>!used.has(i));
      if(lane<0||used.has(lane))return columns;
      used.add(lane);
+     if(usual===undefined)lanes[lane].extra!.add(date);
      lanes[lane].byDate!.set(date,column!.slot!);
    }
  }

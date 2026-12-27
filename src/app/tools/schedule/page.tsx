@@ -57,7 +57,7 @@ function ManagedSchedulePage(){
   setDepartment(value);
   if(value==="Cleaning"&&!housekeeping){
    try{setHousekeeping(await import("@/domain/schedule-housekeeping"));}
-   catch{setFailure("Weekly hours unavailable. Reopen Housekeeping to retry.");}
+   catch{setFailure("Reopen Housekeeping to reload hours.");}
   }
  }
  // Browsing while a save is uncertain must never clear the original editor or move its draft.
@@ -157,7 +157,7 @@ function ManagedSchedulePage(){
  const oneDayIds=datedPositions;
  const canAddOn=(slot:ScheduleTemplateSlot,date:string)=>canCreate&&canEdit&&slot.department!=="Activities"&&!historical&&
   (date>=today||developmentAmendments&&!oneDayIds.has(slot.id)&&slot.weekdays.length>0);
- const daySlots=day?boardColumns.filter(column=>column.housekeepingLane!==undefined?!!columnSlot(column,day):!column.slot||column.hoursUnset||responsibilityAppliesOnDate(snapshot,columnSlot(column,day)!,day)||canAddOn(column.slot,day)):boardColumns;
+ const daySlots=day?boardColumns.filter(column=>column.housekeeping?!!columnSlot(column,day):!column.slot||column.hoursUnset||responsibilityAppliesOnDate(snapshot,columnSlot(column,day)!,day)||canAddOn(column.slot,day)):boardColumns;
  const carried=day?datedRows.filter(row=>row.date<day&&scheduleTouchesDate(row,day)):[];
  const dayOpen=day?timedOpenings({...snapshot,slots},day,datedRows):[];
  const previousWeekRows=assignmentsForDepartment(state.scheduleAssignments.filter(row=>row.date>=addScheduleDays(weekStart,-7)&&row.date<weekStart),department);
@@ -302,7 +302,7 @@ function ManagedSchedulePage(){
      {!day&&<thead><tr className="responsibility-departments"><th scope="col" rowSpan={2}>Date</th>{groups.map(group=><th scope="colgroup" colSpan={group.columns.length} key={group.department}>{departmentLabel(group.department)}</th>)}</tr><tr className="responsibility-headings">{boardColumns.map(column=><th scope="col" key={column.key}><b>{column.name}</b>{column.slot&&<span>{column.byDate?.size?"Hours by date":column.hoursUnset?"Hours not set":column.slot.dailyHours?"Daily hours":column.slot.weekdayHours?"Recurring weekday hours":column.slot.start+"–"+column.slot.end}</span>}</th>)}</tr></thead>}
      <tbody>{(day?[day]:dates).map(date=><tr key={date}>{!day&&<th scope="row">{dayLabel(date)}</th>}{daySlots.map(column=>{
       const slot=columnSlot(column,date);
-      if(column.housekeepingLane!==undefined&&!slot)return <td key={column.key} aria-label="Not scheduled">—</td>;
+      if(column.housekeeping&&!slot)return <td key={column.key} aria-label="Not scheduled">—</td>;
        if(!slot)return <ScheduleActivitiesCell key={column.key} state={activityState} hiddenPosts={eventPosts} date={date} contextAvailable={!!contextAvailable} canAssign={canAssign&&!protectedDate(date)} canCreate={canCreate&&!protectedDate(date)} canRemove={canRemove&&!protectedDate(date)} writable={writable&&!protectedDate(date)} revision={activityContext?.week===weekStart?activityContext.revision:undefined} canCorrectTime={date>=today&&canEdit&&canAssign&&allowed('EVENT_EDIT')&&allowed('EVENT_PUBLISH')&&!!activityContext?.revision} onCorrectTime={(event,start,end,personId,expectedRevision,notStartedConfirmed)=>run(async()=>{if(!expectedRevision)throw Error('Refresh the dated Activity before editing.');await runtime.correctActivityTime({eventId:event.id,expectedRevision,start,end,personId,notStartedConfirmed});const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store'}),body=await response.json();if(!response.ok||!body.events?.some((row:CalendarEvent)=>row.id===event.id&&row.start===start&&row.end===end))throw new ScheduleSaveError('Correction saved, but dated Activity display is unavailable. Reopen Schedule before another edit; do not repeat this correction.',true);setActivityContext({week:weekStart,events:body.events,revision:body.revision,developmentAmendments:body.developmentAmendments===true});},`${event.title} · ${event.date} · ${start}–${end} · ${state.people.find(person=>person.id===personId)?.name??'Person'} · Activity time and person saved and confirmed.`,true,"Activity correction needs review")} onRemove={remove} onAssign={(event,row,personId,hours)=>run(async()=>{const person=state.people.find(p=>p.id===personId);if(!person)throw Error('Canonical Person is unavailable.');if(row)await runtime.updateScheduleAssignment(row.id,{personId,person:person.name});else if(event)await runtime.addScheduleAssignment(activityScheduleAssignment(event,personId,state,hours));},published?'Activity assignment saved to the shared schedule.':'Activity assignment saved to the draft.')}/>;
       if(!responsibilityAppliesOnDate(snapshot,slot,date)){
        const label=column.name+" "+date;
@@ -340,7 +340,6 @@ function ManagedSchedulePage(){
       const rows=shiftsByDate.get(date)?.get(slot.id)??[];
        const usual=!rows.length&&canEdit&&department==="Cleaning"&&!protectedDate(date)?housekeeping?.housekeepingSuggestion(snapshot,slot,date):undefined;
        const time=usual??slotOnDate(snapshot,slot,date),hoursReady=scheduleDuration(time)!==null;
-       const extraHousekeeping=column.housekeepingLane!==undefined&&housekeeping&&housekeeping.housekeepingLane(housekeeping.housekeepingIndex(snapshot,slot),date)===undefined;
        const editing=personEdit?.slotId===slot.id&&personEdit.date===date&&!protectedDate(date),row=rows.find(value=>value.id===personEdit?.rowId);
        const editingTime=timeEdit?.slotId===slot.id&&timeEdit.date===date&&!protectedDate(date);
       const offerPerson=editingTime&&canCreate&&!rows.length&&scheduleDuration(timeEdit)!==null;
@@ -348,10 +347,10 @@ function ManagedSchedulePage(){
        const conflict=selected&&timeEdit?responsibilityEligibility(state,slot,date,timeEdit.start,timeEdit.end,selected):null;
        const liveUncovered=!usual&&published&&date===today&&scheduleActiveAt({date,start:time.start,end:time.end},today,minute)&&!rows.length;
       return <td key={column.key} data-department={departmentLabel(slot.department)} data-responsibility={column.name} data-open={day&&!usual&&hoursReady&&rows.length<slot.headcount?"true":undefined} className={liveUncovered?"live-uncovered":""}>
-       {extraHousekeeping&&<small>Extra shift</small>}
+       {column.extra?.has(date)&&<small>Extra shift</small>}
        {liveUncovered&&<small className="live-warning">Uncovered now</small>}
        {rows.map(value=><button key={value.id} className="responsibility-person" disabled={!canAssign&&!canRemove||!writable||protectedRow(value)} aria-label={"Change "+value.person+" "+slot.name+" "+date} onClick={()=>{recovery.clear();setPersonEdit({slotId:slot.id,date,rowId:value.id});setTimeEdit(null);setRowEdit(null);}}><b><StaffIdentity personId={value.personId} name={value.person} surface="SCHEDULE"/></b>{canEdit&&<small>{protectedRow(value)?'Read only · '+value.status:typeLabel(value)}</small>}{value.notes&&<small>{value.notes}</small>}{(value.start!==time.start||value.end!==time.end)&&<span>{scheduleTimeLabel(value)}</span>}</button>)}
-       {!editing&&!editingTime&&hoursReady&&rows.length<slot.headcount&&<button className="responsibility-open" aria-label={"Assign "+slot.name+" "+date} disabled={!canCreate||!writable||protectedDate(date)} onClick={()=>{recovery.clear();setPersonEdit({slotId:slot.id,date});setTimeEdit(null);setRowEdit(null);}}>{column.housekeepingLane!==undefined?"Choose person":rows.length&&slot.headcount>1?"+ Person":"+ Add shift"}</button>}
+       {!editing&&!editingTime&&hoursReady&&rows.length<slot.headcount&&<button className="responsibility-open" aria-label={"Assign "+slot.name+" "+date} disabled={!canCreate||!writable||protectedDate(date)} onClick={()=>{recovery.clear();setPersonEdit({slotId:slot.id,date});setTimeEdit(null);setRowEdit(null);}}>{column.housekeeping||rows.length&&slot.headcount>1?"+ Person":"+ Add shift"}</button>}
        {editing&&<div className="responsibility-cell-editor"><SchedulePersonSelect housekeeping={slot.dailyHours} people={state.people} label={row?"Replace person":"Choose person"} ariaLabel={slot.name+" "+date+" person"} value={row?.personId??""} currentName={row?.person} autoFocus showStaffType disabled={!canAssign||!writable} reasonFor={person=>responsibilityEligibility(state,slot,date,time.start,time.end,person,row?.id)} onChange={personId=>usual?void saveHours({slotId:slot.id,date,...usual},true,personId):void assign(slot,date,personId,row?.id)}/>{row&&canRemove&&date>=today&&<button className="btn danger" disabled={!writable} onClick={()=>void remove(row)}>Remove person</button>}<button className="btn" onClick={()=>setPersonEdit(null)}>Close</button></div>}
        {editingTime?<form className="responsibility-times" onSubmit={event=>{
         event.preventDefault();

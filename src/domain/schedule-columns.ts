@@ -2,7 +2,7 @@ import type {ScheduleTemplateSlot} from './schedule-templates';
 import type {DefinitionState} from './schedule-responsibility-definitions';
 
 type Slot=ScheduleTemplateSlot;
-export type ScheduleColumn={key:string;name:string;department:Slot['department'];slot:Slot|null;hoursUnset?:boolean;housekeepingLane?:number;byDate?:Map<string,Slot>};
+export type ScheduleColumn={key:string;name:string;department:Slot['department'];slot:Slot|null;hoursUnset?:boolean;housekeeping?:boolean;extra?:Set<string>;byDate?:Map<string,Slot>};
 const suffix=(date:string)=>' · '+new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'}).format(new Date(date+'T12:00:00Z'));
 export const occurrenceName=(position:string,date:string)=>position+suffix(date);
 export function positionName(slot:Slot,date:string){
