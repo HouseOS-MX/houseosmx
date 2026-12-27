@@ -87,6 +87,8 @@ test('managers can inspect all four occupancy figures and Front Desk stays uncha
  const ringColors=()=>strip.locator('[data-tone]').evaluateAll(rings=>rings.map(r=>getComputedStyle(r).getPropertyValue('--tone').trim()));
  const colors=await ringColors();
  expect(new Set(colors).size).toBe(3);
+ await expect(strip.locator('[data-tone=risk]').first()).toHaveCSS('background-image',/rgb\(139, 70, 57\)/);
+ await expect(page.locator('[data-house-bar-goal] [data-pace=BEHIND]')).toHaveCSS('background-color','rgb(242, 201, 76)');
  stale=true;
  await page.reload();
  await expect(strip.getByText('Stale',{exact:true})).toBeVisible();

@@ -31,13 +31,13 @@ test("Overview attention leaves no reserved empty cell and preserves narrow refl
   expect(login.ok()).toBe(true);
   await page.goto('/operations/overview');
   const footer=page.locator('[data-house-condition-footer]');
-  const requirements=footer.locator(':scope > :first-child'),journeys=footer.locator('[aria-label="Guest Journeys"]');
-  await expect(footer.locator(':scope > *')).toHaveCount(2);
+  const requirements=page.locator('[data-context-requirements]'),journeys=footer.locator('[aria-label="Guest Journeys"]');
+  await expect(footer.locator(':scope > *')).toHaveCount(1);
   await expect(requirements).toBeVisible();
   await expect(journeys).toBeVisible();
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:900});
-    // Both footer items participate directly in the shared Guest Experience grid.
+    // Guest Journeys still occupies the right side of the shared grid.
     const bounds=await journeys.evaluate(el=>({gap:(el.closest('[data-guest-metrics]')??el.parentElement).getBoundingClientRect().right-el.getBoundingClientRect().right,overflow:document.documentElement.scrollWidth>innerWidth}));
     expect(bounds.overflow,`actual Overview ${width}px overflow`).toBe(false);
     expect(Math.abs(bounds.gap),`actual Overview ${width}px reserved cell`).toBeLessThanOrEqual(2);
@@ -45,7 +45,7 @@ test("Overview attention leaves no reserved empty cell and preserves narrow refl
   }
 });
 
-test('Front Desk and Overview align both Guest Experience metrics above Requirements',async({page})=>{
+test('Guest Experience stays aligned and only Overview moves Requirements below turnover',async({page})=>{
   let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
   if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
   expect(login.ok()).toBe(true);
@@ -68,18 +68,30 @@ test('Front Desk and Overview align both Guest Experience metrics above Requirem
   for(const path of ['/operations/overview','/app']){
     await page.goto(path);
     const grid=page.locator('[data-guest-metrics]');
-    for(const text of ['9.28 / 10','1,398 reviews','+10','Dec 14–21','2.11%','30 days through Dec 20, 2026','19 at risk · 6 verification required']){
+    for(const text of ['9.28 / 10','1,398 reviews','+10','Dec 14–21','2.11%','30 days through Dec 20, 2026']){
       await expect(grid.getByText(text,{exact:true})).toBeVisible({timeout:15000});
     }
+    const overview=path==='/operations/overview';
+    const row=page.locator(overview?'[data-overview-context-authority] > [data-context-requirements]':'[data-house-condition-footer] > :first-child');
+    await expect(row.getByText('19 at risk · 6 verification required',{exact:true})).toBeVisible();
+    await expect(page.getByText('19 at risk · 6 verification required',{exact:true})).toHaveCount(1);
     for(const width of [768,960,1180,390]){
       await page.setViewportSize({width,height:1180});
-      const [rating,journeys,requirements]=await Promise.all([
-        '[data-guest-kpi=hostelworld] b','[aria-label="Guest Journeys"] b','[data-house-condition-footer] > :first-child'
+      const [rating,journeys]=await Promise.all([
+        '[data-guest-kpi=hostelworld] b','[aria-label="Guest Journeys"] b'
       ].map(selector=>grid.locator(selector).boundingBox()));
+      const requirements=await row.boundingBox();
+      if(overview){
+        const turnover=await page.getByText('Turnover units',{exact:true}).first().boundingBox();
+        const birthday=await page.locator('[data-birthday-card]').boundingBox();
+        expect(requirements.y).toBeGreaterThan(turnover.y+turnover.height);
+        expect(requirements.y+requirements.height).toBeLessThanOrEqual(birthday.y+1);
+        expect(await row.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+        if(width===960)await page.screenshot({path:test.info().outputPath('overview-context.png')});
+      }else expect(requirements.y).toBeGreaterThan(journeys.y+journeys.height);
       expect(rating.y).toBeCloseTo(journeys.y,0);
       expect(rating.height).toBeCloseTo(journeys.height,0);
       expect(rating.x+rating.width).toBeLessThan(journeys.x);
-      expect(requirements.y).toBeGreaterThan(journeys.y+journeys.height);
       expect(await grid.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     }
   }
