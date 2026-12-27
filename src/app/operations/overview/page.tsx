@@ -6,7 +6,7 @@ import {COUNTRY_CONTEXT_CONFIRMED,type CountryContextGaps} from '@/domain/countr
 import {staffOverviewAccess,type StaffSection} from '@/domain/staff-overview';
 import type {WorldGuestMapSummary} from '@/components/WorldGuestMap';
 import {OVERVIEW_DOB_DETAILS_OPEN} from '@/components/BirthdayCoverageBridge';
-import ContextualHandover from '@/components/ContextualHandover';
+import type {OverviewOccupancy as OccupancySnapshot} from '@/domain/overview-occupancy';
 import {FrontDeskAnnouncement} from '@/components/FrontDeskAnnouncement';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {PageHeader} from '@/components/Primitives';
@@ -23,7 +23,7 @@ import {accommodationOverviewMetrics,accommodationStatus} from '@/components/Acc
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {priorMoneyDate,moneyFieldView,moneyFieldLabel,unavailableMoneyField,validCollections,finiteMoney,validateOverviewFinance,type OverviewFinance,type CollectionTotals} from '@/domain/overview-money';
 import {clientSecurityIdentity,isAuthorizationFailure} from '@/lib/client-security-context';
-import {useOverviewSource,OVERVIEW_FINANCIAL_REFRESH_MS} from '@/lib/use-overview-source';
+import {useOverviewSource,OVERVIEW_FINANCIAL_REFRESH_MS,OVERVIEW_OPERATIONAL_REFRESH_MS} from '@/lib/use-overview-source';
 import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceResult} from '@/domain/overview-source-result';
 import {openCountryContextGaps} from '@/domain/country-context-gaps';
 import {NOT_AVAILABLE_YET} from '@/config/integrations/source-registry';
@@ -31,6 +31,10 @@ import styles from './overview.module.css';
 import {OverviewMetricGroups as FinancialMetricGroups} from '@/components/OverviewMetricGroups';
 import dynamic from 'next/dynamic';
 import {canReadBusinessPlan} from '@/domain/business-plan';
+const ContextualHandover=dynamic(()=>import('@/components/ContextualHandover'),{
+ ssr:false,
+ loading:({error,retry})=>error?<button className="btn" type="button" onClick={retry}>Retry loading handover</button>:<p role="status">Loading handover…</p>
+});
 const OverviewOccupancy=dynamic(()=>import('@/components/OverviewOccupancy').then(m=>m.OverviewOccupancy),{
  ssr:false,
  loading:({error,retry})=><div role="status" style={{minHeight:50,display:'flex',alignItems:'center'}}>
@@ -63,6 +67,12 @@ type GuestIntelligence={birthdayPlanning?:import('@/components/TomorrowLookAhead
 export default function OverviewPage(){
  const {profile,user,verification}=useAccessSession(),financialAccess=overviewFinancialAccess(profile),accessScope=clientSecurityIdentity(user,profile);
  const {source,weather,calendarDate}=useOperationalOverview('house'),data=source.value??undefined;
+ // Start the saved read alongside House Condition, independent of the rings' UI chunk.
+ const showOccupancy=verification==='AUTHENTICATED'&&canReadOverviewOccupancy(profile);
+ const occupancy=useOverviewSource<OccupancySnapshot>({
+  key:'overview-occupancy',url:'/api/operations/overview-occupancy',accessScope,
+  primary:true,enabled:showOccupancy,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS
+ });
  const waiting=useDeferInitialDashboardRead();
  const guestAllowed=verification==='AUTHENTICATED'&&staffOverviewAccess(profile).countries;
  const [guestIntel,setGuestIntel]=useState<GuestIntelligence|null>(null),[guestIntelFailed,setGuestIntelFailed]=useState(false),[guestScope,setGuestScope]=useState(accessScope);
@@ -123,7 +133,7 @@ export default function OverviewPage(){
  const assessedTodayFinancialMetrics=assessedMetrics(todayFinancialMetrics,todayAssessments),assessedYesterdayMetrics=assessedMetrics(yesterdayMetrics,yesterdayAssessments);
  return <HouseGuestExperienceProvider><div className="page overview311"><PageHeader eyebrow="" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {data?.operatingDateConfirmed?data.operatingDate:source.latestAttempt===null?'Loading operating date…':'Operating date unavailable'}</>}/><OverviewOperationalSurface tomorrowGuestIntel={visibleGuests} onOpenDobDetails={staffOverviewAccess(profile).birthdays?()=>window.dispatchEvent(new Event(OVERVIEW_DOB_DETAILS_OPEN)):undefined} countrySection={countrySection} data={data} source={source} weather={weather}
  announcement={verification==='AUTHENTICATED'&&canAccessProductionPath(profile,'/operations/overview')?<FrontDeskAnnouncement key={accessScope}/>:null}
- occupancy={verification==='AUTHENTICATED'&&canReadOverviewOccupancy(profile)?<OverviewOccupancy key={accessScope} accessScope={accessScope}/>:null}
+ occupancy={showOccupancy?<OverviewOccupancy key={accessScope} source={occupancy}/>:null}
  heroFinancial={financialAccess.any?<OverviewHeroRevenuePulses {...financialPulse}/>:undefined}
  businessPlan={verification==='AUTHENTICATED'&&canReadBusinessPlan(user,profile)?<BusinessPlanCard operatingDate={data?.operatingDateConfirmed?data.operatingDate:null}/>:null}
  financialPulses={<OverviewFinancialPulses showFinancial={financialAccess.any} attention={[]} {...financialPulse}/>}
