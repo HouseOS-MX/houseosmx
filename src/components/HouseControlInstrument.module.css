@@ -1,6 +1,6 @@
 .instrument{position:relative;width:100%;min-width:0;margin:2px 0 4px;color:var(--color-on-dark-secondary)}
 .srOnly{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
-.goalSlot+.readout{min-height:18px}
+.goalSlot+.readout{min-height:var(--control-readout-height,18px)}
 .goalSlot{position:absolute;right:4px;bottom:24px;container-type:inline-size}
 .goal{text-align:center;text-transform:uppercase;font:clamp(10px,4.6cqw,12px)/1.2 var(--mono);color:var(--white)}
 .track{height:9px;margin-top:7px;overflow:hidden;border-radius:12px;background:var(--line)}
