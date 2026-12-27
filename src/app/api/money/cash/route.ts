@@ -1,3 +1,4 @@
+import {canEnterDeskCash} from '@/domain/desk-cash';
 import sharp from 'sharp';
 import {authorizeDataAccess} from '@/server/data-access';
 import {withHumanAttribution} from '@/server/human-attribution-context';
@@ -17,8 +18,8 @@ const fail=(error:string,status:number)=>Response.json({ok:false,error},{status,
 // The expense is always written by Accounting. This endpoint handles only private evidence.
 export const POST=withHumanAttribution(async(request:Request)=>{
  try{
-  const auth=await authorizeDataAccess(['MONEY_CONTROL']);if('response'in auth)return auth.response;
-  accountingAccess(auth.profile,ACCOUNTING_PROPERTY);
+  const auth=await authorizeDataAccess(['MONEY_CONTROL','FRONT_DESK_VIEW']);if('response'in auth)return auth.response;
+  if(!canEnterDeskCash(auth.user,auth.profile))accountingAccess(auth.profile,ACCOUNTING_PROPERTY);
   if(request.headers.get('content-type')!=='image/jpeg')return fail('Cash requests have been retired. Refresh and use Cash expense for money already spent.',410);
   const max=3*1024*1024;
   if(Number(request.headers.get('content-length'))>max)return fail('Choose a smaller receipt photo.',413);
