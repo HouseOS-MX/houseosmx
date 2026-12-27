@@ -99,6 +99,7 @@ try{
   const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary').locator('strong');
   await reloadVersion(page,label('A',baseline));
   const before=await count(summary),boxes=page.getByTestId('inspection-summary-'+target.id).locator('..').getByRole('checkbox');
+  assert.equal(before,target.completed);
   const targetSummary=page.getByTestId('inspection-summary-'+target.id);
   try {
     await expect(targetSummary).toBeVisible({timeout:45000});
@@ -123,7 +124,11 @@ try{
   const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,roles,run,baseline:label('A',baseline)}):null;
   const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
-  await control('refresh',...current);
+  const candidateLedger=await control('refresh',...current);
+  assert.equal(candidateLedger.revision,target.revision);
+  assert.equal(candidateLedger.id,target.id);
+  if(oldForm)assert.ok(candidateLedger.completed>=before);
+  else assert.equal(candidateLedger.completed,before);
   let inspectionFailure;
   try {
   let draftFailure;
@@ -161,7 +166,11 @@ try{
     assert.equal(refusal.acceptanceStandard,'DORM_BED_V1');
     assert.ok(refusal.missingAcceptanceCriteria.length>0&&!refusal.committed);
     await reloadVersion(page,label('B',candidate));
-    assert.equal(await count(summary),before);
+    const unchanged=await control('refresh',...current);
+    assert.equal(unchanged.id,target.id);
+    assert.equal(unchanged.revision,target.revision);
+    assert.equal(unchanged.completed,candidateLedger.completed);
+    assert.equal(await count(summary),candidateLedger.completed);
     await expect(targetSummary).toBeVisible({timeout:45000});
     if(!await targetSummary.evaluate(element=>element.parentElement.open))await targetSummary.click();
     await expect(boxes).toHaveCount(40,{timeout:15000});
@@ -182,7 +191,7 @@ try{
   assert.equal(saved.headers()['x-inspection-preview'],label('B',candidate));
   const result=await saved.json();assert(result.ok&&result.committed&&result.workState?.status==='VERIFIED');
   await expect(page.getByTestId('inspection-save-feedback')).toContainText(/Saved and confirmed/i,{timeout:45000});
-  const after=new RegExp('\\b'+(before+1)+' inspections? completed today\\b','i');
+  const after=new RegExp('\\b'+(candidateLedger.completed+1)+' inspections? completed today\\b','i');
   await reloadVersion(page,label('B',candidate));await expect(summary).toContainText(after,{timeout:45000});
   await expect(submit).toHaveCount(0);
   const overview=staffSaves?await owner.newPage():await login(owner,'01',pins.ownerPin);await overview.goto('/operations/overview');

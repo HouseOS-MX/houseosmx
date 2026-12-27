@@ -7,6 +7,8 @@ import { barDeliveryDate } from '@/domain/bar-replenishment';
 import { bathroomRequirement } from '@/domain/w35-condition';
 import { upsertRequirement } from '@/server/binding-store';
 import { withApapachoLivePolicy } from '@/config/properties/apapacho-live-policy';
+import { completedBedInspections } from '@/domain/inspection-day-summary';
+import type { CloudbedsWorkState } from '@/domain/cloudbeds-work';
 import { operatingDateFor } from '@/domain/operating-day';
 import { seedRuntime } from '@/simulator/seed';
 import { getSharedDocumentRaw, saveSharedDocument } from '@/server/house-store';
@@ -165,5 +167,12 @@ export async function POST(request: Request) {
     await account('01','Owner',true,body.ownerPin);await account('02','Reception',true,body.deskPin);
   } else if (body.action!=='refresh') return new Response(null,{status:400});
   await save('canonical:'+property+':pms-today',{schemaVersion:1,domain:'pms-today',source:'CLOUDBEDS_PMS',propertyId:property,syncedAt:stamp,serviceDate:date,data:today,attempts:1});
-  return Response.json({date,id:target.id,run:config.run,phase:config.phase,source:config.source});
+  // A legacy build cannot count new-standard receipts retained from earlier
+  // rehearsals. Compare each UI to its actual ledger at the same revision.
+  const ledger=await getSharedDocumentRaw('housekeeping-'+date);
+  const items=ledger?.state as Record<string,CloudbedsWorkState>;
+  if(!ledger||items?.[target.id]?.status!=='SUBMITTED'||items[target.id].acceptance)
+    throw Error('Synthetic inspection must still be awaiting verification');
+  const completed=completedBedInspections(items,date,Date.now());
+  return Response.json({date,id:target.id,run:config.run,phase:config.phase,source:config.source,completed,revision:ledger.revision});
 }
