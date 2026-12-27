@@ -150,8 +150,12 @@ export async function commitRoomMoveHoldClearance(writes:RoomMoveWrite[],actorNa
 /** Existing transaction/ACL only: no new RPC, grant or schema. Never exposed as a generic API. */
 export async function commitRoomMoveDocuments(writes:RoomMoveWrite[],actorName:string,audit?:OperationalEvent){
  const mutations=writes.filter(w=>!w.assertOnly),house=mutations.find(w=>w.scope==='house');
- if(writes.length>8||!mutations.length||mutations.some(w=>w.scope!=='house'&&!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(w.scope))
-  ||mutations.filter(w=>w.scope!=='house').length!==1||house&&(!audit||audit.eventType!=='ROOM_MOVE_PHYSICAL_RECONCILED'||audit.propertyId!=='8335835769864192'||audit.entityType!=='GUEST_CASE'))throw Error('Invalid bounded physical reconciliation transaction.');
+ // A room inspection may accompany exactly one dated work mutation, never
+ // a house edit. The private day scope stays outside the generic shared API.
+ const dorm=mutations.find(w=>/^dorm-inspections-8335835769864192-\d{4}-\d{2}-\d{2}$/.test(w.scope));
+ if(dorm&&(house||audit||!Array.isArray(dorm.state)||mutations.length!==2))throw Error('Invalid shared inspection transaction.');
+ if(writes.length>8||!mutations.length||mutations.some(w=>w!==dorm&&w.scope!=='house'&&!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(w.scope))
+  ||mutations.filter(w=>w!==dorm&&w.scope!=='house').length!==1||house&&(!audit||audit.eventType!=='ROOM_MOVE_PHYSICAL_RECONCILED'||audit.propertyId!=='8335835769864192'||audit.entityType!=='GUEST_CASE'))throw Error('Invalid bounded physical reconciliation transaction.');
  const actor=await currentHumanAttribution();if(!actor||actor.actorName!==actorName)throw Error('Authenticated physical-work attribution is unavailable.');
  const prepared=await Promise.all(writes.map(async w=>{
   if(w.assertOnly)return w;
