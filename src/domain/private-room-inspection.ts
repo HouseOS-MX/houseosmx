@@ -1,3 +1,5 @@
+import {dormBedChecks} from './dorm-inspection';
+import {DORM_STANDARD} from './turnover-acceptance';
 import {
   PRIVATE_ROOM_STANDARD, TURNOVER_ACCEPTANCE_CRITERIA, missingTurnoverAcceptanceCriteria,
   type TurnoverAcceptanceCriterion, type TurnoverStandard,
@@ -113,7 +115,7 @@ export const PRIVATE_ROOM_CRITERIA: readonly PrivateRoomCheck[] = PRIVATE_ROOM_S
 );
 
 export function acceptanceCriteriaFor(standard:TurnoverStandard):readonly TurnoverAcceptanceCriterion[] {
-  return standard===PRIVATE_ROOM_STANDARD ? PRIVATE_ROOM_CRITERIA : TURNOVER_ACCEPTANCE_CRITERIA;
+  return standard===DORM_STANDARD?dormBedChecks:standard===PRIVATE_ROOM_STANDARD ? PRIVATE_ROOM_CRITERIA : TURNOVER_ACCEPTANCE_CRITERIA;
 }
 
 export function missingInspectionChecks(value:unknown, standard:TurnoverStandard) {
