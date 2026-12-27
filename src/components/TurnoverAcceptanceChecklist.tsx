@@ -1,5 +1,3 @@
-import {dormGroups} from "@/domain/dorm-inspection";
-import {DORM_STANDARD} from "@/domain/turnover-acceptance";
 import {PRIVATE_ROOM_SECTIONS, type PrivateRoomCheck} from "@/domain/private-room-inspection";
 import {
   PRIVATE_ROOM_STANDARD, TURNOVER_ACCEPTANCE_CRITERIA, type TurnoverAcceptanceCriterion,
@@ -29,10 +27,7 @@ export function TurnoverAcceptanceChecklist({workId, standard, accepted, disable
   }
 
   return <div data-testid={`turnover-acceptance-${workId}`} style={{marginTop:12}}>
-    {standard===DORM_STANDARD?dormGroups.map(([title,rows])=><section key={title}>
-      <h4 style={{fontSize:13,margin:"14px 0 8px"}}>{title} · {rows.filter(c=>accepted.includes(c.id)).length}/{rows.length}</h4>
-      {checks(rows)}
-    </section>):standard !== PRIVATE_ROOM_STANDARD ? checks(TURNOVER_ACCEPTANCE_CRITERIA) :
+    {standard !== PRIVATE_ROOM_STANDARD ? checks(TURNOVER_ACCEPTANCE_CRITERIA) :
       PRIVATE_ROOM_SECTIONS.map(section => {
         const rows = section.groups.flatMap<PrivateRoomCheck>(group => group.checks);
         const done = rows.filter(row => accepted.includes(row.id)).length;

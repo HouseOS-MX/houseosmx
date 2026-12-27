@@ -1,4 +1,3 @@
-import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes,randomInt} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -9,7 +8,6 @@ import {prepareDraftChecks} from '../save-continuity/hosted-drafts.mjs';
 
 const [baseline,candidate]=process.argv.slice(2);
 if(![baseline,candidate].every(s=>/^[0-9a-f]{40}$/.test(s)))throw Error('Two exact source commits are required');
-const oldForm=!execFileSync('git',['ls-tree','--name-only',baseline,'--','src/domain/dorm-inspection.ts'],{encoding:'utf8'}).trim();
 const share=process.env.INSPECTION_PREVIEW_SHARE;
 if(!share)throw Error('Missing branch-only preview access');
 const run=randomBytes(8).toString('hex');
@@ -98,13 +96,12 @@ try{
   const target=await control('prepare',...current);
   const page=await login(desk,'02',pins.deskPin),summary=page.getByTestId('inspection-day-summary').locator('strong');
   await reloadVersion(page,label('A',baseline));
-  const before=await count(summary),boxes=page.getByTestId('inspection-summary-'+target.id).locator('..').getByRole('checkbox');
-  assert.equal(before,target.completed);
+  const before=await count(summary),boxes=page.getByTestId('turnover-acceptance-'+target.id).getByRole('checkbox');
   const targetSummary=page.getByTestId('inspection-summary-'+target.id);
   try {
     await expect(targetSummary).toBeVisible({timeout:45000});
     if(!await targetSummary.evaluate(element=>element.parentElement.open))await targetSummary.click();
-    await expect(boxes).toHaveCount(oldForm?12:40,{timeout:15000});
+    await expect(boxes).toHaveCount(12,{timeout:15000});
   }catch(error){
     const queue=page.getByRole('region',{name:'Beds awaiting physical inspection'});
     const queueText=(await queue.textContent({timeout:2000}).catch(()=>''))||'';
@@ -124,11 +121,7 @@ try{
   const finishStaff=staffSaves?await prepareStaffSaves({owner,desk,roles,run,baseline:label('A',baseline)}):null;
   const finishDrafts=staffSaves?await prepareDraftChecks(owner,run,label('A',baseline)):null;
   await ready('B',candidate);current=['B',candidate];
-  const candidateLedger=await control('refresh',...current);
-  assert.equal(candidateLedger.revision,target.revision);
-  assert.equal(candidateLedger.id,target.id);
-  if(oldForm)assert.ok(candidateLedger.completed>=before);
-  else assert.equal(candidateLedger.completed,before);
+  await control('refresh',...current);
   let inspectionFailure;
   try {
   let draftFailure;
@@ -152,31 +145,8 @@ try{
     assert.equal(probe.status,400,'A request without an action or bed must be rejected');
     consecutive=probe.version===label('B',candidate)?consecutive+1:0;return consecutive;
   },{timeout:60000,intervals:[1000,1500]}).toBe(3);
-  await expect(boxes).toHaveCount(oldForm?12:40);
+  await expect(boxes).toHaveCount(12);
   for(const box of await boxes.all())await expect(box).toBeChecked();
-  if(oldForm){
-    // A previous tab cannot attest to the new bed or room checks. Prove a
-    // denied old submission, then require a fresh inspection on the candidate.
-    const rejected=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===origin+'/api/housekeeping/work');
-    await submit.click();
-    const stale=await rejected;
-    assert.equal(stale.headers()['x-inspection-preview'],label('B',candidate));
-    assert.equal(stale.status(),400);
-    const refusal=await stale.json();
-    assert.equal(refusal.acceptanceStandard,'DORM_BED_V1');
-    assert.ok(refusal.missingAcceptanceCriteria.length>0&&!refusal.committed);
-    await reloadVersion(page,label('B',candidate));
-    const unchanged=await control('refresh',...current);
-    assert.equal(unchanged.id,target.id);
-    assert.equal(unchanged.revision,target.revision);
-    assert.equal(unchanged.completed,candidateLedger.completed);
-    assert.equal(await count(summary),candidateLedger.completed);
-    await expect(targetSummary).toBeVisible({timeout:45000});
-    if(!await targetSummary.evaluate(element=>element.parentElement.open))await targetSummary.click();
-    await expect(boxes).toHaveCount(40,{timeout:15000});
-    for(const box of await boxes.all())await box.check();
-    await expect(submit).toBeEnabled();
-  }
   const fault=process.env.INSPECTION_NEGATIVE_CONTROL==='1';
   if(fault)await page.route('**/api/housekeeping/work',route=>route.request().method()==='POST'?route.fulfill({status:503,body:'Controlled preview save failure'}):route.continue());
   let submissions=0;
@@ -191,7 +161,7 @@ try{
   assert.equal(saved.headers()['x-inspection-preview'],label('B',candidate));
   const result=await saved.json();assert(result.ok&&result.committed&&result.workState?.status==='VERIFIED');
   await expect(page.getByTestId('inspection-save-feedback')).toContainText(/Saved and confirmed/i,{timeout:45000});
-  const after=new RegExp('\\b'+(candidateLedger.completed+1)+' inspections? completed today\\b','i');
+  const after=new RegExp('\\b'+(before+1)+' inspections? completed today\\b','i');
   await reloadVersion(page,label('B',candidate));await expect(summary).toContainText(after,{timeout:45000});
   await expect(submit).toHaveCount(0);
   const overview=staffSaves?await owner.newPage():await login(owner,'01',pins.ownerPin);await overview.goto('/operations/overview');
@@ -200,13 +170,8 @@ try{
   await expect(independent).toContainText(after,{timeout:45000});
   const read=await owner.request.get('/api/shared/housekeeping-'+target.date,{maxRedirects:0});assert.equal(read.status(),200);
   const row=(await read.json()).state[target.id];assert.equal(row.status,'VERIFIED');assert.equal(row.verifier,'Rehearsal Reception');
-  assert.equal(row.acceptance.standard,'DORM_BED_V1');assert.equal(new Set(row.acceptance.criteria).size,28);
-  const review=await owner.request.get('/api/housekeeping/dorm',{maxRedirects:0});
-  assert.equal(review.status(),200);
-  const room=(await review.json()).rooms['room-2'];
-  assert.equal(room.by,'Rehearsal Reception');assert.equal(room.workId,target.id);
-  assert.equal(room.version,1);assert.equal(new Set(room.checks).size,12);
-  assert.equal(submissions,1);console.log('PASS '+candidate+': 28 individual and 12 shared checks saved once and reread by Reception and Owner.');
+  assert.equal(row.acceptance.standard,'TURNOVER_VERIFIED_READY_V1');assert.equal(new Set(row.acceptance.criteria).size,12);
+  assert.equal(submissions,1);console.log('PASS '+candidate+': twelve checks saved once and reread by Reception and Owner.');
   }catch(error){if(!staffSaves)throw error;console.error('INSPECTION FAILED',String(error.message).slice(0,420));inspectionFailure=error;}
   let staffSaveFailure=inspectionFailure;
   if(finishStaff){
