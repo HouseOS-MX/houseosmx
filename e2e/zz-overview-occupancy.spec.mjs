@@ -29,10 +29,10 @@ test('managers can inspect all four occupancy figures and Front Desk stays uncha
   await route.fulfill({json:sample});
  });
  await page.route('**/api/staff-photos/sample-person*',route=>{photoReads++;return route.fulfill({status:404})});
- let stale=false;
+ let stale=false,bookings=[92,82,69,67];
  await page.route('**/api/operations/overview-occupancy',route=>route.fulfill({json:{
   ok:true,asOf:stale?'2026-12-26T19:00:00Z':asOf,
-  days:[92,82,69,67].map((booked,index)=>({date:'2026-12-'+(26+index),booked,capacity:100,percent:booked}))
+  days:bookings.map((booked,index)=>({date:'2026-12-'+(26+index),booked,capacity:100,percent:booked}))
  }}));
  // Keep the roster below the fold from the very first render.
  await page.setViewportSize({width:390,height:640});
@@ -84,9 +84,21 @@ test('managers can inspect all four occupancy figures and Front Desk stays uncha
  }
  await page.reload();
  await expect(buttons.first()).toHaveAccessibleName(/Today occupancy .*92%/);
+ const ringColors=()=>strip.locator('[data-tone]').evaluateAll(rings=>rings.map(r=>getComputedStyle(r).getPropertyValue('--tone').trim()));
+ const colors=await ringColors();
+ expect(new Set(colors).size).toBe(3);
  stale=true;
  await page.reload();
  await expect(strip.getByText('Stale',{exact:true})).toBeVisible();
+ expect(await ringColors()).toEqual(colors);
+ await buttons.first().tap();
+ await expect(dialog).toContainText('Last confirmed');
+ await dialog.getByRole('button',{name:'Close occupancy details'}).tap();
+ bookings=bookings.slice(0,3);
+ await page.reload();
+ await expect(buttons.last()).toHaveAccessibleName(/Unavailable/);
+ await expect(buttons.last().locator('[data-tone]')).toHaveAttribute('data-tone','neutral');
+ expect((await ringColors()).slice(0,3)).toEqual(colors.slice(0,3));
  await page.goto('/app');
  await expect(page.getByRole('heading',{name:'Front Desk',exact:true})).toBeVisible();
  await expect(strip).toHaveCount(0);
