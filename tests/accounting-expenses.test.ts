@@ -1,3 +1,5 @@
+import {POST as cashEntry} from '@/app/api/money/cash/entry/route';
+import {canEnterDeskCash} from '@/domain/desk-cash';
 import {collectionDocument} from './helpers/pnl-collections';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {createHash} from 'node:crypto';
@@ -188,5 +190,65 @@ describe('Cash expenses use the Accounting ledger',()=>{
  });
  it.each([{amount:5000.01},{amount:100000},{amount:-1},{amount:1.999},{cashSource:'BANK'},{paid:false},{paidFromAccount:'BBVA'},{treatment:'UNCLASSIFIED'},{receiptPath:'bad'}])('refuses invalid cash input %j before writing',async extra=>{
   await expect(save({values:cash(extra)})).rejects.toThrow();expect(f.docs.has(scope)).toBe(false);
+ });
+});
+
+describe('Front Desk cash entry only',()=>{
+ const user={id:'desk-a',displayName:'Synthetic desk',role:'Reception',active:true};
+ const desk:AccessProfile={...profile,permissions:['FRONT_DESK_VIEW']};
+ const expense=values({paid:true,paidFromAccount:'CASH',cashSource:'RECEPTION_DRAWER',paymentDate:'2026-11-01'});
+ const body={action:'POST',operationId:'desk-test-operation',values:expense};
+ const check={action:'CHECK',operationId:body.operationId};
+ const send=(input:unknown)=>cashEntry(new Request('https://synthetic.invalid/api/money/cash/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}));
+ beforeEach(()=>{f.auth={user,profile:desk}});
+ it.each(['Reception','Front Desk Lead','Night Staff'])('accepts %s once with a private confirmation and no ledger access',async role=>{
+  f.auth.user={...user,role};
+  const first=await send(body);expect(first.status).toBe(200);
+  const proof=await first.json();
+  expect(proof).toEqual({confirmed:true,code:expect.stringMatching(/^EXP-[a-f0-9]{24}$/)});
+  expect(await (await send(body)).json()).toEqual(proof);
+  expect(await (await send(check)).json()).toEqual(proof);
+  expect((await view()).summary.pnlCosts).toBe(100);
+  expect((await GET(new Request('https://synthetic.invalid/api/money/expenses'))).status).toBe(403);
+  expect((await POST(new Request('https://synthetic.invalid/api/money/expenses',{method:'POST',body:JSON.stringify({action:'SAVE',propertyId:ACCOUNTING_PROPERTY})}))).status).toBe(403);
+  f.auth.user={...user,id:'other'};
+  expect(await (await send(check)).json()).toEqual({confirmed:false});
+  const duplicate=await send(body);
+  expect(duplicate.status).toBe(409);expect(await duplicate.text()).not.toContain(proof.code);
+  expect((await view()).summary.rows).toHaveLength(1);
+ });
+ it('denies restricted, inactive, wrong-property, volunteer and unrelated sessions before Accounting reads',async()=>{
+  f.failRead=true;
+  for(const role of ['Reception','Night Staff']){
+   f.auth={user:{...user,role},profile:{...profile,permissions:['HOUSE_COVERAGE_VIEW']}};
+   expect((await send(body)).status).toBe(403);
+  }
+  for(const candidate of [{...user,active:false},{...user,role:'Volunteer'},{...user,role:'Bar'}]){
+   f.auth={user:candidate,profile:desk};expect((await send(check)).status).toBe(403);
+  }
+  f.auth={user,profile:{...desk,properties:['other']}};expect((await send(body)).status).toBe(403);
+  expect(canEnterDeskCash(user,null)).toBe(false);
+  f.auth=null;expect((await send(body)).status).toBe(401);expect(f.save).not.toHaveBeenCalled();
+ });
+ it('rejects spoofed commands, over-limit, bank, linked, unclassified and payroll entries',async()=>{
+  for(const extra of [{action:'DELETE'},{action:'CLOSE'},{expenseId:'other'},{expectedRevision:0},{role:'Owner'},{propertyId:'other'}]){
+   expect((await send({...body,...extra})).status).toBe(400);
+  }
+  for(const extra of [{amount:5000.01},{amount:100000},{amount:1000},{cashSource:undefined},{paidFromAccount:'BBVA'},{paid:false},{paymentRequestId:'PAY-1'},{barPurchaseId:'B-1'},{paymentDate:null},{currency:'USD'},{treatment:'UNCLASSIFIED'},{category:expenseTaxonomy[0]}]){
+   expect((await send({...body,values:{...expense,...extra}})).status).toBe(400);
+  }
+  expect(f.save).not.toHaveBeenCalled();
+  const max={...body,values:{...expense,amount:5000}};
+  expect((await send({...max,confirmation:500})).status).toBe(400);
+  expect((await send({...max,confirmation:5000})).status).toBe(200);
+  expect((await view()).summary.pnlCosts).toBe(5000);
+ });
+ it('recovers a lost response using only the author’s operation and keeps inventory outside direct costs',async()=>{
+  f.uncertain=true;
+  expect((await send({...body,values:{...expense,treatment:'INVENTORY'}})).status).toBe(503);
+  f.uncertain=false;
+  expect((await (await send(check)).json()).confirmed).toBe(true);
+  expect((await view()).summary.nonPnlTotal).toBe(100);
+  expect((await view()).summary.pnlCosts).toBe(0);
  });
 });
