@@ -27,7 +27,7 @@ export function OverviewOccupancy({source}:{source:OverviewSourceControl<Overvie
    <button type="button" className={styles.day} key={date} aria-haspopup="dialog"
     aria-label={label+' occupancy · '+(reading?reading.percent+'% · ':'')+status+' · target '+target+'%'}
     onClick={()=>{setSelected(date);dialog.current?.showModal()}}>
-    <span className={styles.ring} data-tone={stale||!reading?'neutral':indicator?.tone}
+    <span className={styles.ring} data-tone={indicator?.tone??'neutral'}
      style={{'--occupancy':(reading?.percent??0)+'%'} as CSSProperties}>
      <b>{reading?Math.round(reading.percent)+'%':'—'}</b>
     </span>
