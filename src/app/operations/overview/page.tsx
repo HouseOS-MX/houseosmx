@@ -11,6 +11,8 @@ import {FrontDeskAnnouncement} from '@/components/FrontDeskAnnouncement';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {PageHeader} from '@/components/Primitives';
 import {useAccessSession} from '@/components/AccessGate';
+import {OverviewOccupancy} from '@/components/OverviewOccupancy';
+import {canReadOverviewOccupancy} from '@/domain/overview-occupancy';
 import {HouseGuestExperienceProvider} from '@/components/HouseGuestExperiencePulse';
 import {OverviewOperationalSurface,useOperationalOverview} from '@/components/OverviewOperationalSurface';
 import {OverviewFinancialPulses,OverviewHeroRevenuePulses,useOverviewFinancialPulse} from '@/components/OverviewFinancialPulses';
@@ -116,6 +118,7 @@ export default function OverviewPage(){
  const assessedTodayFinancialMetrics=assessedMetrics(todayFinancialMetrics,todayAssessments),assessedYesterdayMetrics=assessedMetrics(yesterdayMetrics,yesterdayAssessments);
  return <HouseGuestExperienceProvider><div className="page overview311"><PageHeader eyebrow="" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {data?.operatingDateConfirmed?data.operatingDate:source.latestAttempt===null?'Loading operating date…':'Operating date unavailable'}</>}/><OverviewOperationalSurface tomorrowGuestIntel={visibleGuests} onOpenDobDetails={staffOverviewAccess(profile).birthdays?()=>window.dispatchEvent(new Event(OVERVIEW_DOB_DETAILS_OPEN)):undefined} countrySection={countrySection} data={data} source={source} weather={weather}
  announcement={verification==='AUTHENTICATED'&&canAccessProductionPath(profile,'/operations/overview')?<FrontDeskAnnouncement key={accessScope}/>:null}
+ occupancy={verification==='AUTHENTICATED'&&canReadOverviewOccupancy(profile)?<OverviewOccupancy key={accessScope} accessScope={accessScope}/>:null}
  heroFinancial={financialAccess.any?<OverviewHeroRevenuePulses {...financialPulse}/>:undefined}
  businessPlan={verification==='AUTHENTICATED'&&canReadBusinessPlan(user,profile)?<BusinessPlanCard operatingDate={data?.operatingDateConfirmed?data.operatingDate:null}/>:null}
  financialPulses={<OverviewFinancialPulses showFinancial={financialAccess.any} attention={[]} {...financialPulse}/>}
