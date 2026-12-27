@@ -48,14 +48,16 @@ export function scheduleSavedMatcher(before:ToolsState,body:Record<string,unknow
 export function createScheduleSaveRecovery(){
  let pending:{options:Options;matches:ReturnType<typeof scheduleSavedMatcher>;receipt:Record<string,unknown>|null;minimum:number}|null=null,busy=false;
  const emit=(value:ScheduleSaveFeedback)=>{if(pending?.options.isCurrent())pending.options.feedback(value)};
- const check=async(recovered:boolean)=>{
+ const check=async(recovered:boolean,fullRead=false)=>{
   const attempt=pending;if(!attempt)throw new ScheduleSaveError('No unresolved Schedule save is available to check.',false);
   const {options}=attempt;if(!options.isCurrent()){pending=null;throw new ScheduleSaveError('Access changed. Reopen Schedule under the current account.',true)}
   emit({phase:'CHECKING',recovered,message:'Checking the saved schedule… No second write is being sent.'});
   try{
    let envelope:Envelope|null=null;
    const candidate=oneShiftChange(options.body),c=candidate?.assignment,proof=object(attempt.receipt?.shiftMutation);
-   const eligible=c&&options.accessIdentity&&options.latestRevision&&attempt.receipt?.revision===options.revision+1&&proof.version===1&&proof.id===c.id&&proof.fromRevision===options.revision&&proof.revision===attempt.receipt.revision&&proof.completeOneShift===true&&options.latestRevision()===options.revision;
+   // An explicit check must still work when the assignment endpoint was the failure.
+   // The full authorized read uses the same revision, identity and intent checks below.
+   const eligible=!fullRead&&c&&options.accessIdentity&&options.latestRevision&&attempt.receipt?.revision===options.revision+1&&proof.version===1&&proof.id===c.id&&proof.fromRevision===options.revision&&proof.revision===attempt.receipt.revision&&proof.completeOneShift===true&&options.latestRevision()===options.revision;
    let accessHash:string|null=null;if(eligible)try{accessHash=await scheduleAccessHash(options.accessIdentity!)}catch{/* Full canonical read when digest support is unavailable. */}
    if(eligible&&accessHash){
     const response=await (options.request||fetch)('/api/schedule?assignment='+encodeURIComponent(c.id)+(candidate?.hours?'&templateWeek='+encodeURIComponent(candidate.hours.weekId):''),{cache:'no-store',signal:AbortSignal.timeout(15000)}),projection=await response.json().catch(()=>null);
@@ -89,7 +91,7 @@ export function createScheduleSaveRecovery(){
     await check(recovered);
    }finally{busy=false;}
   },
-  async check(){if(busy)throw new ScheduleSaveError('The saved-state check is already running.',true);busy=true;try{await check(true)}finally{busy=false}},
+  async check(){if(busy)throw new ScheduleSaveError('The saved-state check is already running.',true);busy=true;try{await check(true,true)}finally{busy=false}},
  };
 }
 export function scheduleFeedbackLabel(phase:ScheduleSavePhase|undefined,sync:string,editable:boolean){

@@ -44,7 +44,7 @@ test('current responsibility roster persists edits, publishes only the selected 
  expect(proof).toMatchObject({scope:'tools:assignment',complete:true,hours:{weekId:receipt.shiftMutation.hours.weekId,key:receipt.shiftMutation.hours.key,value:{end:'13:30'}}});
  expect(proof.state.scheduleAssignments).toHaveLength(1);
  expect(proof.state.scheduleAssignments[0]).toMatchObject({id:saved.id,start:'07:00',end:'13:30'});
- await expect.poll(async()=>(await readRow()).end).toBe('13:30');await page.reload();await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();
+ await expect.poll(async()=>(await readRow()).end).toBe('13:30');await page.reload();await expect(page).toHaveURL(new RegExp('week='+week));
  await expect(page.getByRole('button',{name:'Adjust '+missing.position+' '+missing.date+' times',exact:true})).toHaveText('07:00–13:30');
  await page.getByRole('button',{name:'Share with team',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Schedule shared with team.'})).toBeVisible();
  expect((await shared(page)).state.schedulePublications[week].status).toBe('PUBLISHED');
@@ -52,7 +52,7 @@ test('current responsibility roster persists edits, publishes only the selected 
  const departments=page.getByRole('navigation',{name:'Schedule departments'});await departments.getByRole('button',{name:'Bar',exact:true}).click();await expect(page.getByRole('region',{name:'People schedule',exact:true})).not.toContainText(missing.person);
  await departments.getByRole('button',{name:'Front Desk',exact:true}).click();await expect(page.getByRole('region',{name:'People schedule',exact:true})).toContainText(missing.person);
  for(const width of [1024,768,390]){await page.setViewportSize({width,height:900});await expect(page.getByRole('region',{name:'People schedule',exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
- await page.reload();await page.getByRole('button',{name:'Next →',exact:true}).click();await page.getByRole('button',{name:'Next →',exact:true}).click();expect(await readRow()).toMatchObject({id:saved.id,date:missing.date,start:'07:00',end:'13:30',location:'Apapacho',status:'PUBLISHED'});
+ await page.reload();await expect(page).toHaveURL(new RegExp('week='+week));expect(await readRow()).toMatchObject({id:saved.id,date:missing.date,start:'07:00',end:'13:30',location:'Apapacho',status:'PUBLISHED'});
  const final=await shared(page);expect(final.state.people.find(person=>person.id===missing.personId)).toMatchObject({primaryFunction:'Night',functions:['Night']});expect(final.state.scheduleAssignments.filter(row=>row.date<week||row.date>new Date(Date.parse(week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10))).toEqual(fixture.beforeOtherWeeks);
  const created=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic roster reader',userCode:'92',pin:'8652',role:'Reception',permissions:['SCHEDULE_PROPERTY_VIEW'],properties:['8335835769864192']}});
  expect(created.ok()).toBe(true);
