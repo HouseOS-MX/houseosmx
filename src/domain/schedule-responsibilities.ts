@@ -1,7 +1,7 @@
 import type {RosterPerson, ScheduleAssignment, ToolsState} from "./tools";
 import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId} from "@/config/operations/schedule-responsibilities";
 import {canonicalScheduleAssignment, scheduleDuration, scheduleEditedState, scheduleWeekDates, validateScheduleCandidate, weekStartForDate} from "./schedule-roster";
-import {scheduledSlotDay, slotDayKey, slotOnDate, templateEqual, templateSlotAssignment, templateWeekFor, type ScheduleTemplateSlot, type ScheduleTemplateWeek} from "./schedule-templates";
+import {housekeepingRole, scheduledSlotDay, slotDayKey, slotOnDate, templateEqual, templateSlotAssignment, templateWeekFor, type ScheduleTemplateSlot, type ScheduleTemplateWeek} from "./schedule-templates";
 import {saveResponsibilityDefinition,pendingBarResponsibilities,responsibilitySlotsForWeek, type DefinitionState} from "./schedule-responsibility-definitions";
 import {positionName,occurrenceName,scheduleColumns} from './schedule-columns';
 
@@ -72,6 +72,7 @@ export function draftOperatingWeek(state: ToolsState, weekStart: string, previou
 
 export function responsibilityEligibility(state: ToolsState, slot: ScheduleTemplateSlot, date: string, start: string, end: string, person: RosterPerson, rowId?: string): string | null {
   if (!person.active) return "Inactive";
+  if (slot.dailyHours && !housekeepingRole(person)) return "Requires a Housekeeping or Night work profile.";
   if (slot.eligibleStaffType && person.staffType !== slot.eligibleStaffType) return `Requires ${slot.eligibleStaffType.toLowerCase()}`;
   const candidate = canonicalScheduleAssignment({id: rowId ?? "NEW", date, function: slot.department, position: slot.name,
     person: person.name, personId: person.id, start, end, location: "Apapacho", status: "DRAFT" as const});

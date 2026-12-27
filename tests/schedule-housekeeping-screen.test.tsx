@@ -1,3 +1,4 @@
+import {housekeepingPositions} from '@/domain/schedule-housekeeping';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -17,8 +18,9 @@ vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissi
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:m.state,sync:{revision:1,status:'SYNCED'},changeResponsibilityTimes:m.times,updateScheduleAssignment:m.update})}));
 const week='2026-11-09',names=['Estefanía','Lupita','Patty','Justin','Joselyn'];
 const plan:(string|null)[][]=[['08-16','10-14',null,'11-19','09-17','08-16','10-18'],['09-17','09-17','09-17','10-14',null,'09-17','09-17'],['10-14',null,'08-16','08-16','08-16','08-16','08-16'],[null,'10-18','11-19','10-18','10-18','10-18','10-14'],['11-19','11-19','10-14',null,'11-19','11-19','11-19']];
-function fixture(){let s:ToolsState={scheduleStatus:'DRAFT',schedulePublications:{},scheduleAssignments:[],people:names.map((name,i)=>({id:'SYN-'+i,name,phone:'',active:true,primaryFunction:'Cleaning',functions:['Cleaning']})),calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};s=ensureOperatingWeek(s,week);
- for(let i=0;i<5;i++)s=saveResponsibilityDefinition(s,{department:'Cleaning',name:'Housekeeping '+(i+1),start:'',end:'',dailyHours:true,weekdays:[0,1,2,3,4,5,6],oneDay:false,effectiveFrom:week,active:true},()=>`RSP-HK-${i}`);
+function fixture(recurring=false){let s:ToolsState={scheduleStatus:'DRAFT',schedulePublications:{},scheduleAssignments:[],people:names.map((name,i)=>({id:'SYN-'+i,name,phone:'',active:true,primaryFunction:'Cleaning',functions:['Cleaning']})),calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};s=ensureOperatingWeek(s,week);
+ for(let i=0;i<5;i++)s=saveResponsibilityDefinition(s,{department:'Cleaning',name:'Housekeeping '+(i+1),start:'',end:'',dailyHours:true,weekdays:[0,1,2,3,4,5,6],oneDay:false,effectiveFrom:week,active:true},()=>recurring?housekeepingPositions[i]:`RSP-HK-${i}`);
+ if(recurring)return s;
  for(let i=0;i<5;i++)for(let day=0;day<7;day++){const value=plan[i][day];if(!value)continue;const date=`2026-11-${9+day<10?'0':''}${9+day}`,[start,end]=value.split('-').map(v=>v+':00');s=changeResponsibilityTimes(s,week,`RSP-HK-${i}`,date,start,end);s=assignResponsibility(s,week,`RSP-HK-${i}`,date,'SYN-'+i,()=>`SYN-${i}-${day}`);if(value==='10-14')s={...s,scheduleAssignments:s.scheduleAssignments.map(r=>r.id===`SYN-${i}-${day}`?{...r,notes:'Apoyo'}:r)};}
  return JSON.parse(JSON.stringify(s)) as ToolsState;
 }
@@ -42,4 +44,21 @@ it('uses the existing dated context to unlock both missing Monday cells only in 
  for(const position of [3,5]){const control=view.root.findByProps({'aria-label':`Adjust Housekeeping ${position} 2026-11-09 times`});expect(control.props.disabled).toBe(false);await act(async()=>control.props.onClick());expect(button('Save shift')).toBeDefined();await act(async()=>button('Cancel').props.onClick());}
  expect(text(view.root)).toContain('planned staffing is not proof of attendance');expect(m.times).not.toHaveBeenCalled();
  m.permissions=['SCHEDULE_PROPERTY_VIEW'];await act(async()=>view.update(<SchedulePage/>));expect(view.root.findByProps({'aria-label':'Adjust Housekeeping 3 2026-11-09 times'}).props.disabled).toBe(true);
+});
+
+it('shows the six Housekeeping time columns with no automatic staff selection or save',async()=>{
+ await act(async()=>view.unmount());
+ m.state=fixture(true);
+ vi.setSystemTime('2026-12-28T18:00:00Z');
+ await act(async()=>{view=create(<SchedulePage/>);});
+ await act(async()=>button('Housekeeping').props.onClick());
+ const headings=view.root.findAllByProps({className:'responsibility-headings'})[0].findAllByType('th');
+ expect(headings.map(text)).toEqual(['08:00–16:00','10:00–18:00 A','10:00–18:00 B','09:00–17:00','11:00–19:00','10:00–14:00']);
+ expect(view.root.findAllByProps({className:'responsibility-person'})).toHaveLength(0);
+ const openings=view.root.findAllByType('button').filter(n=>n.props['aria-label']?.startsWith('Assign Housekeeping '));
+ expect(openings).toHaveLength(29);
+ await act(async()=>openings[0].props.onClick());
+ expect(view.root.findByProps({'aria-label':'Housekeeping 1 2026-12-28 person'}).props.value).toBe('');
+ expect(m.times).not.toHaveBeenCalled();
+ expect(m.update).not.toHaveBeenCalled();
 });

@@ -1,8 +1,10 @@
+import {housekeepingHours,housekeepingIndex,housekeepingLane} from './schedule-housekeeping';
+import type {ScheduleTemplateWeek} from './schedule-templates';
 import type {ScheduleTemplateSlot} from './schedule-templates';
 import type {DefinitionState} from './schedule-responsibility-definitions';
 
 type Slot=ScheduleTemplateSlot;
-export type ScheduleColumn={key:string;name:string;department:Slot['department'];slot:Slot|null;hoursUnset?:boolean;byDate?:Map<string,Slot>};
+export type ScheduleColumn={key:string;name:string;department:Slot['department'];slot:Slot|null;hoursUnset?:boolean;housekeepingLane?:number;byDate?:Map<string,Slot>};
 const suffix=(date:string)=>' · '+new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'}).format(new Date(date+'T12:00:00Z'));
 export const occurrenceName=(position:string,date:string)=>position+suffix(date);
 export function positionName(slot:Slot,date:string){
@@ -30,4 +32,26 @@ export function scheduleColumns(columns:ScheduleColumn[],state:DefinitionState){
 }
 export function columnSlot(column:ScheduleColumn,date:string){
  return column.byDate?.get(date)??column.slot;
+}
+
+// Project the numbered positions onto the six time columns without changing
+// template seats, dates or assignment IDs. The fifth position is optional on
+// four-shift days, so keep its existing editor available as an extra shift.
+export function housekeepingColumns(columns:ScheduleColumn[],snapshot:ScheduleTemplateWeek,dates:string[]){
+ const ordered=Array.from({length:5},(_,i)=>columns.find(c=>c.slot&&housekeepingIndex(snapshot,c.slot)===i));
+ if(ordered.some(c=>!c?.slot))return columns;
+ const lanes:ScheduleColumn[]=housekeepingHours.map(({start,end},i)=>({
+   key:"housekeeping-hours-"+i,department:"Cleaning",name:start+"–"+end+(i===1?" A":i===2?" B":""),
+   housekeepingLane:i,slot:null,byDate:new Map<string,Slot>(),
+ }));
+ for(const date of dates){
+   const used=new Set<number>();
+   for(const [index,column] of ordered.entries()){
+     const lane=housekeepingLane(index,date)??lanes.findIndex((_,i)=>!used.has(i));
+     if(lane<0||used.has(lane))return columns;
+     used.add(lane);
+     lanes[lane].byDate!.set(date,column!.slot!);
+   }
+ }
+ return [...lanes,...columns.filter(c=>!ordered.includes(c))];
 }
