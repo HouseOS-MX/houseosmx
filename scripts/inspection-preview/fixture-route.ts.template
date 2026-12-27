@@ -77,9 +77,6 @@ export async function POST(request: Request) {
     if(!/^\d{4}$/.test(body.ownerPin)||!/^\d{4}$/.test(body.deskPin))return new Response(null,{status:400});
     // This synthetic checkout has already been submitted by Cleaning. Exercise the
     // regular inspection workflow at any hour, including the training turnover window.
-    // Dedicated synthetic preview only. Exercise a first-bed inspection even
-    // when an earlier rehearsal ran in the same operating day.
-    await save('dorm-inspections-'+property+'-'+date,[]);
     await save('turnover-training-apapacho-v1',{version:1,propertyId:property,enabled:false});
     const tools=withApapachoLivePolicy({people:[],maintenanceTickets:[],calendarEvents:[],scheduleAssignments:[],scheduleStatus:'DRAFT'});
     if(config.staffSaves){
