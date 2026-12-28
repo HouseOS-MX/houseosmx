@@ -43,10 +43,12 @@ export type Approval={
   decisionNote?:string;
   escalatedAt?:string;
   metadata?:Record<string,unknown>;
+  // Administrative queue dismissal only. This is never requester-supplied metadata.
+  deeperHouseArchive?:{id:string;requestedAt:string;occasion:string;amount:number;archivedAt:string};
   events:ApprovalEvent[];
 };
 
-export type CreateApprovalInput=Omit<Approval,"status"|"authorityIndex"|"policyGap"|"events"|"decidedAt"|"decidedBy"|"decisionNote"|"escalatedAt">;
+export type CreateApprovalInput=Omit<Approval,"deeperHouseArchive"|"status"|"authorityIndex"|"policyGap"|"events"|"decidedAt"|"decidedBy"|"decisionNote"|"escalatedAt">;
 
 type Actor={id:string;name:string};
 

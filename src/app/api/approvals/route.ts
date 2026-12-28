@@ -1,4 +1,6 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
+import {archivedBirthdayAlert} from "@/domain/deeper-house-review";
+import {operatingDateFor} from "@/domain/operating-day";
 import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -28,10 +30,13 @@ const visibleTo=(approval:Approval,userId:string,position:string,profile:NonNull
 
 export async function GET(){
   const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;
-  const approvals=(await listApprovals())
+  const visible=(await listApprovals())
     .filter(row=>row.propertyId===PROPERTY_ID&&visibleTo(row,auth.user.id,auth.user.role,auth.profile))
     .map(approval=>({...approval,canAct:canActAtApprovalStep(auth.profile!,auth.user!.role,currentApprovalAuthority(approval)),isRequester:approval.requestedBy.id===auth.user!.id,currentAuthority:currentApprovalAuthority(approval)}));
-  return Response.json({ok:true,approvals},{headers:{"cache-control":"no-store"}});
+  const day=operatingDateFor();
+  const approvals:typeof visible=[],archived:typeof visible=[];
+  for(const row of visible)(archivedBirthdayAlert(row,day)?archived:approvals).push(row);
+  return Response.json({ok:true,approvals,archived},{headers:{"cache-control":"no-store"}});
 }
 
 async function postHandler(request:Request){

@@ -71,3 +71,13 @@ export function pastCelebrationDate(data:{birthdayDate?:unknown;celebrationDate?
 export function pastBirthdayRequest(row:Approval,day:string){
  return row.subjectType==='GUEST_MOMENT'?pastCelebrationDate(row.metadata,day):null;
 }
+
+/** Only an explicitly archived, unchanged past request leaves the alert queue.
+ * The approval, guest plan and authority to decide remain intact. */
+export function archivedBirthdayAlert(row:Approval,day:string){
+ const marker=row.deeperHouseArchive;
+ if(!marker||row.status!=='PENDING'||row.dueAt||row.decidedAt||row.policyKey!=='GUEST_MOMENT_SPEND_GM')return false;
+ const occasion=pastBirthdayRequest(row,day);
+ return !!occasion&&occasion===marker.occasion&&marker.id===row.id&&marker.requestedAt===row.requestedAt
+  &&Number.isFinite(marker.amount)&&marker.amount===row.amount&&Number.isFinite(Date.parse(marker.archivedAt));
+}
