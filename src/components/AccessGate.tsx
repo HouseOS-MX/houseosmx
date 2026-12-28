@@ -1,4 +1,6 @@
 "use client";
+import {IDLE_HEADER,IDLE_NOTICE,monitorIdleSession} from '@/lib/session-idle';
+import {IdleWarning} from './IdleWarning';
 import dynamic from 'next/dynamic';
 const TimeClock=dynamic(()=>import('./TimeClock'));
 import {EmailLogin} from "./EmailLogin";
@@ -28,6 +30,15 @@ export function AccessGate({children}:{children:React.ReactNode}){
   const [verification,setVerification]=useState<SessionVerification>('VERIFICATION_UNAVAILABLE');
   const verificationRef=useRef<SessionVerification>('VERIFICATION_UNAVAILABLE');
   const epoch=useRef(0),controller=useRef<AbortController|null>(null),authChanging=useRef(false),signedOut=useRef(false);
+  const idle=useRef<ReturnType<typeof monitorIdleSession>|null>(null);
+  const expiring=useRef<string|null>(null);
+  const [idleSeconds,setIdleSeconds]=useState<number|null>(null);
+  const [idleNotice,setIdleNotice]=useState(false);
+  const stopIdle=()=>{idle.current?.stop();idle.current=null;setIdleSeconds(null);};
+  const reloadAfterIdle=()=>{
+   try{window.sessionStorage.setItem(IDLE_NOTICE,'1');}catch{}
+   window.location.reload();
+  };
   const [logoutFailed,setLogoutFailed]=useState(false);
   const verify=(next:SessionVerification)=>{if(next==='VERIFICATION_UNAVAILABLE')pauseClientSecurity();if(next==='CONFIRMED_UNAUTHENTICATED')clearClientSecurity();verificationRef.current=next;setVerification(next);};
   const invalidateCheck=()=>{epoch.current++;controller.current?.abort();statusInFlight.current=null;};
@@ -57,10 +68,21 @@ export function AccessGate({children}:{children:React.ReactNode}){
       else{setSetupToken(fragment.slice(13));setEmailMode(true);}
      }
      if(data.authenticated){
+      const scope=data.user.role==='Time Clock'?null:response.headers.get(IDLE_HEADER);
+      if(scope!==(idle.current?.scope??null)){
+       stopIdle();
+       if(scope){
+        const monitor=monitorIdleSession(scope,setIdleSeconds,()=>{expiring.current=scope;void logout();});
+        if(signedOut.current)return; // The stored deadline passed while this page was closed.
+        idle.current=monitor;
+       }
+      }
+      setIdleNotice(false);
       establishClientSecurity(data.user,data.profile||null);
       sessionEnded.current=false;previouslyAuthenticated.current=true;
       setUser(data.user);setProfile(data.profile||null);setNeedsBootstrap(false);setError('');verify('AUTHENTICATED');
      }else{
+      stopIdle();
       if(previouslyAuthenticated.current)sessionEnded.current=true;
       previouslyAuthenticated.current=false;setUser(null);setProfile(null);setPin('');setUserCode('');
       setNeedsBootstrap(data.needsBootstrap);verify('CONFIRMED_UNAUTHENTICATED');
@@ -76,14 +98,20 @@ export function AccessGate({children}:{children:React.ReactNode}){
    void request.finally(()=>{if(statusInFlight.current===request)statusInFlight.current=null;});return request;
   };
   useEffect(()=>{
+   try{if(window.sessionStorage.getItem(IDLE_NOTICE)){setIdleNotice(true);window.sessionStorage.removeItem(IDLE_NOTICE);}}catch{}
    const original=globalThis.fetch;
    const guarded=sessionWriteGuard(sessionReadGuard(original.bind(globalThis),window.location.origin),()=>getClientSecuritySnapshot().phase==='PAUSED'?'VERIFICATION_UNAVAILABLE':verificationRef.current,window.location.origin);
    globalThis.fetch=guarded;
    void load();const refresh=()=>{void load()},timer=window.setInterval(refresh,30_000);
    window.addEventListener('focus',refresh);window.addEventListener('pageshow',refresh);
-   const changed=(event:StorageEvent)=>{if(event.key===CLIENT_SECURITY_SIGNAL){pauseClientSecurity('security context changed in another tab',true);void load();}};
+   const changed=(event:StorageEvent)=>{
+    if(event.key===IDLE_NOTICE&&event.newValue&&event.newValue===idle.current?.scope){
+     signedOut.current=true;invalidateCheck();stopIdle();clearClientSecurity();setUser(null);setProfile(null);
+     reloadAfterIdle();return;
+    }
+    if(event.key===CLIENT_SECURITY_SIGNAL){pauseClientSecurity('security context changed in another tab',true);void load();}};
    window.addEventListener('storage',changed);
-   return()=>{invalidateCheck();window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('pageshow',refresh);window.removeEventListener('storage',changed);if(globalThis.fetch===guarded)globalThis.fetch=original;};
+   return()=>{idle.current?.stop();idle.current=null;invalidateCheck();window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('pageshow',refresh);window.removeEventListener('storage',changed);if(globalThis.fetch===guarded)globalThis.fetch=original;};
   },[]);
   const submit=async(email?:string,password?:string)=>{
    if(busy||(!email&&(pin.length!==4||(!needsBootstrap&&userCode.length!==2))))return;
@@ -92,16 +120,29 @@ export function AccessGate({children}:{children:React.ReactNode}){
    try{
     const response=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),data=await response.json();
     if(!response.ok)throw new Error(data.error||'Access denied.');
+    // A login screen left open after idle sign-out may itself outlive a deployment.
+    if(idleNotice){announceClientSecurityChange();window.location.reload();return;}
     exitEmail();signedOut.current=false;setLogoutFailed(false);setPin('');setUserCode('');authChanging.current=false;await load();announceClientSecurityChange();
    }catch(err){setPin('');if(email)throw err;setError(err instanceof Error?err.message:'Access denied.');}
    finally{authChanging.current=false;setBusy(false);}
   };
   const logout=async()=>{
    if(authChanging.current)return;
+   const scope=expiring.current,activityScope=idle.current?.scope??scope;
+   setLogoutFailed(false);stopIdle();
    authChanging.current=true;signedOut.current=true;invalidateCheck();clearClientSecurity();verify('VERIFICATION_UNAVAILABLE');
    sessionEnded.current=false;previouslyAuthenticated.current=false;setUser(null);setProfile(null);setPin('');setUserCode('');
    try{
-    const response=await fetch('/api/auth/logout',{method:'POST'});if(!response.ok)throw new Error('Sign-out unavailable');
+    const response=await fetch('/api/auth/logout',{method:'POST',headers:scope?{[IDLE_HEADER]:scope}:undefined,signal:AbortSignal.timeout(15_000)});
+    if(!response.ok||response.redirected)throw new Error('Sign-out unavailable');
+    if(scope){
+     const result=await response.json();
+     if(result?.ok!==true)throw new Error('Sign-out unavailable');
+     if(result.sessionChanged){window.location.reload();return;}
+     try{window.localStorage.setItem(IDLE_NOTICE,scope);window.localStorage.removeItem('houseos:activity:'+scope);}catch{}
+     reloadAfterIdle();return;
+    }
+    if(activityScope)try{window.localStorage.removeItem('houseos:activity:'+activityScope);}catch{}
     setLogoutFailed(false);verify('CONFIRMED_UNAUTHENTICATED');setError('');announceClientSecurityChange();
    }catch{setLogoutFailed(true);setError('Sign-out could not be confirmed. Access is locked. Retry sign out.');}
    finally{authChanging.current=false;setReady(true);}
@@ -109,14 +150,23 @@ export function AccessGate({children}:{children:React.ReactNode}){
   const unavailable=verification==='VERIFICATION_UNAVAILABLE'||security.phase==='PAUSED';
   const protectedDataCleared=security.phase==='PAUSED'&&security.reason!=='verification unavailable';
   const warning=<section className="session-verification-warning" role="alert" aria-label="Session verification unavailable"><h2>{protectedDataCleared?"Access must be reverified":"Session verification temporarily unavailable"}</h2><p>{protectedDataCleared?"PROTECTED DATA CLEARED":"HOUSE OS CONNECTIVITY DEGRADED"}</p><p>{protectedDataCleared?'A protected read was denied. Private snapshots and open drafts were cleared. Verify your current access before continuing.':user?'Your unsaved work is kept in this tab. Work is paused; nothing can be saved until your session is verified.':'Your session could not be verified. Access has not been granted.'} Retrying automatically.</p><button className="btn primary" onClick={()=>void load()}>Retry verification</button>{user&&<button className="btn" onClick={()=>void logout()}>Sign out</button>}</section>;
+  if(expiring.current)return <div className="session-verification-screen">
+    <section className="session-verification-warning" role={logoutFailed?'alert':'status'}>
+      <h2>{logoutFailed?'Sign-out needs a connection':'Signing out…'}</h2>
+      {logoutFailed?<><p>{error}</p><button className="btn primary" onClick={()=>void logout()}>Retry sign out</button></>:<p>House OS will reload after sign-out.</p>}
+    </section>
+  </div>;
   if(!ready)return <SessionLoading/>;
   if(user&&String(user.role)==='Time Clock')return unavailable?<div className="session-verification-screen">{warning}</div>:<TimeClock logout={logout}/>;
-  if(user)return <AccessContext.Provider key={clientSecurityIdentity(user,profile)+':'+security.resetVersion} value={{user,profile,verification:unavailable?'VERIFICATION_UNAVAILABLE':verification,logout}}><div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}</AccessContext.Provider>;
+  if(user)return <AccessContext.Provider key={clientSecurityIdentity(user,profile)+':'+security.resetVersion} value={{user,profile,verification:unavailable?'VERIFICATION_UNAVAILABLE':verification,logout}}><div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}
+    {idleSeconds!==null&&<IdleWarning seconds={idleSeconds} stay={()=>idle.current?.stay()} signOut={()=>{expiring.current=idle.current?.scope??null;void logout();}}/>}
+  </AccessContext.Provider>;
   if(unavailable&&!logoutFailed)return <div className="session-verification-screen">{warning}</div>;
   return <div className="access-gate">
     <section className="access-art" aria-hidden="true"><div className="access-brand"><span className="mark"/>HOUSE OS</div><div className="access-art-title"><h1>HOUSE<br/>OS</h1><p>THE OPERATING SYSTEM FOR THE HOUSE.<br/>LIVE STATE · CLEAR OWNERSHIP · VERIFIED OUTCOMES.</p></div><div className="access-art-foot"><span>APAPACHO · CDMX</span><span>SHARED OPERATIONS</span><span>L3.11</span></div></section>
     <section className="access-login-panel"><div className="access-pinbox"><div className="eyebrow">Apapacho · authenticated operating access</div>
       {emailMode&&emailAllowed&&!logoutFailed?<EmailLogin token={setupToken} recovery={recovery} onExit={exitEmail} onLogin={submit} onConsumed={()=>setSetupToken('')} busy={busy}/>:<><h2>{needsBootstrap?"Create the first owner.":"Enter the house."}</h2><p>{needsBootstrap?"The first owner receives User Code 01. Choose the owner name and a personal 4-digit PIN.":"Enter your 2-digit User Code and personal 4-digit PIN."}</p>
+      {idleNotice&&<p role="status">Signed out after inactivity. House OS has reloaded. Sign in to continue.</p>}
       {needsBootstrap?<div className="access-field"><label>Owner name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="Name" autoFocus/><small>USER CODE · 01</small></div>:<div className="access-field"><label>User code</label><input value={userCode} onChange={e=>setUserCode(e.target.value.replace(/\D/g,"").slice(0,2))} placeholder="00" inputMode="numeric" autoComplete="username" maxLength={2} autoFocus/><small>2 DIGITS · ASSIGNED TO YOUR PROFILE</small></div>}
       <div className="pin-display" aria-label={`${pin.length} of 4 PIN digits entered`}><div className="pin-dots">{[0,1,2,3].map(i=><span key={i} className={i<pin.length?"on":""}/>)}</div></div>
       <div className="pin-grid">{[1,2,3,4,5,6,7,8,9].map(n=><button key={n} disabled={busy} onClick={()=>pin.length<4&&setPin(pin+String(n))}>{n}</button>)}<button className="pin-clear" disabled={busy} onClick={()=>setPin("")}>CLR</button><button disabled={busy} onClick={()=>pin.length<4&&setPin(pin+"0")}>0</button><button className="pin-enter" disabled={busy||pin.length!==4||(!needsBootstrap&&userCode.length!==2)||(needsBootstrap&&!name.trim())} onClick={()=>void submit()}>{busy?"…":"ENTER"}</button></div>
