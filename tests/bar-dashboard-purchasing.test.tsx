@@ -56,6 +56,15 @@ it('qualifies a known PAR subtotal and keeps replacement sales out of the 30% te
  const thresholds=[{supplyUuid:'a',supplyId:'a',unitLabel:'bottle',minimum:4,ideal:10,name:'Beer a',updatedAt:'2026-11-01'}];
  await act(async()=>{r=create(<BarDashboardPurchasing {...props} items={items} thresholds={thresholds}/>)});
  for(const label of ['Provisional subtotal','400.00','8 bottle','PAR not defined','30% check pending','150.00','Unmapped lager'])expect(text()).toContain(label);
- expect(text()).not.toContain('above 30%');
+ expect(text()).toContain('Subtotal only · 33.33% of weekly net sales');
+ expect(text()).not.toMatch(/Within 30%|above 30%/);
+ await act(async()=>r!.update(<BarDashboardPurchasing {...props} items={items} thresholds={thresholds} freshness="STALE"/>));
+ expect(text()).toContain('last confirmed');
+ expect(text()).not.toContain('33.33%');
+ await act(async()=>r!.update(<BarDashboardPurchasing {...props} items={items} thresholds={thresholds} truncated/>));
+ expect(text()).not.toContain('33.33%');
+ await act(async()=>r!.update(<BarDashboardPurchasing {...props} items={items.slice(0,1)} thresholds={thresholds}/>));
+ expect(text()).toContain('Review · above 30% · 33.33% of sales');
+ expect(text()).not.toContain('Provisional subtotal');
  expect(f.posts).toHaveLength(0);
 });
