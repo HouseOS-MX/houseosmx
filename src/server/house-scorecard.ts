@@ -2,7 +2,6 @@ import {BAR_REPORT_PROPERTY as property,emptyBarDay,type BarReportDay} from '@/d
 import {accommodationPerformanceValues,type AccommodationPerformance} from '@/domain/accommodation-performance';
 import {stayAdr,type StayCharges} from '@/domain/private-stay-rate';
 import {savedStayLedger} from './private-stay-rate';
-import {GUEST_JOURNEYS_DOMAIN,GUEST_JOURNEYS_SOURCE,readGuestJourneys} from '@/domain/guest-journeys';
 import {closedDates,localDate,readIndependent,readWeeklyReviews,type ScoreSource,type ScoreDay} from '@/domain/house-scorecard';
 import {serviceCases,readiness,birthdayCare} from '@/domain/scorecard-service';
 import {projectGuestMomentPrivacy,normalizeGuestMomentState} from '@/domain/guest-moments';
@@ -176,20 +175,6 @@ async function signals(){
   return {attention:data.attention,topics:(data.items??[]).map(row=>row.category||'Guest experience')};
 }
 
-// The independent file still supplies Social Rank. Guest Journeys follows
-// Overview's verified rolling cohort, never an old snapshot in that file.
-async function scorecardReferences(today:string){
-  const [reference,journey]=await Promise.all([
-    optional(async()=>readIndependent((await getSharedDocumentRaw(scoreReferenceScope))?.state,today)),
-    optional(async()=>{
-      const report=(await readCanonicalDataMany<unknown>([GUEST_JOURNEYS_DOMAIN],property)).get(GUEST_JOURNEYS_DOMAIN);
-      const data=report?.sync.source===GUEST_JOURNEYS_SOURCE?readGuestJourneys(report.data,today):null;
-      return data?{from:data.from,through:data.through,guests:data.uniqueCdmx,reached:data.reachedPuebla}:null;
-    })
-  ]);
-  return {...(reference??{social:null}),journey};
-}
-
 export async function readScorecard(from:string,to:string,rights:ReviewRights,now=new Date()):Promise<ScoreSource>{
   const today=localDate(now),dates=closedDates(from,to,now),all=barReportDates(from,to,today);
   const prior=previousWeekdays(from,to);
@@ -200,7 +185,7 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     dates.length?optional(()=>savedBarGame(dates.map(emptyBarDay))):null,
     optional(()=>readDailyDob(all,property,today)),
     optional(()=>readSharedDocumentFields('tools',['calendarEvents','eventPlans',...(rights.schedule?['scheduleAssignments','schedulePublications']:[])])),
-    scorecardReferences(today),
+    optional(async()=>readIndependent((await getSharedDocumentRaw(scoreReferenceScope))?.state,today)),
     optional(()=>readHostelworldReputation(property)),optional(()=>complaints(from,to,dates)),
     optional(()=>roomRecords(previous,now)),previous.length?optional(()=>sales(previous)):null,
     previous.length?optional(()=>readDailyDob(previous,property,today)):null,optional(signals),
@@ -241,6 +226,6 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     {date:last.observedDate,rating:last.rating,freshness:hw!.freshness}:null;
   const reviews=hw?.state?.snapshots.filter(r=>r.propertyId===property&&r.observedDate<=today&&Number.isSafeInteger(r.reviewCount)&&r.reviewCount>=0)
     .slice(-3).map(r=>({date:r.observedDate,count:r.reviewCount}));
-  return {from,to,propertyId:property,today,...(to>=HOUSE_SCORE_START?{dailyScores:dailyScores??[]}:{}),created:now.toISOString(),days,independent:reference,rating,weeklyReviews,
+  return {from,to,propertyId:property,today,...(to>=HOUSE_SCORE_START?{dailyScores:dailyScores??[]}:{}),created:now.toISOString(),days,independent:reference??{journey:null,social:null},rating,weeklyReviews,
     experience:{cases:cases?.service??null,inspections,birthdays},complaints:cases?.summary??null,operations,pending,signals:topics,reviews,openSales,previous:previous.map(d=>measures(d,earlier,oldSales,oldDob))};
 }

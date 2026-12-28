@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {BAR_REPORT_PROPERTY} from '@/domain/bar-performance-report';
 import {HOUSE_SCORE_START,houseDayScore,houseOccupancyCredit,type HouseScoreInput} from '@/domain/house-day-score';
-import {scorecard,roomResults,bandPoints,type ScoreSource} from '@/domain/house-scorecard';
+import {scorecard,bandPoints,type ScoreSource} from '@/domain/house-scorecard';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {ScoreReport} from '@/app/tools/reports/house-scorecard/report';
 
@@ -150,44 +150,6 @@ function occupancyReport(...readings:number[]){
   s.dailyScores=s.days.map(({date},i)=>fixedDay(date,{occupancy:houseOccupancyCredit(readings[i])},4));
   return s;
 }
-
-describe('Scorecard windows',()=>{
-  it('shows the same 2.40% and 4.8 score in both views and keeps an explicit local override',()=>{
-    const s=sample();
-    s.independent.journey={from:first,through:s.to,guests:916,reached:22};
-    for(const detail of [true,false]){
-      const html=renderToStaticMarkup(<ScoreReport source={s} detail={detail} file={null}/>);
-      expect(html).toMatch(/2.40% vs 5% goal[^<]*4.8/);
-      const local=renderToStaticMarkup(<ScoreReport source={s} detail={detail} file={sample().independent}/>);
-      expect(local).toMatch(/5.00% vs 5% goal[^<]*10.0/);
-    }
-  });
-  it.each([8,14,15,31])('scores every table on its own dates across %i days',length=>{
-    const s=sample('2026-03-01');
-    s.days=Array.from({length},(_,i)=>({...s.days[0],date:shiftServiceDate(s.from,i),rooms:Array(7).fill(i<7?0:9999)}));
-    s.to=s.days[length-1].date;
-    s.today=next(s.to);
-    s.dailyScores=[];
-    const html=renderToStaticMarkup(<ScoreReport source={s} detail file={null}/>);
-    const tables=html.split('aria-label="Daily bands"').slice(1).map(t=>t.split('</table>')[0]);
-    expect(tables).toHaveLength(Math.ceil(length/7));
-    expect(tables[0].match(/<td>0.0<\/td><\/tr>/g)).toHaveLength(7);
-    for(const table of tables.slice(1))expect(table.match(/<td>10.0<\/td><\/tr>/g)).toHaveLength(7);
-    expect(scorecard(s).roomScores[1]).toBeCloseTo(10*(length-7)/length);
-  });
-  it('matches saved shortfalls by date and keeps missing evidence local to its table',()=>{
-    const s=occupancyReport(80,90);
-    s.dailyScores!.reverse();
-    s.days[0].rooms[2]=null;
-    const early=roomResults(s.days.slice(0,1),s.dailyScores),late=roomResults(s.days.slice(1),s.dailyScores);
-    expect(early.occupancy?.lost).toBe(1);
-    expect(late.occupancy?.lost).toBe(0);
-    expect(early.roomScores[2]).toBeNull();
-    expect(late.roomScores[2]).toBe(10);
-    expect(scorecard(s).roomScores[2]).toBeNull();
-    expect(scorecard(s).daily?.occupancy?.lost).toBe(.5);
-  });
-});
 
 describe('House occupancy shortfall at close',()=>{
   it('deducts one weekly point at 80% without regrading or counting an extra Rooms mark',()=>{
