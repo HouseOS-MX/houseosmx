@@ -1,14 +1,14 @@
 import {houseDayScore,HOUSE_SCORE_START,type HouseScoreInput} from '@/domain/house-day-score';
 import {STAFF_OVERVIEW_PROPERTY as property} from '@/domain/staff-overview';
-import {operatingDateFor} from '@/domain/operating-day';
+import {HOUSE_DAY_START_HOUR,operatingDateFor} from '@/domain/operating-day';
 import {operatingWeek} from '@/domain/operating-week';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {scoreProgramming} from '@/domain/house-score-programming';
 import {programmingScope} from '@/domain/frontdesk-programming';
-import {dueFollowUps,birthdayCare} from '@/domain/scorecard-service';
+import {dueFollowUps} from '@/domain/scorecard-service';
 import {projectGuestMomentPrivacy,normalizeGuestMomentState} from '@/domain/guest-moments';
 import {barDailyGoal} from '@/domain/bar-goals';
-import {evaluateBarLivePace,type BarPaceModel} from '@/domain/bar-live-pace';
+import {BAR_PACE_CHECKPOINT,expectedBarRevenueSince,type BarPaceModel} from '@/domain/bar-live-pace';
 import {bandPoints,localDate} from '@/domain/house-scorecard';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
@@ -17,6 +17,9 @@ import {houseScoreChecks,closedBarChecks} from './house-score-checks';
 import {getSharedDocumentRaw,saveSharedDocument,readSharedDocumentFields,readSharedDocumentFieldsMany,type SharedDocument} from './house-store';
 import {readOverviewOccupancy} from './overview-occupancy';
 import {readDailyDob} from './daily-dob';
+import {scoreBirthdays} from '@/domain/house-score-birthday';
+import {projectBookedBirthdays} from './booked-birthday-projection';
+import {dobGuestKey} from './cloudbeds-dob';
 import {bookedBirthdayRows} from '@/domain/booked-birthdays';
 import {readCloudbedsDobSnapshot} from './cloudbeds-dob-snapshot';
 import {canonicalBirthdayProjection} from './overview-retained-guests';
@@ -46,6 +49,8 @@ const barSales=()=>unknown('Bar','sales','Bar sales pace');
 async function pace(date:string,now:Date):Promise<HouseScoreInput>{
   const item=barSales();
   if(localDate(now)!==date)return {...item,credit:'PENDING',detail:'Overnight sales settle at the 07:00 close'};
+  if(clock.format(now)<BAR_PACE_CHECKPOINT)
+    return {...item,credit:'PENDING',detail:'Sales pace scoring starts at '+BAR_PACE_CHECKPOINT+' Mexico City time'};
   const monday=operatingWeek(date).monday;
   const [live,doc]=await Promise.all([
     evidence(()=>readParrotLivePopulation(date)),
@@ -55,15 +60,39 @@ async function pace(date:string,now:Date):Promise<HouseScoreInput>{
   const s=live?.sales;
   if(!s||s.freshness!=='LIVE'||!validTime(s.asOf,now,grace)||operatingDateFor(new Date(s.asOf))!==date||
      !s.hourly.every(h=>Number.isFinite(h.revenue))||s.coverage.truncated)return item;
-  const amount=s.hourly.filter(h=>h.hour>='07:00').reduce((n,h)=>n+h.revenue,0);
+  const localTime=clock.format(new Date(s.asOf));
+  if(localTime<BAR_PACE_CHECKPOINT)
+    return {...item,credit:'PENDING',detail:'Waiting for a sales update at or after '+BAR_PACE_CHECKPOINT};
+  if(s.hourly.some(h=>!/^([01]\d|2[0-3]):00$/.test(h.hour)||h.hour>localTime)||
+     s.hourly.reduce((n,h)=>n+h.orders,0)!==s.summary.finishedOrders)return item;
+  const amount=s.hourly.filter(h=>Number(h.hour.slice(0,2))>=HOUSE_DAY_START_HOUR).reduce((n,h)=>n+h.revenue,0);
   const target=barDailyGoal(date);
   if(amount>=target)return {...item,credit:1,detail:'Daily sales target met'};
   if(!model?.paceModel||model.week?.monday!==monday||model.source!=='parrot')return item;
-  const localTime=clock.format(new Date(s.asOf));
-  const {expectedRevenue}=evaluateBarLivePace({revenue:amount,localTime,dailyTarget:target,model:model.paceModel});
+  const expectedRevenue=expectedBarRevenueSince(model.paceModel,HOUSE_DAY_START_HOUR,localTime,target);
+  if(expectedRevenue===null)return item;
   if(!expectedRevenue)return {...item,credit:'PENDING',detail:'Pace not established yet'};
   const credit=Math.min(1,Math.max(0,amount/expectedRevenue));
   return {...item,credit,detail:credit===1?'On pace at '+localTime:Math.floor(credit*100)+'% of expected sales at '+localTime};
+}
+
+// The previous day's *last* poll often falls after the cutoff. Only exact
+// positive identity, membership and DOB observations before 18:00 prove prep
+// was due. A date-only arrival or earlier reservation cannot prove this.
+async function preparationProof(date:string){
+  const previous=shiftServiceDate(date,-1),cutoff=Date.parse(previous+'T18:00:00-06:00');
+  const snapshot=await readCloudbedsDobSnapshot(previous);
+  if(snapshot?.date!==previous||snapshot.status==='FAILED'||snapshot.refreshSucceeded===false)return [];
+  const roster=snapshot.roster;
+  const stamp=roster.membershipObservedAt;
+  if(!stamp||!(Date.parse(stamp)<cutoff)||localDate(new Date(stamp))!==previous||roster.attemptStatus==='FAILED')return [];
+  return projectBookedBirthdays(snapshot).flatMap(row=>{
+    const key=dobGuestKey(row),dob=roster.observedAtByGuest?.[key];
+    if(row.birthdayDate!==date||row.stayStatus!=='In house'||roster.evidence?.[key]!=='DOB_PRESENT'||
+       !dob||!(Date.parse(dob)<cutoff)||!roster.guests.some(g=>g.guestID===row.guestID&&g.reservationID===row.reservationID&&
+         g.birthDate?.slice(5,10)===date.slice(5)))return [];
+    return [{...row,knownInHouseAt:Date.parse(dob)>Date.parse(stamp)?dob:stamp}];
+  });
 }
 
 // Read the same dated booking evidence as Overview. During the overnight
@@ -73,9 +102,34 @@ async function bookedToday(date:string,now:Date){
     readCloudbedsDobSnapshot(date),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',property)
   ]);
   if(snapshot?.date!==date)return null;
-  const {bookedBirthdays}=canonicalBirthdayProjection(snapshot,membership);
+  const {bookedBirthdays,birthdayPresence}=canonicalBirthdayProjection(snapshot,membership);
   if(!bookedBirthdays)return null;
-  return bookedBirthdayRows(bookedBirthdays,date,now.getTime()).filter(row=>row.birthdayDate===date);
+  // A dated in-house observation remains evidence after midnight. Never
+  // substitute the next day's membership or refresh a retained DOB timestamp.
+  // lastAttemptAt is the start of the refresh. Membership can arrive later.
+  const observed=[snapshot.lastAttemptAt,snapshot.roster.membershipObservedAt,snapshot.birthdays.membershipObservedAt]
+    .map(value=>Date.parse(value??'')).filter(stamp=>Number.isFinite(stamp)&&stamp<=now.getTime());
+  const asOf=localDate(now)===date?now.getTime():Math.max(...observed);
+  if(!Number.isFinite(asOf))return null;
+  const failed=snapshot.status==='FAILED'||snapshot.todayCheck?.status==='FAILED';
+  const today=bookedBirthdayRows(bookedBirthdays,date,asOf,failed).filter(row=>row.birthdayDate===date);
+  const proof=today.some(g=>g.phase==='CURRENT'&&g.stayStatus==='In house')?await evidence(()=>preparationProof(date)):null;
+  const rows=today.map(row=>{
+    const match=proof?.find(g=>g.reservationID===row.reservationID&&g.guestID===row.guestID);
+    return match&&row.phase==='CURRENT'&&row.stayStatus==='In house'?{...row,knownInHouseAt:match.knownInHouseAt}:row;
+  });
+  const departed=birthdayPresence?.stays.filter(stay=>stay.status==='checked_out'&&stay.checkOut&&
+    /T.*(?:Z|[+-]\d\d:\d\d)$/.test(stay.checkOut)&&Date.parse(stay.checkOut)<=asOf);
+  if(!departed?.length)return rows;
+  // Overview suppresses departed guests. A precise checkout can end a
+  // previously confirmed opportunity to act, but cannot prove it alone.
+  const prior=canonicalBirthdayProjection(snapshot).bookedBirthdays;
+  return [...rows,...bookedBirthdayRows(prior,date,asOf,failed).flatMap(row=>{
+    const departure=departed.find(stay=>stay.reservationID===row.reservationID);
+    return departure?.checkOut&&row.birthdayDate===date&&row.stayStatus==='In house'&&
+      Date.parse(row.reservationConfirmedAt)<=Date.parse(departure.checkOut)
+      ?[{...row,checkedOutAt:departure.checkOut}]:[];
+  })];
 }
 
 async function reception(date:string,now:Date,cases:GuestCase[]|undefined){
@@ -94,36 +148,11 @@ async function reception(date:string,now:Date,cases:GuestCase[]|undefined){
   let follow=unknown('Front Desk','followUp','Guest follow-ups');
   if(Array.isArray(cases)){
     const due=dueFollowUps(cases,scoreBoundary(date)-86400000,now.getTime());
-    if(due)follow={...follow,credit:due.total?due.met/due.total:'NA',detail:due.total?due.met+'/'+due.total+' followed up by the promised time':'No follow-ups due'};
+    if(due)follow={...follow,...(due.total?{units:{missed:due.total-due.met}}:{}),credit:due.total?due.met/due.total:'NA',detail:due.total?due.met+'/'+due.total+' followed up by the promised time':'No follow-ups due'};
   }
-  let birthdayClose:ScoreRecord['birthdayClose'];
-  let birthday=unknown('Front Desk','birthday','Birthday preflight');
-  if(booked?.length)birthday.preflightCount=booked.length;
-  if(doc?.scope==='guest-moments'&&doc.state&&typeof doc.state==='object'&&!Array.isArray(doc.state)){
-    const moments=projectGuestMomentPrivacy(normalizeGuestMomentState(doc.state),doc.state);
-    const plans=Object.values(moments);
-    const b=birthdayCare(plans,[date]);
-    if(b){
-      const due=b.total;
-      if(b.pending)birthdayClose={met:b.met,total:b.total+b.pending};
-      // A booking is a preflight even before a plan exists. Only eligible
-      // saved outcomes count for Front Desk. Never duplicate a matching plan.
-      const unmatched=booked?.filter(g=>!plans.some(p=>p.kind==='BIRTHDAY'&&!p.celebrationForKey&&
-        p.birthdayDate===date&&p.reservationID===g.reservationID&&p.guestID===g.guestID))??[];
-      const count=due+b.pending+b.late+unmatched.length;
-      const unverified=unmatched.some(g=>g.phase!=='CURRENT'||g.stayStatus!=='In house');
-      const detail=[
-        due||b.pending?b.met+'/'+(due+b.pending)+' outcomes recorded, including guest preferences':'',
-        b.pending?b.pending+' due at close':'',
-        b.late?b.late+' discovered late · excluded':'',
-        unmatched.length?unmatched.length+' booked without a plan'+(unverified?' · guest presence unconfirmed':''):''
-      ].filter(Boolean).join(' · ');
-      birthday={...birthday,...(count?{preflightCount:count}:{}),
-        label:count>1?'Birthday preflights':'Birthday preflight',
-        credit:due?b.met/due:b.pending?'PENDING':!booked&&!count?'UNCONFIRMED':'NA',
-        detail:detail||(booked?'No eligible birthday plans recorded':'Birthday bookings unavailable')};
-    }
-  }
+  const plans=doc?.scope==='guest-moments'&&doc.state&&typeof doc.state==='object'&&!Array.isArray(doc.state)
+    ?Object.values(projectGuestMomentPrivacy(normalizeGuestMomentState(doc.state),doc.state)):null;
+  const {item:birthday,birthdayClose}=scoreBirthdays(date,now,booked,plans);
   return {items:[dob,follow,birthday],birthdayClose};
 }
 
@@ -146,8 +175,8 @@ async function observe(date:string,now:Date):Promise<ScoreRecord>{
   const data=tools&&house?.eventPreflight&&valid?{...tools,updatedAt:program?.doc?.updatedAt,readiness:house.eventPreflight,checks:(raw??{}) as Record<string,unknown>}:null;
   const events=scoreProgramming(date,now,data);
   const inputs=[occupancy,bar,...base,...front.items,...events];
-  const score=houseDayScore(date,now.toISOString(),'LIVE',inputs);
-  return {version:2,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
+  const score=houseDayScore(date,now.toISOString(),'LIVE',inputs,3);
+  return {version:3,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
 }
 
 async function save(record:ScoreRecord,prior:SharedDocument|null){
@@ -179,7 +208,7 @@ async function closePrevious(date:string,now:Date){
   if(!settled&&now.getTime()-boundary<30*60_000)return 'AWAITING_SALES';
   const inputs=row.score.items.map((item):HouseScoreInput=>{
     const {area,key,label,detail,credit,preflightCount}=item;
-    const input={area,key,label,detail,credit,...(preflightCount?{preflightCount}:{})};
+    const input={area,key,label,detail,credit,...(preflightCount?{preflightCount}:{}),...(item.units?{units:item.units}:{})};
     if(area==='Bar'){
       if(key!=='sales')return bar.find(r=>r.key===key)??unknown(area,key,label);
       if(!settled)return unknown(area,key,'Bar sales target');
@@ -188,9 +217,11 @@ async function closePrevious(date:string,now:Date){
     }
     if(key==='birthday'&&row.birthdayClose){
       const {met,total}=row.birthdayClose;
-      return {...input,detail:met+'/'+total+' outcomes recorded by close, including guest preferences',credit:met/total};
+      return {...input,...(row.version===3?{units:{missed:total-met}}:{}),
+        detail:met+'/'+total+' birthdays met by close, including guest preferences',credit:met/total};
     }
     if(key==='birthday'&&credit==='PENDING'){
+      if(row.version===3)return unknown(area,key,label);
       return {...input,detail:'No outcome recorded by close',credit:0};
     }
     if((key==='maintenance'||key==='exceptions')&&credit==='PENDING'){
@@ -198,8 +229,9 @@ async function closePrevious(date:string,now:Date){
     }
     return input;
   });
-  const score=houseDayScore(date,row.score.asOf,'CLOSED',inputs);
-  await save({version:1,property,score},doc);
+  const version=row.version===3?3:1;
+  const score=houseDayScore(date,row.score.asOf,'CLOSED',inputs,version);
+  await save({version,property,score},doc);
   return 'CLOSED';
 }
 
