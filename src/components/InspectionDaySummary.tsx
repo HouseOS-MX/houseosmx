@@ -14,6 +14,6 @@ export function InspectionDaySummary({summary,date,pending=false,retained=false,
   <span className="inspection-day-heading311">Today · Bed inspections</span>
   <strong>{pending?'Reading saved inspections…':completedKnown?`${retained||completed!.state==='LAST_CONFIRMED'?'Last confirmed · ':''}${completed!.data} inspection${completed!.data===1?'':'s'} completed today`:'Saved inspection count unavailable'}</strong>
   <span> · {pending?'Awaiting inspection count unconfirmed':awaitingKnown?retained||awaiting!.state==='LAST_CONFIRMED'?`Awaiting inspection count unconfirmed · last confirmed ${awaiting!.data}`:awaiting!.data===0?'No beds awaiting inspection':`${awaiting!.data} bed${awaiting!.data===1?'':'s'} awaiting inspection`:'Awaiting inspection count unconfirmed'}</span>
-  <small>Operating day {currentDay?date:'unconfirmed'} · Counts each verified bed separately, including beds no longer in the queue. Inspections alone do not establish current check-in availability.</small>
+  <small>Operating day {currentDay?date:'unconfirmed'} · complete saved 12-check records, including beds no longer in the queue. Inspections alone do not establish current check-in availability.</small>
  </div>;
 }

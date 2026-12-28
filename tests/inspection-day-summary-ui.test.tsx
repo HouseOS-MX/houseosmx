@@ -11,7 +11,7 @@ const html=(value:DailyInspectionSummary|undefined,extra:Partial<React.Component
 
 describe('inspection-only card truth',()=>{
  it('shows dynamic saved and awaiting counts for the same operating date, without turnover stages',()=>{
-  const text=html(summary());expect(text).toContain('Counts each verified bed separately');expect(text).not.toContain('12-check');expect(text).toContain('3 inspections completed today');expect(text).toContain('2 beds awaiting inspection');expect(text).toContain(date);expect(text).not.toContain('14 inspections');expect(text).not.toContain('READY');expect(text).not.toContain('progressbar');
+  const text=html(summary());expect(text).toContain('3 inspections completed today');expect(text).toContain('2 beds awaiting inspection');expect(text).toContain(date);expect(text).not.toContain('14 inspections');expect(text).not.toContain('READY');expect(text).not.toContain('progressbar');
  });
  it('says no beds awaiting only on confirmed zero, and handles singular counts',()=>{
   expect(html(summary(1,0))).toContain('1 inspection completed today');expect(html(summary(1,0))).toContain('No beds awaiting inspection');expect(html(summary(0,1))).toContain('1 bed awaiting inspection');

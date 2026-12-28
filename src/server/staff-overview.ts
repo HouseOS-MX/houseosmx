@@ -376,7 +376,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const completed=inspectionReadable?completedBedInspections(normalizeCloudbedsWorkRecord(inspectionDocument?.state),operatingDate,Date.parse(asOf)):null;
  const turnoverStats=queue&&linkedRequirements?turnoverProgressStats(queue,trustedWork,blocked):null;
  const awaiting=inspectionReadable&&turnoverStats&&!turnoverStats.unknown&&!unconfirmedWorkIds.size?awaitingBedInspections(queue?{...queue,sourceFreshness:pms?.sync.freshness}:null,trustedWork,blocked,operatingDate,Date.parse(asOf)):null;
- const inspections={date:operatingDate,completed:section(access.turnover,completed,inspectionDocument?.updatedAt??null,'Complete saved bed inspections for the House operating day'),awaiting:section(access.turnover,awaiting,queue?.asOf??null,'Current eligible inspection queue; same source rules as Front Desk')};
+ const inspections={date:operatingDate,completed:section(access.turnover,completed,inspectionDocument?.updatedAt??null,'Complete saved 12-check bed inspections for the House operating day'),awaiting:section(access.turnover,awaiting,queue?.asOf??null,'Current eligible inspection queue; same source rules as Front Desk')};
  const [checks,booked]=await Promise.all([checksRead,showPreflights&&access.birthdays?withBirthdayReadiness(birthdayProjection?.bookedBirthdays,birthdayDate,house?.tasks):undefined]);
  const preflights=showPreflights?{operatingDate,calendarDate:birthdayDate,items:[
   ...programPreflights(programming??[],checks?.state as Record<string,unknown>|null),
