@@ -3,10 +3,17 @@ import type {ControlQueueItem} from '@/server/control-engine';
 import type {Requirement} from './requirement';
 import {operatingDateFor} from './operating-day';
 
+// A prior day's sales target stays in the department history only.
+export function pastBarTarget(ref:string,day:string){
+ const target=/^bar-revenue-pace:(\d{4}-\d{2}-\d{2})$/.exec(ref)?.[1];
+ if(!target||target>=day)return false;
+ const parsed=new Date(target+'T00:00:00Z');
+ return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===target;
+}
+
 // A presentation of existing work. No lifecycle, escalation or policy changes.
 export function reviewRow(item:ControlQueueItem, alert:boolean, risk:boolean, at:string, name?:string) {
- const barDay=/^bar-revenue-pace:(\d{4}-\d{2}-\d{2})$/.exec(item.sourceRef)?.[1];
- const past=!!barDay && barDay<operatingDateFor(new Date(at));
+ const past=!!item.sourceRef?.startsWith('bar-revenue-pace:')&&pastBarTarget(item.sourceRef,operatingDateFor(new Date(at)));
  const status=item.requirementStatus||item.status;
  const failed=status==='REJECTED';
  const blocked=status==='BLOCKED'||status==='DISPUTED'||item.physicalExecutionBlocked===true;
