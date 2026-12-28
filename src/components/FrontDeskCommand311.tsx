@@ -16,7 +16,9 @@ import {bedAwaitsInspection,trainingContextForQueue,verificationBedList,training
 import {TurnoverTrainingNotice} from './TurnoverTrainingNotice';
 import {projectBirthdayPresence,birthdayPresenceEvidence} from '@/domain/birthday-presence';
 import {CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
-import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {DormRound} from './DormRound';
+import {dormRounds,saveDormRound,type RoundBed} from '@/domain/dorm-round';
+import {clientSecurityIdentity,getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
 import {birthdayView} from '@/domain/front-desk-birthdays';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 import dynamic from 'next/dynamic';
@@ -210,6 +212,8 @@ export default function FrontDeskCommand311(){
  const dorms=useDormInspections(operatingDateFor(trainingAt),conditionScope,canStageInspection||canRejectBeds,Math.floor(trainingNow/30000));
  const dormFor=(item:CloudbedsWorkItem)=>turnoverStandardFor(item)===DORM_STANDARD?dorms.forBed(inspectionRoom(item)!.id,item.id):undefined;
  const verificationBeds=useMemo(()=>verificationBedList(queue,work,blockedUnitIDs,inspectionAt,true),[queue,work,blockedUnitIDs,trainingNow,inspectionCurrent]);
+ const roomBeds=dormRounds(verificationBeds);
+ const disclosureId=(item:CloudbedsWorkItem)=>roomBeds.has(item.id)?inspectionRoom(item)!.id:item.id;
  const nextInspectionBed=(afterId:string)=>{
   const eligible=new Set(verificationBeds.filter(item=>item.id!==afterId).map(item=>item.id));
   const ordered=[...(queue?.turnover||[])].sort((a,b)=>a.dueAt.localeCompare(b.dueAt));
@@ -218,8 +222,8 @@ export default function FrontDeskCommand311(){
  };
  const focusNextInspection=(afterId:string)=>{
   const next=nextInspectionBed(afterId);if(!next)return;
-  setExpandedInspection(next.id);
-  const focus=()=>{const element=document.getElementById('inspection-'+next.id);element?.focus({preventScroll:true});element?.scrollIntoView({block:'start'});};
+  setExpandedInspection(disclosureId(next));
+  const focus=()=>{const element=document.getElementById('inspection-'+(roomBeds.get(next.id)?.[0].id??next.id));element?.focus({preventScroll:true});element?.scrollIntoView({block:'start'});};
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(focus);else queueMicrotask(focus);
  };
 
@@ -293,6 +297,63 @@ export default function FrontDeskCommand311(){
  };
  useEffect(()=>{setDefectEditor(null)},[conditionScope,sharedDate,inspectionSource.restricted,workSync.status==='RESTRICTED']);
  // The dialog belongs to the operator, not to a replaceable queue row.
+ const roundState=useRef(new Map<string,RoundBed>());
+ const roundActive=useRef(false);
+ const [roundNotice,setRoundNotice]=useState('');
+ const [savingRoom,setSavingRoom]=useState('');
+ useEffect(()=>{setRoundNotice('');},[conditionScope,sharedDate]);
+ useEffect(()=>()=>{roundState.current.clear();},[]);
+ const describeBed=(item:CloudbedsWorkItem):RoundBed=>{
+  const physical=work[item.id]??defaultCloudbedsWorkState();
+  const blocked=Boolean(item.roomBlocked||item.roomID&&blockedUnitIDs.has(item.roomID));
+  const maintenance=activeBlockingTurnoverDefects(tools.maintenanceTickets,item.id).length>0||!!pendingBlock[defectKey(item)];
+  const hold=blocked?'Blocked':!bedAwaitsInspection(item,physical,trainingContextForQueue(queue),inspectionAt,blocked)?(inspectionReady?'Sign-off opens at 13:30':'Readiness unconfirmed'):
+    requiresIndependentInspector(physical,user?.displayName)?'Another inspector required':maintenance?'Maintenance hold':
+    turnoverGovernanceIssue(queue,item)?'Review linkage':inspectionAction.blocked(item.id)&&!savingRoom?'Check saved inspection':'';
+  const binding=JSON.stringify([conditionScope,sharedDate,item.id,item.roomID,item.houseRoomId,item.bedNumber,cloudbedsRequirementSourceRef(item),item.reservationID,item.assignmentChangedAt,item.conditionCheckAfter,item.readinessReason,item.departureReleaseTime,physical.status,physical.updatedAt]);
+  return {item,hold,binding,rework:physical.status==='REJECTED'?physical.rejectionReason||'Needs rework':undefined};
+ };
+ const roundRows=new Map(verificationBeds.filter(b=>roomBeds.has(b.id)).map(b=>[b.id,describeBed(b)]));
+ roundState.current=canVerifyBeds?roundRows:new Map();
+ const verifyDorm=async(beds:RoundBed[],checks:TurnoverAcceptanceCriterionId[],shared:ReturnType<typeof dorms.forBed>)=>{
+  if(!canVerifyBeds||roundActive.current||inspectionAction.busy()||savingBed||!shared.ready||missingInspectionChecks(checks,DORM_STANDARD).length)return;
+  const room=shared.input.room,title='Dorm '+room.slice(5);
+  const security=getClientSecuritySnapshot();
+  roundActive.current=true;setSavingRoom(room);setSavingBed(room);
+  let count=0;
+  try{
+   const result=await saveDormRound(beds,shared.input,{
+    current:bed=>{
+     const live=roundState.current.get(bed.item.id);
+     return isClientSecurityCurrent(security)&&live?.binding===bed.binding&&!live.hold&&!inspectionAction.blocked(bed.item.id);
+    },
+    verify:async({item},input)=>{
+     setRoundNotice(title+' · Saving bed '+item.bedNumber+' · '+count+' of '+beds.length+' confirmed');
+     const ok=await canonicalBedAction(item,'VERIFY',undefined,checks,input);
+     if(ok){
+      count++;
+      addAudit('CLOUDBEDS_VERIFY',workTitle(item)+' readiness VERIFIED READY · '+checks.length+'/28 physical checks · verifier '+operatorName+' · authority '+state.role+' · source '+(item.readinessReason||'DEPARTURE')+' · reservation '+item.reservationID,operatorName);
+     }
+     return ok;
+    },
+    readRoom:dorms.refresh
+   });
+   if(isClientSecurityCurrent(security)){
+    setRoundNotice([title,result.confirmed.length?'Verified ready · '+result.confirmed.join(', '):'',result.pending.length?'Not confirmed · '+result.pending.join(', '):'',result.reason].filter(Boolean).join(' · '));
+    if(result.reason)void dorms.refresh();
+   }
+  }finally{roundActive.current=false;setSavingRoom('');setSavingBed(null);}
+ };
+ const bedIssueActions=({item,hold}:RoundBed)=>{
+  const disabled=savingBed!==null||inspectionAction.busy()||inspectionAction.blocked(item.id)||!!hold;
+  return <>
+   {tools.maintenanceTickets.filter(t=>t.sourceWorkId===item.id&&!['VERIFIED','CLOSED'].includes(t.status)).map(ticket=><a key={ticket.id} href={'/tools/maintenance#repair-'+encodeURIComponent(ticket.id)} target="_blank" rel="noopener noreferrer">Maintenance #{ticket.id.slice(-8)} · {maintenanceStage(ticket)}</a>)}
+   <button className="btn" disabled={disabled||!canRejectBeds} onClick={()=>void bedNotClean(item)}>Bed not clean</button>
+   <button className="btn" disabled={disabled||!canRejectBeds} onClick={()=>void rejectBed(item)}>Fail inspection</button>
+   <button className="btn" disabled={disabled||!canReportDefects} onClick={()=>reportDefect(item,'NON_BLOCKING')}>Report maintenance · Room usable</button>
+   <button className="btn" disabled={disabled||!canReportDefects} onClick={()=>reportDefect(item,'BLOCKING')}>Report maintenance · Room unavailable</button>
+  </>;
+ };
  const defectForm=()=>{
   if(!defectEditor||defectEditor.key!==defectKey(defectEditor.item)||inspectionSource.restricted||workSync.status==='RESTRICTED')return null;
   const item=defectEditor.item;
@@ -382,11 +443,23 @@ export default function FrontDeskCommand311(){
     <strong>Entry restrictions · Do not enter ({deskReviews.length})</strong>
     {deskReviews.map(row=><p key={row.id}>{row.location} · {row.reason}</p>)}
     <small>Confirm clearance in Cloudbeds and House OS before inspection.</small>
-   </div>}<TurnoverTrainingNotice policy={queue?.turnoverTraining} onConfirmedChange={()=>retrySources.current?.()}/><p className="policy">Verification is by individual physical bed. In the regular workflow, Cleaning submits; Front Desk releases only after every VERIFIED READY criterion is physically checked. Blocking defects prevent release; non-blocking defects remain open in Maintenance and may coexist with READY only when the bed is otherwise safe, clean, functional and presentable.</p>{!inspectionReady&&<p role={inspectionLoading?"status":"alert"} className="policy">{inspectionLoading?"Reading the current inspection queue; unknown is not zero.":inspectionSource.restricted?'Inspection access unavailable.':'Inspection availability is unconfirmed.'} {queue?'Last confirmed beds and checklist input are retained below; saving is paused. Local checks can continue under unchanged access; they do not mark a bed Ready.':'Reading the current readiness queue; unknown is not zero.'} {queueError}</p>}{ticketReceipt?.key===conditionScope&&canReportDefects&&<p role="status" tabIndex={-1} ref={ticketRef} className={styles.inspectionFeedback}>
+   </div>}<TurnoverTrainingNotice policy={queue?.turnoverTraining} onConfirmedChange={()=>retrySources.current?.()}/><p className="policy">Use one checklist per dorm. Physically inspect every included bed. Flag a bed that needs rework before verifying the others. Each bed must pass separately.</p>{!inspectionReady&&<p role={inspectionLoading?"status":"alert"} className="policy">{inspectionLoading?"Reading the current inspection queue; unknown is not zero.":inspectionSource.restricted?'Inspection access unavailable.':'Inspection availability is unconfirmed.'} {queue?'Last confirmed beds and checklist input are retained below; saving is paused. Local checks can continue under unchanged access; they do not mark a bed Ready.':'Reading the current readiness queue; unknown is not zero.'} {queueError}</p>}{ticketReceipt?.key===conditionScope&&canReportDefects&&<p role="status" tabIndex={-1} ref={ticketRef} className={styles.inspectionFeedback}>
    <strong>{ticketReceipt.title} · Ticket saved</strong>{" · "}
    <a href={"/tools/maintenance#repair-"+encodeURIComponent(ticketReceipt.id)} target="_blank" rel="noopener noreferrer">Open ticket #{ticketReceipt.id.slice(-8)}</a>
    {ticketNotice&&<span role="alert"> {ticketNotice}</span>}{" · Tools → Maintenance · "}{ticketReceipt.impact==="BLOCKING"?"Repair and reinspect before release.":"Finish the inspection if the room is safe, clean and usable."}
-  </p>}{Object.values(inspectionAction.feedbacks).filter(feedback=>feedback.id===inspectionAction.feedback?.id||['SAVING','CHECKING','UNCONFIRMED'].includes(feedback.phase)).map(feedback=><p key={feedback.id} ref={feedback.id===inspectionAction.feedback?.id?feedbackRef:undefined} tabIndex={-1} role="status" data-testid="inspection-save-feedback" className={`${styles.inspectionFeedback} policy`}><strong>{feedback.title}</strong> · {feedback.message} {feedback.phase==='UNCONFIRMED'&&<button className="btn" onClick={()=>void inspectionAction.check(feedback.id)}>Check saved inspection</button>}{feedback.phase==='CONFIRMED'&&nextInspectionBed(feedback.id)&&<button className="btn" onClick={()=>focusNextInspection(feedback.id)}>Next bed</button>}</p>)} <div className={`fd-work-list311 ${styles.inspectionList}`} role="region" aria-label="Beds awaiting physical inspection" tabIndex={0}>{verificationBeds.map(item=>{
+  </p>}{roundNotice&&<p role="status" className={styles.inspectionFeedback}>{roundNotice}</p>}{Object.values(inspectionAction.feedbacks).filter(feedback=>feedback.id===inspectionAction.feedback?.id||['SAVING','CHECKING','UNCONFIRMED'].includes(feedback.phase)).map(feedback=><p key={feedback.id} ref={feedback.id===inspectionAction.feedback?.id?feedbackRef:undefined} tabIndex={-1} role="status" data-testid="inspection-save-feedback" className={`${styles.inspectionFeedback} policy`}><strong>{feedback.title}</strong> · {feedback.message} {feedback.phase==='UNCONFIRMED'&&<button className="btn" onClick={()=>void inspectionAction.check(feedback.id)}>Check saved inspection</button>}{feedback.phase==='CONFIRMED'&&nextInspectionBed(feedback.id)&&<button className="btn" onClick={()=>focusNextInspection(feedback.id)}>Next bed</button>}</p>)} <div className={`fd-work-list311 ${styles.inspectionList}`} role="region" aria-label="Beds awaiting physical inspection" tabIndex={0}>{verificationBeds.map(item=>{
+   const round=roomBeds.get(item.id);
+   if(round){
+    if(item!==round[0])return null;
+    const room=disclosureId(item),shared=dorms.forBed(room,room);
+    const expanded=(expandedInspection??disclosureId(verificationBeds[0]))===room;
+    const busy=savingBed!==null||inspectionAction.busy()||!!defectEditor;
+    return <DormRound key={conditionScope+sharedDate+room} beds={round.map(b=>roundRows.get(b.id)!)} shared={shared}
+     expanded={expanded} open={open=>setExpandedInspection(prev=>open?room:prev===room||prev===null&&expanded?'':prev)}
+     canStage={canStageInspection} canVerify={canVerifyBeds} busy={busy} saving={savingRoom===room}
+     issueActions={bedIssueActions} failRoom={canRejectBeds?bed=>void failDorm(bed.item,shared.input):undefined}
+     submit={(beds,checks)=>verifyDorm(beds,checks,shared)}/>;
+   }
    const s=work[item.id]??defaultCloudbedsWorkState();
    const independent=requiresIndependentInspector(s,user?.displayName);
    const condition=item.readinessReason==="PRIOR_RELEASE";
@@ -402,7 +475,7 @@ export default function FrontDeskCommand311(){
    <SourceFeedback source={readinessSource} label="Bed readiness"/>
 
    <TurnoverGovernanceNotice queue={queue} current={inspectionCurrent}/>
-   <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311" aria-label="Today's bed inspections"><InspectionDaySummary pending={workSync.status==='LOADING'&&!inspectionSource.restricted} now={trainingNow} date={state.operatingDate} summary={{date:state.operatingDate,completed:{state:completedInspections!==null?'CURRENT':previousCount!==null?'LAST_CONFIRMED':'UNAVAILABLE',data:completedInspections??previousCount,asOf:workSync.updatedAt??null,source:'Complete saved 12-check inspections'},awaiting:{state:progressCurrent?'CURRENT':'UNAVAILABLE',data:progressCurrent?verificationBeds.length:null,asOf:queue?.asOf??null,source:'Current eligible inspection queue'}}} testId="inspection-day-summary"/>{queueError&&<p className="policy" role="alert">Current inspection queue is unconfirmed. {queueError}</p>}</section>
+   <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311" aria-label="Today's bed inspections"><InspectionDaySummary pending={workSync.status==='LOADING'&&!inspectionSource.restricted} now={trainingNow} date={state.operatingDate} summary={{date:state.operatingDate,completed:{state:completedInspections!==null?'CURRENT':previousCount!==null?'LAST_CONFIRMED':'UNAVAILABLE',data:completedInspections??previousCount,asOf:workSync.updatedAt??null,source:'Complete saved bed inspections'},awaiting:{state:progressCurrent?'CURRENT':'UNAVAILABLE',data:progressCurrent?verificationBeds.length:null,asOf:queue?.asOf??null,source:'Current eligible inspection queue'}}} testId="inspection-day-summary"/>{queueError&&<p className="policy" role="alert">Current inspection queue is unconfirmed. {queueError}</p>}</section>
 
    <FrontDeskExceptionControls311/>
 
