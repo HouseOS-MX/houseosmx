@@ -9,8 +9,13 @@ import styles from './BarChecklists.module.css';
 type ViewProps={snapshot:BarChecklistSnapshot|null;date:string;onDate:(date:string)=>void;onRefresh:()=>void;onComplete:(phase:BarChecklistPhase,itemId:string)=>void;onRetry:()=>void;canComplete:boolean;pending:string|null;unconfirmed:boolean;error:string;feedback:string};
 const clock=(iso:string)=>new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(iso));
 export function BarChecklistView({snapshot,date,onDate,onRefresh,onComplete,onRetry,canComplete,pending,unconfirmed,error,feedback}:ViewProps){
+ const current=snapshot&&snapshot.date===snapshot.operatingDate&&snapshot.date===date&&!unconfirmed&&!error;
+ const remaining=barChecklistItems.OPENING.filter(item=>!snapshot?.completions.some(c=>c.phase==='OPENING'&&c.itemId===item.id));
  return <section className={`card ${styles.panel}`} aria-label="Bar checklists">
   <div className="cardhead"><h3>Bar checklists</h3><span>{snapshot?`${snapshot.completions.length} / 26 DONE`:'SAVED STATUS UNAVAILABLE'}</span></div>
+  {current&&<p className={styles.readiness} role="status"><b>Bar opening</b> · {remaining.length
+   ? <>{remaining.length} left · Next unchecked task: {remaining[0].title}</>
+   : 'All opening checks recorded'}</p>}
   <div className={styles.toolbar}><label>Operating day<input type="date" value={date} max={snapshot?.operatingDate} disabled={Boolean(pending)||unconfirmed} onChange={e=>onDate(e.target.value)}/></label><button type="button" className="btn" disabled={Boolean(pending)} onClick={onRefresh}>Refresh saved list</button>{unconfirmed&&<button type="button" className="btn" disabled={Boolean(pending)} onClick={onRetry}>Retry same save</button>}</div>
   <p className="policy">07:00–07:00 CDMX · after-midnight closing stays with the previous operating day. {snapshot&&snapshot.date!==snapshot.operatingDate?'Past day · read only.':'Open a list to record completed tasks.'}</p>
   {error&&<p className={styles.error} role="alert">{error}</p>}{feedback&&<p className={styles.feedback} role="status">{feedback}</p>}
