@@ -60,11 +60,35 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
   <div><span>Recorded purchases / Bar sales</span><b>{ratio===null?'Unavailable':`${ratio}%`}</b><small>Recorded purchases only; denominator requires complete month-to-date sales</small></div>
   <div>
    <span>Next replenishment{week?.deliveryDate&&canReadSales?' · Tue '+displayDate(week.deliveryDate):''}</span>
+   {compact?canReadSales?<>
+    {replenishment.total===null&&replenishment.knownSubtotal!==null&&<strong className={styles.partial}>Provisional subtotal{freshness==='STALE'?' · last confirmed':''}</strong>}
+    <b>{money(replenishment.total??replenishment.knownSubtotal)}</b>
+    <small>Stock to PAR · before open deliveries</small>
+    {replenishment.rows.length>0?<details>
+     <summary>{replenishment.rows.filter(row=>row.estimatedAmount!==null).length}/{replenishment.rows.length} supplies priced · Review quantities</summary>
+     <small>Whole units. Check pending deliveries before placing an order.</small>
+     {replenishment.rows.filter(row=>row.suggestedQuantity!==0||row.reason||row.warnings.length).map(row=>
+      <p key={row.uuid}>{row.name} · {row.suggestedQuantity==null?'Check stock':`${row.suggestedQuantity} ${row.unit??'units'}`}{row.estimatedAmount!==null&&` · ${money(row.estimatedAmount)}`}
+       {row.reason&&<small>{row.reason}</small>}{!!row.warnings.length&&<small>{row.warnings.join(' · ')}</small>}</p>)}
+    </details>:<small>Inventory or PAR data unavailable</small>}
+    {week?<><small className={check?.above?styles.discountAlert:undefined}>
+     {check?(check.above?'Review · above 30%':'Within 30%')+' · '+check.percent+'% of sales':
+      '30% check pending · '+[replenishment.total===null&&'complete stock and prices needed',
+       week.closedNet==null||week.missingDates?.length||week.confirmedDays!==8||week.requiredDays!==8?'awaiting closed sales week':
+        week.closedNet<=0?'no positive closed sales':null].filter(Boolean).join(' · ')}
+    </small>
+    <details><summary>Sales comparison{replacement?.unmatched.length?` · Partial · ${replacement.unmatched.length} unlinked products`:''}</summary>
+     <small>{'Sales '+displayDate(week.startDate)+' – '+displayDate(week.endDate)} · {week.units??'Unknown'} units{week.closedNet!=null&&` · ${money(week.closedNet)} net`}</small>
+     <small>Matched replacements · {money(replacement?.subtotal??null)}. Excluded from the PAR calculation.</small>
+     {!!replacement?.unmatched.length&&<small>Unlinked · {replacement.unmatched.map(item=>item.name).join(', ')}</small>}
+    </details></>:<small>Weekly sales comparison unavailable</small>}
+   </>:<small>Sales restricted</small>:<>
    <b>{money(canReadSales?replenishment.total:null)}</b>
    <small>Whole units to PAR · before open deliveries{replenishment.status!=='COMPLETE'?' · partial or unavailable':''}</small>
    {week&&canReadSales?<><small>{'Sales '+displayDate(week.startDate)+' – '+displayDate(week.endDate)} · {week.units??'Unknown'} units · {money(week.closedNet??null)}</small>
     <small className={check?.above?styles.discountAlert:undefined}>{check?(check.above?'Review · above 30%':'Within 30%')+' · '+check.percent+'% of sales':'30% check unavailable · needs complete stock and a closed sales week'}</small>
     <small>Sales comparison only · {money(replacement?.subtotal??null)} in matched replacements{replacement?.unmatched.length?' · Partial · '+replacement.unmatched.length+' unlinked products':''}</small></>:<small>{canReadSales?'Awaiting sales or comparison unavailable':'Sales restricted'}</small>}
+   </>}
    {compact&&<a href="/operations/inventory#weekly-order">Open Inventory</a>}
   </div>
   <div><span>Total monthly discounts{lastConfirmed?' · last confirmed':discounts?.state==='PARTIAL'?' · known subtotal':''}</span><b className={discountAlert?styles.discountAlert:undefined}>{money(discounts?.amount??null)}</b><small>Same month · finished-order discounts · MXN{discounts&&` · ${discounts.availableDays}/${discounts.requiredDays} dates`}</small></div>

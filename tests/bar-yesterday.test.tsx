@@ -34,3 +34,15 @@ it('rejects a delayed wrong-date payload for either card',async()=>{vi.stubGloba
 it('does not retain another date while the midnight read is pending',async()=>{await act(async()=>{tree=create(<BarDashboardDays/>)});vi.setSystemTime(new Date('2026-11-14T06:00:00Z'));let finish!:(r:Response)=>void;vi.stubGlobal('fetch',vi.fn(()=>new Promise(r=>{finish=r})));let pending:unknown;await act(async()=>{pending=intervals[0]()});expect(tree!.root.findAllByType(BarHourlyMixChart)).toHaveLength(0);expect(JSON.stringify(tree!.toJSON())).not.toContain('2026-11-12');await act(async()=>{finish(Response.json({ok:true,date:'2026-11-14',today:day('2026-11-14'),yesterday:day(today)}));await pending});expect(tree!.root.findAllByType(BarHourlyMixChart)).toHaveLength(2)});
 it('ignores an older delayed read after a later refresh completes',async()=>{let finish!:(r:Response)=>void;let first=true;vi.stubGlobal('fetch',vi.fn(async()=>{if(first){first=false;return new Promise<Response>(r=>{finish=r})}return Response.json({ok:true,date:today,today:day(today),yesterday:{...day(yesterday),sales:{...day(yesterday).sales,netSales:777}}})}));await act(async()=>{tree=create(<BarDashboardDays/>)});await act(async()=>{await intervals[0]()});await act(async()=>finish(Response.json({ok:true,date:today,today:day(today),yesterday:day(yesterday)})));expect(tree!.root.findAllByType(BarAlcoholDayView)[1].props.data.sales.netSales).toBe(777)});
 it('a failed subsequent read never turns yesterday into today or a successful zero',async()=>{await act(async()=>{tree=create(<BarDashboardDays/>)});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false,error:'Saved read failed'},{status:503})));await act(async()=>{await intervals[0]()});expect(tree!.root.findAllByType(BarHourlyMixChart)).toHaveLength(0);expect(JSON.stringify(tree!.toJSON())).toContain('Saved read failed')});
+it('shows a single matched-cost table with partial margins and no duplicate Today sales tiles',async()=>{
+ const todayData=day(today,true);
+ const economics=todayData.economics!;
+ economics.alcohol={sales:2880,units:65,matchedSales:790,matchedUnits:12,estimatedCost:384,estimatedGrossProfit:406,grossMarginPct:51.4,costCoveragePct:27.43};
+ await act(async()=>{tree=create(<BarAlcoholDayView data={todayData} dashboardDay="today" heading="Today" error={null} loading={false}/>)});
+ const t=tree!.root;
+ expect(t.findAllByProps({className:'report-kpi'})).toHaveLength(0);
+ expect(t.findAllByType('table')).toHaveLength(1);
+ expect(JSON.stringify(tree!.toJSON())).toContain('Partial estimate');
+ expect(t.findAllByProps({'data-field':'Coverage'})[0].children).toEqual(['27.4%']);
+ expect(t.findAllByProps({'data-field':'Margin'}).map(n=>n.children[0])).toEqual(['51.4%','—']);
+});
