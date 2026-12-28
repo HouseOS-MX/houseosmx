@@ -15,7 +15,7 @@ function close(date:string,preflight:HouseScoreInput['credit']=0){
     check('Bar','opening',1),check('Bar','closing',0),check('Front Desk','birthday','NA'),
     check('Front Desk','followUp',1),check('Activities','preflight',preflight),
     check('Activities','execution',1),check('Operations','inspections',0.5),check('Operations','handover',1)
-  ]);
+  ],1);
 }
 function sample(from=first):ScoreSource{
   const to=next(from),today=next(to),dates=[from,to];
@@ -48,7 +48,7 @@ describe('Daily House Scores on closed scorecards',()=>{
       if(i.key==='preflight')return {...i,label:'Event preflight',preflightCount:1};
       if(i.key==='opening')return {...i,credit,label:'Bar opening'};
       return i;
-    }));
+    }),1);
     const baseline=scorecard({...s,dailyScores:[makeDay(1),second]});
     s.dailyScores=[makeDay(14/15),second];
     const a=scorecard(s);
@@ -119,6 +119,79 @@ describe('Daily House Scores on closed scorecards',()=>{
       expect(missing).toContain('Incomplete');
       expect(missing).not.toContain('preflight evidence');
       expect(render(sample(shiftServiceDate(first,-2)))).toContain('Historical · 20% each');
+    }
+  });
+});
+
+function fixedDay(date:string,credits:Record<string,HouseScoreInput['credit']>={}){
+  const rows:HouseScoreInput[]=[
+    ...close(date).items,
+    ...['walkthrough','morningHuddle','afternoonHuddle','housekeeping','maintenance','exceptions']
+      .map(key=>({area:'Operations' as const,key,label:key,detail:key+' evidence',credit:1}))
+  ];
+  return houseDayScore(date,next(date)+'T12:59:59Z','CLOSED',rows.map(({key,area,label,detail})=>{
+    const credit=credits[key]??1;
+    const item:HouseScoreInput={key,area,label,detail,credit};
+    if(typeof credit!=='number')return item;
+    const missed=credit===1?0:1;
+    if(key==='opening')item.units={missed:0,reminder:missed};
+    if(key==='preflight'){item.preflightCount=1;item.units={missed,due:1};}
+    if(key==='inspections')item.units={missed:Math.round(20*(1-credit))};
+    if(key==='maintenance')item.units={missed:0,critical:missed};
+    if(['birthday','followUp','execution'].includes(key))item.units={missed};
+    return item;
+  }),3);
+}
+
+describe('Saved House deductions in the weekly report',()=>{
+  it('uses the exact saved losses once, excluding business measures that have closed sources',()=>{
+    const s=sample();
+    s.days=[s.days[0]];
+    s.to=s.from;
+    s.days[0].dob!.captured=10;
+    s.weeklyReviews![0].totalTenths=100;
+    const day=fixedDay(first,{occupancy:0,sales:0,dob:0,preflight:0,execution:0,birthday:0,followUp:0,
+      opening:14/15,closing:10/11,inspections:.7,walkthrough:.5,maintenance:0});
+    s.dailyScores=[day];
+    const a=scorecard(s);
+    const losses=day.items.filter(i=>!['occupancy','sales','dob'].includes(i.key));
+    const cost=losses.reduce((sum,i)=>sum+i.lost,0)/10;
+    expect(a.partial).toBe(false);
+    expect(a.house).toBeCloseTo(10-cost,10);
+    expect(a.areas[0].lost).toBe(0);
+    expect(a.areas[1].losses.find(l=>l.label==='opening')?.points).toBeCloseTo(.1,10);
+    expect(a.areas[2].losses.find(l=>l.label==='Birthday care')?.points).toBeCloseTo(.25,10);
+    for(const area of a.areas)expect(area.losses.reduce((sum,l)=>sum+l.points,0)).toBeCloseTo(area.lost!,10);
+    for(const detail of [false,true]){
+      const html=renderToStaticMarkup(<ScoreReport source={s} detail={detail} file={null}/>);
+      expect(html).toContain('Birthday care −0.25');
+      expect(html).toContain('inspections carry 1');
+      expect(html).toContain('Daily deductions are out of 100');
+    }
+  });
+  it('averages each fixed Operations loss across its own eligible days and keeps earlier weights',()=>{
+    const s=sample();
+    s.dailyScores=[fixedDay(first,{inspections:.7,maintenance:0}),fixedDay(s.to,{inspections:'NA',maintenance:1})];
+    const a=scorecard(s);
+    expect(a.areas[5].losses.find(l=>l.label==='maintenance')?.points).toBeCloseTo(.125,10);
+    expect(a.areas[5].losses.find(l=>l.label==='inspections')?.points).toBeCloseTo(.3,10);
+    expect(a.areas[5].lost).toBeCloseTo(.425,10);
+    s.dailyScores[1]=close(s.to);
+    const mixed=scorecard(s);
+    expect(mixed.areas[5].lost).toBeCloseTo((.55+.5)/2,10);
+    expect(mixed.areas[5].losses.filter(l=>l.label==='inspections')).toHaveLength(1);
+  });
+  it('withholds unconfirmed, missing and restricted checks and never credits an empty Operations group',()=>{
+    for(const reason of ['missing','restricted','unconfirmed','all exempt']){
+      const s=sample();
+      s.dailyScores=s.days.map(({date})=>fixedDay(date));
+      for(const row of s.dailyScores){
+        if(reason==='missing')row.items=row.items.filter(i=>i.key!=='exceptions');
+        if(reason==='restricted')row.items=row.items.filter(i=>i.area!=='Operations');
+        if(reason==='unconfirmed')row.items.find(i=>i.key==='inspections')!.credit='UNCONFIRMED';
+        if(reason==='all exempt')for(const i of row.items)if(i.area==='Operations')i.credit='NA';
+      }
+      expect(scorecard(s)).toMatchObject({house:null,partial:true,daily:{operations:null,opsLosses:[]}});
     }
   });
 });

@@ -16,8 +16,8 @@ export type ProgramEvidence={
 // strict cutoff, irrespective of how often the dashboard was refreshed.
 export function scoreProgramming(date:string,now:Date,data:ProgramEvidence|null){
   const items:HouseScoreInput[]=[];
-  const base=(key:string,label:string,credit:HouseScoreInput['credit'],detail:string,preflightCount?:number)=>
-    items.push({key,label,credit,detail,area:'Activities',...(preflightCount?{preflightCount}:{})});
+  const base=(key:string,label:string,credit:HouseScoreInput['credit'],detail:string,preflightCount?:number,units?:HouseScoreInput['units'])=>
+    items.push({key,label,credit,detail,area:'Activities',...(preflightCount?{preflightCount}:{}),...(units?{units}:{})});
   const unknown=()=>{
     base('preflight','Event and activity preflights','UNCONFIRMED','Program or checks unavailable');
     base('execution','Event execution','UNCONFIRMED','Execution records unavailable');
@@ -61,8 +61,10 @@ export function scoreProgramming(date:string,now:Date,data:ProgramEvidence|null)
   const kind=events.every(e=>e.type==='EVENT')?'Event':events.every(e=>e.type==='ACTIVITY')?'Activity':'Event and activity';
   const label=events.length===1?kind+' preflight':kind+' preflights';
   base('preflight',label,unknownDue?'UNCONFIRMED':due?passed/due:empty,
-    [due?passed+'/'+due+' ready on time':'',...gaps,...upcoming].filter(Boolean).join(' · ')||'No events scheduled',events.length);
+    [due?passed+'/'+due+' ready on time':'',...gaps,...upcoming].filter(Boolean).join(' · ')||'No events scheduled',events.length,
+    !unknownDue&&due?{missed:due-passed,due}:undefined);
   base('execution','Event execution',missingPlan||unknownDue?'UNCONFIRMED':total?done/total:pendingWork?'PENDING':'NA',
-    [total?done+'/'+total+' required tasks done':'',...work,missingPlan||unknownDue?'Plan or time unconfirmed':pendingWork?'More due after the event':''].filter(Boolean).join(' · ')||'No execution tasks due');
+    [total?done+'/'+total+' required tasks done':'',...work,missingPlan||unknownDue?'Plan or time unconfirmed':pendingWork?'More due after the event':''].filter(Boolean).join(' · ')||'No execution tasks due',
+    undefined,!missingPlan&&!unknownDue&&total?{missed:total-done}:undefined);
   return items;
 }
