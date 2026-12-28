@@ -51,6 +51,8 @@ it('opens a dialog from the live daily score when the older control subset is pe
 
 it('separates missed checks from pending, met and missing evidence',()=>{
  const html=renderToStaticMarkup(<HouseScoreDetails score={score} busy={false} failed={false} refresh={()=>{}}/>);
+ expect(html).toContain('Where we lost points');
+ expect(html).not.toContain('Today’s preflights');
  expect(html).toContain('−33.33 pts');
  expect(html).toContain('2 of 5 checks verified');
  expect(html).toContain('Due later');
@@ -58,6 +60,40 @@ it('separates missed checks from pending, met and missing evidence',()=>{
  expect(html).toContain('All passed');
  expect(html).toContain('provisional');
  expect(html.match(/data-loss="true"/g)).toHaveLength(1);
+});
+
+it('groups visible preflights ahead of other losses and counts each deduction exactly once',()=>{
+ const grouped=houseDayScore(score.date,asOf,'LIVE',[
+  {key:'opening',area:'Bar',label:'Opening reminder',detail:'Not recorded',credit:0},
+  {key:'preflight',area:'Activities',label:'Activity checks',detail:'One of two ready',credit:.5,preflightCount:2},
+  {key:'birthday',area:'Front Desk',label:'Birthday care',detail:'Plan verified',credit:1,preflightCount:1}
+ ]);
+ const html=renderToStaticMarkup(<HouseScoreDetails score={grouped} busy={false} failed={false} refresh={()=>{}}/>);
+ expect(html).toContain('Points lost</small><b>12.11</b>');
+ expect(html).toMatch(/Today’s preflights \(3\).*Activity checks.*−11.11 pts.*Birthday care.*Other points lost.*Opening reminder.*−1 pt<\/strong>/);
+ expect(html.match(/Activity checks|Birthday care|Opening reminder/g)).toHaveLength(3);
+ expect(html).not.toContain('Checks met');
+});
+
+it('does not claim there are no losses when only preflights cost points',()=>{
+ const grouped=houseDayScore(score.date,asOf,'LIVE',[
+  {key:'preflight',area:'Activities',label:'Activity checks',detail:'One of two ready',credit:.5,preflightCount:2}
+ ]);
+ const html=renderToStaticMarkup(<HouseScoreDetails score={grouped} busy={false} failed={false} refresh={()=>{}}/>);
+ expect(html).toMatch(/Today’s preflights \(2\).*−50 pts/);
+ expect(html).not.toMatch(/No deductions|Other points lost|Where we lost points/);
+});
+
+it('keeps pending birthday care visible once without inferring any restricted preflights',()=>{
+ const grouped=houseDayScore(score.date,asOf,'LIVE',[
+  {key:'birthday',area:'Front Desk',label:'Birthday care',detail:'Due at close',credit:'PENDING',preflightCount:1},
+  {key:'preflight',area:'Activities',label:'Activity checks',detail:'None due',credit:'NA',preflightCount:0},
+  {key:'restricted',area:'Operations',label:'Other House checks',detail:'Restricted',credit:.95}
+ ]);
+ const html=renderToStaticMarkup(<HouseScoreDetails score={grouped} busy={false} failed={false} refresh={()=>{}}/>);
+ expect(html).toMatch(/Today’s preflights \(1\).*Birthday care.*Pending.*Other points lost.*Other House checks/);
+ expect(html).not.toContain('Activity checks');
+ expect(html).not.toContain('Pending or unconfirmed');
 });
 
 it.each([{date:'2026-12-27'},{status:'CLOSED'},{percent:100},{percent:101},{items:null},{asOf:'2026-12-29T11:00:00Z'}])('never falls back to 100 for invalid evidence %j',async patch=>{
@@ -89,4 +125,41 @@ it('removes readings on authorization loss even if the previous account had a co
  clearClientSecurity();
  await act(async()=>view!.update(ring(identity)));
  expect(opener().props['aria-label']).toContain('unavailable');
+});
+
+it('explains each authorized value inside its own collapsed disclosure including met and exempt checks',()=>{
+ const keys={
+  Rooms:['occupancy'],Bar:['sales','opening','closing'],'Front Desk':['dob','followUp','birthday'],
+  Activities:['preflight','execution'],
+  Operations:['walkthrough','morningHuddle','afternoonHuddle','housekeeping','handover','inspections','maintenance','exceptions']
+ };
+ const inputs=Object.entries(keys).flatMap(([area,rows])=>rows.map(key=>({
+  area:area as typeof score.items[number]['area'],key,label:key,detail:key+' evidence',
+  credit:key==='birthday'?'NA' as const:key==='closing'?'PENDING' as const:key==='execution'?'UNCONFIRMED' as const:
+   key==='opening'?0.5:key==='inspections'?24/30:1,
+  ...(['preflight','birthday'].includes(key)?{preflightCount:1}:{})
+ })));
+ const reading=houseDayScore(score.date,asOf,'LIVE',inputs);
+ const html=renderToStaticMarkup(<HouseScoreDetails score={reading} busy={false} failed={false} refresh={()=>{}}/>);
+ for(const key of ['score','lost',...inputs.map(i=>i.key)]){
+  const sections=html.split('data-score-field="'+key+'"');
+  expect(sections).toHaveLength(2);
+  expect(sections[1].split('</details>')[0]).toMatch(/^><summary>.*<\/summary><p>.+<\/p>$/);
+ }
+ expect(html).not.toContain('This check uses the recorded result');
+ expect(html).toContain('a late one costs 0.5');
+ expect(html).toContain('DOB means date of birth');
+ expect(html).toContain('The House lost 20%');
+ expect(html).toContain('This item is excluded from scoring.');
+ expect(html).toContain('The evidence is incomplete');
+ expect(html).toContain('This check is still open');
+});
+
+it('explains the restricted total without revealing private fields or treating it as a missed check',()=>{
+ const restricted=houseDayScore(score.date,asOf,'LIVE',[
+  {area:'Operations',key:'restricted',label:'Other House checks',detail:'Restricted',credit:0}
+ ]);
+ const html=renderToStaticMarkup(<HouseScoreDetails score={restricted} busy={false} failed={false} refresh={()=>{}}/>);
+ expect(html).toContain('deductions outside your access');
+ expect(html).not.toMatch(/Bar sales|opening checks|occupancy|date of birth|full value/);
 });

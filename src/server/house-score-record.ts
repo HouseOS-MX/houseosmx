@@ -7,7 +7,17 @@ export const scoreScope=(date:string)=>'house-score-v1:'+property+':'+date;
 export const scoreWriter='SYSTEM · House daily score';
 export const scoreBoundary=(date:string)=>Date.parse(date+'T07:00:00-06:00')+86400000;
 export const grace=10*60_000;
-export type ScoreRecord={version:1;property:string;score:HouseDayScore;birthdayClose?:{met:number;total:number}};
+export type ScoreRecord={version:1|2;property:string;score:HouseDayScore;birthdayClose?:{met:number;total:number}};
+// Older writers also validate the previous observation before they can save.
+// Keep their v1 checksum readable across a rollback. A single set of inputs
+// backs both live calculations. Closed results have only one calculation.
+export function storedScoreRecord(record:ScoreRecord){
+  const {score}=record;
+  if(record.version===1)return record;
+  if(score.status!=='LIVE')throw Error('Only live scores can use the reminder rule');
+  return {...record,version:1 as const,livePercent:score.percent,
+    score:houseDayScore(score.date,score.asOf,'LIVE',score.items,1)};
+}
 const expected:Record<HouseScoreInput['area'],string[]>={
   'Rooms':['occupancy'],Bar:['sales','opening','closing'],'Front Desk':['dob','followUp','birthday'],
   Activities:['preflight','execution'],
@@ -18,24 +28,32 @@ const size=Object.values(expected).flat().length;
 // A score has no user-writable shared scope. Check the property, date, producer,
 // unique inputs and the recomputed result before exposing any stored score.
 export function readScoreRecord(doc:SharedDocument|null|undefined,date:string):ScoreRecord|null{
-  const record=doc?.state as ScoreRecord|undefined;
+  const record=doc?.state as (ScoreRecord & {livePercent?:number|null})|undefined;
   const score=record?.score;
   if(doc?.scope!==scoreScope(date)||doc.updatedBy!==scoreWriter||record?.property!==property||
-    record.version!==1||score?.date!==date||!['LIVE','CLOSED'].includes(score.status)||
+    score?.date!==date||!['LIVE','CLOSED'].includes(score.status)||
+    record.version!==1||(record.livePercent!==undefined&&score.status!=='LIVE')||
     !Number.isFinite(Date.parse(score.asOf))||operatingDateFor(new Date(score.asOf))!==date||
     !Array.isArray(score.items)||score.items.length!==size)return null;
   try{
-    const inputs=score.items.map(({area,key,label,detail,credit})=>{
+    const inputs=score.items.map(({area,key,label,detail,credit,preflightCount})=>{
       if(!Object.hasOwn(expected,area)||!expected[area].includes(key)||typeof detail!=='string'||typeof label!=='string'||
          (typeof credit!=='number'&&!['NA','PENDING','UNCONFIRMED'].includes(credit)))throw Error('Malformed check');
-      return {area,key,label,detail,credit};
+      if(preflightCount!==undefined&&(!['preflight','birthday'].includes(key)||
+         !Number.isSafeInteger(preflightCount)||preflightCount<1))throw Error('Malformed preflight count');
+      return {area,key,label,detail,credit,...(preflightCount?{preflightCount}:{})};
     });
-    const checked=houseDayScore(date,score.asOf,score.status,inputs);
+    // A prior live observation must verify under the rule that produced it.
+    let checked=houseDayScore(date,score.asOf,score.status,inputs,1);
     if(checked.percent!==score.percent||checked.partial!==score.partial)return null;
+    if(record.livePercent!==undefined){
+      checked=houseDayScore(date,score.asOf,'LIVE',inputs);
+      if(checked.percent!==record.livePercent)return null;
+    }
     const b=record.birthdayClose;
     if(b!==undefined&&(!b||score.status!=='LIVE'||!Number.isSafeInteger(b.met)||!Number.isSafeInteger(b.total)||
        b.met<0||b.total<=b.met))return null;
-    return {version:1,property,score:checked,...(b?{birthdayClose:{met:b.met,total:b.total}}:{})};
+    return {version:record.livePercent===undefined?1:2,property,score:checked,...(b?{birthdayClose:{met:b.met,total:b.total}}:{})};
   }catch{return null;}
 }
 

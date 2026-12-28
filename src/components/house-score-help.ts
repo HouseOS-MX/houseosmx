@@ -1,0 +1,44 @@
+import type {HouseScoreItem} from '@/domain/house-day-score';
+
+const manager=(what:string,time:string)=>
+  what+' From '+time+', credit follows the share of items checked on the manager’s daily list. Later updates count until the day closes.';
+
+// Only look up the item the server has already authorized. Explanations use
+// the same reading as the ring, without a second request or any guest data.
+const rules:Record<string,string>={
+  occupancy:'The share of available capacity occupied for this operating day. At least 90% earns full credit, 80% to under 90% earns half, and below 80% earns none.',
+  sales:'Bar sales so far compared with expected sales by this time. Meeting the pace earns full credit. At close, the full daily target decides the result.',
+  opening:'The Bar team records the group announcement by 17:30, including that minute. A missing reminder costs 1 point and a late one costs 0.5. At 07:00 it counts once among the 15 opening checks, replacing the live deduction.',
+  closing:'The Bar team records each closing task before the operating day ends at 07:00. At close, credit equals the share of the 11 tasks recorded.',
+  dob:'DOB means date of birth. This measures how many guest profiles from that day’s checked-in bookings have a date of birth on file. The percentage of complete profiles determines credit.',
+  followUp:'A promised follow-up on a guest complaint counts when its deadline arrives. Credit is the share completed by the original promised time.',
+  birthday:'A birthday during a booked stay appears here even without a plan. Only eligible saved plans count. Honoring a request for no attention earns full credit. Late discoveries are excluded. Open plans without an outcome lose credit at 07:00.',
+  preflight:'The team must confirm the details, brief, owner, readiness and guest impact before each event or activity starts. A complete, unblocked preflight earns full credit. Completion at or after the start earns zero. Birthdays are tracked separately.',
+  execution:'After an event ends, credit is the share of required event tasks marked done. Invitations, promotions, check-ins and announcements are excluded. An unfinished event can still have a completed preflight.',
+  walkthrough:manager('The property walk checks cleanliness, presentation and issues that need an owner.','10:30'),
+  morningHuddle:manager('The morning briefing covers departures, cleaning assignments, guest needs and shift priorities.','10:40'),
+  afternoonHuddle:manager('The afternoon briefing covers arrivals, room readiness, guest issues and evening plans.','16:10'),
+  housekeeping:manager('The manager checks cleaning progress, verifies ready rooms and beds, and reports delays to Reception.','18:00'),
+  handover:manager('The manager records unresolved issues, their owners, deadlines and next steps for the incoming shift.','18:00'),
+  inspections:'The first number counts turnovers with a verified inspection by the time the bed was first occupied. The second counts all occupied turnovers. A later inspection cannot recover that turnover’s points.',
+  maintenance:'Urgent or critical repairs stay open until verified or closed. One overdue repair removes credit for this check until it is resolved. Work still within its deadline carries no deduction.',
+  exceptions:'High or critical issues count while unresolved, including those being mitigated. Any overdue issue removes credit until resolved. Issues already counted as active urgent repairs are excluded.',
+  restricted:'This total combines deductions outside your access. They are already included in the House score. A manager with access can review the individual checks.'
+};
+
+const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
+const points=(n:number)=>n<.01?'less than 0.01 points':number.format(n)+(number.format(n)==='1'?' point':' points');
+
+export function explainCheck(item:HouseScoreItem){
+  const {key,credit,lost}=item;
+  if(key==='restricted')return rules.restricted;
+  const rule=Object.hasOwn(rules,key)?rules[key]:'This check uses the recorded result for the operating day.';
+  if(credit==='UNCONFIRMED')return rule+' The evidence is incomplete, so no points are deducted.';
+  if(credit==='PENDING')return rule+' This check is still open. No points are deducted yet.';
+  if(credit==='NA')return rule+' This item is excluded from scoring.';
+  if(credit===1)return rule+' This check earned full credit.';
+  if(lost<=0||!Number.isFinite(credit))return rule;
+  const missed=1-credit;
+  if(missed===1)return rule+' This check lost its full value of '+points(lost)+'.';
+  return rule+' The House lost '+number.format(100*missed)+'% of the '+points(lost/missed)+' available for this check.';
+}

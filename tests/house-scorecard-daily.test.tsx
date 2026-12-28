@@ -40,6 +40,28 @@ describe('Daily House Scores on closed scorecards',()=>{
     expect(a.daily?.preflight).toBe(5);
     expect(a.daily?.operations).toBe(7.5);
   });
+  it('lists both preflights but only grades the missed event and counts the closed reminder once',()=>{
+    const s=sample();
+    const [day,second]=s.dailyScores!;
+    const makeDay=(credit:number)=>houseDayScore(day.date,day.asOf,'CLOSED',day.items.map(i=>{
+      if(i.key==='birthday')return {...i,label:'Birthday preflight',preflightCount:1,detail:'Guest presence unconfirmed'};
+      if(i.key==='preflight')return {...i,label:'Event preflight',preflightCount:1};
+      if(i.key==='opening')return {...i,credit,label:'Bar opening'};
+      return i;
+    }));
+    const baseline=scorecard({...s,dailyScores:[makeDay(1),second]});
+    s.dailyScores=[makeDay(14/15),second];
+    const a=scorecard(s);
+    expect(a.daily?.birthday).toBeUndefined();
+    expect(a.daily?.preflight).toBe(5);
+    expect(a.areas[2]).toEqual(baseline.areas[2]);
+    // One missed check among 15 on one of two days, averaged with closing,
+    // then one of three Bar metrics at 20% of the ten-point scorecard.
+    expect(baseline.house!-a.house!).toBeCloseTo(10/15/2/2/3*.2,10);
+    const html=renderToStaticMarkup(<ScoreReport source={s} detail={false} file={null}/>);
+    for(const text of ['2 preflights','Front Desk · Birthday preflight','Guest presence unconfirmed','No deduction','Activities · Event preflight'])
+      expect(html).toContain(text);
+  });
   it('respects historic bands and only gives occupancy full credit at the exact upper threshold',()=>{
     const older=sample(shiftServiceDate(first,-2)),legacy=scorecard(older);
     expect(legacy.daily).toBeNull();

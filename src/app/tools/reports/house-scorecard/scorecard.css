@@ -139,7 +139,8 @@
 .sc-daily details section{padding-block:4pt;border-top:1px solid #dedbd2}
 .sc-daily details section>b{display:block;color:#5f5c53}
 .sc-daily details section>div{display:grid;grid-template-columns:1fr auto;column-gap:8pt;align-items:baseline;padding:4pt 0;break-inside:avoid}
-.sc-daily details section>div span{color:#8b4639;font-weight:700}
+.sc-daily details section>div span{color:#5f5c53;font-weight:700}
+.sc-daily details section>div span[data-loss]{color:#8b4639}
 .sc-daily details small{grid-column:1/-1;margin:0}
 @media screen and (max-width:740px){
   .sc-daily dl{grid-template-columns:repeat(auto-fit,minmax(70px,1fr))}

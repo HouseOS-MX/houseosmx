@@ -73,7 +73,8 @@ function bar(date:string,at:number,closing:boolean,docs:Docs):HouseScoreInput[]{
  const deadline=due(date,'17:30')+60_000; // A reminder recorded during the 17:30 minute is on time.
  return (['OPENING','CLOSING'] as const).map(phase=>{
   const opening=phase==='OPENING';
-  const base={area:'Bar' as const,key:opening?'opening':'closing',label:opening?'Bar opening':'Bar closing'};
+  const label=opening?(closing?'Bar opening':'17:30 group reminder'):'Bar closing';
+  const base={area:'Bar' as const,key:opening?'opening':'closing',label};
   const total=barChecklistItems[phase].length;
   const complete=rows?.filter(r=>r.phase===phase);
   const reminder=opening&&complete?.find(r=>r.itemId==='group-messages');
@@ -107,7 +108,8 @@ async function inspections(date:string,now:Date,docs:Docs){
   const result=readiness(new Map([[date,rows]]),events,now);
   if(!result)return unknown;
   if(!result.total)return op('inspections',label,'NA','No occupied turnovers observed');
-  return op('inspections',label,result.met/result.total,result.met+'/'+result.total+' inspected before first occupancy');
+  return op('inspections',label,result.met/result.total,result.met+'/'+result.total+' inspected before first occupancy'+
+   (result.met<result.total?' · '+(result.total-result.met)+' missed':''));
  }catch{return unknown;}
 }
 
