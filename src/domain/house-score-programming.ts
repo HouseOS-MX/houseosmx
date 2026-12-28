@@ -16,10 +16,10 @@ export type ProgramEvidence={
 // strict cutoff, irrespective of how often the dashboard was refreshed.
 export function scoreProgramming(date:string,now:Date,data:ProgramEvidence|null){
   const items:HouseScoreInput[]=[];
-  const base=(key:string,label:string,credit:HouseScoreInput['credit'],detail:string)=>
-    items.push({key,label,credit,detail,area:'Activities'});
+  const base=(key:string,label:string,credit:HouseScoreInput['credit'],detail:string,preflightCount?:number)=>
+    items.push({key,label,credit,detail,area:'Activities',...(preflightCount?{preflightCount}:{})});
   const unknown=()=>{
-    base('preflight','Preflights','UNCONFIRMED','Program or checks unavailable');
+    base('preflight','Event and activity preflights','UNCONFIRMED','Program or checks unavailable');
     base('execution','Event execution','UNCONFIRMED','Execution records unavailable');
     return items;
   };
@@ -58,8 +58,10 @@ export function scoreProgramming(date:string,now:Date,data:ProgramEvidence|null)
     if(completed<required.length)work.push(title+' · '+(required.length-completed)+' tasks open');
   }
   const empty=events.length?'PENDING':'NA';
-  base('preflight','Preflights',unknownDue?'UNCONFIRMED':due?passed/due:empty,
-    [due?passed+'/'+due+' ready on time':'',...gaps,...upcoming].filter(Boolean).join(' · ')||'No events scheduled');
+  const kind=events.every(e=>e.type==='EVENT')?'Event':events.every(e=>e.type==='ACTIVITY')?'Activity':'Event and activity';
+  const label=events.length===1?kind+' preflight':kind+' preflights';
+  base('preflight',label,unknownDue?'UNCONFIRMED':due?passed/due:empty,
+    [due?passed+'/'+due+' ready on time':'',...gaps,...upcoming].filter(Boolean).join(' · ')||'No events scheduled',events.length);
   base('execution','Event execution',missingPlan||unknownDue?'UNCONFIRMED':total?done/total:pendingWork?'PENDING':'NA',
     [total?done+'/'+total+' required tasks done':'',...work,missingPlan||unknownDue?'Plan or time unconfirmed':pendingWork?'More due after the event':''].filter(Boolean).join(' · ')||'No execution tasks due');
   return items;

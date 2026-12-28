@@ -7,7 +7,7 @@ const db=vi.hoisted(()=>({docs:new Map<string,SharedDocument>(),net:30000 as num
 vi.mock('@/server/house-store',()=>{
  const one=async(s:string)=>db.docs.get(s)??null;
  const many=async(scopes:string[])=>new Map([...db.docs].filter(([s])=>scopes.includes(s)));
- return {getSharedDocumentRaw:one,getSharedDocumentsRaw:many,readSharedDocumentFieldsMany:many,readSharedDocumentFields:one,
+ return {getSharedDocument:one,getSharedDocumentRaw:one,getSharedDocumentsRaw:many,readSharedDocumentFieldsMany:many,readSharedDocumentFields:one,
   saveSharedDocument:async(scope:string,state:unknown,revision:number,updatedBy:string)=>{
     if(db.conflict||(db.docs.get(scope)?.revision??0)!==revision)return {ok:false};
     const document={scope,state,revision:revision+1,updatedBy,updatedAt:new Date().toISOString()};
@@ -55,6 +55,38 @@ describe('scheduled House score',()=>{
   await captureHouseScore(new Date('2026-12-29T13:06:00Z'));
   expect(read()).toEqual(saved);
   expect(db.docs.get(scope)?.revision).toBe(2);
+ });
+ it('counts the event and a booked birthday without a plan separately and never charges an unconfirmed arrival',async()=>{
+  const now=new Date(date+'T20:00:00-06:00');
+  const stamp=now.toISOString(),guest={reservationID:'r-test',guestID:'g-test',guestName:'Private name',
+    checkIn:date,checkOut:'2026-12-30',status:'confirmed',birthDate:'1999-12-28'};
+  const slice={membershipObservedAt:stamp,guests:[guest],evidence:{'g:g-test':'DOB_PRESENT'},
+    observedAtByGuest:{'g:g-test':stamp},upcomingBirthdays:[]};
+  seed('canonical:8335835769864192:guest-dob-current-v1',{schemaVersion:1,date,horizonEnd:'2027-01-03',
+    lastAttemptAt:stamp,roster:slice,birthdays:slice,status:'PARTIAL'});
+  seed('guest-moments',{});
+  await captureHouseScore(now);
+  expect(read()?.items.find(i=>i.key==='opening')).toMatchObject({lost:1});
+  expect(read()?.items.find(i=>i.key==='preflight')).toMatchObject({preflightCount:1,label:'Event preflight',credit:0});
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,label:'Birthday preflight',
+    credit:'NA',lost:0,detail:expect.stringContaining('presence unconfirmed')});
+  expect(JSON.stringify(db.docs.get(scope))).not.toMatch(/r-test|g-test|Private name|1999/);
+  await captureHouseScore(before);
+  await captureHouseScore(after);
+  expect(read()?.status).toBe('CLOSED');
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,credit:'NA',lost:0});
+  expect(read()?.items.find(i=>i.key==='preflight')).toMatchObject({preflightCount:1,credit:0});
+ });
+ it('counts a plan once when the same booking is also visible and excludes future birthdays',async()=>{
+  const stamp=date+'T20:00:00-06:00';
+  const guest={reservationID:'r',guestID:'g',guestName:'Test Name',checkIn:date,checkOut:'2026-12-31',status:'confirmed',birthDate:'1999-12-28'};
+  const slice={membershipObservedAt:stamp,guests:[guest,{...guest,guestID:'tomorrow',birthDate:'1999-12-29'}],
+    evidence:{'g:g':'DOB_PRESENT','g:tomorrow':'DOB_PRESENT'},observedAtByGuest:{'g:g':stamp,'g:tomorrow':stamp},upcomingBirthdays:[]};
+  seed('canonical:8335835769864192:guest-dob-current-v1',{schemaVersion:1,date,horizonEnd:'2027-01-03',
+    lastAttemptAt:stamp,roster:slice,birthdays:slice});
+  seed('guest-moments',{'r:g':{kind:'BIRTHDAY',reservationID:'r',guestID:'g',birthdayDate:date,status:'COMPLETED',completion:{disposition:'COMPLETED'}}});
+  await captureHouseScore(new Date(stamp));
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,credit:1,lost:0});
  });
  it('cannot overwrite a newer observation or a different producer',async()=>{
   await captureHouseScore(before);
