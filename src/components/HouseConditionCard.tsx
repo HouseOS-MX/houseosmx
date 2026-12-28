@@ -15,7 +15,7 @@ import {canAccessProductionPath} from '@/config/access/production-route-permissi
 import {staffOverviewAccess,type StaffOverview} from '@/domain/staff-overview';
 import {measureHouseControl,type HouseControlInput} from '@/domain/house-control';
 import {useHistoricalControlScore} from '@/lib/use-historical-control-score';
-import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {clientSecurityIdentity,getClientSecuritySnapshot} from '@/lib/client-security-context';
 import {staleTime} from '@/domain/cloudbeds-display';
 import {CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
 import styles from '@/app/operations/overview/overview.module.css';
@@ -41,9 +41,12 @@ export function HouseConditionCard({requirementsInContext=false,preflights,prefl
  const checks=controls&&(conditionSection?.state==='CURRENT'||conditionSection?.state==='LAST_CONFIRMED')&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?measureHouseControl(controls).checks:[];
  const confirmedControls=checks.length?controls:undefined;
  const allowed=verification==='AUTHENTICATED'&&user&&access.condition&&visible(conditionSection)&&priorities?.state!=='RESTRICTED';
+ // The staff surface and stand-alone control summaries keep their original, narrower meaning.
+ const dayMode=surface==='house'&&getClientSecuritySnapshot().phase!=='UNBOUND';
+ const identity=verification==='AUTHENTICATED'&&user&&access.condition&&visible(conditionSection)?clientSecurityIdentity(user,profile):null;
  const stamp=conditionSection?.asOf??null;
  const reading=confirmedControls?.pmsStatus==='LIVE'?measureHouseControl(confirmedControls).score:null;
- const lastScore=useHistoricalControlScore(allowed?clientSecurityIdentity(user,profile):null,stamp,reading);
+ const lastScore=useHistoricalControlScore(!dayMode&&allowed?identity:null,stamp,reading);
  const historical=!confirmedControls?lastScore:null;
  const stale=staleTime(historical?.asOf??(confirmedControls?stamp:null));
  const reasons=confirmedControls?presentHouseControls(confirmedControls).reasons:[];
@@ -56,7 +59,7 @@ export function HouseConditionCard({requirementsInContext=false,preflights,prefl
  const description=useId();
  const Details=surface==='house'?'div':'details';
  return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta={occupancy&&unconfirmed?'Coverage unconfirmed':'operational status · evidence coverage'} className={`${styles.houseState} ${layout.conditionCard} ${occupancy?layout.withOccupancy:''}`}>
- <div data-overview-section="condition" className={layout.controlFirst} role="group" aria-describedby={surface==='house'?description:undefined}>
+ <div data-overview-section="condition" className={layout.controlFirst} role="group" aria-describedby={surface==='house'&&!dayMode?description:undefined}>
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {stale&&<li data-cloudbeds-stale><b>Cloudbeds STALE</b><span>{stale} CDMX</span></li>}
    {meanings.map(meaning=>{
@@ -65,7 +68,7 @@ export function HouseConditionCard({requirementsInContext=false,preflights,prefl
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
-  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument historical={historical} confirmedAt={confirmedControls?conditionSection?.asOf:null} coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
+  {(dayMode||controls||showUnconfirmedInstrument)&&<HouseControlInstrument scoreIdentity={dayMode?identity:undefined} historical={historical} confirmedAt={confirmedControls?conditionSection?.asOf:null} coverageUnconfirmed={unconfirmed} sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}
    goal={surface==='house'&&verification==='AUTHENTICATED'?<HouseBarGoal key={user?.id}/>:undefined}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}

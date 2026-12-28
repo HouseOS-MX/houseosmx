@@ -1,0 +1,102 @@
+import {describe,expect,it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {BAR_REPORT_PROPERTY} from '@/domain/bar-performance-report';
+import {HOUSE_SCORE_START,houseDayScore,type HouseScoreInput} from '@/domain/house-day-score';
+import {scorecard,bandPoints,type ScoreSource} from '@/domain/house-scorecard';
+import {shiftServiceDate} from '@/domain/reporting-period';
+import {ScoreReport} from '@/app/tools/reports/house-scorecard/report';
+
+const first=HOUSE_SCORE_START;
+const next=(date:string)=>shiftServiceDate(date,1);
+function close(date:string,preflight:HouseScoreInput['credit']=0){
+  const check=(area:HouseScoreInput['area'],key:string,credit:HouseScoreInput['credit'])=>({area,key,credit,label:key,detail:key+' evidence'});
+  return houseDayScore(date,next(date)+'T12:59:59Z','CLOSED',[
+    check('Rooms','occupancy',0),check('Bar','sales',0),check('Front Desk','dob',0),
+    check('Bar','opening',1),check('Bar','closing',0),check('Front Desk','birthday','NA'),
+    check('Front Desk','followUp',1),check('Activities','preflight',preflight),
+    check('Activities','execution',1),check('Operations','inspections',0.5),check('Operations','handover',1)
+  ]);
+}
+function sample(from=first):ScoreSource{
+  const to=next(from),today=next(to),dates=[from,to];
+  return {propertyId:BAR_REPORT_PROPERTY,from,to,today,created:today+'T14:00:00Z',rating:null,complaints:null,
+    days:dates.map(date=>({date,rooms:[90,90,301,301,90,1501,1401],net:30000,drinks:0,entries:null,
+      dob:{captured:8,guests:10,partial:false},unlinkedShifts:null,closing:null,
+      activities:[{title:'Event',filed:true,done:1,required:1,revenue:null,participants:null}]})),
+    independent:{journey:{from,through:to,reached:1,guests:20},social:[{date:from,house:12,peers:[9]}]},
+    weeklyReviews:dates.map(date=>({date,count:1,totalTenths:80})),
+    dailyScores:[close(from),close(to,1)]};
+}
+
+describe('Daily House Scores on closed scorecards',()=>{
+  it('uses the six weights once, preserving the independent room, DOB and sales measures',()=>{
+    const s=sample(),a=scorecard(s);
+    expect(a.partial).toBe(false);
+    expect(a.areas.map(x=>x.weight)).toEqual([25,20,15,10,10,20]);
+    expect(a.areas.map(x=>x.score)).toEqual([10,25/3,28/3,8.75,9,7.5]);
+    expect(a.house).toBeCloseTo((250+20*25/3+15*28/3+87.5+90+150)/100,9);
+    expect(a.daily?.average).toBe(s.dailyScores!.reduce((sum,d)=>sum+d.percent!,0)/2);
+    expect(a.daily?.birthday).toBeUndefined();
+    expect(a.daily?.preflight).toBe(5);
+    expect(a.daily?.operations).toBe(7.5);
+  });
+  it('respects historic bands and only gives occupancy full credit at the exact upper threshold',()=>{
+    const older=sample(shiftServiceDate(first,-2)),legacy=scorecard(older);
+    expect(legacy.daily).toBeNull();
+    expect(legacy.areas.map(v=>v.weight)).toEqual([20,20,20,20,20]);
+    for(const i of [0,1,4])expect(legacy.roomScores[i]).toBe(5);
+    expect(bandPoints(300,2)).toBe(5);
+    const mixed=scorecard(sample(shiftServiceDate(first,-1)));
+    expect(mixed.roomScores[0]).toBe(7.5);
+    expect(mixed.daily?.history[0]).toMatchObject({before:true,result:null});
+    expect(mixed.partial).toBe(true);
+  });
+  it('withholds marks for duplicate, missing, live or unconfirmed checks without hiding confirmed losses',()=>{
+    const s=sample(),[one,two]=s.dailyScores!;
+    for(const dailyScores of [[],[one],[one,one,two],[close(next(s.to)),two],[{...one,status:'LIVE' as const},two]]){
+      const a=scorecard({...s,dailyScores});
+      expect(a).toMatchObject({house:null,partial:true,daily:{operations:null,average:null}});
+    }
+    const a=scorecard({...s,dailyScores:[close(first,'UNCONFIRMED'),two]});
+    expect(a).toMatchObject({house:null,partial:true,daily:{preflight:null,average:null,operations:7.5}});
+    expect(a.areas[3].score).toBeNull();
+  });
+  it('exempts zero promo obligations while retaining preflights, execution and debriefs',()=>{
+    const s=sample();
+    for(const d of s.days)Object.assign(d.activities![0],{done:0,required:0});
+    const a=scorecard(s);
+    expect(a.promotionExempt).toBe(true);
+    expect(a.areas[3].score).toBeCloseTo(25/3,9);
+    s.days[1].activities![0].required=null;
+    expect(scorecard(s).house).toBeNull();
+  });
+  it('reconciles House point deductions with weights including daily exemptions, without adding the daily total',()=>{
+    const s=sample();
+    const one=s.dailyScores![0];
+    one.items.find(i=>i.key==='handover')!.credit='NA';
+    const a=scorecard(s);
+    expect(a.areas[5].lost).toBeCloseTo(.75);
+    expect(a.areas[5].losses).toEqual([{label:'inspections',points:.75}]);
+    expect(a.areas[1].losses[0].label).toBe('closing');
+    expect(a.areas[3].losses).toEqual([{label:'Preflights',points:.125}]);
+    expect(a.areas[2].losses).toEqual([{label:'DOB capture',points:.1}]);
+    for(const area of a.areas)expect(area.losses.reduce((sum,d)=>sum+d.points,0)).toBeCloseTo(area.lost!,10);
+    expect(a.areas.reduce((sum,area)=>sum+area.lost!,0)).toBeCloseTo(10-a.house!,10);
+    const missing=scorecard({...s,dailyScores:[]});
+    expect(missing.areas[5]).toMatchObject({lost:null,losses:[],unconfirmed:['Daily checks']});
+  });
+  it('makes dated losses and partial coverage available in both report views',()=>{
+    const s=sample();
+    for(const detail of [true,false]){
+      const render=(source:ScoreSource)=>renderToStaticMarkup(<ScoreReport source={source} file={null} detail={detail}/>);
+      const html=render(s);
+      for(const token of ['What cost points','of 10 lost','Preflights −0.13','Daily House Score','Operations · 20%','Points lost','preflight evidence','inspections evidence','25%','10%'])expect(html).toContain(token);
+      const missing=render({...s,dailyScores:[]});
+      expect(missing).toContain('Missing');
+      expect(missing).toContain('House total unconfirmed');
+      expect(missing).toContain('Incomplete');
+      expect(missing).not.toContain('preflight evidence');
+      expect(render(sample(shiftServiceDate(first,-2)))).toContain('Historical · 20% each');
+    }
+  });
+});
