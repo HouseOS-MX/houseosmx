@@ -108,8 +108,8 @@ async function handle(request:Request,write=false){
    const canAssign=hasPermission(profile,'TRAINING_ASSIGN');
    const programs=canAssign?state.trainingPrograms.filter(p=>latestPublished(state.trainingPrograms,p)&&p.modules.length)
     .map(p=>({id:p.id,name:programName(p),modules:p.modules.map(({id,title})=>({id,title}))})):[];
-   const data:DirectoryData={programs,canAssign,revision:doc.revision,viewerId:viewer.actor.id,today,options,level:viewer.level,canCreate:lead&&hasPermission(profile,'USER_VIEW')&&hasPermission(profile,'USER_CREATE')&&hasPermission(profile,'USER_EDIT'),
-    managers:managers.filter(p=>lead||p.id===viewer.actor.id||visible(p)).map(p=>({id:p.id,name:p.name,level:employeeLevel(p)})),
+   const data:DirectoryData={programs,canAssign,canSetReportsTo:viewer.canSetReportsTo,revision:doc.revision,viewerId:viewer.actor.id,today,options,level:viewer.level,canCreate:lead&&hasPermission(profile,'USER_VIEW')&&hasPermission(profile,'USER_CREATE')&&hasPermission(profile,'USER_EDIT'),
+    managers:managers.filter(p=>viewer.canSetReportsTo||p.id===viewer.actor.id||visible(p)).map(p=>({id:p.id,name:p.name,level:employeeLevel(p)})),
     people:people.filter(visible).map(display)};
    return reply(data);
   }
@@ -131,7 +131,8 @@ async function handle(request:Request,write=false){
   const input=json(form.get('profile'));
   const fields=employeeFields(input,today,nextOptions,before,before.courses);
   const note=form.has('note')?parseNote(json(form.get('note')),today):undefined;
-  if(!lead&&(action!==null||note?.stage==='Dismissal'||fields.reportsTo!==before.reportsTo))throw forbidden();
+  if(!lead&&(action!==null||note?.stage==='Dismissal'))throw forbidden();
+  if(fields.reportsTo!==before.reportsTo&&!viewer.canSetReportsTo)throw forbidden();
   if(input.active!==p.active||action!==null&&(action!==(p.active?'retire':'restore')||note||nextOptions!==options||form.has('portrait')||form.has('passport')))
    throw new VolunteerError('Save profile changes separately from retirement.');
   if(action&&p.id===viewer.actor.id)throw new VolunteerError('Another director must update your status.');

@@ -27,7 +27,7 @@ export type Employee=EmployeeFields&{
 export type DirectoryData={
  programs:ProgramChoice[];canAssign:boolean;revision:number;
  viewerId:string;people:Employee[];managers:{id:string;name:string;level:Level}[];level:Level;
- today:string;options:ProfileOptions;canCreate:boolean;
+ today:string;options:ProfileOptions;canCreate:boolean;canSetReportsTo:boolean;
 };
 
 export function coursesFor(state:ToolsState,id:string):Course[]{
