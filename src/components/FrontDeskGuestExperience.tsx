@@ -15,10 +15,13 @@ export function FrontDeskGuestExperience({snapshot,source,children,preflights,ou
  const experienceAllowed=verified&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');
  const conditionAllowed=verified&&hasPermission(profile,'HOUSE_STATE_VIEW');
  const risk=useDeeperHouseRisk(conditionAllowed);
- const condition=<HouseConditionCard preflights={preflights} deeperRisk={risk} {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
+ // The score has its own role-filtered reader. Desk-only staff can see it
+ // without requesting or inheriting a Staff Overview snapshot.
+ const contextAllowed=conditionAllowed&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
+ const condition=<HouseConditionCard preflights={preflights} deeperRisk={risk} {...(contextAllowed?snapshot:null)} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
  const header=conditionAllowed?(
   <div className={styles.todayRow} data-frontdesk-today="">
-   {source?<SourceBoundary available={outage} source={source} label="House condition">{condition}</SourceBoundary>:condition}
+   {contextAllowed&&source?<SourceBoundary available={outage} source={source} label="House condition">{condition}</SourceBoundary>:condition}
    {children}
   </div>
  ):children;

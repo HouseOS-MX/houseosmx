@@ -1,3 +1,4 @@
+import {HOUSE_SCORE_START,HOUSE_SCORE_WEIGHTS,type HouseDayScore,type HouseScoreItem} from './house-day-score';
 import {shiftServiceDate} from './reporting-period';
 import type {StayCharges} from './private-stay-rate';
 import {barDailyGoal} from './bar-goals';
@@ -29,6 +30,7 @@ export type ScoreDay={
   activities:Activity[]|null;unlinkedShifts:Value;closing:boolean|null;
 };
 export type ScoreSource={
+  dailyScores?:HouseDayScore[];
   experience?:import('./scorecard-service').GuestExperience;
   propertyId:string;from:string;to:string;today:string;created:string;days:ScoreDay[];
   independent:Independent;rating:{date:string;rating:number;freshness:string}|null;
@@ -93,15 +95,59 @@ const total=(xs:number[])=>xs.reduce((a,b)=>a+b,0);
 const ratio=(x:number,y:number)=>y>0?Math.min(10,10*x/y):null;
 function mean(xs:Value[]){const values=xs.filter(known);return values.length?total(values)/values.length:null;}
 const combine=(xs:Value[])=>xs.every(known)?mean(xs):null;
-export function bandPoints(value:Value,i:number){
+export function bandPoints(value:Value,i:number,date=HOUSE_SCORE_START){
   const [,low,high]=bands[i];
-  return !known(value)?null:value>high?10:value>=low?5:0;
+  const occupancy=i===0||i===1||i===4;
+  return !known(value)?null:value>high||(occupancy&&date>=HOUSE_SCORE_START&&value===high)?10:value>=low?5:0;
 }
 export function gameMet(day:ScoreDay){
   return day.net===null||day.net>=barDailyGoal(day.date)||!day.drinks||day.entries===null?null:day.entries*10>=day.drinks*9;
 }
+// The ring total is a historical reading. Only its new checks enter the
+// department marks. Sales, DOB, and occupancy retain the closed report sources.
+type Loss={label:string;points:number};
+function dailyResults(source:ScoreSource){
+  const history=source.days.map(({date})=>{
+    const candidates=source.dailyScores?.filter(row=>row.date===date&&row.status==='CLOSED');
+    const before=date<HOUSE_SCORE_START;
+    const result=!before&&candidates?.length===1?candidates[0]:null;
+    return {date,before,result};
+  });
+  const eligible=history.filter(row=>!row.before);
+  const average=combine(eligible.map(({result})=>result&&!result.partial?result.percent:null));
+  // Undefined denotes an explicit exemption. Missing or pending evidence
+  // withholds the measure rather than improving it by dropping a day.
+  function measure(area:HouseScoreItem['area'],key?:string,parts?:Loss[]):Value|undefined{
+    const deductions=new Map<string,Loss>();
+    const marks:number[]=[];
+    for(const {result} of eligible){
+      if(!result)return null;
+      const checks=result.items.filter(row=>row.area===area&&(key?row.key===key:row.key!=='sales'));
+      if(!checks.length||new Set(checks.map(c=>c.key)).size!==checks.length)return null;
+      const applicable=checks.filter(c=>c.credit!=='NA');
+      if(!applicable.length)continue;
+      const value=combine(applicable.map(({credit})=>typeof credit==='number'&&credit>=0&&credit<=1?credit*10:null));
+      if(value===null)return null;
+      marks.push(value);
+      if(parts)for(const check of applicable){
+        if(typeof check.credit!=='number'||check.credit===1)continue;
+        // A day's weight is shared only by checks due that day.
+        const portion=deductions.get(check.key)??{label:check.label,points:0};
+        portion.points+=10*(1-check.credit)/applicable.length;
+        deductions.set(check.key,portion);
+      }
+    }
+    if(parts&&marks.length)for(const row of deductions.values())parts.push({...row,points:row.points/marks.length});
+    return !eligible.length?null:marks.length?mean(marks):undefined;
+  }
+  const barLosses:Loss[]=[],opsLosses:Loss[]=[];
+  return {history,average,barLosses,opsLosses,partial:!eligible.length||eligible.length!==history.length||average===null,
+    checklist:measure('Bar',undefined,barLosses),birthday:measure('Front Desk','birthday'),followUp:measure('Front Desk','followUp'),
+    preflight:measure('Activities','preflight'),execution:measure('Activities','execution'),operations:measure('Operations',undefined,opsLosses)};
+}
 export function scorecard(source:ScoreSource,independent=source.independent){
   const {days}=source,{journey,social}=independent;
+  const daily=source.to>=HOUSE_SCORE_START?dailyResults(source):null;
   const selected=barReportDates(source.from,source.to,source.today);
   const knownSales=days.filter(d=>known(d.net)),misses=knownSales.filter(d=>d.net!<barDailyGoal(d.date));
   const met=knownSales.length-misses.length,covered=misses.filter(d=>gameMet(d)!==null);
@@ -111,7 +157,7 @@ export function scorecard(source:ScoreSource,independent=source.independent){
     misses.length?ratio(gameHits,misses.length):10;
   // A confirmed unsold night has no ADR. Missing evidence on a sold night
   // must never narrow the denominator and award a partial-period score.
-  const roomRows=bands.map((_,i)=>days.flatMap(d=>i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0?[]:[bandPoints(d.rooms[i],i)]));
+  const roomRows=bands.map((_,i)=>days.flatMap(d=>i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0?[]:[bandPoints(d.rooms[i],i,d.date)]));
   const roomScores=roomRows.map(combine);
   const roomCount=roomRows.flat().filter(known).length;
   const profiles=total(days.map(d=>d.dob?.guests??0)),captured=total(days.map(d=>d.dob?.captured??0));
@@ -131,15 +177,34 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   const reviewCount=matched.length&&matched.length===days.length?total(matched.map(d=>d.count)):null;
   const reviewAverage=reviewCount?total(matched.map(d=>d.totalTenths))/(10*reviewCount):null;
   const socialScore=combine([rank,reviewAverage]);
+  type Metric=[label:string,score:Value|undefined,breakdown?:Loss[]];
+  // Every displayed loss uses the same denominator as the corresponding mark.
+  function area(name:keyof typeof HOUSE_SCORE_WEIGHTS,partial:boolean,...inputs:Metric[]){
+    const metrics=inputs.filter((m):m is [string,Value,Loss[]?]=>m[1]!==undefined);
+    const score=combine(metrics.map(m=>m[1])),weight=daily?HOUSE_SCORE_WEIGHTS[name]:20;
+    const unconfirmed=metrics.flatMap(([label,mark])=>mark===null?[label]:[]);
+    const losses=metrics.flatMap(([label,mark,parts])=>mark===null||mark>=10?[]:
+      (parts??[{label,points:10-mark}]).map(loss=>({...loss,points:loss.points*weight/(100*metrics.length)})));
+    return {name,score,partial:partial||unconfirmed.length>0,weight,unconfirmed,losses,
+      lost:score===null?null:(10-score)*weight/100};
+  }
+  // A published plan can require zero promotions. Its preflight, execution
+  // and debrief still count. Missing plans cannot imply an exemption.
+  const promotionExempt=!!daily&&events.length>0&&days.every(d=>d.activities)&&events.every(e=>e.required===0);
   const areas=[
-    {name:'Rooms',score:combine(roomScores),partial:roomScores.some(x=>x===null)},
-    {name:'Bar',score:combine([sales,game]),partial:knownSales.length!==days.length||covered.length!==misses.length},
-    {name:'Front Desk',score:combine([dob,journeys]),partial:days.some(d=>!d.dob||d.dob.partial)},
-    {name:'Activities',score:combine([promotions,debrief]),partial:days.some(d=>!d.activities)||events.some(e=>e.required===null)},
-    {name:'Social',score:socialScore,partial:ranks.length!==social?.length||reviewAverage===null}
+    area('Rooms',false,...bands.map<Metric>(([label],i)=>[label,roomScores[i]])),
+    area('Bar',knownSales.length!==days.length||covered.length!==misses.length,
+      ['Sales targets',sales],['Counter usage',game],['Opening and closing',daily?.checklist,daily?.barLosses]),
+    area('Front Desk',days.some(d=>!d.dob||d.dob.partial),
+      ['DOB capture',dob],['Guest Journeys',journeys],['Birthday care',daily?.birthday],['Follow-ups',daily?.followUp]),
+    area('Activities',days.some(d=>!d.activities)||events.some(e=>e.required===null),
+      ['Promotions',promotionExempt?undefined:promotions],['Debriefs',debrief],['Preflights',daily?.preflight],['Execution',daily?.execution]),
+    area('Social',ranks.length!==social?.length||reviewAverage===null,['Social density',rank],['Hostelworld',reviewAverage])
   ];
-  const house=combine(areas.map(a=>a.score));
-  return {house,areas,reviewDays,reviewCount,reviewAverage,socialScore,partial:days.length!==selected.length||areas.some(a=>a.partial||a.score===null),
+  if(daily)areas.push(area('Operations',false,['Daily checks',daily.operations??null,daily.opsLosses]));
+  const house=areas.every(a=>known(a.score))?total(areas.map(a=>a.score!*a.weight))/100:null;
+  return {house,areas,daily,promotionExempt,reviewDays,reviewCount,reviewAverage,socialScore,
+    partial:days.length!==selected.length||!!daily?.partial||areas.some(a=>a.partial||a.score===null),
     open:selected.slice(days.length),met,knownSales:knownSales.length,sales,game,gameHits,covered:covered.length,misses:misses.length,
     roomCount,roomScores,profiles,captured,dob,journeys,required,logged,events:events.length,filed,promotions,debrief,firsts,rank,scans:ranks.length};
 }

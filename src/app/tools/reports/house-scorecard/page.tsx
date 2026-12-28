@@ -9,6 +9,7 @@ import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {canReadHouseScorecard} from '@/domain/house-scorecard-access';
 import {BAR_REPORT_PROPERTY,barReportDates} from '@/domain/bar-performance-report';
 import {closedDates,localDate,readIndependent,reviewWeek,type Independent,type ScoreSource} from '@/domain/house-scorecard';
+import {shiftServiceDate} from '@/domain/reporting-period';
 import {ScoreReport} from './report';
 import './scorecard.css';
 
@@ -27,6 +28,7 @@ function Reader(){
   const [detail,setDetail]=useState(false),[file,setFile]=useState<Independent|null>(null),[fileError,setFileError]=useState('');
   const reading=useRef(0);
   const today=localDate(new Date());
+  const lastWeek=reviewWeek(today);
   function generate(next:Selection){
     setError('');setResult(null);setDates(next);
     try{barReportDates(next.from,next.to,localDate(new Date()))}
@@ -76,7 +78,8 @@ function Reader(){
         <label>From<input type="date" required max={today} value={dates.from} onChange={e=>setDates({...dates,from:e.target.value})}/></label>
         <label>Through<input type="date" required max={today} value={dates.to} onChange={e=>setDates({...dates,to:e.target.value})}/></label>
         <button className="btn primary" type="submit">Generate</button>
-        <button className="btn" type="button" onClick={()=>generate(reviewWeek(today))}>Friday – Thursday</button>
+        <button className="btn" type="button" onClick={()=>generate(lastWeek)}>Friday – Thursday</button>
+        {lastWeek.to!==today&&<button className="btn" type="button" onClick={()=>generate({from:shiftServiceDate(lastWeek.to,1),to:today})}>Current week</button>}
         <Link href="/tools/reports">All reports</Link>
       </form>
       <details className="sc-import">

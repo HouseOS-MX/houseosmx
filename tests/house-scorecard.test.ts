@@ -160,7 +160,7 @@ describe('House Scorecard',()=>{
     s.days.forEach(d=>d.activities=[]);
     const a=scorecard(s);expect(a.open).toEqual([to]);expect(a.areas[2].partial).toBe(true);
     expect(a.debrief).toBeNull();expect(a.house).toBeNull();
-    expect([79,80,90,91,null].map(v=>bandPoints(v,0))).toEqual([0,5,5,10,null]);
+    expect([79,80,90,91,null].map(v=>bandPoints(v,0,from))).toEqual([0,5,5,10,null]);
   });
   it('binds both independent windows, includes tied leads and rejects malformed or cross-property inputs',()=>{
     const v={version:1,propertyId,...independent};

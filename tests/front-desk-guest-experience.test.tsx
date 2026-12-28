@@ -1,4 +1,5 @@
 import React from 'react';
+import {emptyOverviewSource} from '@/domain/overview-source-result';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {FrontDeskGuestExperience} from '@/components/FrontDeskGuestExperience';
@@ -27,3 +28,15 @@ describe('Front Desk released Guest Experience reuse',()=>{
   expect(html.indexOf('data-guest-experience-pulse')).toBeLessThan(html.indexOf('data-house-condition-footer'));expect(html.indexOf('data-house-condition-footer')).toBeLessThan(html.indexOf('data-synthetic-context'));expect(html.indexOf('data-synthetic-context')).toBeLessThan(html.indexOf('data-synthetic-programming'));
   expect(mock.calls).toEqual(['/api/deeper-house?view=risk-count','/api/operations/guest-experience-pulse?section=hostelworld','/api/operations/guest-experience-pulse?section=signals']);
  });
+
+it('keeps the House ring mounted for desk-only access without Staff Overview or financial permissions',()=>{
+ mock.role='Reception';
+ mock.permissions=['FRONT_DESK_VIEW','HOUSE_STATE_VIEW'];
+ const source={...emptyOverviewSource(),latestAttempt:'FAILED' as const,error:'No Staff Overview access'};
+ const desk=renderToStaticMarkup(<FrontDeskGuestExperience source={source}/>);
+ expect(desk).toContain('data-control-instrument');
+ expect(desk).not.toContain('No Staff Overview access');
+ expect(desk).not.toContain('MX$');
+ mock.permissions=['FRONT_DESK_VIEW'];
+ expect(renderToStaticMarkup(<FrontDeskGuestExperience source={source}/>)).not.toContain('data-control-instrument');
+});
