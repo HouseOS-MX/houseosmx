@@ -198,3 +198,13 @@ it('keeps the fixed score assessment and the capped inspection loss visible to a
  expect(html).toContain('deductions outside your access');
  expect(html).not.toMatch(/Bar sales|Private result|sales pace|opening checks/);
 });
+
+it('explains the same point shortfall and 14:00 deadline without the old weekly cap',()=>{
+ const today=houseDayScore('2026-12-28',asOf,'LIVE',[
+  {key:'occupancy',area:'Rooms',label:'House occupancy',detail:'80% occupied',credit:80/90},
+  {key:'inspections',area:'Operations',label:'Turnover inspections',detail:'1 missed',credit:0,units:{missed:1}}
+ ],4);
+ const html=renderToStaticMarkup(<HouseScoreDetails score={today} busy={false} failed={false} refresh={()=>{}}/>);
+ for(const text of ['90%','10.5','−10 pts','−0.5 pts','14:00','Each percentage point below 90%','Checks assessed'])expect(html).toContain(text);
+ expect(html).not.toMatch(/53.15|3.57|1.79|weekly points/);
+});

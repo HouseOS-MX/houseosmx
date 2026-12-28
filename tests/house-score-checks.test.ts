@@ -3,7 +3,7 @@ import {BAR_CHECKLIST_PROPERTY as propertyId,barChecklistItems} from '@/domain/b
 import {checkIds} from '@/domain/house-manager-day';
 import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from '@/domain/turnover-acceptance';
 import {houseDayScore,type HouseScoreInput} from '@/domain/house-day-score';
-import {closedBarChecks,houseScoreChecks} from '@/server/house-score-checks';
+import {closedBarChecks,closedInspectionChecks,houseScoreChecks} from '@/server/house-score-checks';
 import {readScoreRecord,storedScoreRecord,scoreScope,scoreWriter} from '@/server/house-score-record';
 import {inspectionHistoryScope} from '@/server/turnover-inspection-history';
 
@@ -38,7 +38,7 @@ async function score(time:string,closing=false){
 
 beforeEach(()=>{
  vi.resetAllMocks();docs.clear();f.docs.mockResolvedValue(docs);controls();f.events.mockResolvedValue([]);
- save(inspectionHistoryScope(date),{rows:[]});
+ save(inspectionHistoryScope(date),{rows:[],releases:{asOf:instant('10:28').toISOString(),rows:[]}});
 });
 
 it('counts recorded manager checklist items only after their due time and keeps them after midnight',async()=>{
@@ -52,6 +52,7 @@ it('counts recorded manager checklist items only after their due time and keeps 
 it('counts all dated work at close without reading notes or staff data into the breakdown',async()=>{
  save(manager,Object.fromEntries(checkIds.map(id=>[id,'yes'])));
  receipts('17:30:25');
+ save(inspectionHistoryScope(date),{rows:[],releases:{asOf:instant('06:55').toISOString(),rows:[]}});
  const closed=await houseScoreChecks(date,instant('06:55'),true);
  expect(houseDayScore(date,instant('06:55').toISOString(),'CLOSED',closed)).toMatchObject({percent:100,partial:false});
  expect(closed.every(r=>r.credit===1||r.credit==='NA')).toBe(true);
@@ -121,10 +122,10 @@ it('keeps lost or damaged evidence distinct from confirmed blank checklists',asy
 });
 it('uses the first occupancy of the specific turnover bed, including skipped and late inspections',async()=>{
  const occupiedAt=instant('16:00').toISOString();
- const row={workId:'turnover-'+date+'-bed',roomID:'bed',occupiedAt};
+ const row={workId:'turnover-'+date+'-bed',roomID:'bed',houseRoomId:'room-10',bedNumber:3,releasedAt:instant('14:20').toISOString(),occupiedAt};
  const proof={...row,verifiedAt:occupiedAt,verifier:'private',status:'VERIFIED',acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,
   acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id)};
- save(inspectionHistoryScope(date),{rows:[row,row]});
+ save(inspectionHistoryScope(date),{rows:[row,row],releases:{asOf:instant('16:59').toISOString(),rows:[row]}});
  expect((await score('17:00')).inspections).toBe(0);
  f.events.mockResolvedValueOnce([proof]);
  expect((await score('17:00')).inspections).toBe(1);
@@ -195,4 +196,33 @@ it('charges severity once and ignores an exception linked to the same repair',as
  expect(await amount()).toEqual([1.25,0]);
  controls([{...repair,severity:'CRITICAL'}],[{...issue,sourceRef:'other',severity:'HIGH'}]);
  expect(await amount()).toEqual([2.5,1.25]);
+});
+
+it('only scores proven releases and never imports a prior-day pass or an occupied-only row',async()=>{
+ const row={workId:'turnover-'+date+'-bed',roomID:'bed',label:'10 · Bed 3',occupiedAt:instant('07:05').toISOString()};
+ const scope=inspectionHistoryScope(date);
+ save(scope,{rows:[row]});
+ expect((await score('07:10')).inspections).toBe('UNCONFIRMED');
+ save(scope,{rows:[row],releases:{asOf:instant('07:08').toISOString(),rows:[]}});
+ expect((await score('07:10')).inspections).toBe('NA');
+ expect(f.events).not.toHaveBeenCalled();
+ expect((await score('07:20')).inspections).toBe('UNCONFIRMED');
+ const valid={workId:row.workId,roomID:'bed',houseRoomId:'room-10',bedNumber:3,releasedAt:instant('11:04').toISOString()};
+ for(const rows of [[valid,valid],[{...valid,workId:'turnover-2026-12-27-bed'}],[{...valid,occupiedAt:row.occupiedAt}]]){
+  save(scope,{rows:[],releases:{asOf:instant('14:00').toISOString(),rows}});
+  expect((await score('14:00')).inspections).toBe('UNCONFIRMED');
+ }
+});
+it('settles a delayed unsold release only at rollover, including inspections in the last five minutes',async()=>{
+ const row={workId:'turnover-'+date+'-late',roomID:'late',houseRoomId:'room-10',bedNumber:3,releasedAt:instant('14:10').toISOString()};
+ save(inspectionHistoryScope(date),{rows:[],releases:{asOf:instant('06:55').toISOString(),rows:[row]}});
+ expect((await score('06:55')).inspections).toBe('PENDING');
+ expect(await closedInspectionChecks(date,boundary)).toMatchObject({credit:0,units:{missed:1}});
+ expect(f.events).toHaveBeenLastCalledWith(date+'T13:00:00.000Z',boundary.toISOString());
+ const proof={...row,verifiedAt:instant('06:59:59').toISOString(),verifier:'private',status:'VERIFIED',
+   acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id)};
+ f.events.mockResolvedValueOnce([proof]);
+ expect(await closedInspectionChecks(date,boundary)).toMatchObject({credit:1,units:{missed:0}});
+ f.events.mockResolvedValueOnce([{...proof,verifiedAt:boundary.toISOString()}]);
+ expect(await closedInspectionChecks(date,boundary)).toMatchObject({credit:0,units:{missed:1}});
 });

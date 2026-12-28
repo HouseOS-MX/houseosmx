@@ -1,4 +1,4 @@
-import {houseDayScore,HOUSE_SCORE_START,type HouseScoreInput} from '@/domain/house-day-score';
+import {houseDayScore,HOUSE_SCORE_START,houseOccupancyCredit,HOUSE_OCCUPANCY_TARGET,type HouseScoreInput} from '@/domain/house-day-score';
 import {STAFF_OVERVIEW_PROPERTY as property} from '@/domain/staff-overview';
 import {HOUSE_DAY_START_HOUR,operatingDateFor} from '@/domain/operating-day';
 import {operatingWeek} from '@/domain/operating-week';
@@ -9,11 +9,11 @@ import {dueFollowUps} from '@/domain/scorecard-service';
 import {projectGuestMomentPrivacy,normalizeGuestMomentState} from '@/domain/guest-moments';
 import {barDailyGoal} from '@/domain/bar-goals';
 import {BAR_PACE_CHECKPOINT,expectedBarRevenueSince,type BarPaceModel} from '@/domain/bar-live-pace';
-import {bandPoints,localDate} from '@/domain/house-scorecard';
+import {localDate} from '@/domain/house-scorecard';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
 import {readScoreRecord,storedScoreRecord,scoreScope,scoreBoundary,grace,scoreWriter,type ScoreRecord} from './house-score-record';
-import {houseScoreChecks,closedBarChecks} from './house-score-checks';
+import {houseScoreChecks,closedBarChecks,closedInspectionChecks} from './house-score-checks';
 import {getSharedDocumentRaw,saveSharedDocument,readSharedDocumentFields,readSharedDocumentFieldsMany,type SharedDocument} from './house-store';
 import {readOverviewOccupancy} from './overview-occupancy';
 import {readDailyDob} from './daily-dob';
@@ -40,9 +40,9 @@ async function rooms(date:string,now:Date):Promise<HouseScoreInput>{
   const data=await evidence(()=>readOverviewOccupancy(now));
   const pct=data?.days.find(day=>day.date===date)?.percent;
   const item=unknown('Rooms','occupancy','House occupancy');
-  if(!data||pct==null||!validTime(data.asOf,now,30*60_000))return item;
+  if(!data||pct==null||!Number.isFinite(pct)||pct<0||pct>100||!validTime(data.asOf,now,30*60_000))return item;
   // 90% is a hit on both the operating dashboard and the new report.
-  return {...item,credit:bandPoints(pct,0,HOUSE_SCORE_START)!/10,detail:pct+'% occupied · target 90% · '+clock.format(new Date(data.asOf))};
+  return {...item,credit:houseOccupancyCredit(pct),detail:pct+'% occupied · target '+HOUSE_OCCUPANCY_TARGET+'% · '+clock.format(new Date(data.asOf))};
 }
 
 const barSales=()=>unknown('Bar','sales','Bar sales pace');
@@ -175,8 +175,8 @@ async function observe(date:string,now:Date):Promise<ScoreRecord>{
   const data=tools&&house?.eventPreflight&&valid?{...tools,updatedAt:program?.doc?.updatedAt,readiness:house.eventPreflight,checks:(raw??{}) as Record<string,unknown>}:null;
   const events=scoreProgramming(date,now,data);
   const inputs=[occupancy,bar,...base,...front.items,...events];
-  const score=houseDayScore(date,now.toISOString(),'LIVE',inputs,3);
-  return {version:3,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
+  const score=houseDayScore(date,now.toISOString(),'LIVE',inputs,4);
+  return {version:4,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
 }
 
 async function save(record:ScoreRecord,prior:SharedDocument|null){
@@ -201,7 +201,10 @@ async function closePrevious(date:string,now:Date){
   const row=readScoreRecord(doc,date);
   if(row?.score.status==='CLOSED')return 'CLOSED';
   if(!row||!validTime(row.score.asOf,new Date(boundary),grace))return 'UNAVAILABLE';
-  const [bar,archive]=await Promise.all([closedBarChecks(date,new Date(boundary)),evidence(()=>sales([date]))]);
+  const [bar,archive,inspections]=await Promise.all([
+    closedBarChecks(date,new Date(boundary)),evidence(()=>sales([date])),
+    row.version===4?evidence(()=>closedInspectionChecks(date,new Date(boundary))):null
+  ]);
   const net=archive?.find(day=>day.date===date)?.net;
   const settled=typeof net==='number'&&Number.isFinite(net);
   // Allow the existing Parrot archive to finish. A missed feed is not zero sales.
@@ -215,13 +218,14 @@ async function closePrevious(date:string,now:Date){
       const met=net>=barDailyGoal(date);
       return {area,key,label:'Bar sales target',credit:met?1:0,detail:met?'Daily target met':'Closed below daily target'};
     }
+    if(key==='inspections'&&row.version===4)return inspections??unknown(area,key,label);
     if(key==='birthday'&&row.birthdayClose){
       const {met,total}=row.birthdayClose;
-      return {...input,...(row.version===3?{units:{missed:total-met}}:{}),
+      return {...input,...(row.version>=3?{units:{missed:total-met}}:{}),
         detail:met+'/'+total+' birthdays met by close, including guest preferences',credit:met/total};
     }
     if(key==='birthday'&&credit==='PENDING'){
-      if(row.version===3)return unknown(area,key,label);
+      if(row.version>=3)return unknown(area,key,label);
       return {...input,detail:'No outcome recorded by close',credit:0};
     }
     if((key==='maintenance'||key==='exceptions')&&credit==='PENDING'){
@@ -229,7 +233,7 @@ async function closePrevious(date:string,now:Date){
     }
     return input;
   });
-  const version=row.version===3?3:1;
+  const version=row.version===4?4:row.version===3?3:1;
   const score=houseDayScore(date,row.score.asOf,'CLOSED',inputs,version);
   await save({version,property,score},doc);
   return 'CLOSED';

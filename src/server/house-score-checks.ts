@@ -6,12 +6,12 @@ import {sections} from '@/domain/house-manager-checklist';
 import {isActiveUrgentRepair} from '@/domain/maintenance-archive';
 import {operatingDateFor} from '@/domain/operating-day';
 import {requirementDeadline,requirementTimestamp} from '@/domain/requirement-timestamp';
-import {readiness} from '@/domain/scorecard-service';
+import {inspectionScore,inspectionStart,validInspectionReleases} from '@/domain/turnover-inspection-deadline';
 import type {MaintenanceTicket} from '@/domain/tools';
 import type {OperationalException} from '@/domain/types';
 import {readBedInspectionEvents} from './binding-store';
 import {getSharedDocumentsRaw,readSharedDocumentFieldsMany,type SharedDocument} from './house-store';
-import {inspectionHistoryScope,type Observation} from './turnover-inspection-history';
+import {inspectionHistoryScope} from './turnover-inspection-history';
 
 type Docs=Map<string,SharedDocument>|null;
 type Credit=HouseScoreInput['credit'];
@@ -93,25 +93,26 @@ function bar(date:string,at:number,closing:boolean,docs:Docs):HouseScoreInput[]{
  });
 }
 
-async function inspections(date:string,now:Date,docs:Docs){
- const label='Inspections before occupancy';
- const unknown=op('inspections',label,'UNCONFIRMED','Inspection or occupancy history unavailable');
+async function inspections(date:string,now:Date,docs:Docs):Promise<HouseScoreInput>{
+ const unknown=op('inspections','Turnover inspections','UNCONFIRMED','Release or inspection evidence unavailable');
  const scope=inspectionHistoryScope(date),doc=docs?.get(scope);
  if(!doc||doc.scope!==scope)return unknown;
- const rows=(doc.state as {rows?:Observation[]}|null)?.rows;
- if(!Array.isArray(rows)||rows.some(row=>row?.occupiedAt&&(!Number.isFinite(Date.parse(row.occupiedAt))||
-    operatingDateFor(new Date(row.occupiedAt))!==date)))return unknown;
  try{
-  // Exactly the same bed, turnover ID and first occupancy proof as the
-  // scorecard. No points are awarded for a bed no one has occupied yet.
-  const events=rows.some(row=>row.occupiedAt)
-   ?await readBedInspectionEvents(date+'T00:00:00.000Z',new Date(now.getTime()+1).toISOString()):[];
-  const result=readiness(new Map([[date,rows]]),events,now);
-  if(!result)return unknown;
-  if(!result.total)return op('inspections',label,'NA','No occupied turnovers observed');
-  return {...op('inspections',label,result.met/result.total,result.met+'/'+result.total+' inspected before first occupancy'+
-   (result.met<result.total?' · '+(result.total-result.met)+' missed':'')),units:{missed:result.total-result.met}};
+  const at=now.getTime(),data=(doc.state as {releases?:unknown})?.releases;
+  // Legacy rows report reoccupation only. Never infer an earlier vacancy from
+  // a check-in. The next complete live observation establishes eligibility.
+  if(!validInspectionReleases(data,date)||Date.parse(data.asOf)>at||
+    at-Date.parse(data.asOf)>10*60_000)return unknown;
+  const events=data.rows.length?await readBedInspectionEvents(new Date(inspectionStart(date)).toISOString(),new Date(at+1).toISOString()):[];
+  return inspectionScore(date,at,data,events);
  }catch{return unknown;}
+}
+
+// A delayed release without another occupant is due at the actual boundary.
+// Receipts in the last minutes count, the next operating day's receipts do not.
+export async function closedInspectionChecks(date:string,boundary:Date):Promise<HouseScoreInput>{
+ const docs=await getSharedDocumentsRaw([inspectionHistoryScope(date)]).catch(()=>null);
+ return inspections(date,new Date(boundary.getTime()-1),docs);
 }
 
 function unresolved(key:string,label:string,active:{deadline:string;createdAt:string;severity:string}[]|null,at:number,closing:boolean){
