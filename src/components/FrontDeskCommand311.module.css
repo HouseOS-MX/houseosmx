@@ -20,6 +20,11 @@
 
 @media(max-width:780px){.commandGrid>*{grid-column:1/-1!important}}
 
+/* House Coverage sits outside the tablet header. Use the same width rules as Overview. */
+@media screen and (min-width:744px) and (max-width:1366px){
+ .commandGrid > [data-house-coverage-layout]{container:house-overview / inline-size}
+}
+
 /* Approved four-floor map: primary state is carried by a small accessible icon. */
 .floorStack{grid-template-columns:repeat(2,minmax(0,1fr))}
 .floorHead b{font-size:14px}.floorHead span{font-size:10px;line-height:1.5}.mapToolbar p{font-size:11px;line-height:1.5}.mapToolbar a{font-size:10px}
