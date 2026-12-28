@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Requirement} from '@/domain/requirement';
-import {getDeeperHouseReadModel} from '@/server/deeper-house';
+import {getDeeperHouseRiskCount,getDeeperHouseReadModel} from '@/server/deeper-house';
 import {currentDemandHouseFields,currentDemandToolsFields} from '@/server/operational-read-projections';
 
 const fixture=vi.hoisted(()=>({pmsAvailable:true,rows:[] as Requirement[]}));
@@ -41,6 +41,10 @@ beforeEach(()=>{
     const url=new URL(input),fullHouse=url.pathname.endsWith('/houseos_get_operational_house');
     expect(fullHouse||url.pathname.endsWith('/houseos_shared_documents')).toBe(true);
     const scope=fullHouse?'house':url.searchParams.get('scope')?.slice(3);
+    if(scope==='guest-moments')return Response.json([{scope,revision:1,updated_at:at,updated_by:'Synthetic',state_json:{
+      moment:{key:'moment',kind:'BIRTHDAY',reservationID:'stay',executionRequirementId:'parent',birthdayDate:'2026-12-02',
+       decision:{plan:'Plan',decidedAt:'2026-12-02T18:00:00Z',work:[{function:'Bar',outcome:'Prepare cake'}]}}
+    }}]);
     if(scope!=='house'&&scope!=='tools')return Response.json([]);
     const select=url.searchParams.get('select')??'*',state:Record<string,unknown>=docs[scope];
     const fields=select==='*'?['*']:select.split(',').filter(s=>s.includes('state_json->')).map(s=>s.split('->')[1]);
@@ -90,4 +94,14 @@ describe('Deeper House shared source reads',()=>{
     await expect(getDeeperHouseReadModel()).rejects.toThrow(/ahead/);
     expect(calls.filter(c=>c.scope==='house').map(c=>c.fields)).toEqual([currentDemandHouseFields,['*']]);
   });
+});
+
+it('loads the occasion when only a department child remains and keeps the full and compact alerts in sync',async()=>{
+ fixture.rows=[{...row,guestCaseId:undefined,assignedPersonId:undefined,status:'OPEN',ownerFunction:'Bar',subjectType:'RESERVATION',
+  subjectId:'stay',sourceRef:'guest-moment-work:moment:2026-12-02T18:00:00Z:Bar',id:'department',
+  policy:{...row.policy,verificationPolicy:'SELF',independentVerification:false}}];
+ const model=await getDeeperHouseReadModel();
+ expect(model.review.pastWork.map(p=>p.row.requirementId)).toEqual(['department']);
+ expect(model.attentionSummary).toEqual({needsAttention:0,atRisk:0});
+ expect(await getDeeperHouseRiskCount()).toMatchObject({atRisk:0});
 });
