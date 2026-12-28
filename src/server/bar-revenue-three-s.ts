@@ -2,7 +2,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {apapachoBarRevenuePaceStandardV1} from "@/config/properties/apapacho-bar-revenue-pace-standard";
 import {barDailyGoal,barWeeklyGoal,BAR_GOALS_MON_SUN,BAR_GOALS_FROM,LEGACY_BAR_GOAL} from "@/domain/bar-goals";
 import {confirmedBarWeekFacts} from "@/domain/bar-performance";
-import {evaluateBarLivePace,type BarPaceModel} from "@/domain/bar-live-pace";
+import {BAR_PACE_CHECKPOINT as CHECKPOINT,evaluateBarLivePace,type BarPaceModel} from "@/domain/bar-live-pace";
 import type {BarSourceState} from "@/domain/bar-source-state";
 import {requirementKey,type Requirement} from "@/domain/requirement";
 import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
@@ -17,7 +17,6 @@ export const BAR_REVENUE_TRIGGER="PARROT_BAR_REVENUE_PACE" as const;
 export const BAR_REVENUE_BASIS="PARROT_FINISHED_ORDER_NET_SALES_AFTER_DISCOUNTS" as const;
 const DEVICE_CLIENT_ID="parrot-bar-revenue-pace";
 const OBSERVATION_TYPE="BAR_REVENUE_PACE";
-const CHECKPOINT="20:00";
 
 export type BarPaceState="ON_PACE"|"WATCH"|"AT_RISK"|"INCOMPLETE";
 export type BarRevenueAuditResult="COMPLIANT"|"NON_COMPLIANT"|"INCOMPLETE";
