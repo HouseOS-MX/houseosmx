@@ -76,6 +76,20 @@ describe('daily House score access',()=>{
   expect(score.items).toContainEqual(expect.objectContaining({key:'restricted'}));
   expect(score.items.reduce((n:number,i:{lost:number})=>n+i.lost,0)).toBeCloseTo(record().state.score.items.reduce((n,i)=>n+i.lost,0));
  });
+ it('discloses counts only for authorized preflights and rejects misplaced counts',async()=>{
+  const doc=record(),items=doc.state.score.items;
+  items.find(i=>i.key==='birthday')!.preflightCount=2;
+  items.find(i=>i.key==='preflight')!.preflightCount=1;
+  f.read.mockResolvedValue(doc);
+  f.profile.mockResolvedValue(profile(['HOUSE_STATE_VIEW','EVENTS_VIEW']));
+  const {score}=await (await GET()).json();
+  expect(score.items.map((i:{preflightCount?:number})=>i.preflightCount).filter(Boolean)).toEqual([1]);
+  items.find(i=>i.key==='birthday')!.preflightCount=-1;
+  await unavailable(503);
+  items.find(i=>i.key==='birthday')!.preflightCount=2;
+  items.find(i=>i.key==='sales')!.preflightCount=1;
+  await unavailable(503);
+ });
  it('reveals only authorized event details and keeps the remaining losses grouped',async()=>{
   f.profile.mockResolvedValue(profile(['HOUSE_STATE_VIEW','EVENTS_VIEW']));
   const {score}=await (await GET()).json();

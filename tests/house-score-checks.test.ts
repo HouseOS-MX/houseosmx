@@ -2,8 +2,9 @@ import {beforeEach,expect,it,vi} from 'vitest';
 import {BAR_CHECKLIST_PROPERTY as propertyId,barChecklistItems} from '@/domain/bar-checklists';
 import {checkIds} from '@/domain/house-manager-day';
 import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from '@/domain/turnover-acceptance';
-import {houseDayScore} from '@/domain/house-day-score';
+import {houseDayScore,type HouseScoreInput} from '@/domain/house-day-score';
 import {closedBarChecks,houseScoreChecks} from '@/server/house-score-checks';
+import {readScoreRecord,storedScoreRecord,scoreScope,scoreWriter} from '@/server/house-score-record';
 import {inspectionHistoryScope} from '@/server/turnover-inspection-history';
 
 const f=vi.hoisted(()=>({docs:vi.fn(),fields:vi.fn(),events:vi.fn()}));
@@ -63,6 +64,44 @@ it('scores the timed reminder at 17:30, all unsigned work at close and only prov
  receipts('17:31:00');
  expect(await score('03:00')).toMatchObject({opening:0.5,closing:'PENDING'});
  expect(await score('06:55',true)).toMatchObject({opening:14.5/15,closing:1});
+});
+it('limits the live reminder to one point even without sales, then counts it once in the 15 opening checks',async()=>{
+ const asOf=instant('03:00').toISOString();
+ async function opening(closing=false){
+  const rows=await houseScoreChecks(date,new Date(asOf),closing);
+  const result=houseDayScore(date,asOf,closing?'CLOSED':'LIVE',rows);
+  return result.items.filter(item=>item.key==='opening');
+ }
+ expect(await opening()).toEqual([expect.objectContaining({label:'17:30 group reminder',state:'MISSED',lost:1})]);
+ receipts('17:31:00');
+ expect(await opening()).toEqual([expect.objectContaining({state:'PARTIAL',lost:0.5})]);
+ const closed=await opening(true);
+ expect(closed).toMatchObject([{label:'Bar opening',credit:14.5/15}]);
+ // Only Operations and Bar are measured here, with two equally weighted Bar lists.
+ expect(closed[0].lost).toBeCloseTo(25*0.5/15);
+ receipts('17:30:59');
+ expect(await opening()).toEqual([expect.objectContaining({state:'MET',lost:0})]);
+});
+it('verifies both live scoring versions without shifting sales or other deductions',async()=>{
+ const at=instant('18:30'),asOf=at.toISOString();
+ const row=(area:HouseScoreInput['area'],key:string,credit:number):HouseScoreInput=>({area,key,credit,label:key,detail:key});
+ const inputs=[...await houseScoreChecks(date,at,false),row('Rooms','occupancy',0.8),row('Bar','sales',0.6),
+  row('Front Desk','dob',1),row('Front Desk','followUp',1),row('Front Desk','birthday',1),
+  row('Activities','preflight',1),row('Activities','execution',1)];
+ const prior=houseDayScore(date,asOf,'LIVE',inputs,1),current=houseDayScore(date,asOf,'LIVE',inputs);
+ expect(prior.items.find(i=>i.key==='opening')?.lost).toBeCloseTo(100*20/(90*2));
+ expect(current.items.find(i=>i.key==='opening')?.lost).toBe(1);
+ expect(current.items.filter(i=>i.key!=='opening')).toEqual(prior.items.filter(i=>i.key!=='opening'));
+ const read=(state:unknown)=>readScoreRecord({scope:scoreScope(date),revision:1,updatedAt:asOf,
+  updatedBy:scoreWriter,state},date);
+ const legacy={version:1,property:propertyId,score:prior};
+ const saved=storedScoreRecord({version:2,property:propertyId,score:current});
+ expect(read(legacy)).toMatchObject(legacy);
+ expect(saved).toMatchObject({...legacy,livePercent:current.percent});
+ expect(read(saved)).toMatchObject({version:2,score:current});
+ expect(read({...saved,livePercent:100})).toBeNull();
+ expect(read({...saved,score:current})).toBeNull();
+ expect(read({...legacy,version:3})).toBeNull();
 });
 it('re-reads only the correct bar day for receipts up to the last second before rollover',async()=>{
  receipts('17:30:10','06:59:59');

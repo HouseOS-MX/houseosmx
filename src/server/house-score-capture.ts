@@ -12,11 +12,16 @@ import {evaluateBarLivePace,type BarPaceModel} from '@/domain/bar-live-pace';
 import {bandPoints,localDate} from '@/domain/house-scorecard';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
-import {readScoreRecord,scoreScope,scoreBoundary,grace,scoreWriter,type ScoreRecord} from './house-score-record';
+import {readScoreRecord,storedScoreRecord,scoreScope,scoreBoundary,grace,scoreWriter,type ScoreRecord} from './house-score-record';
 import {houseScoreChecks,closedBarChecks} from './house-score-checks';
 import {getSharedDocumentRaw,saveSharedDocument,readSharedDocumentFields,readSharedDocumentFieldsMany,type SharedDocument} from './house-store';
 import {readOverviewOccupancy} from './overview-occupancy';
 import {readDailyDob} from './daily-dob';
+import {bookedBirthdayRows} from '@/domain/booked-birthdays';
+import {readCloudbedsDobSnapshot} from './cloudbeds-dob-snapshot';
+import {canonicalBirthdayProjection} from './overview-retained-guests';
+import {readCanonicalData} from './canonical-data';
+import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {readParrotLivePopulation} from './parrot-live-population';
 import {sales} from './house-scorecard';
 
@@ -61,10 +66,23 @@ async function pace(date:string,now:Date):Promise<HouseScoreInput>{
   return {...item,credit,detail:credit===1?'On pace at '+localTime:Math.floor(credit*100)+'% of expected sales at '+localTime};
 }
 
+// Read the same dated booking evidence as Overview. During the overnight
+// shift use the operating date's archived snapshot, never tomorrow's guests.
+async function bookedToday(date:string,now:Date){
+  const [snapshot,membership]=await Promise.all([
+    readCloudbedsDobSnapshot(date),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',property)
+  ]);
+  if(snapshot?.date!==date)return null;
+  const {bookedBirthdays}=canonicalBirthdayProjection(snapshot,membership);
+  if(!bookedBirthdays)return null;
+  return bookedBirthdayRows(bookedBirthdays,date,now.getTime()).filter(row=>row.birthdayDate===date);
+}
+
 async function reception(date:string,now:Date,cases:GuestCase[]|undefined){
-  const [rows,doc]=await Promise.all([
+  const [rows,doc,booked]=await Promise.all([
     evidence(()=>readDailyDob([date],property,localDate(now))),
-    evidence(()=>getSharedDocumentRaw('guest-moments'))
+    evidence(()=>getSharedDocumentRaw('guest-moments')),
+    evidence(()=>bookedToday(date,now))
   ]);
   const d=rows?.find(r=>r.date===date);
   let dob=unknown('Front Desk','dob','Arrival DOB capture');
@@ -79,16 +97,31 @@ async function reception(date:string,now:Date,cases:GuestCase[]|undefined){
     if(due)follow={...follow,credit:due.total?due.met/due.total:'NA',detail:due.total?due.met+'/'+due.total+' followed up by the promised time':'No follow-ups due'};
   }
   let birthdayClose:ScoreRecord['birthdayClose'];
-  let birthday=unknown('Front Desk','birthday','Birthday care');
+  let birthday=unknown('Front Desk','birthday','Birthday preflight');
+  if(booked?.length)birthday.preflightCount=booked.length;
   if(doc?.scope==='guest-moments'&&doc.state&&typeof doc.state==='object'&&!Array.isArray(doc.state)){
     const moments=projectGuestMomentPrivacy(normalizeGuestMomentState(doc.state),doc.state);
-    const b=birthdayCare(Object.values(moments),[date]);
+    const plans=Object.values(moments);
+    const b=birthdayCare(plans,[date]);
     if(b){
       const due=b.total;
       if(b.pending)birthdayClose={met:b.met,total:b.total+b.pending};
-      birthday={...birthday,credit:due?b.met/due:b.pending?'PENDING':'NA',
-        detail:due||b.pending?b.met+'/'+(b.total+b.pending)+' recorded outcomes including preferences respected'+
-          (b.pending?' · '+b.pending+' due at close':''):'No eligible birthday plans recorded'};
+      // A booking is a preflight even before a plan exists. Only eligible
+      // saved outcomes count for Front Desk. Never duplicate a matching plan.
+      const unmatched=booked?.filter(g=>!plans.some(p=>p.kind==='BIRTHDAY'&&!p.celebrationForKey&&
+        p.birthdayDate===date&&p.reservationID===g.reservationID&&p.guestID===g.guestID))??[];
+      const count=due+b.pending+b.late+unmatched.length;
+      const unverified=unmatched.some(g=>g.phase!=='CURRENT'||g.stayStatus!=='In house');
+      const detail=[
+        due||b.pending?b.met+'/'+(due+b.pending)+' outcomes recorded, including guest preferences':'',
+        b.pending?b.pending+' due at close':'',
+        b.late?b.late+' discovered late · excluded':'',
+        unmatched.length?unmatched.length+' booked without a plan'+(unverified?' · guest presence unconfirmed':''):''
+      ].filter(Boolean).join(' · ');
+      birthday={...birthday,...(count?{preflightCount:count}:{}),
+        label:count>1?'Birthday preflights':'Birthday preflight',
+        credit:due?b.met/due:b.pending?'PENDING':!booked&&!count?'UNCONFIRMED':'NA',
+        detail:detail||(booked?'No eligible birthday plans recorded':'Birthday bookings unavailable')};
     }
   }
   return {items:[dob,follow,birthday],birthdayClose};
@@ -114,12 +147,12 @@ async function observe(date:string,now:Date):Promise<ScoreRecord>{
   const events=scoreProgramming(date,now,data);
   const inputs=[occupancy,bar,...base,...front.items,...events];
   const score=houseDayScore(date,now.toISOString(),'LIVE',inputs);
-  return {version:1,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
+  return {version:2,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
 }
 
 async function save(record:ScoreRecord,prior:SharedDocument|null){
   const scope=scoreScope(record.score.date);
-  const saved=await saveSharedDocument(scope,record,prior?.revision??0,scoreWriter);
+  const saved=await saveSharedDocument(scope,storedScoreRecord(record),prior?.revision??0,scoreWriter);
   if(!saved.ok){
     // Concurrent ticks use compare-and-swap. Never retry with an older reading.
     const winner=readScoreRecord(await getSharedDocumentRaw(scope),record.score.date);
@@ -145,7 +178,8 @@ async function closePrevious(date:string,now:Date){
   // Allow the existing Parrot archive to finish. A missed feed is not zero sales.
   if(!settled&&now.getTime()-boundary<30*60_000)return 'AWAITING_SALES';
   const inputs=row.score.items.map((item):HouseScoreInput=>{
-    const {area,key,label,detail,credit}=item;
+    const {area,key,label,detail,credit,preflightCount}=item;
+    const input={area,key,label,detail,credit,...(preflightCount?{preflightCount}:{})};
     if(area==='Bar'){
       if(key!=='sales')return bar.find(r=>r.key===key)??unknown(area,key,label);
       if(!settled)return unknown(area,key,'Bar sales target');
@@ -154,15 +188,15 @@ async function closePrevious(date:string,now:Date){
     }
     if(key==='birthday'&&row.birthdayClose){
       const {met,total}=row.birthdayClose;
-      return {area,key,label,detail:met+'/'+total+' recorded outcomes including preferences respected by close',credit:met/total};
+      return {...input,detail:met+'/'+total+' outcomes recorded by close, including guest preferences',credit:met/total};
     }
     if(key==='birthday'&&credit==='PENDING'){
-      return {area,key,label,detail:'No outcome recorded by close',credit:0};
+      return {...input,detail:'No outcome recorded by close',credit:0};
     }
     if((key==='maintenance'||key==='exceptions')&&credit==='PENDING'){
       return {area,key,label,detail,credit:'NA'};
     }
-    return {area,key,label,detail,credit};
+    return input;
   });
   const score=houseDayScore(date,row.score.asOf,'CLOSED',inputs);
   await save({version:1,property,score},doc);

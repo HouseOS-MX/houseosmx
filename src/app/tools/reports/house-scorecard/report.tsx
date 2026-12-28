@@ -75,15 +75,17 @@ function DailyScores({r}:{r:R}){
     </div>)}</dl>}
     <small>Closed at 07:00 CDMX. {history.some(h=>h.before)&&'Prior dates precede daily scoring. '}{history.some(h=>h.result?.partial)&&'* Partial evidence. '}{average!==null?'Average shown for reference.':'Awaiting complete daily scores.'}</small>
     {history.some(h=>h.result)&&<details>
-      <summary>Points lost and unconfirmed checks</summary>
+      <summary>Points lost, preflights and unconfirmed checks</summary>
       {history.map(({date,result})=>{
         if(!result)return null;
-        const issues=result.items.filter(i=>i.lost>0||i.state==='PENDING'||i.state==='UNCONFIRMED');
+        const count=result.items.reduce((sum,i)=>sum+(i.preflightCount??0),0);
+        const issues=result.items.filter(i=>i.preflightCount||i.lost>0||i.state==='PENDING'||i.state==='UNCONFIRMED');
         return <section key={date}>
-          <b>{day(date)}</b>
+          <b>{day(date)}{count>0&&' · '+repeat(count,'preflight')}</b>
           {issues.length?issues.map(i=><div key={i.area+'-'+i.key}>
             <strong>{i.area} · {i.label}</strong>
-            <span>{i.lost>0?(i.lost<.01?'−<0.01':'−'+number(i.lost,2))+' pts':i.state==='PENDING'?'Pending':'Unconfirmed'}</span>
+            <span data-loss={i.lost>0||undefined}>{i.lost>0?(i.lost<.01?'−<0.01':'−'+number(i.lost,2))+' pts':
+              i.state==='PENDING'?'Pending':i.state==='UNCONFIRMED'?'Unconfirmed':i.state==='MET'?'Met':'No deduction'}</span>
             <small>{i.detail}</small>
           </div>):<span>{result.partial||result.percent===null?'Incomplete evidence':'No points lost'}</span>}
         </section>;

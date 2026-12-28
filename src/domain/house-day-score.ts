@@ -4,6 +4,8 @@ export const HOUSE_SCORE_WEIGHTS={Rooms:25,Bar:20,'Front Desk':15,Activities:10,
 export type HouseScoreInput={
   area:Exclude<keyof typeof HOUSE_SCORE_WEIGHTS,'Social'>;
   key:string;label:string;detail:string;
+  /** Number of scheduled preflights, independent of how many are due. */
+  preflightCount?:number;
   credit:number|'PENDING'|'UNCONFIRMED'|'NA';
 };
 export type HouseScoreItem=HouseScoreInput & {
@@ -16,7 +18,7 @@ export type HouseDayScore={
 
 // Only due checks contribute. Each eligible department keeps its relative
 // weight, divided equally among its measured checks. Social is weekly only.
-export function houseDayScore(date:string,asOf:string,status:HouseDayScore['status'],inputs:HouseScoreInput[]):HouseDayScore{
+export function houseDayScore(date:string,asOf:string,status:HouseDayScore['status'],inputs:HouseScoreInput[],version:1|2=2):HouseDayScore{
   const counts=new Map<HouseScoreInput['area'],number>();
   const seen=new Set<string>();
   const items=inputs.map((item):HouseScoreItem=>{
@@ -35,7 +37,10 @@ export function houseDayScore(date:string,asOf:string,status:HouseDayScore['stat
   let deducted=0;
   for(const item of items){
     if(typeof item.credit!=='number')continue;
-    item.lost=100*HOUSE_SCORE_WEIGHTS[item.area]*(1-item.credit)/(weight*counts.get(item.area)!);
+    // Live opening measures only the 17:30 reminder. Reserve one point for it
+    // without redistributing the rest. At close the full checklist replaces it.
+    const reminder=version===2&&status==='LIVE'&&item.area==='Bar'&&item.key==='opening';
+    item.lost=reminder?1-item.credit:100*HOUSE_SCORE_WEIGHTS[item.area]*(1-item.credit)/(weight*counts.get(item.area)!);
     deducted+=item.lost;
   }
   // An incomplete day can show a provisional deduction, never an all-clear.
