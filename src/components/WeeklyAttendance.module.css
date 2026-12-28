@@ -1,0 +1,11 @@
+.wrap{min-width:0;margin-block:18px;color:#242421}
+.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0}
+.line h2{margin-right:auto;letter-spacing:-.04em}
+.line button[aria-pressed=true]{background:#252520;color:#fff}
+.wrap p{font-size:14px;color:#625e59}
+.scroll{overflow-x:auto}
+.scroll table{width:100%;font-size:15px;white-space:nowrap;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.scroll td,.scroll th{border-bottom:1px solid #cac7bf;padding:13px 10px;text-align:left}
+.scroll th{text-transform:uppercase;font:12px monospace}
+.scroll td[data-state="Late"],.scroll td[data-state="Missing"]{color:#903f30;font-weight:bold}
+.scroll td[data-state="On time"]{color:#286546}

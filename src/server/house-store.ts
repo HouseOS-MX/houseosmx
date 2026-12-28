@@ -1,3 +1,4 @@
+import {clockIdentity,clockLabel,DEVICE,RESERVATION} from '@/domain/time-clock';
 import {ownerSettings,mailReady,pendingCredential,sendPasswordLink,matchesIdentity,validSetupLink,newCredential,validPassword,checkPassword,emailOnly,emailSessionAllowed} from './owner-email';
 import {scheduleWriteKeys} from '@/domain/schedule-write';
 import {staffPatch,exactPatchReceipt,staffPatchInstalled} from './staff-save-patch';
@@ -218,9 +219,35 @@ function remoteConfig(){const url=(process.env.SUPABASE_URL||process.env.NEXT_PU
 export function storageMode(){return remoteConfig()?"supabase":"sqlite" as const;}
 async function remoteRequest<T>(path:string,init:RequestInit={},sharedSave?:SharedSaveContext){const config=remoteConfig();if(!config)throw new Error("Managed database is not configured.");const authHeaders:Record<string,string>={apikey:config.key};if(!config.opaque)authHeaders.Authorization=`Bearer ${config.key}`;const method=(init.method||"GET").toUpperCase(),resource=path.split("?")[0],requestId=randomUUID();const run=async()=>{const started=Date.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),SUPABASE_REQUEST_TIMEOUT_MS);const abort=()=>controller.abort();init.signal?.addEventListener("abort",abort,{once:true});let status:number|null=null,upstreamRequestId:string|undefined;const trace=createSharedSaveTrace(sharedSave,init.body,requestId);try{const response=await measureSharedSavePhase(trace,"headers",()=>measureAuthProviderPhase("auth_provider_headers",()=>fetch(`${config.url}/rest/v1/${path}`,{...init,cache:"no-store",signal:controller.signal,headers:{...authHeaders,"content-type":"application/json",...(init.headers||{})}})));status=response.status;try{upstreamRequestId=response.headers.get("sb-request-id")||undefined}catch{/* Optional correlation only. */}trace?.response(status,upstreamRequestId);const text=await measureSharedSavePhase(trace,"body",()=>measureAuthProviderPhase("auth_provider_body",()=>response.text()));trace?.body(text);let data:unknown=null;try{data=text?JSON.parse(text):null}catch{data=text;}if(!response.ok){const row=data&&typeof data==="object"&&!Array.isArray(data)?data as Record<string,unknown>:null;const message=typeof row?.message==="string"?row.message:typeof row?.error_description==="string"?row.error_description:typeof row?.hint==="string"?row.hint:`Supabase request failed (${response.status}).`;if([502,503,504,520,521,522].includes(response.status))throw new ProviderUnavailableError({code:"SUPABASE_ORIGIN_UNAVAILABLE",message,status:response.status,requestId,durationMs:Date.now()-started});const error=new Error(message) as Error&{status?:number;data?:unknown};error.status=response.status;error.data=data;throw error;}trace?.receipt(data);return data as T;}catch(error){if(error instanceof ProviderUnavailableError)throw error;const durationMs=Date.now()-started;if(controller.signal.aborted&&!init.signal?.aborted)throw new ProviderUnavailableError({code:"SUPABASE_TIMEOUT",message:`Supabase ${resource} timed out.`,status:504,requestId,durationMs,cause:error});if(error instanceof TypeError)throw new ProviderUnavailableError({code:"SUPABASE_NETWORK_FAILURE",message:`Supabase ${resource} network request failed.`,requestId,durationMs,cause:error});throw error;}finally{clearTimeout(timer);init.signal?.removeEventListener("abort",abort);recordAuthProviderAttempt({requestId,resource,method,status,upstreamRequestId});trace?.finish();}};try{return await measureActionPhase(method==="GET"?"database_read":"database_write",()=>method==="GET"?withRetry(run,{attempts:3,baseDelayMs:120,maxDelayMs:900,shouldRetry:error=>!(error instanceof ProviderUnavailableError)&&transientHttpError(error)}):run());}catch(error){if(error instanceof ProviderUnavailableError)console.error(JSON.stringify({event:"provider_request_failed",provider:"supabase",code:error.code,status:error.status,requestId:error.requestId,durationMs:error.durationMs,method,resource}));throw error;}}
 export async function countUsers(){if(!remoteConfig())return sqlite.countUsers();const rows=await remoteRequest<Array<{id:string}>>("houseos_users?select=id&active=eq.true");return rows.length;}
-export async function listUsers(){if(!remoteConfig())return sqlite.listUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&active=eq.true&order=display_name.asc");return rows.map(publicUser);}
-export async function listAllUsers(){if(!remoteConfig())return sqlite.listAllUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&order=active.desc,display_name.asc");return rows.map(publicUser);}
-export async function nextUserCode(){if(!remoteConfig())return sqlite.nextUserCode();const [users,document]=await Promise.all([listAllUsers(),getSharedDocumentRaw('tools')]);const state=(document?.state||{}) as Partial<ToolsState>;return nextAvailableUserCode({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases});}
+async function activeIdentities(){if(!remoteConfig())return sqlite.listUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&active=eq.true&order=display_name.asc");return rows.map(publicUser);}
+async function allIdentities(){if(!remoteConfig())return sqlite.listAllUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&order=active.desc,display_name.asc");return rows.map(publicUser);}
+export async function listUsers(){return (await activeIdentities()).filter(u=>!clockIdentity(u.role));}
+export async function listAllUsers(){return (await allIdentities()).filter(u=>!clockIdentity(u.role));}
+export async function clockAccounts(){
+ if(!remoteConfig())return sqlite.listAllUsers();
+ const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=id,user_code,display_name,role,active,created_at");
+ return rows.map(publicUser);
+}
+export async function reserveClockCode(personId?:string){
+ const label=personId?clockLabel(personId):DEVICE,role=personId?RESERVATION:DEVICE;
+ for(let attempt=0;attempt<4;attempt++){
+  const existing=(await clockAccounts()).find(r=>r.displayName===label&&r.role===role);
+  if(existing)return existing;
+  const code=await nextUserCode(),id=randomUUID(),createdAt=new Date().toISOString();
+  try{
+   if(remoteConfig()){
+    const row={id,user_code:code,display_name:label,role,active:false,created_at:createdAt,pin_salt:randomBytes(16).toString('hex'),pin_hash:'clock-disabled'};
+    const created=await remoteRequest<Array<{id:string}>>('houseos_users?select=id',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(row)});
+    if(created[0]?.id!==id)throw Error('Clock code reservation not confirmed.');
+   }else sqlite.reserveClockIdentity(id,code,label,role);
+   return {id,userCode:code,displayName:label,role,active:false,createdAt};
+  }catch(e){
+   if((e as {status?:number}).status!==409&&!(e instanceof Error&&e.message.includes('UNIQUE constraint')))throw e;
+  }
+ }
+ throw Error('Unable to reserve a unique clock code.');
+}
+export async function nextUserCode(){if(!remoteConfig())return sqlite.nextUserCode();const [users,document]=await Promise.all([allIdentities(),getSharedDocumentRaw('tools')]);const state=(document?.state||{}) as Partial<ToolsState>;return nextAvailableUserCode({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases});}
 export async function createUser(displayName:string,role:string,pin:string,userCode?:string,active=true){
  if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode,active);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
  try{const rows=await remoteRequest<RemoteUserRow[]>("houseos_users",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)});return publicUser(rows[0]);}catch(error){if((error as Error&{status?:number}).status===409)throw new Error("That user name or two-digit user code is already assigned.");throw error;}
@@ -782,7 +809,7 @@ export async function correctPublishedCalendarOwner(eventId:string,input:Calenda
 }
 
 const inFlightSessionReads=new Map<string,Promise<StoredUser|null>>();
-export async function sessionUser(token:string|undefined){if(!token)return captureAuthenticatedActor(await measureActionPhase("session",()=>sessionUserUntimed(token)));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return captureAuthenticatedActor(await measureActionPhase("session_shared_wait",()=>existing));const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return captureAuthenticatedActor(await request);}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
+async function sharedSessionUser(token:string|undefined){if(!token)return captureAuthenticatedActor(await measureActionPhase("session",()=>sessionUserUntimed(token)));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return captureAuthenticatedActor(await measureActionPhase("session_shared_wait",()=>existing));const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return captureAuthenticatedActor(await request);}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
 
 /** A single revision check for the roster and private details. No private fields in tools or events. */
 export function volunteerRoster(){return readPhysicalDocument('tools')}
@@ -805,4 +832,10 @@ export async function clearSuspendedVolunteerLogin(id:string,code:string){
  if(!remoteConfig())return sqlite.clearSuspendedVolunteerLogin(id,code);
  const saved=await remoteRequest<{id:string}[]>('houseos_users?select=id&id=eq.'+encodeURIComponent(id)+'&active=eq.false&user_code=eq.'+encodeURIComponent(code),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({user_code:null,pin_salt:randomBytes(16).toString('hex'),pin_hash:'disabled:volunteer'})});
  if(saved.length!==1)throw Error('Login changed');
+}
+
+// Deny the kiosk session at the common boundary, including routes that require only a signed-in user.
+export async function sessionUser(token:string|undefined,allowTimeClock=false){
+ const u=await sharedSessionUser(token);
+ return u&&clockIdentity(u.role)&&!(allowTimeClock===true&&u.role===DEVICE)?null:u;
 }

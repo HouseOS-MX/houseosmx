@@ -1,4 +1,6 @@
 "use client";
+import dynamic from 'next/dynamic';
+const TimeClock=dynamic(()=>import('./TimeClock'));
 import {EmailLogin} from "./EmailLogin";
 import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import type {UiRole} from "@/domain/types";
@@ -108,6 +110,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
   const protectedDataCleared=security.phase==='PAUSED'&&security.reason!=='verification unavailable';
   const warning=<section className="session-verification-warning" role="alert" aria-label="Session verification unavailable"><h2>{protectedDataCleared?"Access must be reverified":"Session verification temporarily unavailable"}</h2><p>{protectedDataCleared?"PROTECTED DATA CLEARED":"HOUSE OS CONNECTIVITY DEGRADED"}</p><p>{protectedDataCleared?'A protected read was denied. Private snapshots and open drafts were cleared. Verify your current access before continuing.':user?'Your unsaved work is kept in this tab. Work is paused; nothing can be saved until your session is verified.':'Your session could not be verified. Access has not been granted.'} Retrying automatically.</p><button className="btn primary" onClick={()=>void load()}>Retry verification</button>{user&&<button className="btn" onClick={()=>void logout()}>Sign out</button>}</section>;
   if(!ready)return <SessionLoading/>;
+  if(user&&String(user.role)==='Time Clock')return unavailable?<div className="session-verification-screen">{warning}</div>:<TimeClock logout={logout}/>;
   if(user)return <AccessContext.Provider key={clientSecurityIdentity(user,profile)+':'+security.resetVersion} value={{user,profile,verification:unavailable?'VERIFICATION_UNAVAILABLE':verification,logout}}><div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}</AccessContext.Provider>;
   if(unavailable&&!logoutFailed)return <div className="session-verification-screen">{warning}</div>;
   return <div className="access-gate">
