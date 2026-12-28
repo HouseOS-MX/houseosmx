@@ -47,3 +47,15 @@ it('shows the saved replacement subtotal and sales dates after rollover, indepen
  expect(text()).not.toContain('Oct 26');
  expect(f.posts).toHaveLength(0);
 });
+it('qualifies a known PAR subtotal and keeps replacement sales out of the 30% test',async()=>{
+ const original=globalThis.fetch;
+ const week={startDate:'2026-10-26',endDate:'2026-11-01',requiredDays:8,confirmedDays:8,closedNet:1200,
+  savedLines:[{uuid:'a',purchaseQuantity:2,purchaseAmount:150}],unmappedProducts:['Unmapped lager']};
+ vi.stubGlobal('fetch',(url:string,init?:RequestInit)=>url.endsWith('?view=week')?Promise.resolve(Response.json(week)):original(url,init));
+ const items=['a','b'].map(uuid=>({uuid,name:'Beer '+uuid,category:'Beer',presentationName:'bottle',presentationUnit:'bottle',price:50,priceWithTaxes:50,currentCountPresentation:2,lastCountDate:'2026-11-01'}));
+ const thresholds=[{supplyUuid:'a',supplyId:'a',unitLabel:'bottle',minimum:4,ideal:10,name:'Beer a',updatedAt:'2026-11-01'}];
+ await act(async()=>{r=create(<BarDashboardPurchasing {...props} items={items} thresholds={thresholds}/>)});
+ for(const label of ['Provisional subtotal','400.00','8 bottle','PAR not defined','30% check pending','150.00','Unmapped lager'])expect(text()).toContain(label);
+ expect(text()).not.toContain('above 30%');
+ expect(f.posts).toHaveLength(0);
+});
