@@ -88,8 +88,7 @@ function bar(date:string,at:number,closing:boolean,docs:Docs):HouseScoreInput[]{
   const reason=opening?(late?' · Group messages · 17:30 reminder late (half credit)':
    !reminder?' · Group messages · 17:30 reminder missing':' · 17:30 reminder recorded'):'';
   const credit=closing?(count-(late?0.5:0))/total:!reminder?0:late?0.5:1;
-  const units=opening&&closing?{missed:missing.filter(r=>r.id!=='group-messages').length,reminder:!reminder?1:late?0.5:0}:undefined;
-  return {...base,credit,...(units?{units}:{}),detail:progress+reason+(!closing&&count<total?' · other checks due at close':'')};
+  return {...base,credit,detail:progress+reason+(!closing&&count<total?' · other checks due at close':'')};
  });
 }
 
@@ -109,23 +108,22 @@ async function inspections(date:string,now:Date,docs:Docs){
   const result=readiness(new Map([[date,rows]]),events,now);
   if(!result)return unknown;
   if(!result.total)return op('inspections',label,'NA','No occupied turnovers observed');
-  return {...op('inspections',label,result.met/result.total,result.met+'/'+result.total+' inspected before first occupancy'+
-   (result.met<result.total?' · '+(result.total-result.met)+' missed':'')),units:{missed:result.total-result.met}};
+  return op('inspections',label,result.met/result.total,result.met+'/'+result.total+' inspected before first occupancy'+
+   (result.met<result.total?' · '+(result.total-result.met)+' missed':''));
  }catch{return unknown;}
 }
 
-function unresolved(key:string,label:string,active:{deadline:string;createdAt:string;severity:string}[]|null,at:number,closing:boolean){
+function unresolved(key:string,label:string,active:{deadline:string;createdAt:string}[]|null,at:number,closing:boolean){
  if(!active)return op(key,label,'UNCONFIRMED','Current records unavailable');
- let overdue=0,critical=0,unknown=0;
+ let overdue=0,unknown=0;
  for(const row of active){
   try{
    const deadline=requirementDeadline(row.deadline,row.createdAt);
    if(!deadline)unknown++;
-   else if(Date.parse(deadline)<=at){overdue++;if(row.severity==='CRITICAL')critical++;}
+   else if(Date.parse(deadline)<=at)overdue++;
   }catch{unknown++;}
  }
- if(overdue)return {...op(key,label,0,overdue+' still open past deadline'+(critical?' · '+critical+' critical':'')+
-    (unknown?' · '+unknown+' deadlines unconfirmed':'')),units:{missed:overdue-critical,critical}};
+ if(overdue)return op(key,label,0,overdue+' still open past deadline'+(unknown?' · '+unknown+' deadlines unconfirmed':''));
  if(unknown)return op(key,label,'UNCONFIRMED',unknown+' deadlines unconfirmed');
  if(active.length)return op(key,label,closing?'NA':'PENDING',active.length+' open within deadline');
  return op(key,label,1,'None outstanding');
@@ -143,7 +141,7 @@ function controls(date:string,at:number,closing:boolean,docs:Docs){
   exceptions=house.exceptions.filter(e=>['CRITICAL','HIGH'].includes(e.severity)&&!repairs.has(e.sourceRef)&&exceptionAffectsHouseState(e,date));
  }
  return [
-  unresolved('maintenance','Urgent and critical repairs',maintenance?.map(t=>({deadline:t.due,createdAt:t.reportedAt,severity:t.severity}))??null,at,closing),
+  unresolved('maintenance','Urgent and critical repairs',maintenance?.map(t=>({deadline:t.due,createdAt:t.reportedAt}))??null,at,closing),
   unresolved('exceptions','High and critical exceptions',exceptions,at,closing)
  ];
 }

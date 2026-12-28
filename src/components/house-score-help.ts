@@ -1,4 +1,4 @@
-import type {HouseDayScore,HouseScoreItem} from '@/domain/house-day-score';
+import type {HouseScoreItem} from '@/domain/house-day-score';
 
 const manager=(what:string,time:string)=>
   what+' From '+time+', credit follows the share of items checked on the manager’s daily list. Later updates count until the day closes.';
@@ -29,41 +29,15 @@ const rules:Record<string,string>={
 const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
 const points=(n:number)=>n<.01?'less than 0.01 points':number.format(n)+(number.format(n)==='1'?' point':' points');
 
-const fixedRules:Record<string,string>={
-  occupancy:'House occupancy of 90% or more costs nothing. From 80% to below 90% the House loses 1.79 points. Below 80% it loses 3.57.',
-  sales:'No points are lost before 20:00 Mexico City time. From 20:00 until midnight, the loss follows the percentage shortfall against expected sales so far, up to 6.67 points. Both figures start at 07:00. After midnight, sales count toward the previous night. At the 07:00 close, the full night’s result replaces live pace. Missing the daily target costs 6.67 points once.',
-  opening:'Record the group announcement by 17:30, including that minute. A missing reminder costs 1 point and a late one costs 0.5. At close it counts once, alongside 14 other opening checks worth about 0.167 points each.',
-  closing:'Record the 11 closing tasks by 07:00. Each missed task costs about 0.303 points, up to 3.33 for the day.',
-  dob:'DOB means date of birth. Multiply the percentage of checked-in arrival profiles missing a DOB by 3.75 points to find the loss.',
-  followUp:'Each guest complaint follow-up missed by the original promised time costs 1.25 points, up to 3.75 for the day.',
-  birthday:'A booking alone costs nothing. When a birthday is known and the guest is already in house, record the plan or preference by 18:00 the day before. A confirmed miss costs 2.50 points once per birthday, even if both preflight and care were missed. The combined daily limit is 3.75 points. Respecting a request for no attention earns full credit.',
-  preflight:'Confirm the details, brief, owner, readiness and guest impact and clear any holds before the start. The day’s events and activities split 2.50 points equally. Only programs that have started count.',
-  execution:'When an event ends, each unfinished required task costs 0.25 points, up to 2.50 for the day. Invitations, promotions, check-ins and announcements are excluded.',
-  walkthrough:rules.walkthrough+' Each missed item costs 0.125 points, up to 1 point.',
-  morningHuddle:rules.morningHuddle+' Each missed item costs 0.10 points, up to 0.70.',
-  afternoonHuddle:rules.afternoonHuddle+' Each missed item costs 0.10 points, up to 1 point.',
-  housekeeping:rules.housekeeping+' Each missed item costs 0.25 points, up to 1.50.',
-  handover:rules.handover+' Each missed item costs 0.10 points, up to 0.80.',
-  inspections:'Each bed or private room must pass inspection before first occupancy. Each miss costs 0.50 points, up to 10 points per day. A later pass cannot recover those points.',
-  maintenance:'Each overdue repair still open costs 1.25 points if urgent or 2.50 if critical. The daily limit is 2.50. Resolving the repair clears its live deduction.',
-  exceptions:'Each overdue issue still open costs 1.25 points if high priority or 2.50 if critical, up to 2.50 per day. Linked urgent repairs count only once.'
-};
-
-export function explainCheck(item:HouseScoreItem,formula?:HouseDayScore['formula']){
+export function explainCheck(item:HouseScoreItem){
   const {key,credit,lost}=item;
   if(key==='restricted')return rules.restricted;
-  const active=formula===3?fixedRules:rules;
-  const rule=Object.hasOwn(active,key)?active[key]:'This check uses the recorded result for the operating day.';
+  const rule=Object.hasOwn(rules,key)?rules[key]:'This check uses the recorded result for the operating day.';
   if(credit==='UNCONFIRMED')return rule+' The evidence is incomplete, so no points are deducted.';
   if(credit==='PENDING')return rule+' This check is still open. No points are deducted yet.';
   if(credit==='NA')return rule+' This item is excluded from scoring.';
   if(credit===1)return rule+' This check earned full credit.';
   if(lost<=0||!Number.isFinite(credit))return rule;
-  if(formula===3){
-    const missed=item.units?.missed;
-    if(key==='inspections'&&missed)return rule+' '+missed+(missed>20?' missed. The daily limit keeps the loss at ':' missed × 0.50 = ')+points(lost)+'.';
-    return rule+' The House lost '+points(lost)+' here.';
-  }
   const missed=1-credit;
   if(missed===1)return rule+' This check lost its full value of '+points(lost)+'.';
   return rule+' The House lost '+number.format(100*missed)+'% of the '+points(lost/missed)+' available for this check.';

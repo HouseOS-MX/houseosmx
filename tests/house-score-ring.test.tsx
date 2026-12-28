@@ -163,38 +163,3 @@ it('explains the restricted total without revealing private fields or treating i
  expect(html).toContain('deductions outside your access');
  expect(html).not.toMatch(/Bar sales|opening checks|occupancy|date of birth|full value/);
 });
-
-it('shows daily losses alongside assessed weekly points without scaling losses to the assessed share',()=>{
- const reading=houseDayScore(score.date,asOf,'LIVE',[
-  {area:'Activities',key:'preflight',label:'Event preflight',detail:'Karaoke',credit:0,preflightCount:1,units:{missed:1,due:1}},
-  {area:'Front Desk',key:'birthday',label:'Birthday preflight',detail:'Guest presence unconfirmed',credit:'NA',preflightCount:1},
-  {area:'Bar',key:'opening',label:'17:30 group reminder',detail:'Missing',credit:0},
-  {area:'Operations',key:'inspections',label:'Inspections',detail:'25/31 passed',credit:25/31,units:{missed:6}}
- ],3);
- const html=renderToStaticMarkup(<HouseScoreDetails score={reading} busy={false} failed={false} refresh={()=>{}}/>);
- expect(html).toContain('Daily House score');
- expect(html).toContain('Provisional score</small><b>94%');
- expect(html).toContain('Points lost</small><b>6.5</b>');
- expect(html).toContain('Assessed so far</small><b>13.5 / 100 weekly points');
- expect(html).toContain('up to 53.15 points');
- expect(html).toContain('6 missed × 0.50 = 3 points');
- expect(html).toContain('2.50 points once per birthday');
- expect(html).toContain('even if both preflight and care were missed');
- expect(html).toContain('combined daily limit is 3.75 points');
- expect(html).not.toMatch(/lost its full value|shares its weight|The House lost [\d.]+%/);
-});
-
-it('keeps the fixed score assessment and the capped inspection loss visible to a limited role',()=>{
- const reading=houseDayScore(score.date,asOf,'LIVE',[
-  {area:'Operations',key:'inspections',label:'Inspections',detail:'0/25 passed',credit:0,units:{missed:25}},
-  {area:'Bar',key:'sales',label:'Bar sales',detail:'Private result',credit:0}
- ],3);
- const full=renderToStaticMarkup(<HouseScoreDetails score={reading} busy={false} failed={false} refresh={()=>{}}/>);
- expect(full).toContain('percentage shortfall against expected sales so far');
- const limited={...reading,items:[reading.items[0],{area:'Operations' as const,key:'restricted',label:'Other House checks',detail:'Restricted',state:'PARTIAL' as const,credit:0,lost:reading.items[1].lost}]};
- const html=renderToStaticMarkup(<HouseScoreDetails score={limited} busy={false} failed={false} refresh={()=>{}}/>);
- expect(html).toContain('16.67 / 100 weekly points');
- expect(html).toContain('The daily limit keeps the loss at 10 points');
- expect(html).toContain('deductions outside your access');
- expect(html).not.toMatch(/Bar sales|Private result|sales pace|opening checks/);
-});

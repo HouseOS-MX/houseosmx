@@ -1,12 +1,9 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {SharedDocument} from '@/server/house-store';
 import {captureHouseScore} from '@/server/house-score-capture';
-import {scoreScope,closedScores,readScoreRecord,storedScoreRecord,scoreWriter} from '@/server/house-score-record';
-import {houseDayScore} from '@/domain/house-day-score';
-import {deriveBarPaceModel} from '@/domain/bar-live-pace';
-import {bandPoints} from '@/domain/house-scorecard';
+import {scoreScope,closedScores,readScoreRecord} from '@/server/house-score-record';
 
-const db=vi.hoisted(()=>({docs:new Map<string,SharedDocument>(),net:30000 as number|null,conflict:false,occupancy:90,parrot:vi.fn()}));
+const db=vi.hoisted(()=>({docs:new Map<string,SharedDocument>(),net:30000 as number|null,conflict:false}));
 vi.mock('@/server/house-store',()=>{
  const one=async(s:string)=>db.docs.get(s)??null;
  const many=async(scopes:string[])=>new Map([...db.docs].filter(([s])=>scopes.includes(s)));
@@ -20,9 +17,10 @@ vi.mock('@/server/house-store',()=>{
 });
 vi.mock('@/server/house-scorecard',()=>({sales:async(dates:string[])=>dates.map(date=>({date,net:db.net}))}));
 vi.mock('@/server/daily-dob',()=>({readDailyDob:async()=>[]}));
-vi.mock('@/server/overview-occupancy',()=>({readOverviewOccupancy:async(now:Date)=>({days:[{date:'2026-12-28',percent:db.occupancy}],asOf:now.toISOString()})}));
-vi.mock('@/server/parrot-live-population',()=>({readParrotLivePopulation:db.parrot}));
+vi.mock('@/server/overview-occupancy',()=>({readOverviewOccupancy:async(now:Date)=>({days:[{date:'2026-12-28',percent:90}],asOf:now.toISOString()})}));
+vi.mock('@/server/parrot-live-population',()=>({readParrotLivePopulation:async()=>null}));
 vi.mock('@/server/binding-store',()=>({readBedInspectionEvents:async()=>[]}));
+vi.mock('@/domain/guest-moments',()=>({normalizeGuestMomentState:(v:unknown)=>v,projectGuestMomentPrivacy:(v:unknown)=>v}));
 const date='2026-12-28',scope=scoreScope(date);
 const before=new Date('2026-12-29T12:56:00Z'),after=new Date('2026-12-29T13:01:00Z');
 const rights={manager:true,inspections:true,moments:true};
@@ -30,103 +28,13 @@ const read=()=>readScoreRecord(db.docs.get(scope),date)?.score;
 function seed(scope:string,state:unknown){
  db.docs.set(scope,{scope,state,updatedAt:before.toISOString(),revision:1,updatedBy:'test'});
 }
-function original(id:string){
- const at=date+'T09:00:00-06:00';
- return {kind:'BIRTHDAY',reservationID:'r-'+id,guestID:id,birthdayDate:date,createdAt:at,status:'OBSERVING',
-  sourceFacts:{source:'CLOUDBEDS',reservationID:'r-'+id,guestID:id,birthdayDate:date,
-   status:'checked_in',checkIn:date,checkOut:'2026-12-30',capturedAt:at}};
-}
-const completed={status:'COMPLETED',completion:{disposition:'COMPLETED',completedAt:date+'T12:00:00-06:00',
- completedBy:'Fixture',recognitionRecorded:true,preference:'WANTS_ATTENTION',mandatoryPlanActionsComplete:true}};
-function checkedIn(){
- const stamp=date+'T19:00:00-06:00';
- const guest={reservationID:'r-test',guestID:'g-test',guestName:'Private name',checkIn:date,
-  checkOut:'2026-12-30',status:'checked_in',birthDate:'1999-12-28'};
- const slice={membershipObservedAt:stamp,guests:[guest],evidence:{'g:g-test':'DOB_PRESENT'},
-  observedAtByGuest:{'g:g-test':stamp},upcomingBirthdays:[],verifiedMembershipGuestKeys:[JSON.stringify(['r-test','g:g-test'])]};
- return {schemaVersion:1,date,horizonEnd:'2027-01-03',lastAttemptAt:date+'T18:59:58-06:00',roster:slice,birthdays:slice,status:'COMPLETE'};
-}
 beforeEach(()=>{
- db.docs.clear();db.net=30000;db.conflict=false;db.occupancy=90;db.parrot.mockReset();
+ db.docs.clear();db.net=30000;db.conflict=false;
  seed('tools',{calendarEvents:[{id:'one',date,start:'19:00',end:'21:00',title:'Karaoke',type:'EVENT',status:'PUBLISHED'}],
   eventPlans:[{eventId:'one',departmentWork:[]}],maintenanceTickets:[]});
  seed('house',{guestCases:[],operatingDate:date,eventPreflight:{},exceptions:[]});
- seed('guest-moments',{one:{...original('one'),...completed},two:original('two')});
-});
-describe('Apapacho House score at the Bar checkpoint',()=>{
- const at=(time:string)=>new Date(date+'T'+time+':00-06:00');
- const bar=()=>read()!.items.find(row=>row.key==='sales')!;
- function snapshot(time:string,revenue:number){
-  // The median at 20:00 includes 10% from the previous night and 40%
-  // from today's service. Only the latter is due on Monday's MX$15,000.
-  const paceModel=deriveBarPaceModel(Array.from({length:7},(_,i)=>({
-   date:'2026-12-'+(21+i),revenue:100,hourlyRevenue:[{hour:0,revenue:10},{hour:19,revenue:40},{hour:21,revenue:50}]
-  })));
-  seed('parrot-week-'+date,{week:{monday:date},source:'parrot',paceModel});
-  const sales={freshness:'LIVE',asOf:at(time).toISOString(),coverage:{truncated:false},summary:{finishedOrders:2},
-   hourly:[{hour:'00:00',orders:1,revenue:20000},{hour:'19:00',orders:1,revenue}]};
-  db.parrot.mockResolvedValue({sales});
-  return sales;
- }
- it.each([[79.99,3.57],[80,1.79],[82.76,1.79],[89.99,1.79],[90,0],[97,0]])('uses the weekly occupancy band at %s%% without multiplying early losses',async(pct,loss)=>{
-  db.occupancy=pct;
-  await captureHouseScore(at('07:20'));
-  const occupancy=read()!.items.find(row=>row.key==='occupancy')!;
-  expect(occupancy.credit).toBe(bandPoints(pct,0,date)!/10);
-  expect(occupancy.lost).toBeCloseTo(loss,2);
-  expect(bar()).toMatchObject({state:'PENDING',lost:0,detail:expect.stringContaining('20:00')});
-  expect(db.parrot).not.toHaveBeenCalled();
- });
- it('replaces the old 07:20 receipt on the next tick without carrying either inflated loss forward',async()=>{
-  db.occupancy=82.76;
-  await captureHouseScore(at('07:20'));
-  const inputs=read()!.items.map(i=>({...i,credit:i.key==='sales'?0:i.key==='occupancy'?0.5:
-   i.key==='maintenance'||i.key==='exceptions'?1:'PENDING' as const}));
-  const legacy=houseDayScore(date,at('07:20').toISOString(),'LIVE',inputs,2);
-  expect(legacy.percent).toBe(50);
-  const state=storedScoreRecord({version:2,property:'8335835769864192',score:legacy});
-  db.docs.set(scope,{...db.docs.get(scope)!,state,updatedBy:scoreWriter});
-  expect(bar().lost).toBeCloseTo(30.77,2);
-  expect(read()!.items.find(i=>i.key==='occupancy')!.lost).toBeCloseTo(19.23,2);
-  await captureHouseScore(at('07:25'));
-  expect(bar()).toMatchObject({state:'PENDING',lost:0});
-  expect(read()!.items.find(i=>i.key==='occupancy')!.lost).toBeCloseTo(1.79,2);
-  expect(read()!.formula).toBe(3);
- });
- it('waits for the first post-checkpoint reading and excludes midnight from both sides',async()=>{
-  snapshot('19:59',0);
-  await captureHouseScore(at('19:59'));
-  expect(db.parrot).not.toHaveBeenCalled();
-  await captureHouseScore(at('20:00'));
-  expect(bar()).toMatchObject({state:'PENDING',lost:0});
-  snapshot('20:00',3000);
-  await captureHouseScore(at('20:01'));
-  expect(bar()).toMatchObject({state:'PARTIAL',credit:0.5});
-  expect(bar().lost).toBeCloseTo(3.33,2);
-  snapshot('20:02',6000);
-  await captureHouseScore(at('20:02'));
-  expect(bar()).toMatchObject({state:'MET',lost:0});
- });
- it('keeps stale and incomplete sales unconfirmed and charges only the settled result',async()=>{
-  const sales=snapshot('20:00',0);
-  sales.coverage.truncated=true;
-  await captureHouseScore(at('20:00'));
-  expect(bar()).toMatchObject({state:'UNCONFIRMED',lost:0});
-  sales.coverage.truncated=false;
-  await captureHouseScore(at('20:11'));
-  expect(bar()).toMatchObject({state:'UNCONFIRMED',lost:0});
-  snapshot('23:59',0);
-  await captureHouseScore(at('23:59'));
-  expect(bar().lost).toBeCloseTo(6.67,2);
-  await captureHouseScore(new Date('2026-12-29T00:00:00-06:00'));
-  expect(bar()).toMatchObject({state:'PENDING',lost:0});
-  await captureHouseScore(before);
-  db.net=14999;
-  await captureHouseScore(after);
-  const report=await closedScores([date],after,rights);
-  expect(report[0].items.filter(i=>i.key==='sales')).toEqual([bar()]);
-  expect(bar().lost).toBeCloseTo(6.67,2);
- });
+ const b={kind:'BIRTHDAY',birthdayDate:date};
+ seed('guest-moments',{one:{...b,status:'COMPLETED',completion:{disposition:'COMPLETED'}},two:{...b,status:'PENDING'}});
 });
 describe('scheduled House score',()=>{
  it('freezes only the operating day that ended at 07:00, retaining its losses and no guest data',async()=>{
@@ -176,57 +84,9 @@ describe('scheduled House score',()=>{
     evidence:{'g:g':'DOB_PRESENT','g:tomorrow':'DOB_PRESENT'},observedAtByGuest:{'g:g':stamp,'g:tomorrow':stamp},upcomingBirthdays:[]};
   seed('canonical:8335835769864192:guest-dob-current-v1',{schemaVersion:1,date,horizonEnd:'2027-01-03',
     lastAttemptAt:stamp,roster:slice,birthdays:slice});
-  seed('guest-moments',{'r:g':{kind:'BIRTHDAY',reservationID:'r',guestID:'g',birthdayDate:date,createdAt:date+'T08:00:00-06:00',...completed}});
+  seed('guest-moments',{'r:g':{kind:'BIRTHDAY',reservationID:'r',guestID:'g',birthdayDate:date,status:'COMPLETED',completion:{disposition:'COMPLETED'}}});
   await captureHouseScore(new Date(stamp));
   expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,credit:1,lost:0});
- });
- it('closes a confirmed no-plan birthday once using the dated archive, even after PMS rolls over',async()=>{
-  const snap=checkedIn();
-  seed('guest-moments',{});
-  seed('canonical:8335835769864192:guest-dob-current-v1',snap);
-  await captureHouseScore(new Date(snap.roster.membershipObservedAt));
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,credit:'PENDING',lost:0});
-  seed('canonical:8335835769864192:guest-dob-birthdays-'+date+'-v1',snap);
-  seed('canonical:8335835769864192:guest-dob-current-v1',{...snap,date:'2026-12-29'});
-  await captureHouseScore(before);
-  const miss={credit:0,preflightCount:1,units:{missed:1},lost:2.5};
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject(miss);
-  await captureHouseScore(after);
-  expect(read()?.status).toBe('CLOSED');
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject(miss);
-  expect(JSON.stringify(db.docs.get(scope))).not.toMatch(/r-test|g-test|Private name|1999/);
- });
- it('uses exact archived DOB and in-house observations for the previous 18:00 cutoff, never just a booking',async()=>{
-  const snap=checkedIn(),previous='2026-12-27',early=previous+'T17:59:59-06:00';
-  const guest={...snap.roster.guests[0],checkIn:previous};
-  const slice={...snap.roster,guests:[guest],membershipObservedAt:early,observedAtByGuest:{'g:g-test':early}};
-  const prior={...snap,date:previous,lastAttemptAt:early,roster:slice,birthdays:slice};
-  const archive='canonical:8335835769864192:guest-dob-birthdays-'+previous+'-v1';
-  seed('guest-moments',{});
-  const current={...snap.roster,guests:[guest]};
-  seed('canonical:8335835769864192:guest-dob-current-v1',{...snap,roster:current,birthdays:current});
-  seed(archive,{...prior,roster:{...slice,membershipObservedAt:previous+'T18:00:00-06:00'}});
-  await captureHouseScore(new Date(date+'T19:00:00-06:00'));
-  expect(read()?.items.find(i=>i.key==='birthday')?.credit).toBe('PENDING');
-  seed(archive,prior);
-  await captureHouseScore(new Date(date+'T19:01:00-06:00'));
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({credit:0,lost:2.5,detail:expect.stringContaining('18:00')});
-  await captureHouseScore(before);
-  await captureHouseScore(after);
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({credit:0,lost:2.5,units:{missed:1}});
- });
- it('a late recorded no-attention preference supersedes the missed preflight and care even at close',async()=>{
-  const early='2026-12-27T09:00:00-06:00',record=original('one');
-  const prior={...record,createdAt:early,sourceFacts:{...record.sourceFacts,checkIn:early,capturedAt:early}};
-  seed('guest-moments',{one:prior,linked:{...prior,celebrationForKey:'one'}});
-  await captureHouseScore(new Date(date+'T20:00:00-06:00'));
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,units:{missed:1},lost:2.5});
-  seed('guest-moments',{one:{...prior,status:'PREFERS_NO_ATTENTION',completion:{disposition:'PREFERS_NO_ATTENTION',
-   completedAt:date+'T22:00:00-06:00',completedBy:'Fixture',preference:'NO_ATTENTION',recognitionRecorded:true}}});
-  await captureHouseScore(before);
-  await captureHouseScore(after);
-  expect(read()?.status).toBe('CLOSED');
-  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({credit:1,preflightCount:1,units:{missed:0},lost:0});
  });
  it('cannot overwrite a newer observation or a different producer',async()=>{
   await captureHouseScore(before);

@@ -15,8 +15,6 @@ export type BarClosedDayTargetState="BELOW_TARGET"|"TARGET_MET"|"NOT_APPLICABLE"
 type CompletedDay={date:string;revenue:number;hourlyRevenue:Array<{hour:number;revenue:number}>};
 
 export const MIN_GENERAL_PACE_DAYS=7;
-/** Apapacho Bar Revenue Pace v1, Mexico City time. */
-export const BAR_PACE_CHECKPOINT="20:00";
 
 const round=(value:number)=>Math.round((value+Number.EPSILON)*10_000)/10_000;
 const percentile=(values:number[],fraction:number)=>{
@@ -45,16 +43,6 @@ function shareAt(model:BarPaceModel,key:"medianShare"|"lowerQuartileShare",local
   const current=model.bands.find(point=>point.hour===hour),previous=hour===0?0:model.bands.find(point=>point.hour===hour-1)?.[key]??0;
   if(!current)return null;
   return previous+(current[key]-previous)*(minute/60);
-}
-
-/** The saved curve is cumulative from midnight. The House score only counts
- * the increase since the operating day started, just like its actual sales. */
-export function expectedBarRevenueSince(model:BarPaceModel,startHour:number,localTime:string,dailyTarget:number){
-  const baseline=model.bands.find(b=>b.hour===startHour-1)?.medianShare;
-  const current=shareAt(model,"medianShare",localTime);
-  if(baseline==null||current==null||!Number.isFinite(baseline)||!Number.isFinite(current)||
-     baseline<0||current>1||current<baseline)return null;
-  return Math.round((current-baseline)*dailyTarget*100)/100;
 }
 
 export function evaluateBarLivePace(input:{revenue:number;localTime:string;dailyTarget:number;model:BarPaceModel|null}){

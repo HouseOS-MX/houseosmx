@@ -6,9 +6,6 @@ export type HouseScoreInput={
   key:string;label:string;detail:string;
   /** Number of scheduled preflights, independent of how many are due. */
   preflightCount?:number;
-  /** Non-identifying counters for fixed deductions, never inferred from display text.
-   * missed excludes critical issues and the separately priced Bar reminder. */
-  units?:{missed:number;critical?:number;reminder?:number;due?:number};
   credit:number|'PENDING'|'UNCONFIRMED'|'NA';
 };
 export type HouseScoreItem=HouseScoreInput & {
@@ -16,67 +13,12 @@ export type HouseScoreItem=HouseScoreInput & {
   lost:number;
 };
 export type HouseDayScore={
-  formula?:3;assessed?:number;
   date:string;asOf:string;status:'LIVE'|'CLOSED';percent:number|null;partial:boolean;items:HouseScoreItem[];
 };
 
-// These are shares of the 100-point weekly scorecard. Report-only measures
-// are never redistributed to the few checks due early in a shift.
-const limits:Record<string,number>={
-  occupancy:HOUSE_SCORE_WEIGHTS.Rooms/7,
-  sales:HOUSE_SCORE_WEIGHTS.Bar/3,opening:HOUSE_SCORE_WEIGHTS.Bar/6,closing:HOUSE_SCORE_WEIGHTS.Bar/6,
-  dob:3.75,followUp:3.75,birthday:3.75,preflight:2.5,execution:2.5,
-  walkthrough:1,morningHuddle:0.7,afternoonHuddle:1,housekeeping:1.5,handover:0.8,
-  inspections:10,maintenance:2.5,exceptions:2.5
-};
-export function houseScoreLimit(key:string){
-  if(!Object.hasOwn(limits,key))throw Error('Unknown score measure');
-  return limits[key];
-}
-
-function fixedLoss(item:HouseScoreItem,credit:number,live:boolean){
-  const {key,units:u,preflightCount}=item;
-  let available=houseScoreLimit(key);
-  let cost=available*(1-credit);
-  if(u){
-    const count=(v:number)=>Number.isSafeInteger(v)&&v>=0;
-    if(!count(u.missed)||u.critical!==undefined&&(!count(u.critical)||!['maintenance','exceptions'].includes(key))||
-       u.reminder!==undefined&&(key!=='opening'||![0,0.5,1].includes(u.reminder))||
-       u.due!==undefined&&(key!=='preflight'||!count(u.due)||!u.due||u.due>(preflightCount??0)))
-      throw Error('Invalid deduction counts');
-  }
-  const missed=u?.missed??0;
-  switch(key){
-    case 'opening':
-      if(live){available=1;cost=1-credit;}
-      else {
-        if(!u||u.reminder===undefined||missed>14||Math.abs(15*(1-credit)-missed-u.reminder)>1e-8)
-          throw Error('Invalid opening counts');
-        cost=missed*(available-1)/14+u.reminder;
-      }
-      break;
-    case 'preflight':
-      if(!preflightCount||!u?.due||Math.abs((1-credit)*u.due-missed)>1e-8)
-        throw Error('Invalid program counts');
-      // Reserve later programs' shares until their own start times.
-      cost=available*missed/preflightCount;
-      available=available*u.due/preflightCount;
-      break;
-    case 'followUp':cost=1.25*missed;break;
-    case 'birthday':cost=2.5*missed;break;
-    case 'execution':cost=0.25*missed;break;
-    case 'inspections':cost=0.5*missed;break;
-    case 'maintenance':
-    case 'exceptions':cost=1.25*missed+2.5*(u?.critical??0);break;
-    // The other checklists have equal-cost boxes. Apply their actual missing
-    // fraction to the fixed list limit (including the eleven closing checks).
-  }
-  if((credit===1)!==(cost===0))throw Error('Missing or contradictory deduction evidence');
-  return {available,lost:Math.min(available,cost)};
-}
-
-// v1 and v2 are retained for verifying prior records and rolling releases.
-export function houseDayScore(date:string,asOf:string,status:HouseDayScore['status'],inputs:HouseScoreInput[],version:1|2|3=2):HouseDayScore{
+// Only due checks contribute. Each eligible department keeps its relative
+// weight, divided equally among its measured checks. Social is weekly only.
+export function houseDayScore(date:string,asOf:string,status:HouseDayScore['status'],inputs:HouseScoreInput[],version:1|2=2):HouseDayScore{
   const counts=new Map<HouseScoreInput['area'],number>();
   const seen=new Set<string>();
   const items=inputs.map((item):HouseScoreItem=>{
@@ -92,16 +34,9 @@ export function houseDayScore(date:string,asOf:string,status:HouseDayScore['stat
   });
   const partial=!counts.size||items.some(item=>item.state==='UNCONFIRMED');
   const weight=[...counts.keys()].reduce((sum,area)=>sum+HOUSE_SCORE_WEIGHTS[area],0);
-  let deducted=0,assessed=0;
+  let deducted=0;
   for(const item of items){
     if(typeof item.credit!=='number')continue;
-    if(version===3){
-      const result=fixedLoss(item,item.credit,status==='LIVE');
-      item.lost=result.lost;
-      assessed+=result.available;
-      deducted+=item.lost;
-      continue;
-    }
     // Live opening measures only the 17:30 reminder. Reserve one point for it
     // without redistributing the rest. At close the full checklist replaces it.
     const reminder=version===2&&status==='LIVE'&&item.area==='Bar'&&item.key==='opening';
@@ -110,5 +45,5 @@ export function houseDayScore(date:string,asOf:string,status:HouseDayScore['stat
   }
   // An incomplete day can show a provisional deduction, never an all-clear.
   const percent=!weight||(partial&&!deducted)?null:deducted?Math.min(99,Math.round(100-deducted)):100;
-  return {date,asOf,status,percent,partial,items,...(version===3?{formula:3 as const,assessed}:{})};
+  return {date,asOf,status,percent,partial,items};
 }
