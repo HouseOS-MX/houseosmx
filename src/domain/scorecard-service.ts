@@ -25,12 +25,16 @@ export function serviceCases(cases:GuestCase[],dates:string[]):GuestExperience['
 }
 
 // Use each original promise, even after a later attempt replaces the deadline.
-function timeliness(cases:GuestCase[],dates:string[]):Fraction|null{
+export function dueFollowUps(cases:GuestCase[],start:number,end:number){
+  return timeliness(cases.filter(c=>['Complaint','Guest complaint'].includes(c.category)&&!c.noShow&&!c.conduct&&
+    !c.cleaningObstruction&&!c.commissioningDisposition&&(!('propertyId' in c)||c.propertyId==null||c.propertyId===BAR_REPORT_PROPERTY)),[],{start,end});
+}
+function timeliness(cases:GuestCase[],dates:string[],window?:{start:number;end:number}):Fraction|null{
   let met=0,total=0;
   for(const c of cases){
     let due:string|undefined;
     const record=(at?:string)=>{
-      if(due&&dates.includes(caseReportDay(due))){
+      if(due&&(window?clock(due)>=window.start&&clock(due)<=window.end:dates.includes(caseReportDay(due)))){
         total++;
         if(at&&clock(at)<=clock(due))met++;
       }
