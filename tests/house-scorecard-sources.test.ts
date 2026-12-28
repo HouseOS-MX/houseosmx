@@ -1,4 +1,5 @@
 import {vi,it,expect,beforeEach} from 'vitest';
+import {GUEST_JOURNEYS_DOMAIN,GUEST_JOURNEYS_SOURCE} from '@/domain/guest-journeys';
 import {BAR_REPORT_PROPERTY as propertyId} from '@/domain/bar-performance-access';
 const f=vi.hoisted(()=>({doc:vi.fn(),fields:vi.fn(),batch:vi.fn(),rooms:vi.fn(),archive:vi.fn(),dob:vi.fn(),games:vi.fn(),reputation:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocumentRaw:f.doc,readSharedDocumentFields:f.fields,readSharedDocumentFieldsMany:f.batch}));
@@ -40,7 +41,7 @@ it('requests missing dates in separate bounded batches and never sends financial
   expect(f.rooms).toHaveBeenCalledWith([dailyKey],propertyId);
   f.rooms.mockClear();
   await readScorecard('2026-02-04',date,rights,now);
-  expect(f.rooms.mock.calls.map(([keys])=>keys.length).sort()).toEqual([31,31,62,62]);
+  expect(f.rooms.mock.calls.map(([keys])=>keys.length).sort()).toEqual([1,31,31,62,62]);
 });
 const archive=(d:string,hour:string)=>({date:d,revenue:5000,orders:1,lastSyncAt:at,itemDetail:{
   orders:[{uuid:d,createdAt:d+'T'+hour+':00:00-06:00',storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',status:'FINISHED',total:5000}],
@@ -49,7 +50,10 @@ const archive=(d:string,hour:string)=>({date:d,revenue:5000,orders:1,lastSyncAt:
 beforeEach(()=>{
   vi.resetAllMocks();
   f.archive.mockResolvedValue(new Map([[date,archive(date,'22')],[next,archive(next,'02')]]));
-  f.games.mockResolvedValue([{date,taps:90}]);f.rooms.mockResolvedValue(new Map());
+  f.games.mockResolvedValue([{date,taps:90}]);
+  f.rooms.mockImplementation(async(keys:string[])=>keys.includes(GUEST_JOURNEYS_DOMAIN)?new Map([[GUEST_JOURNEYS_DOMAIN,{
+    sync:{source:GUEST_JOURNEYS_SOURCE},data:{from:'2026-02-05',through:date,uniqueCdmx:916,reachedPuebla:22,privateNotes:'private'}
+  }]]):new Map());
   f.dob.mockResolvedValue([{date,observedAt:at,guests:10,captured:9,partial:true,privateNotes:'private'}]);
   f.fields.mockImplementation(async(scope:string)=>({scope,state:scope==='tools'?{calendarEvents:[],eventPlans:[],scheduleAssignments:[]}:{
     guestCases:['Complaint','Request','Staff interaction'].map(category=>({id:category,category,time:next+'T02:00:00Z',guest:'private',status:'OPEN',detail:'private'}))
@@ -67,13 +71,31 @@ it('assembles the two overnight halves once, limits operational reads, and proje
   expect(s.days[0]).toMatchObject({net:10000,drinks:100,entries:90,closing:true,dob:{captured:9,guests:10,partial:true}});
   expect(s.complaints).toEqual({count:1,open:1,unplaced:0,otherOpen:1,openDates:[date]});expect(s.rating?.rating).toBe(9);
   expect(s.weeklyReviews).toEqual([{date,count:2,totalTenths:171}]);
-  expect(scorecard(s)).toMatchObject({game:10,sales:0,journeys:10,partial:true,house:null});
+  expect(f.rooms).toHaveBeenCalledWith([GUEST_JOURNEYS_DOMAIN],propertyId);
+  expect(s.independent.journey).toEqual({from:'2026-02-05',through:date,guests:916,reached:22});
+  expect(scorecard(s)).toMatchObject({game:10,sales:0,partial:true,house:null});
+  expect(scorecard(s).journeys?.toFixed(1)).toBe('4.8');
   expect(JSON.stringify(s)).not.toContain('private');
   expect(f.fields).toHaveBeenCalledWith('house',['guestCases']);
   expect(f.batch).toHaveBeenCalledWith([closing],expect.arrayContaining(['closing','afternoon-huddle-1','handover-1','bar-activity-1']));
 });
+it('keeps the rolling cohort independent of the Social Rank file',async()=>{
+  f.doc.mockRejectedValue(Error('unavailable'));
+  const s=await readScorecard(date,date,rights,now);
+  expect(s.independent).toMatchObject({social:null,journey:{guests:916,reached:22}});
+});
+it('does not silently substitute the old reference cohort for missing or invalid journey data',async()=>{
+  const data={from:'2026-02-05',through:date,uniqueCdmx:916,reachedPuebla:22};
+  const sync={source:GUEST_JOURNEYS_SOURCE};
+  for(const entry of [null,{sync:{source:'other'},data},{sync,data:{...data,reachedPuebla:999}},{sync,data:{...data,through:next}}]){
+    f.rooms.mockResolvedValue(entry?new Map([[GUEST_JOURNEYS_DOMAIN,entry]]):new Map());
+    const s=await readScorecard(date,date,rights,now);
+    expect(s.independent.journey).toBeNull();
+    expect(scorecard(s).journeys).toBeNull();
+  }
+});
 it('isolates unavailable sources and never reads the manager field without permission',async()=>{
-  f.archive.mockRejectedValue(Error('private'));f.doc.mockRejectedValue(Error('private'));
+  f.archive.mockRejectedValue(Error('private'));f.doc.mockRejectedValue(Error('private'));f.rooms.mockRejectedValue(Error('private'));
   const s=await readScorecard(date,date,{...rights,manager:false},now);
   expect(f.batch).not.toHaveBeenCalled();expect(s.days[0].net).toBeNull();expect(s.days[0].entries).toBe(90);
   expect(s.days[0].closing).toBeNull();expect(s.independent.journey).toBeNull();expect(s.rating?.rating).toBe(9);
@@ -92,7 +114,8 @@ it('keeps open day context apart from closed scores and prior results',async()=>
   expect(s.pending?.[0].date).toBe(next);expect(scorecard(s).house).toBeNull();
   expect(f.dob).toHaveBeenCalledWith([next],propertyId,next);
   expect(f.fields).toHaveBeenCalledWith('house',['guestCases']);
-  for(const fn of [f.games,f.archive,f.rooms])expect(fn).not.toHaveBeenCalled();
+  expect(f.rooms.mock.calls).toEqual([[[GUEST_JOURNEYS_DOMAIN],propertyId]]);
+  for(const fn of [f.games,f.archive])expect(fn).not.toHaveBeenCalled();
 });
 it('separates the published activity and the roster, and includes only the named published management and closing roles',async()=>{
   const base={date,status:'PUBLISHED',person:'Avery',function:'Management',position:'House responsible · Sunday'};
