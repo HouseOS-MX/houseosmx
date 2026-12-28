@@ -1,5 +1,10 @@
 /** The first full Apapacho operating day on the new scorecard. */
 export const HOUSE_SCORE_START='2026-12-28';
+export const HOUSE_OCCUPANCY_TARGET=90;
+export function houseOccupancyCredit(pct:number){
+  if(!Number.isFinite(pct)||pct<0||pct>100)throw Error('Invalid occupancy percentage');
+  return Math.min(1,pct/HOUSE_OCCUPANCY_TARGET);
+}
 export const HOUSE_SCORE_WEIGHTS={Rooms:25,Bar:20,'Front Desk':15,Activities:10,Social:10,Operations:20} as const;
 export type HouseScoreInput={
   area:Exclude<keyof typeof HOUSE_SCORE_WEIGHTS,'Social'>;
@@ -16,7 +21,7 @@ export type HouseScoreItem=HouseScoreInput & {
   lost:number;
 };
 export type HouseDayScore={
-  formula?:3;assessed?:number;
+  formula?:3|4;assessed?:number;checksAssessed?:number;
   date:string;asOf:string;status:'LIVE'|'CLOSED';percent:number|null;partial:boolean;items:HouseScoreItem[];
 };
 
@@ -75,8 +80,8 @@ function fixedLoss(item:HouseScoreItem,credit:number,live:boolean){
   return {available,lost:Math.min(available,cost)};
 }
 
-// v1 and v2 are retained for verifying prior records and rolling releases.
-export function houseDayScore(date:string,asOf:string,status:HouseDayScore['status'],inputs:HouseScoreInput[],version:1|2|3=2):HouseDayScore{
+// Earlier rules remain available to verify saved results without regrading them.
+export function houseDayScore(date:string,asOf:string,status:HouseDayScore['status'],inputs:HouseScoreInput[],version:1|2|3|4=2):HouseDayScore{
   const counts=new Map<HouseScoreInput['area'],number>();
   const seen=new Set<string>();
   const items=inputs.map((item):HouseScoreItem=>{
@@ -95,7 +100,15 @@ export function houseDayScore(date:string,asOf:string,status:HouseDayScore['stat
   let deducted=0,assessed=0;
   for(const item of items){
     if(typeof item.credit!=='number')continue;
-    if(version===3){
+    if(version===4&&item.key==='occupancy'){
+      // Credit is the fraction of the target attained. Recover percentage
+      // points at source precision, independently of the Rooms weight.
+      if(item.area!=='Rooms'||item.units)throw Error('Invalid occupancy evidence');
+      item.lost=Math.round(HOUSE_OCCUPANCY_TARGET*(1-item.credit)*100)/100;
+      deducted+=item.lost;
+      continue;
+    }
+    if(version===3||version===4){
       const result=fixedLoss(item,item.credit,status==='LIVE');
       item.lost=result.lost;
       assessed+=result.available;
@@ -109,6 +122,9 @@ export function houseDayScore(date:string,asOf:string,status:HouseDayScore['stat
     deducted+=item.lost;
   }
   // An incomplete day can show a provisional deduction, never an all-clear.
-  const percent=!weight||(partial&&!deducted)?null:deducted?Math.min(99,Math.round(100-deducted)):100;
-  return {date,asOf,status,percent,partial,items,...(version===3?{formula:3 as const,assessed}:{})};
+  const percent=!weight||(partial&&!deducted)?null:deducted?Math.max(0,Math.min(99,Math.round(100-deducted))):100;
+  // An uncapped occupancy loss is not a fixed slice of the weekly budget.
+  const coverage=version===4?{formula:4 as const,checksAssessed:items.filter(i=>typeof i.credit==='number').length}
+    :version===3?{formula:3 as const,assessed}:{};
+  return {date,asOf,status,percent,partial,items,...coverage};
 }

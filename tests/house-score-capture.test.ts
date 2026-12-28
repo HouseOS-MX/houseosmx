@@ -4,7 +4,6 @@ import {captureHouseScore} from '@/server/house-score-capture';
 import {scoreScope,closedScores,readScoreRecord,storedScoreRecord,scoreWriter} from '@/server/house-score-record';
 import {houseDayScore} from '@/domain/house-day-score';
 import {deriveBarPaceModel} from '@/domain/bar-live-pace';
-import {bandPoints} from '@/domain/house-scorecard';
 
 const db=vi.hoisted(()=>({docs:new Map<string,SharedDocument>(),net:30000 as number|null,conflict:false,occupancy:90,parrot:vi.fn()}));
 vi.mock('@/server/house-store',()=>{
@@ -68,11 +67,11 @@ describe('Apapacho House score at the Bar checkpoint',()=>{
   db.parrot.mockResolvedValue({sales});
   return sales;
  }
- it.each([[79.99,3.57],[80,1.79],[82.76,1.79],[89.99,1.79],[90,0],[97,0]])('uses the weekly occupancy band at %s%% without multiplying early losses',async(pct,loss)=>{
+ it.each([[0,90],[75,15],[79.99,10.01],[80,10],[82.76,7.24],[83.62,6.38],[89.99,0.01],[90,0],[97,0]])('charges only the shortfall from 90 at %s%%',async(pct,loss)=>{
   db.occupancy=pct;
   await captureHouseScore(at('07:20'));
   const occupancy=read()!.items.find(row=>row.key==='occupancy')!;
-  expect(occupancy.credit).toBe(bandPoints(pct,0,date)!/10);
+  expect(occupancy.credit).toBe(Math.min(1,pct/90));
   expect(occupancy.lost).toBeCloseTo(loss,2);
   expect(bar()).toMatchObject({state:'PENDING',lost:0,detail:expect.stringContaining('20:00')});
   expect(db.parrot).not.toHaveBeenCalled();
@@ -90,8 +89,8 @@ describe('Apapacho House score at the Bar checkpoint',()=>{
   expect(read()!.items.find(i=>i.key==='occupancy')!.lost).toBeCloseTo(19.23,2);
   await captureHouseScore(at('07:25'));
   expect(bar()).toMatchObject({state:'PENDING',lost:0});
-  expect(read()!.items.find(i=>i.key==='occupancy')!.lost).toBeCloseTo(1.79,2);
-  expect(read()!.formula).toBe(3);
+  expect(read()!.items.find(i=>i.key==='occupancy')!.lost).toBeCloseTo(7.24,2);
+  expect(read()!.formula).toBe(4);
  });
  it('waits for the first post-checkpoint reading and excludes midnight from both sides',async()=>{
   snapshot('19:59',0);
@@ -249,4 +248,29 @@ describe('scheduled House score',()=>{
   expect((await captureHouseScore(after)).previous).toBe('UNAVAILABLE');
   expect(await closedScores(['2026-12-27',date],after,rights)).toEqual([]);
  });
+});
+
+it('carries each shortfall and a vacant missed turnover from its 14:00 deadline into that day’s scorecard only',async()=>{
+ db.occupancy=80;
+ const work={workId:'turnover-'+date+'-bed',roomID:'bed',houseRoomId:'room-10',bedNumber:3,releasedAt:date+'T11:04:00-06:00'};
+ async function observe(time:Date){
+  seed('inspection-occupancy-8335835769864192-'+date,{rows:[],releases:{asOf:time.toISOString(),rows:[work]}});
+  await captureHouseScore(time);
+  return read()!;
+ }
+ const pending=await observe(new Date(date+'T13:59:59-06:00'));
+ expect(pending.items.find(i=>i.key==='inspections')).toMatchObject({credit:'PENDING',lost:0});
+ const due=await observe(new Date(date+'T14:00:00-06:00'));
+ expect(due.items.find(i=>i.key==='occupancy')).toMatchObject({lost:10});
+ expect(due.items.find(i=>i.key==='inspections')).toMatchObject({units:{missed:1},lost:.5});
+ await observe(before);
+ expect((await captureHouseScore(after)).previous).toBe('CLOSED');
+ const [closed]=await closedScores([date],after,rights);
+ expect(closed.formula).toBe(4);
+ for(const key of ['occupancy','inspections']){
+  expect(closed.items.find(i=>i.key===key)?.lost).toEqual(due.items.find(i=>i.key===key)?.lost);
+ }
+ const tomorrow='2026-12-29';
+ const current=readScoreRecord(db.docs.get(scoreScope(tomorrow)),tomorrow)!.score;
+ expect(current.items.find(i=>i.key==='inspections')).toMatchObject({lost:0});
 });

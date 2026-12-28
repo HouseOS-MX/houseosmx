@@ -7,7 +7,7 @@ export const scoreScope=(date:string)=>'house-score-v1:'+property+':'+date;
 export const scoreWriter='SYSTEM · House daily score';
 export const scoreBoundary=(date:string)=>Date.parse(date+'T07:00:00-06:00')+86400000;
 export const grace=10*60_000;
-export type ScoreRecord={version:1|2|3;property:string;score:HouseDayScore;birthdayClose?:{met:number;total:number}};
+export type ScoreRecord={version:1|2|3|4;property:string;score:HouseDayScore;birthdayClose?:{met:number;total:number}};
 // Older writers also validate the previous observation before they can save.
 // Keep their v1 checksum readable across a rollback. A single set of inputs
 // backs all calculations. Receipts prior to v3 retain their original marks.
@@ -15,11 +15,15 @@ export type ScoreRecord={version:1|2|3;property:string;score:HouseDayScore;birth
 export function storedScoreRecord(record:ScoreRecord){
   const {score}=record;
   if(record.version===1)return record;
-  if(record.version===3){
-    if(score.formula!==3)throw Error('Missing fixed score');
+  if(record.version===3||record.version===4){
+    if(score.formula!==record.version)throw Error('Missing fixed score');
     const compatible=houseDayScore(score.date,score.asOf,score.status,score.items,1);
     const live=score.status==='LIVE'?{livePercent:houseDayScore(score.date,score.asOf,'LIVE',score.items,2).percent}:{};
-    return {...record,version:1 as const,...live,formula:3 as const,fixedPercent:score.percent,score:compatible};
+    // Keep the v3 checksum valid for the previous production reader. A new
+    // reader verifies the same inputs again under the operating-day rule.
+    const fixedPercent=record.version===4?houseDayScore(score.date,score.asOf,score.status,score.items,3).percent:score.percent;
+    const service=record.version===4?{serviceFormula:4 as const,servicePercent:score.percent}:{};
+    return {...record,version:1 as const,...live,formula:3 as const,fixedPercent,...service,score:compatible};
   }
   if(score.status!=='LIVE')throw Error('Only live scores can use the reminder rule');
   return {...record,version:1 as const,livePercent:score.percent,
@@ -35,12 +39,14 @@ const size=Object.values(expected).flat().length;
 // A score has no user-writable shared scope. Check the property, date, producer,
 // unique inputs and the recomputed result before exposing any stored score.
 export function readScoreRecord(doc:SharedDocument|null|undefined,date:string):ScoreRecord|null{
-  const record=doc?.state as (ScoreRecord & {livePercent?:number|null;formula?:3;fixedPercent?:number|null})|undefined;
+  const record=doc?.state as (ScoreRecord & {livePercent?:number|null;formula?:3;fixedPercent?:number|null;serviceFormula?:4;servicePercent?:number|null})|undefined;
   const score=record?.score;
   if(doc?.scope!==scoreScope(date)||doc.updatedBy!==scoreWriter||record?.property!==property||
     score?.date!==date||!['LIVE','CLOSED'].includes(score.status)||
     record.version!==1||(record.formula!==undefined&&record.formula!==3)||
     (record.formula===3)!==(record.fixedPercent!==undefined)||
+    (record.serviceFormula!==undefined&&(record.serviceFormula!==4||record.formula!==3))||
+    (record.serviceFormula===4)!==(record.servicePercent!==undefined)||
     (record.livePercent!==undefined&&score.status!=='LIVE')||
     !Number.isFinite(Date.parse(score.asOf))||operatingDateFor(new Date(score.asOf))!==date||
     !Array.isArray(score.items)||score.items.length!==size)return null;
@@ -65,10 +71,14 @@ export function readScoreRecord(doc:SharedDocument|null|undefined,date:string):S
       checked=houseDayScore(date,score.asOf,score.status,inputs,3);
       if(checked.percent!==record.fixedPercent)return null;
     }
+    if(record.serviceFormula===4){
+      checked=houseDayScore(date,score.asOf,score.status,inputs,4);
+      if(checked.percent!==record.servicePercent)return null;
+    }
     const b=record.birthdayClose;
     if(b!==undefined&&(!b||score.status!=='LIVE'||!Number.isSafeInteger(b.met)||!Number.isSafeInteger(b.total)||
        b.met<0||b.total<=b.met))return null;
-    return {version:record.formula===3?3:record.livePercent===undefined?1:2,property,score:checked,...(b?{birthdayClose:{met:b.met,total:b.total}}:{})};
+    return {version:checked.formula??(record.livePercent===undefined?1:2),property,score:checked,...(b?{birthdayClose:{met:b.met,total:b.total}}:{})};
   }catch{return null;}
 }
 

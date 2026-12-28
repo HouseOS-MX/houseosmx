@@ -30,7 +30,8 @@ function Rows({items,formula}:{items:Item[];formula:HouseDayScore['formula']}){
 
 export function HouseScoreDetails({score,busy,failed,refresh}:DayReading){
  const items=score?.items??[];
- const fixed=score?.formula===3;
+ const service=score?.formula===4;
+ const fixed=service||score?.formula===3;
  const assessed=score?.assessed;
  const lost=items.reduce((sum,row)=>sum+row.lost,0);
  const preflights=items.filter(({key,preflightCount})=>
@@ -56,9 +57,12 @@ export function HouseScoreDetails({score,busy,failed,refresh}:DayReading){
     </details>
     <details className={styles.field} data-score-field="lost">
      <summary><span><small>Points lost</small><b>{score.percent===null?'—':lost>0&&lost<.01?'<0.01':number.format(lost)}</b></span></summary>
-     <p>{fixed?'Each check has a fixed daily limit. Pending and unconfirmed checks cost nothing and do not increase other deductions. The total uses unrounded amounts.':'The sum of confirmed deductions. Each department shares its weight across measured checks. The total uses unrounded values, so the displayed rows may differ slightly. Pending and unconfirmed checks cost nothing.'}</p>
+     <p>{service?'Each confirmed deduction counts once. Pending and unconfirmed checks cost nothing. The score cannot fall below zero.':fixed?'Each check has a fixed daily limit. Pending and unconfirmed checks cost nothing and do not increase other deductions. The total uses unrounded amounts.':'The sum of confirmed deductions. Each department shares its weight across measured checks. The total uses unrounded values, so the displayed rows may differ slightly. Pending and unconfirmed checks cost nothing.'}</p>
     </details>
-    {fixed&&<details className={styles.field} data-score-field="assessed">
+    {service?<details className={styles.field} data-score-field="assessed">
+     <summary><span><small>Checks assessed</small><b>{score.checksAssessed??'—'}</b></span></summary>
+     <p>This counts House measures with a confirmed result, including any outside your access. The scorecard uses the same deductions when the day closes.</p>
+    </details>:fixed&&<details className={styles.field} data-score-field="assessed">
      <summary><span><small>Assessed so far</small><b>{typeof assessed==='number'&&Number.isFinite(assessed)?number.format(assessed):'—'} / 100 weekly points</b></span></summary>
      <p>This shows how much of the weekly scorecard today’s checks cover. Daily checks can cover up to 53.15 points. The weekly report also includes measures scored only there.</p>
     </details>}

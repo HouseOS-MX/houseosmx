@@ -1,5 +1,5 @@
 import {barDailyGoal,barPeriodGoal} from '@/domain/bar-goals';
-import {HOUSE_SCORE_START} from '@/domain/house-day-score';
+import {HOUSE_OCCUPANCY_TARGET,HOUSE_SCORE_START} from '@/domain/house-day-score';
 import {reviewSpread} from '@/domain/scorecard-service';
 import type {ReactNode} from 'react';
 import {bands,journeyGoalPct,bandPoints,gameMet,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
@@ -45,13 +45,23 @@ const areaName=(a:R['a'],i:number)=>a.areas[i].name+(a.daily?' · '+a.areas[i].w
 
 const points=(n:number)=>n>0&&n<.01?'<0.01':number(n,2);
 const opsWeights='Of 10 House points, inspections carry 1, manager checks 0.5, urgent repairs 0.25 and exceptions 0.25.';
+const occupancyCost=(lost:number|null)=>lost===null?'Unconfirmed':lost===0?'No deduction':'−'+points(lost)+' pts';
 function ScoreLosses({r}:{r:R}){
   const {a}=r;
+  const occupancy=a.daily?.occupancy;
+  const floor=occupancy?.lost!=null&&a.subtotal!==null&&occupancy.lost>a.subtotal;
   const total=a.house===null?'House total unconfirmed':points(10-a.house)+' of 10 lost';
-  return <details className="sc-losses">
+  return <>
+  {occupancy&&<p><b>House occupancy · {occupancyCost(occupancy.lost)}</b> · {HOUSE_OCCUPANCY_TARGET}% target · {occupancy.lost===null?'Waiting for confirmed daily scores':'Applied once to the House score'}{floor?' · Score stops at zero':''}</p>}
+  <details className="sc-losses">
     <summary>What cost points · {total}{a.house!==null&&(a.partial||r.local)&&' · Provisional'}</summary>
     <small>These deductions are out of 10 after weighting and rounding. {a.daily&&'The daily percentage is for reference only.'}</small>
-    {!!a.daily?.fixedDays&&<small>Each saved check uses its capped loss averaged over applicable days. Occupancy, sales and DOB use closed report data. {opsWeights} {a.daily.earlierDays>0&&'Earlier days retain their original weights.'}</small>}
+    {!!a.daily?.fixedDays&&<small>Each saved check uses its loss averaged over applicable days. {occupancy?'Sales and DOB':'Occupancy, sales and DOB'} use closed report data. {opsWeights} {a.daily.earlierDays>0&&'Earlier days retain their original weights.'}</small>}
+    {occupancy&&<section>
+      <strong>House occupancy · {HOUSE_OCCUPANCY_TARGET}% target</strong>
+      <b>{occupancyCost(occupancy.lost)}</b>
+      <small>Each percentage point below target costs one daily point. Divide total shortfalls by {repeat(occupancy.days+occupancy.earlier,'closed day')} and by 10. {occupancy.earlier>0&&'Earlier dates keep their share in Rooms. '}{floor&&'Only '+points(a.subtotal!)+' points could be deducted before reaching zero.'}</small>
+    </section>}
     {order(a).map(i=>{
       const area=a.areas[i];
       return <section key={area.name}>
@@ -62,7 +72,7 @@ function ScoreLosses({r}:{r:R}){
         {area.partial&&!area.unconfirmed.length&&<small>Partial records · provisional</small>}
       </section>;
     })}
-  </details>;
+  </details></>;
 }
 
 function DailyScores({r}:{r:R}){
@@ -76,18 +86,20 @@ function DailyScores({r}:{r:R}){
       <dd>{before?'Prior':!result?'Missing':result.percent===null?'Unscored':result.percent+'%'}{result?.partial&&' *'}</dd>
     </div>)}</dl>}
     <small>Closed at 07:00 CDMX. {history.some(h=>h.before)&&'Prior dates precede daily scoring. '}{history.some(h=>h.result?.partial)&&'* Partial evidence. '}{average!==null?'Average shown for reference.':'Awaiting complete daily scores.'}</small>
+    {daily.occupancy&&<small>Verify turnovers by 14:00 or first use, whichever comes first. Later releases are due by first use or 07:00 close. Each miss costs 0.50 once, up to 10 daily.</small>}
     {history.some(h=>h.result)&&<details>
       <summary>Points lost, preflights and unconfirmed checks</summary>
       <small>Daily deductions are out of 100. Open “What cost points” for their effect on the score out of 10.</small>
-      {history.map(({date,result})=>{
+      {history.map(({date,result,occupancy})=>{
         if(!result)return null;
         const count=result.items.reduce((sum,i)=>sum+(i.preflightCount??0),0);
-        const issues=result.items.filter(i=>i.preflightCount||i.lost>0||i.state==='PENDING'||i.state==='UNCONFIRMED');
+        const issues=result.items.filter(i=>i.preflightCount||i.lost>0||i.state==='PENDING'||i.state==='UNCONFIRMED'||
+          result.formula===4&&(i.key==='occupancy'||i.key==='inspections'));
         return <section key={date}>
           <b>{day(date)}{count>0&&' · '+repeat(count,'preflight')}</b>
           {issues.length?issues.map(i=><div key={i.area+'-'+i.key}>
-            <strong>{i.area} · {i.label}</strong>
-            <span data-loss={i.lost>0||undefined}>{i.lost>0?(i.lost<.01?'−<0.01':'−'+number(i.lost,2))+' pts':
+            <strong>{i.key==='occupancy'&&result.formula===4?i.label:i.area+' · '+i.label}</strong>
+            <span data-loss={i.lost>0||undefined}>{i.key==='occupancy'&&occupancy!==undefined?occupancyCost(occupancy):i.lost>0?(i.lost<.01?'−<0.01':'−'+number(i.lost,2))+' pts':
               i.state==='PENDING'?'Pending':i.state==='UNCONFIRMED'?'Unconfirmed':i.state==='MET'?'Met':'No deduction'}</span>
             <small>{i.detail}</small>
           </div>):<span>{result.partial||result.percent===null?'Incomplete evidence':'No points lost'}</span>}
@@ -103,8 +115,14 @@ function Service({s,r,detail=false}:Section & {detail?:boolean}){
   const rate=(v?:{met:number;total:number}|null,empty='None due',small=false)=>
     !v?'Unavailable':!v.total?empty:v.met+'/'+v.total+(small&&v.total<5?' · small sample':' · '+percent(100*v.met/v.total,1));
   const observed=ins&&ins.dates.length!==s.days.length?' · '+ins.dates.length+'/'+s.days.length+' days':'';
+  const deadlines=r.a.daily?.history.filter(h=>h.result?.formula===4)
+    .map(h=>h.result?.items.find(i=>i.area==='Operations'&&i.key==='inspections')).filter(i=>i?.credit!=='NA');
+  const missing=r.a.daily?.history.some(h=>!h.before&&!h.result);
+  const missed=deadlines?.length?sum(deadlines.map(i=>typeof i?.credit==='number'?i.units?.missed:null)):null;
   const lines=[
-    ['Inspected before occupancy',rate(ins,'None observed')+observed,'100%','All 12 checks passed by first recorded occupancy.'],
+    r.a.daily?.occupancy?['Missed inspections',missing?'Unconfirmed':!deadlines?.length?'None due':missed===null?'Unconfirmed':String(missed),'0',
+      'By 14:00 or first use. Late releases by first use or close.']:
+      ['Inspected before occupancy',rate(ins,'None observed')+observed,'100%','Verified by first recorded occupancy.'],
     ['Guest-confirmed recovery',rate(cases?.recovery,'None closed',true),'≥90%','Guest confirmed the fix on a closed complaint.'],
     ['On-time follow-ups',rate(cases?.followUp,'None due',true),'100%','Updates logged by the agreed deadline.'],
     ['Birthday care',rate(b,'No outcomes',true)+(b?.pending?' · '+b.pending+' pending':''),'100%','Privacy respected · '+(b?b.declined:'—')+'. Late finds excluded · '+(b?b.late:'—')+'.'],
@@ -117,6 +135,7 @@ function Service({s,r,detail=false}:Section & {detail?:boolean}){
     <small>{s.days.length?window+' · Reporting a problem never costs points.':'No closed dates to assess.'}</small>
     {s.days.length>0&&(detail?<><Table label="Guest Experience measures" heads={['Measure','Recorded','Aim','How to read it']} widths={[23,22,10,45]} rows={lines}/>
       <small>Proposed aims. Small samples have fewer than five outcomes.
+      {r.a.daily?.occupancy?' For context · verified by first occupancy · '+rate(ins,'None observed')+observed+'.':''}
       {ins?' Inspection records · '+ins.dates.map(short).join(', ')+'. Missing records do not establish condition.':''}</small></>:
       <dl>{lines.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>)}
   </section>;
@@ -124,7 +143,7 @@ function Service({s,r,detail=false}:Section & {detail?:boolean}){
 function Quick({s,r}:{s:ScoreSource;r:R}){
   const {a,journey:j}=r;
   const measures=[
-    ['House occupancy  '+score(a.roomScores[0]),'Dorm bed rate  '+score(a.roomScores[2])],
+    [a.daily?.occupancy?'Dorm occupancy  '+score(a.roomScores[1]):'House occupancy  '+score(a.roomScores[0]),'Dorm bed rate  '+score(a.roomScores[2])],
     ['Sales target  '+score(a.sales),'Game counter usage  '+score(a.game)],
     ['Guest Journeys · '+journeyGoalPct+'% goal · '+score(a.journeys)+'/10','DOB capture  '+score(a.dob)],
     ['Promotion tasks  '+(a.promotionExempt?'N/A':score(a.promotions)),'Event debriefs  '+score(a.debrief)],
@@ -158,7 +177,8 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
 function Executive({s,r}:Section){
   const {a,display,firsts,ties,colors}=r,c=s.complaints;
   const explain=[
-    'Average the seven scores on page 2. Across '+repeat(s.days.length,'day')+' there were '+colors.filter(n=>n===10).length+' green, '+colors.filter(n=>n===5).length+' yellow and '+colors.filter(n=>n===0).length+' red readings.',
+    a.daily?.occupancy?'Six dorm and private measures keep their original weights. House occupancy is deducted separately.'+(a.daily.occupancy.earlier?' Earlier days keep their Rooms bands.':''):
+      'Average the seven scores on page 2. Across '+repeat(s.days.length,'day')+' there were '+colors.filter(n=>n===10).length+' green, '+colors.filter(n=>n===5).length+' yellow and '+colors.filter(n=>n===0).length+' red readings.',
     paired(a.met,a.knownSales)+' sales targets ('+score(a.sales)+') and '+(a.covered===a.misses?paired(a.gameHits,a.misses):'Incomplete')+' counter goals ('+score(a.game)+'). '+(a.daily?'Opening and closing checks ('+metric(a.daily.checklist)+'). ':'')+'All sales targets met earns full counter credit.',
     'Guest Journeys · '+journeyGoalPct+'% goal ('+mark(a.journeys)+'). DOB capture · 100% goal ('+mark(a.dob)+'). '+(a.daily?'Birthday care ('+metric(a.daily.birthday)+') and follow-ups ('+metric(a.daily.followUp)+').':'Each contributes half of Front Desk.'),
     (a.promotionExempt?'No promotions required. ':paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and ')+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). '+(a.daily?'Preflights ('+metric(a.daily.preflight)+') and execution ('+metric(a.daily.execution)+').':'Both count equally.'),
@@ -198,7 +218,8 @@ function Executive({s,r}:Section){
 
 function Rooms({s,r}:Section){
   const {a,current,old,journey:j}=r,hw=s.rating;
-  const labels=['Property occupancy','Dorm occupancy','Dorm beds sold','Average bed rate (ABR)','Revenue per available bed (RevPAB)','Private occupancy','Private rooms sold','Average daily room rate (ADR)','Private RevPAR · before adjustments','Net private RevPAR · after adjustments'];
+  const occupancy=a.daily?.occupancy;
+  const labels=[occupancy?'Property occupancy · Cloudbeds':'Property occupancy','Dorm occupancy','Dorm beds sold','Average bed rate (ABR)','Revenue per available bed (RevPAB)','Private occupancy','Private rooms sold','Average daily room rate (ADR)','Private RevPAR · before adjustments','Net private RevPAR · after adjustments'];
   const rows=labels.map((label,i)=>{
     const pct=[0,1,5].includes(i),sold=i===2||i===6;
     const value=(v:typeof current)=>pct?percent(v.values[i]):sold?number(v.values[i])+' / '+number((i===2?v.dorm:v.private).capacity):money(v.values[i]);
@@ -211,16 +232,22 @@ function Rooms({s,r}:Section){
     <p className="sc-call"><b>Room mix</b> Private rooms {delta(diff(current.private.revenue,old.private.revenue))}. Dorms {delta(diff(current.dorm.revenue,old.dorm.revenue))}{!units?'':' on '+Math.abs(units)+(units<0?' fewer':' more')+' bed nights'}.</p>
     <h3>{cap(words(s.days.length))} closed nights compared</h3>
     <Table label="Accommodation comparison" style="sc-numeric sc-total-first" heads={['Measure',period(s.previous??[]),period(s.days),'Change']} widths={[44,18,19,19]} rows={rows}/>
-    <small>MXN · Private ADR and RevPAR use nightly charges before tax and adjustments per sold and available room respectively. Only the first RevPAR counts toward the score.</small>
+    <small>MXN · Private ADR and scored RevPAR use nightly charges before tax and adjustments per sold and available room respectively.</small>
     <h3>Rooms · daily results and scores out of 10</h3>
+    {occupancy&&<small>House occupancy uses saved shortfalls below {HOUSE_OCCUPANCY_TARGET}%. {occupancy.earlier?'Earlier dates keep the occupancy band. ':''}Each dorm and private measure retains one seventh of the Rooms weight.</small>}
     {chunks(s.days,7).map((group,k)=><Table key={k} label="Daily bands" style="sc-numeric sc-bands" heads={['Metric','Band / goal',...group.map(d=>day(d.date)),'Score']}
       widths={[19,15,...group.map(()=>57/group.length),9]}
       rows={bands.map(([label,lo,hi],i)=>{
         const pct=[0,1,4].includes(i);
+        if(i===0&&occupancy)return ['House shortfall','Daily pts',...group.map(d=>{
+          const loss=a.daily?.history.find(h=>h.date===d.date)?.occupancy;
+          return loss==null?'—':number(loss,2);
+        }),occupancy.lost===null?'—':occupancy.lost===0?'0':'−'+points(occupancy.lost)];
         return [i===0?'House occupancy':label,number(lo)+'–'+number(hi)+(pct?'%':''),...group.map(d=>
           <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i,d.date)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(a.roomScores[i])];
-      })}/>)}
-    <small>All applicable nights required. Private ADR excludes unsold nights. Above band earns 10, within 5, below 0. {a.daily?'Occupancy of 90% earns 10 from '+short(HOUSE_SCORE_START)+'.':'Rounded MXN.'}</small>
+      }).concat(occupancy?.earlier?[['Earlier occupancy','80–90%',...group.map(d=>a.daily?.history.find(h=>h.date===d.date)?.occupancy===undefined?
+        percent(d.rooms[0],1):'—'),score(a.roomScores[0])]]:[])}/>)}
+    <small>Above band earns 10, within 5, below 0. Private ADR excludes unsold nights. {occupancy?'Dorm and private occupancy earn 10 at 90%.':a.daily?'Occupancy of 90% earns 10 from '+short(HOUSE_SCORE_START)+'.':'Rounded MXN.'}</small>
     <h3>Front Desk · {a.daily?'capture and journeys':'two measures'}</h3>
     <p><b>DOB records</b> {[...s.days,...s.pending??[]].map(d=>day(d.date)+' '+(d.dob?d.dob.captured+'/'+d.dob.guests:'—')+(a.open.includes(d.date)?' open':'')).join(' · ')}</p>
     <p><b>DOB capture</b> {a.profiles?a.captured+'/'+a.profiles+' matched profiles had a DOB ('+(a.profiles-a.captured)+' without confirmation). Coverage was '+percent(100*a.captured/a.profiles)+' vs a 100% goal.':'Matched coverage unavailable.'} Prior · {percent(old.dob)}. {s.days.some(d=>!d.dob||d.dob.partial)?'Rosters are partial. ':''}Entry dates are unknown.</p>
