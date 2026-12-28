@@ -1,6 +1,6 @@
 import {houseDayScore,HOUSE_SCORE_START,type HouseScoreInput} from '@/domain/house-day-score';
 import {STAFF_OVERVIEW_PROPERTY as property} from '@/domain/staff-overview';
-import {operatingDateFor} from '@/domain/operating-day';
+import {HOUSE_DAY_START_HOUR,operatingDateFor} from '@/domain/operating-day';
 import {operatingWeek} from '@/domain/operating-week';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {scoreProgramming} from '@/domain/house-score-programming';
@@ -8,7 +8,7 @@ import {programmingScope} from '@/domain/frontdesk-programming';
 import {dueFollowUps} from '@/domain/scorecard-service';
 import {projectGuestMomentPrivacy,normalizeGuestMomentState} from '@/domain/guest-moments';
 import {barDailyGoal} from '@/domain/bar-goals';
-import {evaluateBarLivePace,type BarPaceModel} from '@/domain/bar-live-pace';
+import {BAR_PACE_CHECKPOINT,expectedBarRevenueSince,type BarPaceModel} from '@/domain/bar-live-pace';
 import {bandPoints,localDate} from '@/domain/house-scorecard';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 import type {GuestCase} from '@/domain/types';
@@ -49,6 +49,8 @@ const barSales=()=>unknown('Bar','sales','Bar sales pace');
 async function pace(date:string,now:Date):Promise<HouseScoreInput>{
   const item=barSales();
   if(localDate(now)!==date)return {...item,credit:'PENDING',detail:'Overnight sales settle at the 07:00 close'};
+  if(clock.format(now)<BAR_PACE_CHECKPOINT)
+    return {...item,credit:'PENDING',detail:'Sales pace scoring starts at '+BAR_PACE_CHECKPOINT+' Mexico City time'};
   const monday=operatingWeek(date).monday;
   const [live,doc]=await Promise.all([
     evidence(()=>readParrotLivePopulation(date)),
@@ -58,12 +60,17 @@ async function pace(date:string,now:Date):Promise<HouseScoreInput>{
   const s=live?.sales;
   if(!s||s.freshness!=='LIVE'||!validTime(s.asOf,now,grace)||operatingDateFor(new Date(s.asOf))!==date||
      !s.hourly.every(h=>Number.isFinite(h.revenue))||s.coverage.truncated)return item;
-  const amount=s.hourly.filter(h=>h.hour>='07:00').reduce((n,h)=>n+h.revenue,0);
+  const localTime=clock.format(new Date(s.asOf));
+  if(localTime<BAR_PACE_CHECKPOINT)
+    return {...item,credit:'PENDING',detail:'Waiting for a sales update at or after '+BAR_PACE_CHECKPOINT};
+  if(s.hourly.some(h=>!/^([01]\d|2[0-3]):00$/.test(h.hour)||h.hour>localTime)||
+     s.hourly.reduce((n,h)=>n+h.orders,0)!==s.summary.finishedOrders)return item;
+  const amount=s.hourly.filter(h=>Number(h.hour.slice(0,2))>=HOUSE_DAY_START_HOUR).reduce((n,h)=>n+h.revenue,0);
   const target=barDailyGoal(date);
   if(amount>=target)return {...item,credit:1,detail:'Daily sales target met'};
   if(!model?.paceModel||model.week?.monday!==monday||model.source!=='parrot')return item;
-  const localTime=clock.format(new Date(s.asOf));
-  const {expectedRevenue}=evaluateBarLivePace({revenue:amount,localTime,dailyTarget:target,model:model.paceModel});
+  const expectedRevenue=expectedBarRevenueSince(model.paceModel,HOUSE_DAY_START_HOUR,localTime,target);
+  if(expectedRevenue===null)return item;
   if(!expectedRevenue)return {...item,credit:'PENDING',detail:'Pace not established yet'};
   const credit=Math.min(1,Math.max(0,amount/expectedRevenue));
   return {...item,credit,detail:credit===1?'On pace at '+localTime:Math.floor(credit*100)+'% of expected sales at '+localTime};

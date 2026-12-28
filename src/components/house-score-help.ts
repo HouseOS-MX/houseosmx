@@ -31,7 +31,7 @@ const points=(n:number)=>n<.01?'less than 0.01 points':number.format(n)+(number.
 
 const fixedRules:Record<string,string>={
   occupancy:'House occupancy of 90% or more costs nothing. From 80% to below 90% the House loses 1.79 points. Below 80% it loses 3.57.',
-  sales:'While open, the loss follows the percentage shortfall against expected sales so far, up to 6.67 points. At close, missing the daily target costs 6.67 points. Meeting it costs nothing.',
+  sales:'No points are lost before 20:00 Mexico City time. From 20:00 until midnight, the loss follows the percentage shortfall against expected sales so far, up to 6.67 points. Both figures start at 07:00. After midnight, sales count toward the previous night. At the 07:00 close, the full night’s result replaces live pace. Missing the daily target costs 6.67 points once.',
   opening:'Record the group announcement by 17:30, including that minute. A missing reminder costs 1 point and a late one costs 0.5. At close it counts once, alongside 14 other opening checks worth about 0.167 points each.',
   closing:'Record the 11 closing tasks by 07:00. Each missed task costs about 0.303 points, up to 3.33 for the day.',
   dob:'DOB means date of birth. Multiply the percentage of checked-in arrival profiles missing a DOB by 3.75 points to find the loss.',
