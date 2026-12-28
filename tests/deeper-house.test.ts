@@ -277,3 +277,68 @@ describe("Current work and retained evidence",()=>{
     expect(buildDeeperHouseReadModel({...early,asOf:'2026-12-17T02:00:00Z'},fixtures,[],{},tools).review.pastWork.map(x=>x.row.requirementId)).toContain('prep');
   });
 });
+
+describe('Deeper House past birthday work',()=>{
+ const day='2026-12-22',stamp=day+'T18:35:43Z',cutoff='2026-12-23T13:00:00Z';
+ const departments=['Activities','Management','Front Desk','Bar'];
+ const plan={key:'stay:guest:date',reservationID:'stay',guestID:'guest',kind:'BIRTHDAY',birthdayDate:day,
+  executionRequirementId:'execution',decision:{decidedAt:stamp,requestId:'revision',generatedTaskIds:['generated'],
+    work:departments.map(fn=>({function:fn,owner:fn,outcome:'Plan work'}))}};
+ const moments=(extra={})=>({[plan.key]:{...plan,...extra}} as unknown as GuestMomentState);
+ const work=departments.map((fn):Requirement=>({...requirement(fn,'OPEN'),sourceRef:'guest-moment-work:'+plan.key+':'+stamp+':revision:'+fn,
+  subjectType:'RESERVATION',subjectId:'stay',ownerFunction:fn,policy:{source:'SOURCE_TRUTH',verificationPolicy:'SELF',
+  evidencePolicy:[],independentVerification:false,deadlinePolicy:'NONE',escalationPolicy:[]}}));
+ function project(rows:Requirement[],state=moments(),asOf=cutoff,tasks:TaskInstance[]=[]){
+  return buildDeeperHouseReadModel(controlQueueFromRequirements(rows,{asOf}),[],[],{tasks},{},rows,{},state);
+ }
+ it('moves each exact department alert to the existing history at 07:00, even without the parent in the current queue',()=>{
+  const repair={...requirement('switch','WAITING_VERIFICATION'),source:'MAINTENANCE' as const,priority:'NORMAL' as const,
+    subjectType:'MAINTENANCE' as const,deadline:'2026-12-18T18:00:00Z',maintenanceId:'repair',sourceRef:'repair'};
+  const rows=[...work,repair],original=JSON.stringify(rows);
+  const before=project(rows,moments(),'2026-12-23T12:59:59Z');
+  expect(before.review.pastWork).toHaveLength(0);
+  expect(before.attentionSummary.needsAttention).toBe(5);
+  const after=project(rows);
+  expect(after.review.pastWork.map(i=>i.row.requirementId).sort()).toEqual([...departments].sort());
+  expect(after.review.pastWork.every(i=>i.reason==='Celebration date passed · '+day)).toBe(true);
+  expect(after.review.rows).toMatchObject([{requirementId:'switch',overdue:true,verify:true}]);
+  expect(after.attentionSummary.needsAttention).toBe(1);
+  expect(before.attentionSummary.atRisk-after.attentionSummary.atRisk).toBe(4);
+  expect(after.metrics.awaitingVerification).toBe(1);
+  expect(after.requirements.map(i=>i.requirementId)).toEqual(['switch']);
+  expect(JSON.stringify(rows)).toBe(original);
+ });
+ it('keeps future, ambiguous, independently governed or mismatched records active',()=>{
+  for(const s of [{},moments({celebrationDate:'2026-12-23'}),moments({birthdayDate:'2026-02-31'}),
+    moments({celebrationForKey:'prior'}),moments({executionRequirementId:undefined}),
+    moments({decision:{...plan.decision,requestId:'new'}}),moments({decision:undefined})]){
+   expect(project(work,s).review.pastWork).toEqual([]);
+  }
+  const r=work[0];
+  for(const changed of [{subjectId:'other'},{propertyId:'other'},{ownerFunction:'Bar'},{status:'WAITING_VERIFICATION' as const},
+    {status:'BLOCKED' as const},{policy:{...r.policy,independentVerification:true}},{relatedRequirementIds:['follow-up']}]){
+   expect(project([{...r,...changed}]).review.pastWork).toEqual([]);
+  }
+  const generated={id:'generated',requirementId:r.id,source:'REQUIREMENT',sourceRef:r.id,status:'OPEN'} as TaskInstance;
+  expect(project([r],moments(),cutoff,[generated]).review.pastWork).toHaveLength(1);
+  expect(project([r],moments(),cutoff,[{...generated,id:'independent'}]).review.pastWork).toEqual([]);
+ });
+ it('recognizes legacy plans without request IDs and matches the exact governed activation only',()=>{
+  const r={...work[0],sourceRef:work[0].sourceRef.replace(':revision:',':')};
+  const ref='birthday:guest:stay:'+day;
+  const activation:Requirement={...requirement('activation','OPEN'),subjectId:ref,subjectType:'OTHER',sourceRef:ref,
+    policy:{...r.policy,source:'PUBLISHED_STANDARD',standardId:'std-guest-birthday-activation'}};
+  const previous=moments({activationRequirementId:'activation',decision:{...plan.decision,requestId:undefined}});
+  expect(project([r,activation],previous).review.pastWork).toHaveLength(2);
+  expect(project([{...activation,subjectId:'another'}],previous).review.pastWork).toHaveLength(0);
+  expect(project([activation],moments()).review.pastWork).toHaveLength(0);
+ });
+ it('keeps archived Bar targets in department history without counting them as current alerts',()=>{
+  const old:Requirement={...requirement('pace','OPEN'),source:'SYSTEM',subjectType:'HOUSE',sourceRef:'bar-revenue-pace:'+day};
+  const current={...old,id:'current',sourceRef:'bar-revenue-pace:2026-12-23'};
+  const result=project([old,current]);
+  expect(result.attentionSummary).toEqual({needsAttention:1,atRisk:1});
+  expect(result.review.rows.find(r=>r.requirementId===old.id)).toMatchObject({past:true,attention:false,atRisk:false});
+  expect(result.review.rows.find(r=>r.requirementId===current.id)).toMatchObject({past:false,attention:true,atRisk:true});
+ });
+});
