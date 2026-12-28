@@ -1,4 +1,5 @@
 "use client";
+import {ClockProfile,TimeClockAdmin} from '@/components/TimeClockAdmin';
 import {volunteerEditor} from '@/domain/volunteers';
 import {volunteerPage,volunteerUrl} from '@/domain/volunteers';
 import {directorySearch} from "@/domain/directory-search";
@@ -130,6 +131,7 @@ export default function PeopleTool(){
  if(sync.revision<=0||sync.status==='LOADING'||sync.status==='RESTRICTED')return <div className="page tools-page"><PageHeader eyebrow="Tools / People" title="People"/><ToolsNav/><section className="card"><h3>{sync.status==='LOADING'?'Loading saved People':'Saved People unavailable'}</h3><p className="policy" role="status">{sync.status==='LOADING'?'Waiting for the saved staff directory. Account details alone do not establish current People records.':'The saved staff directory could not be confirmed. Starter or retained records are not shown as current; directory and account changes are unavailable.'}</p></section></div>;
  return <div className="page tools-page directory-tools people-directory"><PageHeader eyebrow="People" title="People" right="Staff directory · Logins and permissions"/><ToolsNav/>{canManageVolunteers&&<div className="actions"><Link className="btn primary" href={volunteerPage+"?new=1"}>Add volunteer</Link><Link className="btn" href={volunteerPage}>Volunteer profiles</Link></div>}
   {sync.status==='OFFLINE'&&<section className="card"><h3>Last confirmed saved People</h3><p className="policy" role="status">Current directory status is unavailable. Showing the last confirmed saved directory; changes are disabled until the connection recovers. Unsaved form entries remain in place.</p></section>}
+  <TimeClockAdmin revision={sync.revision}>
   <fieldset disabled={sync.status==='OFFLINE'} style={{border:0,padding:0,margin:0,minWidth:0}}>
   {confirmation&&<section className="card" role="alertdialog" aria-labelledby="people-lifecycle-confirmation"><h3 id="people-lifecycle-confirmation">{confirmation.kind==="RELEASE_CODE"?`Release USER ${confirmation.row?.user.userCode||confirmation.person.userCode} for reuse?`:`Delete / deactivate ${confirmation.person.name}?`}</h3><p>{confirmation.kind==="RELEASE_CODE"?`History stays with ${confirmation.person.name} and the same permanent Person/Auth identities. The login stays suspended. Only the two-digit code becomes reusable.`:"An attached login or operational history requires deactivation with identity and history preserved. Attached access is suspended and every session revoked. A current code stays assigned until explicit safe release. Without login or history, the directory entry is removed and its last code is permanently retired."}</p><div className="buttonrow"><button className="btn" onClick={()=>setConfirmation(null)}>Cancel</button><button className="btn primary" disabled={busy!==""} onClick={()=>{const selected=confirmation;setConfirmation(null);void (selected.kind==="RELEASE_CODE"?codeAction(selected.person,selected.row!,"RELEASE_CODE",true):removePerson(selected.person,selected.row,true));}}>{confirmation.kind==="RELEASE_CODE"?"Confirm code release":"Confirm deactivation"}</button></div></section>}
   {notice&&<section className="card"><p className="policy">{notice}</p></section>}{accessError&&<section className="card"><p className="policy"><b>PEOPLE:</b> {accessError}</p></section>}
@@ -157,6 +159,7 @@ export default function PeopleTool(){
    <section className="card tool-full"><div className="rule"><strong>ONE HUMAN. ONE PERMANENT IDENTITY.</strong><br/><br/>Schedule, training, capabilities, assignments and work history refer to the Person. Authentication is optional. ACCESS CODES CAN BE REUSED ONLY AFTER SAFE RELEASE. Permanent Person/Auth IDs and historical attribution stay with the same human. Retired codes are never reused.</div></section>
   </div>
   </fieldset>
+  </TimeClockAdmin>
  </div>;
 }
 
@@ -190,6 +193,7 @@ function PersonCard({canManageVolunteers,hidden,person,access,accessLoaded,acces
   if(await onSave(patch,original))edit.clear();
  };
  return <details className="criteria-item directory-person" hidden={hidden} open={false}><summary style={{cursor:"pointer"}}><b><StaffIdentity personId={person.id} name={person.name||person.id} surface="PEOPLE" version={person.photo}/></b> <span className={`tool-status ${person.active?"published":"archived"}`} style={{marginLeft:8}}>{person.active?"ACTIVE":"INACTIVE"}</span><span className="policy" style={{marginLeft:8}}>{codeLabel} {!volunteer&&personRoleText(!accessLoaded?undefined:!person.authUserId?{personId:person.id,role:null,state:"UNLINKED",customPermissions:false}:access?{personId:person.id,role:access.user.role,state:access.user.active?"LINKED":"SUSPENDED",customPermissions:Boolean(access.customPermissions)}:undefined)}</span>
+    <ClockProfile personId={person.id}/>
     <span className="person-function">Function: {person.primaryFunction} · {staffTypeText(person.staffType)}</span>
   </summary><div className="tool-grid" style={{marginTop:12}}>
   <nav className="person-shortcuts" aria-label={"Sections for "+person.name}>
