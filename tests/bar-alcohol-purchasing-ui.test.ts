@@ -39,3 +39,36 @@ it('keeps unavailable, incomplete and retained qualifications visible before the
  const html=renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,props)),outside=html.split('<details><summary>Stock and PAR details</summary>')[0];for(const warning of ['Unavailable','LAST CONFIRMED purchasing estimate','Inventory population incomplete'])expect(outside).toContain(warning);
  const compact=renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,{...props,compact:true}));expect(compact).not.toContain('Stock and PAR details');expect(compact).not.toContain('Replenishment warnings:');expect(compact).toContain('Open Inventory');
 });
+
+describe.each([true,false])('stock to PAR summary (compact=%s)',compact=>{
+ const beer={uuid:'lager',name:'Pale lager',category:'Beer',presentationName:'case',presentationUnit:'UNIT',price:120,priceWithTaxes:125.5,currentCountPresentation:2.4,lastCountDate:'2026-11-02',stockConfirmed:true,supplier:'Sample brewery'};
+ const target={supplyUuid:beer.uuid,supplyId:null,name:beer.name,unitLabel:'case',minimum:1,ideal:5,updatedAt:'2026-11-02'};
+ const wine={...beer,uuid:'red',category:'Wine',name:'Red wine'};
+ const summary=(items:AlcoholReplenishmentSupply[],thresholds:BarInventoryThreshold[],canReadSales=true)=>
+  renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,{compact,items,thresholds,freshness:'LIVE',truncated:false,canReadSales})).split('Next replenishment')[1].split('Total monthly discounts')[0];
+ it('names missing PAR before expansion and groups only whole, priced units by supplier',()=>{
+  const html=summary([beer,wine,{...wine,uuid:'white',name:'White wine'}],[target]);
+  const [visible,details]=html.split('<details>');
+  for(const label of ['Provisional subtotal','$376.50','3 case','Excluded · PAR not defined · Red wine, White wine'])expect(visible).toContain(label);
+  for(const label of ['1/3 supplies priced','Sample brewery · $376.50','Pale lager · 3 case · $376.50'])expect(details).toContain(label);
+  expect(details).not.toContain('Red wine');
+  expect(html).not.toContain('Unavailable');
+ });
+ it('keeps a real zero distinct from no costable rows and from a complete order',()=>{
+  const empty=summary([wine],[]);
+  expect(empty).toContain('Unavailable');
+  expect(empty).toContain('PAR not defined · Red wine');
+  expect(empty).not.toContain('$0.00');
+  const zero=summary([{...beer,currentCountPresentation:5},wine],[target]);
+  expect(zero).toContain('$0.00');
+  expect(zero).toContain('Provisional subtotal');
+  expect(zero).toContain('At or above PAR · Pale lager');
+  expect(summary([beer],[target])).not.toContain('Provisional subtotal');
+ });
+ it('distinguishes unpriced units from missing PAR and keeps restricted summaries private',()=>{
+  const html=summary([{...beer,price:null,priceWithTaxes:null},wine],[target]);
+  expect(html).toContain('Excluded · Pale lager · Canonical presentation cost unavailable');
+  expect(html).toContain('PAR not defined · Red wine');
+  expect(summary([beer,wine],[target],false)).not.toMatch(/Red wine|Sample brewery|376.50/);
+ });
+});
