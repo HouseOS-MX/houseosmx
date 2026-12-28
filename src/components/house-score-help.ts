@@ -49,17 +49,23 @@ const fixedRules:Record<string,string>={
   exceptions:'Each overdue issue still open costs 1.25 points if high priority or 2.50 if critical, up to 2.50 per day. Linked urgent repairs count only once.'
 };
 
+const serviceRules:Record<string,string>={
+  ...fixedRules,
+  occupancy:'Each percentage point below 90% costs one House point. At 80% occupancy the loss is 10 points. At or above 90% there is no deduction or bonus.',
+  inspections:'Beds and private rooms released for turnover must pass by 14:00 Mexico City time or before earlier use, even if unsold. For a later release, the deadline is first use or the 07:00 close, whichever comes first. Each miss costs 0.50 once on the day due, up to 10 points per day. A late pass does not erase the miss.'
+};
+
 export function explainCheck(item:HouseScoreItem,formula?:HouseDayScore['formula']){
   const {key,credit,lost}=item;
   if(key==='restricted')return rules.restricted;
-  const active=formula===3?fixedRules:rules;
+  const active=formula===4?serviceRules:formula===3?fixedRules:rules;
   const rule=Object.hasOwn(active,key)?active[key]:'This check uses the recorded result for the operating day.';
   if(credit==='UNCONFIRMED')return rule+' The evidence is incomplete, so no points are deducted.';
   if(credit==='PENDING')return rule+' This check is still open. No points are deducted yet.';
   if(credit==='NA')return rule+' This item is excluded from scoring.';
   if(credit===1)return rule+' This check earned full credit.';
   if(lost<=0||!Number.isFinite(credit))return rule;
-  if(formula===3){
+  if(formula===3||formula===4){
     const missed=item.units?.missed;
     if(key==='inspections'&&missed)return rule+' '+missed+(missed>20?' missed. The daily limit keeps the loss at ':' missed × 0.50 = ')+points(lost)+'.';
     return rule+' The House lost '+points(lost)+' here.';

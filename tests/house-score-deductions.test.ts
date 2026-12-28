@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {houseDayScore,houseScoreLimit,type HouseScoreInput} from '@/domain/house-day-score';
+import {houseDayScore,houseOccupancyCredit,houseScoreLimit,type HouseScoreInput} from '@/domain/house-day-score';
 import {STAFF_OVERVIEW_PROPERTY as property} from '@/domain/staff-overview';
 import {readScoreRecord,scoreScope,scoreWriter,storedScoreRecord} from '@/server/house-score-record';
 
@@ -59,5 +59,26 @@ describe('fixed deductions shared by the ring and closed report',()=>{
   for(const item of result.items)expect(item.lost).toBeCloseTo(houseScoreLimit(item.key),10);
   expect(result.assessed).toBeCloseTo(25/7+20*2/3+3*3.75+5+20,10);
   expect(read(storedScoreRecord({version:3,property,score:result}))?.score).toEqual(result);
+ });
+});
+
+describe('operating-day score',()=>{
+ it('preserves fractional shortfalls in a verified reading and rejects invalid checksums',()=>{
+  const score=houseDayScore(day,at,'LIVE',evening.map(i=>i.key==='occupancy'?{...i,credit:houseOccupancyCredit(82.76)}:i),4);
+  expect(score.items[0].lost).toBe(7.24);
+  expect(score).toMatchObject({formula:4,percent:86,checksAssessed:score.items.filter(i=>typeof i.credit==='number').length});
+  const stored=storedScoreRecord({version:4,property,score});
+  expect(read(stored)).toEqual({version:4,property,score});
+  expect(read({...stored,servicePercent:99})).toBeNull();
+  expect(read({...stored,serviceFormula:undefined})).toBeNull();
+  expect(read({...stored,servicePercent:undefined})).toBeNull();
+  expect(read({...stored,servicePercent:undefined,serviceFormula:undefined})?.version).toBe(3);
+ });
+ it('never makes the score negative or treats unconfirmed occupancy as empty',()=>{
+  const score=houseDayScore(day,at,'LIVE',[row('Rooms','occupancy',0),row('Operations','inspections',0,{missed:29}),row('Bar','sales',0)],4);
+  expect(score.percent).toBe(0);
+  expect(score.items.slice(0,2).map(i=>i.lost)).toEqual([90,10]);
+  expect(houseDayScore(day,at,'LIVE',[row('Rooms','occupancy','UNCONFIRMED')],4)).toMatchObject({percent:null,items:[{lost:0}]});
+  for(const n of [NaN,-1,101,Infinity])expect(()=>houseOccupancyCredit(n)).toThrow();
  });
 });

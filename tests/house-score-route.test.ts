@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {rolePermissions,type AccessProfile} from '@/config/access/permissions';
 import {houseDayScore,type HouseScoreInput} from '@/domain/house-day-score';
 import {STAFF_OVERVIEW_PROPERTY as property} from '@/domain/staff-overview';
-import {grace,scoreScope,scoreWriter} from '@/server/house-score-record';
+import {grace,scoreScope,scoreWriter,storedScoreRecord} from '@/server/house-score-record';
 
 const f=vi.hoisted(()=>({user:vi.fn(),profile:vi.fn(),read:vi.fn()}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:(key:string)=>key==='houseos_session'?{value:'synthetic'}:null})}));
@@ -129,4 +129,18 @@ describe('daily House score confirmation',()=>{
   f.read.mockImplementationOnce(async()=>{vi.setSystemTime(now+6_000);return record()});
   await unavailable(503);
  });
+});
+
+it('preserves the service-day totals across roles while keeping occupancy details private',async()=>{
+ const doc=record();
+ const inputs=doc.state.score.items.map(i=>i.key==='inspections'?{...i,credit:0,units:{missed:1}}:{...i,credit:i.key==='occupancy'?80/90:1,...(i.key==='preflight'?{preflightCount:1,units:{missed:0,due:1}}:{})});
+ const full=houseDayScore(date,asOf,'LIVE',inputs,4);
+ f.read.mockResolvedValue({...doc,state:storedScoreRecord({version:4,property,score:full})});
+ expect((await (await GET()).json()).score).toEqual(full);
+ f.profile.mockResolvedValue(profile(rolePermissions.Reception));
+ const {score}=await (await GET()).json();
+ expect(score).toMatchObject({formula:4,checksAssessed:17,percent:full.percent});
+ expect(score.items).toContainEqual(expect.objectContaining({key:'restricted',lost:10}));
+ expect(score.items).toContainEqual(expect.objectContaining({key:'inspections',lost:0.5}));
+ expect(JSON.stringify(score)).not.toMatch(/occupancy|Rooms|sales/);
 });

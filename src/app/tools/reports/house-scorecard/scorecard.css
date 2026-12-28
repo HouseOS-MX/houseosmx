@@ -120,7 +120,7 @@
 }
 @media print{
   .sc-p2 .sc-mast{margin-bottom:8pt}
-  .sc-p2 .sc-table :is(td,th){padding:1pt 3pt}
+  .sc-p2 .sc-table :is(td,th){padding:.55pt 3pt}
   .sc-p2 .sc-table table{line-height:1.1}
   .sc-p2{padding:.26in .53in .18in}
   .sc-p0 .sc-summary :is(td,th){padding-block:4pt}

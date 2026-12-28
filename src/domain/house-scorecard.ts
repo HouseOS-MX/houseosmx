@@ -1,4 +1,4 @@
-import {HOUSE_SCORE_START,HOUSE_SCORE_WEIGHTS,houseScoreLimit,type HouseDayScore,type HouseScoreItem} from './house-day-score';
+import {HOUSE_OCCUPANCY_TARGET,HOUSE_SCORE_START,HOUSE_SCORE_WEIGHTS,houseScoreLimit,type HouseDayScore,type HouseScoreItem} from './house-day-score';
 import {shiftServiceDate} from './reporting-period';
 import type {StayCharges} from './private-stay-rate';
 import {barDailyGoal} from './bar-goals';
@@ -103,9 +103,19 @@ export function bandPoints(value:Value,i:number,date=HOUSE_SCORE_START){
 export function gameMet(day:ScoreDay){
   return day.net===null||day.net>=barDailyGoal(day.date)||!day.drinks||day.entries===null?null:day.entries*10>=day.drinks*9;
 }
-// The ring total is a historical reading. Only its new checks enter the
-// department marks. Sales, DOB, and occupancy retain the closed report sources.
+// The ring total is historical. Sales and DOB retain their closed report
+// sources. From formula 4, the saved occupancy shortfall goes directly to House.
 type Loss={label:string;points:number};
+const fixedChecks=(day:HouseDayScore|null)=>day?.formula===3||day?.formula===4;
+function occupancyLoss(day:HouseDayScore|null){
+  if(day?.formula!==4)return undefined;
+  const rows=day.items.filter(i=>i.area==='Rooms'&&i.key==='occupancy');
+  const item=rows[0];
+  if(rows.length!==1||typeof item.credit!=='number'||!(item.credit>=0&&item.credit<=1)||
+     !Number.isFinite(item.lost)||item.lost<0||item.lost>HOUSE_OCCUPANCY_TARGET)return null;
+  return item.lost;
+}
+
 // Reuse the exact deduction at close, including any per-check cap. Historical
 // scores used a changing denominator, so only their raw credits are comparable.
 function savedCredit(item:HouseScoreItem,fixed:boolean){
@@ -120,10 +130,18 @@ function dailyResults(source:ScoreSource){
     const candidates=source.dailyScores?.filter(row=>row.date===date&&row.status==='CLOSED');
     const before=date<HOUSE_SCORE_START;
     const result=!before&&candidates?.length===1?candidates[0]:null;
-    return {date,before,result};
+    return {date,before,result,occupancy:occupancyLoss(result)};
   });
   const eligible=history.filter(row=>!row.before);
   const average=combine(eligible.map(({result})=>result&&!result.partial?result.percent:null));
+  const direct=history.filter(row=>row.occupancy!==undefined);
+  // Divide by all closed days. Earlier days contribute their original room
+  // deduction instead, in proportion to their share of this report.
+  const occupancy=direct.length?{
+    days:direct.length,earlier:history.length-direct.length,
+    lost:eligible.some(row=>!row.result)||direct.some(row=>row.occupancy===null)?null:
+      total(direct.map(row=>row.occupancy!))/(10*history.length)
+  }:null;
   // Undefined denotes an explicit exemption. Missing or pending evidence
   // withholds the measure rather than improving it by dropping a day.
   function measure(area:HouseScoreItem['area'],key?:string,parts?:Loss[],days=eligible):Value|undefined{
@@ -138,7 +156,7 @@ function dailyResults(source:ScoreSource){
       if(!applicable.length)continue;
       let mark=0;
       for(const check of applicable){
-        const credit=savedCredit(check,result.formula===3);
+        const credit=savedCredit(check,fixedChecks(result));
         if(credit===null)return null;
         mark+=10*credit;
         if(!parts||credit===1)continue;
@@ -153,8 +171,8 @@ function dailyResults(source:ScoreSource){
     return !days.length?null:marks.length?mean(marks):undefined;
   }
   const barLosses:Loss[]=[],opsLosses:Loss[]=[];
-  const fixed=eligible.filter(d=>d.result?.formula===3);
-  const earlier=eligible.filter(d=>d.result?.formula!==3);
+  const fixed=eligible.filter(d=>fixedChecks(d.result));
+  const earlier=eligible.filter(d=>!fixedChecks(d.result));
   function operations(){
     if(!fixed.length)return measure('Operations',undefined,opsLosses);
     // Keep each field's budget fixed. A day without occupied turnovers must
@@ -184,7 +202,7 @@ function dailyResults(source:ScoreSource){
     }
     return 10-total(opsLosses.map(loss=>loss.points));
   }
-  return {history,average,barLosses,opsLosses,fixedDays:fixed.length,earlierDays:earlier.filter(d=>d.result).length,
+  return {history,average,occupancy,barLosses,opsLosses,fixedDays:fixed.length,earlierDays:earlier.filter(d=>d.result).length,
     partial:!eligible.length||eligible.length!==history.length||average===null,
     checklist:measure('Bar',undefined,barLosses),birthday:measure('Front Desk','birthday'),followUp:measure('Front Desk','followUp'),
     preflight:measure('Activities','preflight'),execution:measure('Activities','execution'),operations:operations()};
@@ -201,7 +219,12 @@ export function scorecard(source:ScoreSource,independent=source.independent){
     misses.length?ratio(gameHits,misses.length):10;
   // A confirmed unsold night has no ADR. Missing evidence on a sold night
   // must never narrow the denominator and award a partial-period score.
-  const roomRows=bands.map((_,i)=>days.flatMap(d=>i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0?[]:[bandPoints(d.rooms[i],i,d.date)]));
+  const occupancy=daily?.occupancy;
+  const roomRows=bands.map((_,i)=>days.flatMap((d,index)=>{
+    if(i===0&&daily?.history[index].occupancy!==undefined)return [];
+    if(i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0)return [];
+    return [bandPoints(d.rooms[i],i,d.date)];
+  }));
   const roomScores=roomRows.map(combine);
   const roomCount=roomRows.flat().filter(known).length;
   const profiles=total(days.map(d=>d.dob?.guests??0)),captured=total(days.map(d=>d.dob?.captured??0));
@@ -221,14 +244,19 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   const reviewCount=matched.length&&matched.length===days.length?total(matched.map(d=>d.count)):null;
   const reviewAverage=reviewCount?total(matched.map(d=>d.totalTenths))/(10*reviewCount):null;
   const socialScore=combine([rank,reviewAverage]);
-  type Metric=[label:string,score:Value|undefined,breakdown?:Loss[]];
+  type Metric=[label:string,score:Value|undefined,breakdown?:Loss[],share?:number];
   // Every displayed loss uses the same denominator as the corresponding mark.
   function area(name:keyof typeof HOUSE_SCORE_WEIGHTS,partial:boolean,...inputs:Metric[]){
-    const metrics=inputs.filter((m):m is [string,Value,Loss[]?]=>m[1]!==undefined);
-    const score=combine(metrics.map(m=>m[1])),weight=daily?HOUSE_SCORE_WEIGHTS[name]:20;
+    const metrics=inputs.filter((m):m is [string,Value,Loss[]?,number?]=>m[1]!==undefined);
+    const weight=daily?HOUSE_SCORE_WEIGHTS[name]:20;
     const unconfirmed=metrics.flatMap(([label,mark])=>mark===null?[label]:[]);
-    const losses=metrics.flatMap(([label,mark,parts])=>mark===null||mark>=10?[]:
-      (parts??[{label,points:10-mark}]).map(loss=>({...loss,points:loss.points*weight/(100*metrics.length)})));
+    // Keep each of the six remaining room measures at 25/7. No synthetic
+    // occupancy mark and no reallocation of its share to the other measures.
+    const direct=name==='Rooms'&&occupancy;
+    const denominator=direct?bands.length:metrics.length;
+    const losses=metrics.flatMap(([label,mark,parts,share=1])=>mark===null||mark>=10?[]:
+      (parts??[{label,points:10-mark}]).map(loss=>({...loss,points:loss.points*weight*share/(100*denominator)})));
+    const score=direct?(unconfirmed.length?null:10-total(losses.map(loss=>loss.points))*100/weight):combine(metrics.map(m=>m[1]));
     return {name,score,partial:partial||unconfirmed.length>0,weight,unconfirmed,losses,
       lost:score===null?null:(10-score)*weight/100};
   }
@@ -236,7 +264,8 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   // and debrief still count. Missing plans cannot imply an exemption.
   const promotionExempt=!!daily&&events.length>0&&days.every(d=>d.activities)&&events.every(e=>e.required===0);
   const areas=[
-    area('Rooms',false,...bands.map<Metric>(([label],i)=>[label,roomScores[i]])),
+    area('Rooms',false,...bands.map<Metric>(([label],i)=>i===0&&occupancy?
+      ['Earlier occupancy',occupancy.earlier?roomScores[i]:undefined,undefined,occupancy.earlier/days.length]:[label,roomScores[i]])),
     area('Bar',knownSales.length!==days.length||covered.length!==misses.length,
       ['Sales targets',sales],['Counter usage',game],['Opening and closing',daily?.checklist,daily?.barLosses]),
     area('Front Desk',days.some(d=>!d.dob||d.dob.partial),
@@ -246,9 +275,10 @@ export function scorecard(source:ScoreSource,independent=source.independent){
     area('Social',ranks.length!==social?.length||reviewAverage===null,['Social density',rank],['Hostelworld',reviewAverage])
   ];
   if(daily)areas.push(area('Operations',false,['Daily checks',daily.operations??null,daily.opsLosses]));
-  const house=areas.every(a=>known(a.score))?total(areas.map(a=>a.score!*a.weight))/100:null;
-  return {house,areas,daily,promotionExempt,reviewDays,reviewCount,reviewAverage,socialScore,
-    partial:days.length!==selected.length||!!daily?.partial||areas.some(a=>a.partial||a.score===null),
+  const subtotal=areas.every(a=>known(a.score))?total(areas.map(a=>a.score!*a.weight))/100:null;
+  const house=subtotal===null||occupancy?.lost===null?null:Math.max(0,subtotal-(occupancy?.lost??0));
+  return {house,subtotal,areas,daily,promotionExempt,reviewDays,reviewCount,reviewAverage,socialScore,
+    partial:house===null||days.length!==selected.length||!!daily?.partial||areas.some(a=>a.partial),
     open:selected.slice(days.length),met,knownSales:knownSales.length,sales,game,gameHits,covered:covered.length,misses:misses.length,
     roomCount,roomScores,profiles,captured,dob,journeys,required,logged,events:events.length,filed,promotions,debrief,firsts,rank,scans:ranks.length};
 }

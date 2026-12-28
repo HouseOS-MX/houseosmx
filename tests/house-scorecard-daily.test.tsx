@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {BAR_REPORT_PROPERTY} from '@/domain/bar-performance-report';
-import {HOUSE_SCORE_START,houseDayScore,type HouseScoreInput} from '@/domain/house-day-score';
+import {HOUSE_SCORE_START,houseDayScore,houseOccupancyCredit,type HouseScoreInput} from '@/domain/house-day-score';
 import {scorecard,bandPoints,type ScoreSource} from '@/domain/house-scorecard';
 import {shiftServiceDate} from '@/domain/reporting-period';
 import {ScoreReport} from '@/app/tools/reports/house-scorecard/report';
@@ -123,7 +123,7 @@ describe('Daily House Scores on closed scorecards',()=>{
   });
 });
 
-function fixedDay(date:string,credits:Record<string,HouseScoreInput['credit']>={}){
+function fixedDay(date:string,credits:Record<string,HouseScoreInput['credit']>={},formula:3|4=3){
   const rows:HouseScoreInput[]=[
     ...close(date).items,
     ...['walkthrough','morningHuddle','afternoonHuddle','housekeeping','maintenance','exceptions']
@@ -140,8 +140,72 @@ function fixedDay(date:string,credits:Record<string,HouseScoreInput['credit']>={
     if(key==='maintenance')item.units={missed:0,critical:missed};
     if(['birthday','followUp','execution'].includes(key))item.units={missed};
     return item;
-  }),3);
+  }),formula);
 }
+
+function occupancyReport(...readings:number[]){
+  const s=sample();
+  for(const d of s.days)d.dob!.captured=10;
+  for(const row of s.weeklyReviews!)row.totalTenths=100;
+  s.dailyScores=s.days.map(({date},i)=>fixedDay(date,{occupancy:houseOccupancyCredit(readings[i])},4));
+  return s;
+}
+
+describe('House occupancy shortfall at close',()=>{
+  it('deducts one weekly point at 80% without regrading or counting an extra Rooms mark',()=>{
+    const s=occupancyReport(80,80);
+    s.days[0].rooms[0]=null;
+    s.days[1].rooms[0]=0;
+    const a=scorecard(s);
+    expect(a).toMatchObject({house:9,subtotal:10,partial:false,daily:{occupancy:{lost:1,days:2,earlier:0}}});
+    expect(a.roomScores[0]).toBeNull();
+    expect(a.areas[0]).toMatchObject({score:10,lost:0,losses:[]});
+    for(const d of s.days)d.rooms[1]=0;
+    expect(scorecard(s).house).toBeCloseTo(9-2.5/7,10);
+    expect(scorecard(occupancyReport(80.07,96)).house).toBeCloseTo(10-9.93/20,10);
+    expect(scorecard(occupancyReport(100,90)).house).toBe(10);
+  });
+  it('keeps earlier bands only on earlier days and preserves fixed inspection losses',()=>{
+    const s=occupancyReport(90,80);
+    s.days[0].rooms[0]=75;
+    s.dailyScores![0]=fixedDay(first,{inspections:.7});
+    s.dailyScores![1]=fixedDay(s.to,{occupancy:houseOccupancyCredit(80),inspections:'NA',opening:14/15},4);
+    const a=scorecard(s);
+    expect(a.daily?.occupancy).toEqual({lost:.5,days:1,earlier:1});
+    expect(a.areas[0].lost).toBeCloseTo(2.5/7/2,10);
+    expect(a.areas[5].lost).toBeCloseTo(.3,10);
+    expect(a.house).toBeCloseTo(10-.5-2.5/7/2-.3-.05,10);
+  });
+  it('never falls back to report occupancy for missing or restricted new evidence',()=>{
+    for(const condition of ['unknown','missing','duplicate','invalid','restricted']){
+      const s=occupancyReport(90,90);
+      const day=s.dailyScores![0],item=day.items.find(i=>i.key==='occupancy')!;
+      if(condition==='unknown')item.credit='UNCONFIRMED';
+      if(condition==='missing')day.items=day.items.filter(i=>i!==item);
+      if(condition==='duplicate')day.items.push(item);
+      if(condition==='invalid')item.lost=NaN;
+      if(condition==='restricted')day.items=day.items.filter(i=>i.area!=='Rooms');
+      expect(scorecard(s)).toMatchObject({house:null,partial:true,daily:{occupancy:{lost:null}}});
+    }
+  });
+  it('shows the 100 and 10 point scales, verifies inspection timing and floors House at zero',()=>{
+    const s=occupancyReport(0,0);
+    for(const d of s.days)d.rooms.fill(0);
+    const a=scorecard(s);
+    expect(a.house).toBe(0);
+    expect(a.areas.every(area=>area.score!==null&&area.score>=0)).toBe(true);
+    for(const detail of [true,false]){
+      const html=renderToStaticMarkup(<ScoreReport source={s} detail={detail} file={null}/>);
+      expect(html).toContain('House occupancy · ');
+      expect(html).toContain('−9.00 pts');
+      expect(html).toContain('−90.00 pts');
+      expect(html).toContain('Score stops at zero');
+      expect(html).toContain('Verify turnovers by 14:00');
+      expect(html).toContain('07:00 close');
+      expect(html).not.toContain('Average the seven scores');
+    }
+  });
+});
 
 describe('Saved House deductions in the weekly report',()=>{
   it('uses the exact saved losses once, excluding business measures that have closed sources',()=>{
