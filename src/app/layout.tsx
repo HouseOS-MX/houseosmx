@@ -29,7 +29,7 @@ import { AccessGate } from "@/components/AccessGate";
 import { AuthenticatedRoleBridge } from "@/components/AuthenticatedRoleBridge";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
 import { ToolsRuntimeProvider } from "@/components/ToolsRuntime";
-import { PublishedRosterSync } from "@/components/PublishedRosterSync";
+import { OperatingSpineBridge } from "@/components/OperatingSpineBridge";
 import { OperatingDayRolloverBridge } from "@/components/OperatingDayRolloverBridge";
 import { OperatingModeBadge } from "@/components/OperatingModeBadge";
 import { SharedInfrastructureBridge } from "@/components/SharedInfrastructureBridge";
@@ -38,7 +38,7 @@ import { TurnoverProgressBridge } from "@/components/TurnoverProgressBridge";
 import { BirthdayCoverageBridge } from "@/components/BirthdayCoverageBridge";
 import {DashboardStartup,DashboardSecondary} from '@/lib/front-desk-startup';
 import {FrontDeskBirthdaySource} from "@/components/FrontDeskBirthdaySource";
-import { GuestMomentsBridge } from "@/components/GuestMomentsBridge";
+import { GuestMomentsRoute } from "@/components/GuestMomentsRoute";
 import { NationalityUnknownBridge } from "@/components/NationalityUnknownBridge";
 import { TomorrowLookAheadBridge } from "@/components/TomorrowLookAheadBridge";
 import { FinancialHealthBridge } from "@/components/FinancialHealthBridge";
@@ -55,5 +55,5 @@ import {TruthMigration} from "@/components/TruthMigration";
 import {StaffOverviewRoute} from "@/components/StaffOverviewRoute";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
-export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><TeamExperiencePanel/><StaffOverviewRoute standard={<DashboardStartup><HouseRuntimeProvider><TruthMigration/><OperatingModeBadge/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><FrontDeskBirthdaySource><AuthenticatedRoleBridge/><PublishedRosterSync/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><DashboardSecondary><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BirthdayCoverageBridge/><GuestMomentsBridge/><NationalityUnknownBridge/><TomorrowLookAheadBridge/><FinancialHealthBridge/><Wave2Bridge/><Wave3Bridge/></DashboardSecondary><MobileNavigation/></FrontDeskBirthdaySource></ToolsRuntimeProvider></HouseRuntimeProvider></DashboardStartup>}>{children}</StaffOverviewRoute><CounterReminder/></AccessGate></body></html>}
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><TeamExperiencePanel/><StaffOverviewRoute standard={<DashboardStartup><HouseRuntimeProvider><TruthMigration/><OperatingModeBadge/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><FrontDeskBirthdaySource><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><DashboardSecondary><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BirthdayCoverageBridge/><GuestMomentsRoute/><NationalityUnknownBridge/><TomorrowLookAheadBridge/><FinancialHealthBridge/><Wave2Bridge/><Wave3Bridge/></DashboardSecondary><MobileNavigation/></FrontDeskBirthdaySource></ToolsRuntimeProvider></HouseRuntimeProvider></DashboardStartup>}>{children}</StaffOverviewRoute><CounterReminder/></AccessGate></body></html>}
 
