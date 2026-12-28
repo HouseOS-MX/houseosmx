@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 import {localClock,type AttendanceWeek} from '@/domain/time-clock';
 import {addScheduleDays} from '@/domain/schedule-roster';
-import {attendanceDays,attendancePresets,periodError,startsInWindow,type AttendancePeriod} from '@/domain/attendance-period';
+import {attendanceDays,attendancePresets,periodError,attendanceStaff,attendanceSummary,type AttendancePeriod} from '@/domain/attendance-period';
 import s from './WeeklyAttendance.module.css';
 
 const day=(date:string)=>new Date(date+'T12:00Z').toLocaleDateString('en-US',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
@@ -12,7 +12,7 @@ const initialSelection=()=>{
  const period=q.has('attendanceFrom')||q.has('attendanceTo')
   ?{from:q.get('attendanceFrom')??'',to:q.get('attendanceTo')??''}
   :attendancePresets(localClock(new Date()).day)['This week'];
- return {period,after:hour('shiftFrom'),before:hour('shiftTo')};
+ return {period,after:hour('shiftFrom'),before:hour('shiftTo'),personId:q.get('attendancePerson')??''};
 };
 export function WeeklyAttendance(){
  const [initial]=useState(initialSelection);
@@ -20,6 +20,7 @@ export function WeeklyAttendance(){
  const [after,setAfter]=useState(initial.after),[before,setBefore]=useState(initial.before);
  const {from,to}=period,invalid=periodError(period);
  const [data,setData]=useState<AttendanceWeek&AttendancePeriod>(),[error,setError]=useState(''),[rev,refresh]=useState(0);
+ const [person,setPerson]=useState({id:initial.personId,label:''});
  const [filter,setFilter]=useState('All');
  const presets=attendancePresets(localClock(new Date()).day);
  const activePreset=Object.values(presets).find(p=>from===p.from&&to===p.to);
@@ -30,11 +31,11 @@ export function WeeklyAttendance(){
  useEffect(()=>{
   if(invalid)return;
   const url=new URL(window.location.href);
-  for(const [key,value] of Object.entries({attendanceFrom:from,attendanceTo:to,shiftFrom:after,shiftTo:before})){
+  for(const [key,value] of Object.entries({attendanceFrom:from,attendanceTo:to,shiftFrom:after,shiftTo:before,attendancePerson:person.id})){
    if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
   }
   window.history.replaceState(window.history.state,'',url);
- },[from,to,after,before,invalid]);
+ },[from,to,after,before,person.id,invalid]);
  useEffect(()=>{
   const again=()=>{if(document.visibilityState==='visible')refresh(v=>v+1);};
   const timer=setInterval(again,60000);
@@ -53,7 +54,9 @@ export function WeeklyAttendance(){
   return ()=>ctl.abort();
  },[from,to,invalid,rev]);
  const current=data?.from===from&&data.to===to?data:undefined;
- const shifts=current?.rows.filter(r=>startsInWindow(r.start,after,before))??[];
+ const staff=attendanceStaff(current?.rows??[]);
+ const selected=staff.find(p=>p.id===person.id);
+ const {shifts,lateCount,lateMinutes}=attendanceSummary(current?.rows??[],person.id,after,before);
  const rows=shifts.filter(r=>filter==='All'||r.status===filter);
  return <section className={s.wrap}>
   <div className={s.line}><h2>Weekly Attendance</h2><button className="btn" onClick={()=>refresh(n=>n+1)}>Refresh</button></div>
@@ -79,6 +82,22 @@ export function WeeklyAttendance(){
    </div>
    {error?<p role="alert">{error}</p>:!current?<p role="status">Loading attendance…</p>:<>
     {!current.enabled&&<p>Time Clock has not been activated. Earlier shifts are excluded from missing punches.</p>}
+    <div className={s.summary}>
+     <label>Staff member
+      <select value={person.id} onChange={e=>{
+       setPerson(staff.find(p=>p.id===e.target.value)??{id:'',label:''});
+       setFilter('All');
+      }}>
+       <option value="">All staff</option>
+       {person.id&&!selected&&<option value={person.id}>{person.label||'Selected staff member'} · No shifts</option>}
+       {staff.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+      </select>
+     </label>
+     <dl aria-live="polite" aria-label="Period totals">
+      <div><dt>Late arrivals</dt><dd>{lateCount}</dd></div>
+      <div><dt>Total minutes late</dt><dd>{lateMinutes}</dd></div>
+     </dl>
+    </div>
     <div className={s.line}>{['All','On time','Late','Missing'].map(k=><button key={k} className="btn" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{k} · {shifts.filter(r=>k==='All'||r.status===k).length}</button>)}</div>
     <p>Scheduled starts · Mexico City · No grace period. Automatic clock-outs use the scheduled end. A missing punch does not confirm absence.</p>
     <div className={s.scroll}><table><thead><tr><th>Shift date</th><th>Staff</th><th>Scheduled</th><th>Clock-in</th><th>Arrival</th><th>Auto out</th></tr></thead><tbody>
