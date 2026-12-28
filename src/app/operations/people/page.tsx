@@ -152,7 +152,7 @@ function Directory(){
      {!rows.length&&<p>{data.level==='House Manager'&&!data.people.length?'No direct reports assigned yet.':'No matching employees.'}</p>}</div>
     </aside>
     {!draft?<section className={css.intro}><h2>Select an employee</h2><p>Choose a name to review training, update a profile or record a warning.</p>
-     {lead&&<p>Select Reports to on an employee’s profile to set their manager. Tanya can see only her direct reports, including their ID documents.</p>}
+     {data.canSetReportsTo&&<p>Choose a manager under Reports to, then save the profile.</p>}
     </section>:
     <form ref={form} data-dirty={dirty} autoComplete="off" className={css.editor} key={draft.id+draft.version} onSubmit={save}>
      <fieldset disabled={busy}>
@@ -175,7 +175,7 @@ function Directory(){
         <label>Department<select value={draft.department} onChange={e=>patch({department:e.target.value as Employee['department']})}>
          {departments.map(d=><option key={d}>{d}</option>)}</select></label>
         <label>Position<input maxLength={100} value={draft.position} onChange={e=>patch({position:e.target.value})}/></label>
-        <label>Reports to<select disabled={!lead} value={draft.reportsTo} onChange={e=>patch({reportsTo:e.target.value})}>
+        <label>Reports to<select disabled={!data.canSetReportsTo} value={draft.reportsTo} onChange={e=>patch({reportsTo:e.target.value})}>
          <option value="">Unassigned</option>
          {draft.reportsTo&&!data.managers.some(m=>m.id===draft.reportsTo)&&<option value={draft.reportsTo}>{managerName(draft.reportsTo)}</option>}
          {data.managers.filter(m=>m.id!==draft.id&&(m.level!=='House Manager'||draft.level==='Employee'||draft.reportsTo===m.id)).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
@@ -183,7 +183,7 @@ function Directory(){
 
        </div>
       </div>
-      {lead&&<small>Assigning an employee to Tanya gives her access to their profile, ID and warnings.</small>}
+      {data.canSetReportsTo&&<small>Assigning an employee to Tanya gives her access to their profile, ID and warnings.</small>}
       <label>About<textarea rows={3} maxLength={2400} value={draft.about} onChange={e=>patch({about:e.target.value})}/></label>
       <Training person={draft} today={data.today} patch={patch} data={data} program={program} choose={setProgram} assign={assign} dirty={dirty}/>
       {group('aptitudes','Personal aptitudes','aptitude')}

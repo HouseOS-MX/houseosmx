@@ -19,7 +19,9 @@ export function identifyViewer(people:RosterPerson[],user:{id:string;role:string
  const level=employeeLevel(actor);
  if(level==='Employee')return;
  if(level==='House Manager'?(!houseManagerAccess||user.role!=='Front Desk Lead'):editorRole(actor.id)!==user.role)return;
- return {actor,level};
+ // Reporting assignments are separate from visibility, status and dismissal rights.
+ const canSetReportsTo=level==='Leadership'||(level==='OPS'&&actor.id==='person-michael');
+ return {actor,level,canSetReportsTo};
 }
 export function mayReadEmployee(viewer:NonNullable<ReturnType<typeof identifyViewer>>,p:RosterPerson,last?:Assignment){
  if(p.staffType==='VOLUNTEER')return false;
