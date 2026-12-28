@@ -16,7 +16,6 @@ import {auditAppendOnly,staffPatchInstalled} from '@/server/staff-save-patch';
 import {beginDashboardAppend,readDashboardHouse} from '@/server/house-store';
 import {houseReadFields} from '@/server/shared-state-policy';
 import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
-import {visibleProgramming,timedProgramming} from '@/domain/preflight-timing';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
 import {linkPublishedActivities} from '@/domain/activity-publication';
@@ -52,7 +51,7 @@ async function authorize(scope:string,mode:"READ"|"WRITE",metadataOnly=false){
   const bound=needPerson&&mode==="WRITE"&&staffPatchInstalled()?await currentHumanAttribution():undefined;
   const personId=needPerson?(bound?bound.actorPersonId:(await canonicalPersonForUser(user.id))?.id):null;return{user,profile,personId,response:null};
 }
-const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>isProgrammingScope(scope)?visibleProgramming(state):scope==="house"?projectHouseState(state,profile,actor):scope==='tools'&&actor?projectToolsState(state,profile,actor):state;
+const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>scope==="house"?projectHouseState(state,profile,actor):scope==='tools'&&actor?projectToolsState(state,profile,actor):state;
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>document?{...document,state:project(scope,document.state,profile,actor)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};
 const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
 
@@ -143,12 +142,7 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   if(scope==="house"){const scoped=prepareAssignedTaskWrite(current?.state,body.state,access.profile,access.personId);if(scoped.denial)return Response.json({ok:false,error:scoped.denial},{status:403});body.state=scoped.state;}
   if(scope==='tools'){if(!current&&!hasPermission(access.profile,'TOOLS'))return Response.json({error:'Canonical Tools source is unavailable; scoped sessions cannot initialize it.'},{status:503});const scoped=prepareScopedToolsWrite(current?.state,body.state,access.profile,access.user);if(scoped.denial)return Response.json({error:scoped.denial},{status:403});body.state=scoped.state;}
   body.state=preserveHumanAttribution(current?.state,body.state,scope==='house'||scope==='tools');
-  if(isProgrammingScope(scope)){
-    const tools=await getSharedDocument("tools"),events=record(tools?.state)?.calendarEvents;
-    const error=programmingWriteError(scope,visibleProgramming(current?.state),body.state,events);
-    if(error)return Response.json({error},{status:400});
-    body.state=timedProgramming(scope,current?.state,current?.updatedAt,body.state,events,new Date());
-  }
+  if(isProgrammingScope(scope)){const tools=await getSharedDocument("tools");const error=programmingWriteError(scope,current?.state,body.state,record(tools?.state)?.calendarEvents);if(error)return Response.json({error},{status:400});}
   if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="tools" && current && !command){
     try{body.state=linkPublishedActivities(current.state as ToolsState,body.state as ToolsState);}

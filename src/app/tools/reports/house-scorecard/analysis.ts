@@ -68,7 +68,7 @@ export function review(s:ScoreSource,file:Independent|null){
   const same=misses.filter(d=>firsts.some(r=>r.date===d.date)).length;
   const line=[same?'Apapacho led or tied for first in social density on '+(same===misses.length&&same>1?'all '+words(same):same+' of '+misses.length+' missed nights')+'.':'',
     counterMiss.length?'Counter usage fell short on '+lost+'.':a.game===null?'Check incomplete counter or sales evidence.':misses.length?'Counter usage reached 90% on each miss.':'All-target nights require no counter check.'].join(' ').trim();
-  const colors=days.flatMap(d=>bands.map((_,i)=>bandPoints(d.rooms[i],i,d.date)));
+  const colors=days.flatMap(d=>bands.map((_,i)=>bandPoints(d.rooms[i],i)));
   const missingEvents=days.flatMap(d=>d.activities?.filter(e=>e.participants===null||!e.filed).map(e=>e.title)??[]);
   const lowDays=days.filter(d=>bandPoints(d.rooms[2],2)===0);
   const lag=scans.filter(r=>r.rank!==null&&r.rank>1);
@@ -77,13 +77,9 @@ export function review(s:ScoreSource,file:Independent|null){
       a.areas[0].partial?'Check the missing room readings.':'Review occupancy and rate changes.',
     lost?'Check why game participation fell short on '+lost+'.':a.game==null?'Confirm sales and game coverage.':a.misses?'Review the missed nights with the bar lead.':'Confirm the sales pattern for next week.',
     !journey?'Check the Apapacho journey figures.':!a.profiles?'Check the arrival roster.':'Review onward stays and '+repeat(a.profiles-a.captured,'profile without a confirmed DOB','profiles without a confirmed DOB')+'.',
-    missingEvents.length?'Get turnout or debriefs for '+list([...new Set(missingEvents)].slice(0,2))+'.':a.promotions===null&&!a.promotionExempt?'Confirm published plans and promotion tasks.':'Check the promotion logs against event results.',
+    missingEvents.length?'Get turnout or debriefs for '+list([...new Set(missingEvents)].slice(0,2))+'.':a.promotions===null?'Confirm published plans and promotion tasks.':'Check the promotion logs against event results.',
     !social?'Load PULSE history for the review.':a.reviewCount===null?'Check Hostelworld coverage for these dates.':a.reviewCount===0?'No reviews first seen in this period.':lag.length&&lag.length<3?'Compare '+daysText(lag.map(v=>v.date))+' with first-place days.':'Compare social rank with bar results.'
   ];
-  if(a.daily){
-    const opsLoss=a.daily.history.find(({result})=>result?.items.some(i=>i.area==='Operations'&&i.lost>0));
-    actions.push(opsLoss?'Review missed checks on '+day(opsLoss.date)+'.':a.daily.operations==null?'Check daily records for gaps.':'Review the handover notes.');
-  }
   const delta=diff(total,prior);
   const grouped=[days.filter(d=>d.net!=null&&d.net>=barDailyGoal(d.date)),misses].map(group=>{
     const shift=sum(group.map(d=>diff(d.net,previous[days.indexOf(d)]?.net)));
@@ -92,6 +88,6 @@ export function review(s:ScoreSource,file:Independent|null){
   });
   const comparison=delta==null?'The comparison needs complete Parrot evidence in both periods.':
     'Bar sales '+(delta<0?'fell':'rose')+' MX$'+money(Math.abs(delta))+' against the same weekdays. '+grouped.join(' ');
-  return {a,local:!!file,journey,social,display,ties,firsts,prior,total,goal,gap,old,current,misses,lead,line,colors,actions,comparison,lag,
+  return {a,journey,social,display,ties,firsts,prior,total,goal,gap,old,current,misses,lead,line,colors,actions,comparison,lag,
     friday:dow(shiftServiceDate(s.to,1)),weekly:dow(s.from)==='Friday'&&shiftServiceDate(s.from,6)===s.to};
 }

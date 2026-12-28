@@ -1,19 +1,13 @@
 "use client";
 
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import dynamic from 'next/dynamic';
-import {useHouseDayScore} from '@/lib/use-house-day-score';
 import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
 import {controlWaveGeometry} from "./house-control-wave";
 import type {StaffSourceState} from "@/domain/staff-overview";
 import styles from "./HouseControlInstrument.module.css";
 import {presentHouseControls} from './house-condition-presentation';
 
-const DayDetails=dynamic(()=>import('./HouseScoreDetails').then(m=>m.HouseScoreDetails),{
-  ssr:false,loading:({error})=>error?<p role="alert">Score details unavailable. Reload the page to retry.</p>:<p role="status">Opening score details…</p>
-});
 type Props=HouseControlInput&{
-  scoreIdentity?:string|null;
   tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
   signalCount:number;
   sourceState?:StaffSourceState;
@@ -35,20 +29,16 @@ export function HouseControlInstrument(props:Props){
   const measurement=measureHouseControl(props),geometry=controlWaveGeometry(width,0);
   // A perfect subset cannot certify the house when a required source is missing.
   const unconfirmed=props.coverageUnconfirmed??(props.tone==='INCOMPLETE'||(props.sourceState!==undefined&&props.sourceState!=='CURRENT'));
-  const day=useHouseDayScore(props.scoreIdentity);
-  const dialog=useRef<HTMLDialogElement>(null),[open,setOpen]=useState(false);
-  const past=day?null:props.historical;
-  const score=day?(day.score?.percent??null):past?.score??measurement.score;
+  const past=props.historical;
+  const score=past?.score??measurement.score;
   // The card validates the original timestamp and expires the snapshot. Never date a reading from render time.
   const stamp=past?.asOf??props.confirmedAt;
-  const checkedAt=!day&&(past||unconfirmed)&&score!==null&&stamp
+  const checkedAt=(past||unconfirmed)&&score!==null&&stamp
     ? new Date(stamp).toLocaleTimeString('en-GB',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit'})
     : null;
   const count=`${measurement.satisfied}/${measurement.total}`;
   const scoreText=score===null?"--":String(score);
   const indicator=past?styles.ringUnknown:houseControlScoreClass(score);
-  const scoreState=day?.score?.partial?'PARTIAL':day?.busy?'UPDATING':score===null?'UNAVAILABLE':'DETAILS';
-  const scoreLabel='House score '+(score===null?'unavailable':score+'%')+(day?.score?.partial?' · partial':'');
   const evidence=props.sourceState??"INCOMPLETE";
   useEffect(()=>{
     if(typeof window==='undefined')return;
@@ -69,27 +59,16 @@ export function HouseControlInstrument(props:Props){
     const tick=()=>{const now=performance.now();if(!document.hidden)elapsed.current+=Math.min(64,now-last);last=now;paint();timer=setTimeout(tick,1000/30)};
     timer=setTimeout(tick,1000/30);return()=>clearTimeout(timer);
   },[width,reduced]);
-  return <div ref={viewport} className={`${styles.instrument} ${indicator}`} data-control-instrument data-wave-paused={reduced} aria-label={day?undefined:past?`House controls stale · ${scoreText} percent at ${checkedAt} Mexico City. Current controls unconfirmed.`:checkedAt?`House controls ${scoreText} percent as of ${checkedAt} Mexico City. Current coverage unconfirmed.`:`House controls ${scoreText}${score===null?"":" percent"}. Control subset.`}>
+  return <div ref={viewport} className={`${styles.instrument} ${indicator}`} data-control-instrument data-wave-paused={reduced} aria-label={past?`House controls stale · ${scoreText} percent at ${checkedAt} Mexico City. Current controls unconfirmed.`:checkedAt?`House controls ${scoreText} percent as of ${checkedAt} Mexico City. Current coverage unconfirmed.`:`House controls ${scoreText}${score===null?"":" percent"}. Control subset.`}>
     <svg className={styles.scope} viewBox={`0 0 ${width} ${geometry.height}`} aria-hidden="true">
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
       <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
       <text className={styles.score} x={geometry.cx} y={geometry.cy+3}>{scoreText}{score===null?'':'%'}</text>
-      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>{day?'HOUSE SCORE':past?'STALE':checkedAt?'AS OF':'OPERATIONAL'}</tspan><tspan x={geometry.cx} dy="11">{day?scoreState:checkedAt??'CONTROLS'}</tspan></text>
+      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>{past?'STALE':checkedAt?'AS OF':'OPERATIONAL'}</tspan><tspan x={geometry.cx} dy="11">{checkedAt??'CONTROLS'}</tspan></text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
-    {day&&<>
-      <button type="button" className={styles.scoreButton} style={{width:geometry.cx*2,top:geometry.cy-geometry.cx}}
-       aria-haspopup="dialog" aria-label={scoreLabel+' · View points lost'} onClick={()=>{setOpen(true);dialog.current?.showModal()}}/>
-      <dialog className={styles.scoreDialog} ref={dialog} aria-label="House score details" onClose={()=>setOpen(false)}
-       onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close()}}>
-       <div className={styles.sheet}>
-        <button type="button" className={styles.close} aria-label="Close House score details" onClick={()=>dialog.current?.close()}>×</button>
-        {open&&<DayDetails {...day}/>}
-       </div>
-      </dialog>
-    </>}
     {props.goal?<div className={styles.goalSlot} style={{left:`${100*(geometry.cx+geometry.radius+8)/width}%`}}>{props.goal}</div>:null}
-    <div className={styles.readout}>{!day&&<>{checkedAt&&<span className={styles.srOnly}>OPERATIONAL CONTROLS</span>}<span className={props.goal?styles.srOnly:undefined}>{past?`STALE · ${checkedAt} CDMX`:score===null?"Controls unavailable":`${count} controls clear`} · {evidence.replaceAll("_"," ")}</span></>}</div>
+    <div className={styles.readout}>{checkedAt&&<span className={styles.srOnly}>OPERATIONAL CONTROLS</span>}<span className={props.goal?styles.srOnly:undefined}>{past?`STALE · ${checkedAt} CDMX`:score===null?"Controls unavailable":`${count} controls clear`} · {evidence.replaceAll("_"," ")}</span></div>
   </div>;
 }
 

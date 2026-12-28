@@ -17,10 +17,3 @@
 .readout{display:flex;align-items:center;justify-content:space-between;gap:10px;font:12px/1.5 var(--mono);color:var(--color-on-dark-secondary)}
 .qualification{display:block;margin-top:4px;font:12px/1.35 var(--mono);color:var(--color-on-dark-secondary)}
 @media(max-width:520px){.readout{align-items:flex-start;flex-wrap:wrap}.score{font-size:26px}.scoreUnit{font-size:9px}}
-.scoreButton{position:absolute;left:0;aspect-ratio:1;border:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation;padding:0}
-.scoreButton:focus-visible,.scoreDialog button:focus-visible{outline:2px solid var(--orange,#ff5a2c);outline-offset:2px}
-.scoreButton:hover{background:#ffffff08}
-.scoreDialog{box-sizing:border-box;width:min(920px,100% - 32px);max-width:100%;margin:auto;max-height:82vh;overflow:auto;overscroll-behavior:contain;padding:0;background:var(--paper,#f6f3ed);color:var(--ink,#191915);text-align:left;border:1px solid var(--line,#c8c3b9);border-radius:18px;box-shadow:0 18px 60px rgba(0,0,0,.18);font:13px/1.45 var(--sans)}
-.scoreDialog::backdrop{background:rgba(20,20,17,.42)}
-.sheet{position:relative;padding:18px}
-.close{position:absolute;top:15px;right:15px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line,#c8c3b9);background:transparent;color:inherit;font-size:20px;cursor:pointer}

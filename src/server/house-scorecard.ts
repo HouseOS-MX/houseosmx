@@ -25,8 +25,6 @@ import {operatingRows,type ReviewRights} from './house-scorecard-operations';
 import {readStaffGuestSignals} from './three-s-read';
 import {barReportDates,previousWeekdays} from '@/domain/bar-performance-report';
 import {parrotLiveScope,readParrotLivePopulation} from './parrot-live-population';
-import {closedScores} from './house-score-record';
-import {HOUSE_SCORE_START} from '@/domain/house-day-score';
 import {savedBarGame} from './bar-performance-game';
 
 export const scoreReferenceScope='house-scorecard-reference-v1:'+property;
@@ -198,9 +196,7 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     dates.length&&rights.moments?optional(()=>birthdayEvidence(dates)):null
   ]);
   const state=tools?.scope==='tools'?tools.state:null;
-  const [operations,dailyScores]=await Promise.all([
-    operatingRows(all,state,rights,now),to>=HOUSE_SCORE_START?optional(()=>closedScores(dates,now,rights)):null
-  ]);
+  const operations=await operatingRows(all,state,rights,now);
   function capture(date:string,rows:typeof dob){
     const a=rows?.find(v=>v.date===date);
     return a?.observedAt&&!a.auditUnavailable&&a.guests>0?{guests:a.guests,captured:a.captured,partial:a.partial}:null;
@@ -226,6 +222,6 @@ export async function readScorecard(from:string,to:string,rights:ReviewRights,no
     {date:last.observedDate,rating:last.rating,freshness:hw!.freshness}:null;
   const reviews=hw?.state?.snapshots.filter(r=>r.propertyId===property&&r.observedDate<=today&&Number.isSafeInteger(r.reviewCount)&&r.reviewCount>=0)
     .slice(-3).map(r=>({date:r.observedDate,count:r.reviewCount}));
-  return {from,to,propertyId:property,today,...(to>=HOUSE_SCORE_START?{dailyScores:dailyScores??[]}:{}),created:now.toISOString(),days,independent:reference??{journey:null,social:null},rating,weeklyReviews,
+  return {from,to,propertyId:property,today,created:now.toISOString(),days,independent:reference??{journey:null,social:null},rating,weeklyReviews,
     experience:{cases:cases?.service??null,inspections,birthdays},complaints:cases?.summary??null,operations,pending,signals:topics,reviews,openSales,previous:previous.map(d=>measures(d,earlier,oldSales,oldDob))};
 }
