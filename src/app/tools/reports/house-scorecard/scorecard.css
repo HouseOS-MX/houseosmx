@@ -130,3 +130,38 @@
   .sc-p2 .sc-service .sc-table table{font-size:9pt;line-height:1.09}
   .sc-p2 footer{padding-top:5pt}
 }
+.sc-daily{margin-block:5pt}
+.sc-daily dl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;margin:0;font-variant-numeric:tabular-nums}
+.sc-daily dl>div{background:#eeece5;text-align:center;padding:4pt 1pt;break-inside:avoid}
+.sc-daily dt{color:#5f5c53;font:9pt Consolas,monospace;text-transform:uppercase}
+.sc-daily dd{margin:0;font-weight:700}
+.sc-daily summary{cursor:pointer;padding:7pt 0;font-weight:bold;text-decoration:underline;text-underline-offset:2pt}
+.sc-daily details section{padding-block:4pt;border-top:1px solid #dedbd2}
+.sc-daily details section>b{display:block;color:#5f5c53}
+.sc-daily details section>div{display:grid;grid-template-columns:1fr auto;column-gap:8pt;align-items:baseline;padding:4pt 0;break-inside:avoid}
+.sc-daily details section>div span{color:#8b4639;font-weight:700}
+.sc-daily details small{grid-column:1/-1;margin:0}
+@media screen and (max-width:740px){
+  .sc-daily dl{grid-template-columns:repeat(auto-fit,minmax(70px,1fr))}
+  .sc-daily summary{padding:14px 0}
+}
+@media print{
+  .sc-daily{margin-block:2pt}
+  .sc-daily summary{padding-block:2pt}
+  .sc-daily details:not([open]) summary{display:none}
+  .sc-paper:has(.sc-daily){padding:.23in .5in .14in}
+  .sc-p0:has(.sc-daily) .sc-summary table{font-size:9.5pt;line-height:1.13}
+  .sc-p0:has(.sc-daily) .sc-summary :is(td,th){padding:2pt 3pt}
+  .sc-p0:has(.sc-daily) .sc-service dl div{padding-block:1.5pt}
+  .sc-p0:has(.sc-daily) :is(small,p){line-height:1.13}
+}
+.sc-losses{margin-top:5pt}
+.sc-losses summary{padding:10pt 6pt;background:#eceae3;font-weight:bold;cursor:pointer}
+.sc-losses section{display:grid;grid-template-columns:1fr auto;column-gap:5pt;padding:5pt;border-bottom:1px solid #dedbd2;break-inside:avoid}
+.sc-losses section b{font-variant-numeric:tabular-nums}
+.sc-losses section :is(span,small){grid-column:1/-1}
+.sc-losses section span{color:#8b4639}
+@media print{
+  .sc-losses:not([open]){display:none}
+  .sc-losses summary{padding:3pt}
+}

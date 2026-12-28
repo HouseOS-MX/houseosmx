@@ -1,0 +1,134 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+import {BAR_CHECKLIST_PROPERTY as propertyId,barChecklistItems} from '@/domain/bar-checklists';
+import {checkIds} from '@/domain/house-manager-day';
+import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from '@/domain/turnover-acceptance';
+import {houseDayScore} from '@/domain/house-day-score';
+import {closedBarChecks,houseScoreChecks} from '@/server/house-score-checks';
+import {inspectionHistoryScope} from '@/server/turnover-inspection-history';
+
+const f=vi.hoisted(()=>({docs:vi.fn(),fields:vi.fn(),events:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocumentsRaw:f.docs,readSharedDocumentFieldsMany:f.fields}));
+vi.mock('@/server/binding-store',()=>({readBedInspectionEvents:f.events}));
+const date='2026-12-28',bar='bar-checklists:'+propertyId+':'+date,manager='house-manager-day:'+propertyId+':'+date;
+const instant=(time:string)=>new Date((time<='07:00:00'?'2026-12-29':date)+'T'+time+'-06:00');
+const boundary=new Date('2026-12-29T07:00:00-06:00');
+const docs=new Map<string,unknown>();
+function save(scope:string,state:unknown,revision=1){
+ docs.set(scope,{scope,state,revision,updatedAt:instant('18:20').toISOString(),updatedBy:'private'});
+}
+function controls(maintenanceTickets:unknown[]=[],exceptions:unknown[]=[],operatingDate=date){
+ f.fields.mockResolvedValue(new Map([['tools',{state:{maintenanceTickets}}],['house',{state:{exceptions,operatingDate}}]]));
+}
+function receipts(at:string,closingAt='02:00:00'){
+ const history=[...barChecklistItems.OPENING,...barChecklistItems.CLOSING].map(({id},index)=>{
+  const opening=index<barChecklistItems.OPENING.length;
+  return {phase:opening?'OPENING':'CLOSING',itemId:id,completedAt:instant(opening?at:closingAt).toISOString(),
+   operationId:'op'+index,requestedRevision:index,actorUserId:'private',completedBy:'private',actorRole:'Bar'};
+ });
+ save(bar,{date,history,propertyId,version:1},history.length);
+}
+async function score(time:string,closing=false){
+ const now=instant(time);
+ const rows=await houseScoreChecks(date,now,closing);
+ expect(new Set(rows.map(r=>r.key)).size).toBe(rows.length);
+ expect(JSON.stringify(rows)).not.toContain('private');
+ return Object.fromEntries(rows.map(r=>[r.key,r.credit]));
+}
+
+beforeEach(()=>{
+ vi.resetAllMocks();docs.clear();f.docs.mockResolvedValue(docs);controls();f.events.mockResolvedValue([]);
+ save(inspectionHistoryScope(date),{rows:[]});
+});
+
+it('counts recorded manager checklist items only after their due time and keeps them after midnight',async()=>{
+ save(manager,{'morning-huddle-1':'yes','handover-2':'yes',closing:'private'});
+ expect(await score('10:29')).toMatchObject({walkthrough:'PENDING',morningHuddle:'PENDING',inspections:'NA'});
+ expect(await score('10:40')).toMatchObject({walkthrough:0,morningHuddle:1/7,afternoonHuddle:'PENDING'});
+ expect(await score('16:10')).toMatchObject({afternoonHuddle:0,handover:'PENDING',housekeeping:'PENDING'});
+ expect(await score('00:25')).toMatchObject({handover:1/8,housekeeping:0,closing:'PENDING'});
+ expect(f.events).not.toHaveBeenCalled();
+});
+it('counts all dated work at close without reading notes or staff data into the breakdown',async()=>{
+ save(manager,Object.fromEntries(checkIds.map(id=>[id,'yes'])));
+ receipts('17:30:25');
+ const closed=await houseScoreChecks(date,instant('06:55'),true);
+ expect(houseDayScore(date,instant('06:55').toISOString(),'CLOSED',closed)).toMatchObject({percent:100,partial:false});
+ expect(closed.every(r=>r.credit===1||r.credit==='NA')).toBe(true);
+ expect(JSON.stringify(closed)).not.toContain('private');
+});
+it('scores the timed reminder at 17:30, all unsigned work at close and only proven late work at half credit',async()=>{
+ expect(await score('17:30')).toMatchObject({opening:'PENDING',closing:'PENDING'});
+ expect(await score('17:31')).toMatchObject({opening:0,closing:'PENDING'});
+ expect(await score('06:55',true)).toMatchObject({opening:0,closing:0});
+ receipts('17:31:00');
+ expect(await score('03:00')).toMatchObject({opening:0.5,closing:'PENDING'});
+ expect(await score('06:55',true)).toMatchObject({opening:14.5/15,closing:1});
+});
+it('re-reads only the correct bar day for receipts up to the last second before rollover',async()=>{
+ receipts('17:30:10','06:59:59');
+ expect((await closedBarChecks(date,boundary)).map(r=>r.credit)).toEqual([1,1]);
+ expect(f.docs).toHaveBeenCalledWith([bar]);
+ expect(f.fields).not.toHaveBeenCalled();
+ receipts('17:30:10','07:00:00');
+ expect((await closedBarChecks(date,boundary)).map(r=>r.credit)).toEqual(['UNCONFIRMED','UNCONFIRMED']);
+});
+it('keeps lost or damaged evidence distinct from confirmed blank checklists',async()=>{
+ f.docs.mockRejectedValueOnce(Error('read failed'));
+ f.fields.mockRejectedValueOnce(Error('read failed'));
+ expect(await score('06:55',true)).toMatchObject({closing:'UNCONFIRMED',handover:'UNCONFIRMED',
+  inspections:'UNCONFIRMED',maintenance:'UNCONFIRMED',exceptions:'UNCONFIRMED'});
+ save(manager,{'handover-2':'maybe'});save(bar,{date,propertyId,version:1,history:[]},2);
+ expect(await score('06:55',true)).toMatchObject({opening:'UNCONFIRMED',handover:'UNCONFIRMED'});
+});
+it('uses the first occupancy of the specific turnover bed, including skipped and late inspections',async()=>{
+ const occupiedAt=instant('16:00').toISOString();
+ const row={workId:'turnover-'+date+'-bed',roomID:'bed',occupiedAt};
+ const proof={...row,verifiedAt:occupiedAt,verifier:'private',status:'VERIFIED',acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,
+  acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id)};
+ save(inspectionHistoryScope(date),{rows:[row,row]});
+ expect((await score('17:00')).inspections).toBe(0);
+ f.events.mockResolvedValueOnce([proof]);
+ expect((await score('17:00')).inspections).toBe(1);
+ f.events.mockResolvedValueOnce([{...proof,verifiedAt:instant('16:01').toISOString()},{...proof,roomID:'other'}]);
+ expect((await score('17:00')).inspections).toBe(0);
+ f.events.mockRejectedValueOnce(Error('read failed'));
+ expect((await score('17:00')).inspections).toBe('UNCONFIRMED');
+});
+it('respects original maintenance SLAs, ignores duplicate and past-day exceptions, and never assumes an unknown deadline',async()=>{
+ const createdAt=instant('11:00').toISOString();
+ const ticket={id:'ticket',severity:'URGENT',status:'OPEN',reportedAt:createdAt,due:'Same day'};
+ const issue={id:'issue',status:'OPEN',kind:'ROOM',severity:'CRITICAL',deadline:'Immediate',createdAt,sourceRef:'other'};
+ controls([ticket],[{...issue,sourceRef:'ticket'},{...issue,kind:'ROSTER_GAP',id:'roster',sourceRef:'2026-12-27'}]);
+ expect(await score('11:30')).toMatchObject({maintenance:'PENDING',exceptions:1});
+ expect(await score('00:30')).toMatchObject({maintenance:0,exceptions:1});
+ controls([{...ticket,status:'CLOSED'}],[issue]);
+ expect(await score('18:00')).toMatchObject({maintenance:1,exceptions:0});
+ controls([{...ticket,due:'To be confirmed'}],[{...issue,deadline:'2026-12-29T10:00'}]);
+ expect(await score('06:55',true)).toMatchObject({maintenance:'UNCONFIRMED',exceptions:'NA'});
+ controls([],[],'2026-12-27');
+ expect((await score('12:00')).exceptions).toBe('UNCONFIRMED');
+});
+it('does not turn a wrong-day inspection or an unrecognized control state into an all clear',async()=>{
+ const row={workId:'turnover-'+date+'-bed',roomID:'bed',occupiedAt:'2026-12-27T17:00:00Z'};
+ save(inspectionHistoryScope(date),{rows:[row]});
+ controls([{id:'ticket',severity:'URGENT',status:'invalid'}],[{id:'issue',status:'OPEN',severity:'invalid'}]);
+ expect(await score('18:00')).toMatchObject({inspections:'UNCONFIRMED',maintenance:'UNCONFIRMED',exceptions:'UNCONFIRMED'});
+});
+it('names the specific missing tasks using only checklist text and bounds long lists',async()=>{
+ const completed=checkIds.filter(id=>!['readiness-1','handover-8','afternoon-huddle-8'].includes(id));
+ save(manager,{...Object.fromEntries(completed.map(id=>[id,'yes'])),closing:'private guest name'});
+ const rows=await houseScoreChecks(date,instant('06:55'),true);
+ const detail=(key:string)=>rows.find(r=>r.key===key)?.detail;
+ expect(detail('housekeeping')).toContain('Confirmed Housekeeping received accurate checkout information');
+ expect(detail('handover')).toContain('Completed and submitted daily handover');
+ expect(detail('afternoonHuddle')).toContain('Communicated Bar sales target');
+ expect(detail('opening')).toContain('Attendance and cash · General area check · POS and equipment · +12 more');
+ expect(detail('closing')).toContain('Bar breakdown · Bottle measurement · Storage · +8 more');
+ expect(detail('morningHuddle')).not.toContain('Unchecked');
+ expect(JSON.stringify(rows)).not.toMatch(/private|MX\$/);
+});
+it('shows only the overdue reminder before close and does not expose a premature loss list',async()=>{
+ const rows=await houseScoreChecks(date,instant('17:31'),false);
+ expect(rows.find(r=>r.key==='opening')?.detail).toContain('Group messages · 17:30 reminder missing');
+ expect(rows.filter(r=>r.area==='Bar').every(r=>!r.detail.includes('Unchecked'))).toBe(true);
+});

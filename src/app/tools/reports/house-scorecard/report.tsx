@@ -1,4 +1,5 @@
 import {barDailyGoal,barPeriodGoal} from '@/domain/bar-goals';
+import {HOUSE_SCORE_START} from '@/domain/house-day-score';
 import {reviewSpread} from '@/domain/scorecard-service';
 import type {ReactNode} from 'react';
 import {bands,journeyGoalPct,bandPoints,gameMet,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
@@ -38,7 +39,58 @@ function Page({s,r,n,title,children,local}:{s:ScoreSource;r:R;n:number;title:str
     <footer><span>Mexico City　 /　 {noteDate(s.today)}{local?'　 /　 Local input':''}</span><span>Operations　 /　 {n?(s.days.length>7?'Section ':'')+n+' of 4':'1 of 1'}</span></footer>
   </article>;
 }
-const order=[1,3,2,0,4];
+const order=(a:R['a'])=>a.daily?[0,1,5,2,3,4]:[1,3,2,0,4];
+const metric=(value:number|null|undefined)=>value===undefined?'N/A':score(value);
+const areaName=(a:R['a'],i:number)=>a.areas[i].name+(a.daily?' · '+a.areas[i].weight+'%':'');
+
+const points=(n:number)=>n>0&&n<.01?'<0.01':number(n,2);
+function ScoreLosses({r}:{r:R}){
+  const {a}=r;
+  const total=a.house===null?'House total unconfirmed':points(10-a.house)+' of 10 lost';
+  return <details className="sc-losses">
+    <summary>What cost points · {total}{a.house!==null&&(a.partial||r.local)&&' · Provisional'}</summary>
+    <small>Each deduction is in House points after weighting. Figures are rounded. {a.daily&&'Daily percentages are shown separately and never added again.'}</small>
+    {order(a).map(i=>{
+      const area=a.areas[i];
+      return <section key={area.name}>
+        <strong>{area.name} · {area.weight}%</strong>
+        <b>{area.lost===null?'Unconfirmed':area.lost===0?'Full points':'−'+points(area.lost)+' pts'}</b>
+        {!!area.losses.length&&<span>{area.losses.map(item=>item.label+' −'+points(item.points)).join(' · ')}</span>}
+        {!!area.unconfirmed.length&&<small>Unconfirmed · {area.unconfirmed.join(', ')}</small>}
+        {area.partial&&!area.unconfirmed.length&&<small>Partial records · provisional</small>}
+      </section>;
+    })}
+  </details>;
+}
+
+function DailyScores({r}:{r:R}){
+  const daily=r.a.daily;
+  if(!daily)return null;
+  const {history,average}=daily;
+  return <section aria-label="Daily House Score" className="sc-daily">
+    <h3>Daily House Score{average!==null&&' · '+percent(average,1)+' average'}</h3>
+    {!!history.length&&<dl>{history.map(({date,before,result})=><div key={date}>
+      <dt>{day(date)}</dt>
+      <dd>{before?'Prior':!result?'Missing':result.percent===null?'Unscored':percent(result.percent,0)}{result?.partial&&' *'}</dd>
+    </div>)}</dl>}
+    <small>Closed at 07:00 CDMX. {history.some(h=>h.before)&&'Prior dates precede daily scoring. '}{history.some(h=>h.result?.partial)&&'* Partial evidence. '}{average!==null?'Average shown for reference.':'Awaiting complete daily scores.'}</small>
+    {history.some(h=>h.result)&&<details>
+      <summary>Points lost and unconfirmed checks</summary>
+      {history.map(({date,result})=>{
+        if(!result)return null;
+        const issues=result.items.filter(i=>i.lost>0||i.state==='PENDING'||i.state==='UNCONFIRMED');
+        return <section key={date}>
+          <b>{day(date)}</b>
+          {issues.length?issues.map(i=><div key={i.area+'-'+i.key}>
+            <strong>{i.area} · {i.label}</strong>
+            <span>{i.lost>0?(i.lost<.01?'−<0.01':'−'+number(i.lost,2))+' pts':i.state==='PENDING'?'Pending':'Unconfirmed'}</span>
+            <small>{i.detail}</small>
+          </div>):<span>{result.partial||result.percent===null?'Incomplete evidence':'No points lost'}</span>}
+        </section>;
+      })}
+    </details>}
+  </section>;
+}
 function Service({s,r,detail=false}:Section & {detail?:boolean}){
   const window=period(s.days);
   const {cases,inspections:ins,birthdays:b}=s.experience??{};
@@ -56,7 +108,7 @@ function Service({s,r,detail=false}:Section & {detail?:boolean}){
     ['Reopened cases',cases?String(cases.reopened):'Unavailable','0','Each reopened complaint counts once.']
   ];
   return <section className="sc-service" aria-label="Guest Experience">
-    <h3>Guest Experience · unscored</h3>
+    <h3>Guest Experience · {r.a.daily?'service measures':'unscored'}</h3>
     <small>{s.days.length?window+' · Reporting a problem never costs points.':'No closed dates to assess.'}</small>
     {s.days.length>0&&(detail?<><Table label="Guest Experience measures" heads={['Measure','Recorded','Aim','How to read it']} widths={[23,22,10,45]} rows={lines}/>
       <small>Proposed aims. Small samples have fewer than five outcomes.
@@ -70,24 +122,30 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
     ['House occupancy  '+score(a.roomScores[0]),'Dorm bed rate  '+score(a.roomScores[2])],
     ['Sales target  '+score(a.sales),'Game counter usage  '+score(a.game)],
     ['Guest Journeys · '+journeyGoalPct+'% goal · '+score(a.journeys)+'/10','DOB capture  '+score(a.dob)],
-    ['Promotion tasks  '+score(a.promotions),'Event debriefs  '+score(a.debrief)],
-    ['Social density  '+number(a.rank,2),'Hostelworld  '+number(a.reviewAverage,2)]
+    ['Promotion tasks  '+(a.promotionExempt?'N/A':score(a.promotions)),'Event debriefs  '+score(a.debrief)],
+    ['Social density  '+number(a.rank,2),'Hostelworld  '+number(a.reviewAverage,2)],
+    ['Daily checks  '+metric(a.daily?.operations),'Inspections and handover']
   ];
   return <>
     <Strip cells={[[ 'House score',a.reviewCount===0?'Unconfirmed':mark(a.house)],['Bar score',mark(a.areas[1].score)],['Social score',a.reviewCount===0?'Unconfirmed':mark(a.socialScore)],['Hostelworld',a.reviewCount===0?'0 reviews':a.reviewAverage==null?'—':number(a.reviewAverage,2)+' / 10']]}/>
     <h3>{r.lead}</h3><p>{r.line}</p>
-    <h3>Five scores out of 10</h3>
-    <Table label="Five scores out of ten" heads={['Area','Score','Measures  /  10','Next action']} widths={[19,11,33,37]} style="sc-summary" rows={order.map(i=>{
+    <h3>{a.daily?'Six weighted':'Five'} scores out of 10</h3>
+    <Table label={a.daily?"Six weighted scores out of ten":"Five scores out of ten"} heads={['Area','Score','Measures  /  10','Next action']} widths={[19,11,33,37]} style="sc-summary" rows={order(a).map(i=>{
       const v=a.areas[i].score;
-      return [a.areas[i].name,<span key="mark" className={'sc-mark '+(v===null?'':v<5?'low':v>=8?'high':'')}>{score(v)}</span>,
-        <span key="metrics">{measures[i][0]}<br/>{measures[i][1]}{i===0&&<><br/>Private ADR {money(r.current.values[7])} · RevPAR {money(r.current.values[8])} MXN</>}</span>,r.actions[i]];
+      return [areaName(a,i),<span key="mark" className={'sc-mark '+(v===null?'':v<5?'low':v>=8?'high':'')}>{score(v)}</span>,
+        <span key="metrics">{measures[i][0]}<br/>{measures[i][1]}
+          {a.daily&&i===1&&<><br/>Checks {metric(a.daily.checklist)}</>}
+          {a.daily&&i===2&&<><br/>Birthdays {metric(a.daily.birthday)} · Follow-ups {metric(a.daily.followUp)}</>}
+          {a.daily&&i===3&&<><br/>Preflight {metric(a.daily.preflight)} · Execution {metric(a.daily.execution)}</>}{i===0&&<><br/>Private ADR {money(r.current.values[7])} · RevPAR {money(r.current.values[8])} MXN</>}</span>,r.actions[i]];
     })}/>
+    <ScoreLosses r={r}/>
+    <DailyScores r={r}/>
     <p className="sc-call"><b>{r.friday} decision</b> {a.misses?'Who will lead the drinking game on slower nights, and how will the team check participation?':a.game===10?'Which parts of the bar routine should we repeat next week?':'Who will confirm the missing results before the review?'}</p>
     <Service s={s} r={r}/>
     <h3>Where to check the numbers</h3>
     <small>Weekly summary　 /　 1　House and Social　　 2　Rooms and Front Desk　　 3　Bar and Activities　　 4　Handover</small>
     <small>Bar rule · If every closed night meets its sales target, counter usage earns 10/10. Otherwise, only missed nights count.</small>
-    <small>Each area counts for 20%. {period(s.days)} closed. DOB records {a.areas[2].partial||!a.profiles?'partial or missing':'matched'}. Apapacho Guest Journeys · {j?span(j.from,j.through)+' '+year(j.through):'unavailable'}.</small>
+    <small>{a.daily?'Only applicable checks count.':'Historical · 20% each. Daily scoring from '+noteDate(HOUSE_SCORE_START)+'.'} {period(s.days)} closed. DOB records {s.days.some(d=>!d.dob||d.dob.partial)||!a.profiles?'partial or missing':'matched'}. Apapacho Guest Journeys · {j?span(j.from,j.through)+' '+year(j.through):'unavailable'}.</small>
     <small>Social · 50% density ({r.social?period(r.social)+' '+year(r.social[0].date):'dates unavailable'}, ties count) and 50% Hostelworld ({reviewWindow(a)}). {reviewsText(a)}. Dates reflect first observation in Mexico City.</small>
   </>;
 }
@@ -96,18 +154,20 @@ function Executive({s,r}:Section){
   const {a,display,firsts,ties,colors}=r,c=s.complaints;
   const explain=[
     'Average the seven scores on page 2. Across '+repeat(s.days.length,'day')+' there were '+colors.filter(n=>n===10).length+' green, '+colors.filter(n=>n===5).length+' yellow and '+colors.filter(n=>n===0).length+' red readings.',
-    paired(a.met,a.knownSales)+' sales targets ('+score(a.sales)+') and '+(a.covered===a.misses?paired(a.gameHits,a.misses):'Incomplete')+' counter goals ('+score(a.game)+') count equally. Each score is 10 × the share meeting the goal. All sales targets met earns full counter credit.',
-    'Guest Journeys · '+journeyGoalPct+'% goal ('+mark(a.journeys)+'). DOB capture · 100% goal ('+mark(a.dob)+'). Each contributes half of Front Desk.',
-    paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and '+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). Both count equally.',
-    '50% density ('+number(a.rank,2)+') and 50% new Hostelworld reviews ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.')
+    paired(a.met,a.knownSales)+' sales targets ('+score(a.sales)+') and '+(a.covered===a.misses?paired(a.gameHits,a.misses):'Incomplete')+' counter goals ('+score(a.game)+'). '+(a.daily?'Opening and closing checks ('+metric(a.daily.checklist)+'). ':'')+'All sales targets met earns full counter credit.',
+    'Guest Journeys · '+journeyGoalPct+'% goal ('+mark(a.journeys)+'). DOB capture · 100% goal ('+mark(a.dob)+'). '+(a.daily?'Birthday care ('+metric(a.daily.birthday)+') and follow-ups ('+metric(a.daily.followUp)+').':'Each contributes half of Front Desk.'),
+    (a.promotionExempt?'No promotions required. ':paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and ')+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). '+(a.daily?'Preflights ('+metric(a.daily.preflight)+') and execution ('+metric(a.daily.execution)+').':'Both count equally.'),
+    '50% density ('+number(a.rank,2)+') and 50% new Hostelworld reviews ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.'),
+    'Mean of each day’s applicable Operations checks. See daily scores and losses in section 4.'
   ];
   return <>
     <Strip cells={[[ 'Occupancy',percent(r.current.values[0])],['Bar sales MXN',money(r.total)],['Bar score',mark(a.areas[1].score)],['To goal MXN',money(r.gap)]]}/>
     <h3>{r.lead}</h3><p>{r.comparison}</p>
     <small>Closed results · {period(s.days)} versus {period(s.previous??[])}. Money in MXN. Open days are excluded.</small>
-    <h3>Five equally weighted scores · house average {mark(a.house)}</h3>
-    <Table label="Calculation" heads={['Area','Score','How to read the score']} widths={[22,12,66]} rows={order.map(i=>[a.areas[i].name,score(a.areas[i].score),explain[i]])}/>
-    <small>Each area contributes 20%. The public rating and complaints carry no points.</small>
+    <h3>{a.daily?'Six weighted scores':'Five equally weighted scores'} · House {mark(a.house)}</h3>
+    <Table label="Calculation" heads={['Area','Score','How to read the score']} widths={[22,12,66]} rows={order(a).map(i=>[areaName(a,i),score(a.areas[i].score),explain[i]])}/>
+    <ScoreLosses r={r}/>
+    <small>{a.daily?'Applicable measures within each area count equally.':'Historical · 20% each. Daily scoring from '+noteDate(HOUSE_SCORE_START)+'.'} The public rating and complaint count carry no points.</small>
     <h3>New Hostelworld reviews · {reviewWindow(a)}</h3>
     {chunks(a.reviewDays,7).map((rows,i)=><Table key={i} style="sc-numeric" label="New Hostelworld reviews" heads={['First seen',...rows.map(v=>short(v.date))]} rows={[
       ['Reviews',...rows.map(v=>number(v.count))],
@@ -153,12 +213,12 @@ function Rooms({s,r}:Section){
       rows={bands.map(([label,lo,hi],i)=>{
         const pct=[0,1,4].includes(i);
         return [i===0?'House occupancy':label,number(lo)+'–'+number(hi)+(pct?'%':''),...group.map(d=>
-          <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(a.roomScores[i])];
+          <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i,d.date)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(a.roomScores[i])];
       })}/>)}
-    <small>All applicable nights required. Private ADR excludes unsold nights. Above band earns 10, within 5, below 0. Rounded MXN.</small>
-    <h3>Front Desk · two measures</h3>
+    <small>All applicable nights required. Private ADR excludes unsold nights. Above band earns 10, within 5, below 0. {a.daily?'Occupancy of 90% earns 10 from '+short(HOUSE_SCORE_START)+'.':'Rounded MXN.'}</small>
+    <h3>Front Desk · {a.daily?'capture and journeys':'two measures'}</h3>
     <p><b>DOB records</b> {[...s.days,...s.pending??[]].map(d=>day(d.date)+' '+(d.dob?d.dob.captured+'/'+d.dob.guests:'—')+(a.open.includes(d.date)?' open':'')).join(' · ')}</p>
-    <p><b>DOB capture</b> {a.profiles?a.captured+'/'+a.profiles+' matched profiles had a DOB ('+(a.profiles-a.captured)+' without confirmation). Coverage was '+percent(100*a.captured/a.profiles)+' vs a 100% goal.':'Matched coverage unavailable.'} Prior · {percent(old.dob)}. {a.areas[2].partial?'Rosters are partial. ':''}Entry dates are unknown.</p>
+    <p><b>DOB capture</b> {a.profiles?a.captured+'/'+a.profiles+' matched profiles had a DOB ('+(a.profiles-a.captured)+' without confirmation). Coverage was '+percent(100*a.captured/a.profiles)+' vs a 100% goal.':'Matched coverage unavailable.'} Prior · {percent(old.dob)}. {s.days.some(d=>!d.dob||d.dob.partial)?'Rosters are partial. ':''}Entry dates are unknown.</p>
     <p><b>Guest Journeys</b> {j?j.reached+' of '+j.guests+' Apapacho guests made onward stays ('+percent(j.guests?100*j.reached/j.guests:null)+' vs '+journeyGoalPct+'% goal, '+span(j.from,j.through)+' '+year(j.through)+').':'Apapacho window unavailable. Goal '+journeyGoalPct+'%.'} Apapacho only. A matched stay does not prove a referral.</p>
     <Service s={s} r={r} detail/>
     <h3>Reviews and guest signals</h3>
@@ -227,6 +287,7 @@ function Handover({s,r}:Section){
   const pending=ops.filter(o=>o.checks&&(o.checks.hand<8||o.checks.huddle<10));
   const value=(n:number,total:number)=>n?n+'/'+total:'Blank';
   return <>
+    <DailyScores r={r}/>
     <p className="sc-call"><b>For context only</b> {staff.length&&staff.every(v=>v.published)?'All selected schedules are published.':'Publication across the full selection is unconfirmed.'} Shifts show planned coverage. Attendance remains unverified.</p>
     <h3>Published shifts and operating checks</h3>
     <Table label="Operating checks" heads={['Day','Shifts','House mgr','Bar close','Huddle','Ready','Handoff','Turnover']} widths={[11,9,14,20,11,10,12,13]}
