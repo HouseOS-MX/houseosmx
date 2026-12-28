@@ -52,7 +52,10 @@ test('Front Desk and Owner reprint current beds and can reopen the original shee
       const index=headings.indexOf('Housekeeping turnover report');
       expect(headings.slice(index-1,index+2)).toEqual(['House map','Housekeeping turnover report','Beds awaiting verification']);
       const inspectionBeds=page.getByRole('region',{name:'Beds awaiting physical inspection'}).locator('summary b');
-      await expect(inspectionBeds).toHaveText(['06 · El Popcorn · Bed 3','06 · El Popcorn · Bed 4']);
+      // A single dorm inspection covers both due beds. The printed work list below still itemizes each one.
+      await expect(inspectionBeds).toHaveText(['Dorm 6 · Beds 3, 4']);
+      const choices=page.getByRole('region',{name:'Beds awaiting physical inspection'}).locator('[data-testid^="dorm-bed-"]');
+      await expect(choices).toHaveText([/^Bed 3 · /,/^Bed 4 · /]);
       const popupPromise=page.waitForEvent('popup');await link.click();const sheet=await popupPromise;
       const cleaning=sheet.getByRole('list',{name:'Rooms and beds'}).getByRole('listitem');
       const condition=sheet.getByRole('list',{name:'Condition checks'}).getByRole('listitem');

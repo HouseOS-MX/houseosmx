@@ -68,7 +68,7 @@ function InspectionHistory(){
           <strong>{rows.length} completed</strong></div>
           {missing===null?<p>Check-in history unavailable.</p>:!!missing?.length&&<details>
             <summary>{missing.length} checked in without a recorded inspection</summary>
-            <p>No matching 12-check inspection was on file when Cloudbeds showed these beds occupied after release.</p>
+            <p>No matching completed inspection was on file when Cloudbeds showed these beds occupied after release.</p>
             <ul>{missing.map(unit=><li key={unit}>{unit}</li>)}</ul>
           </details>}
           {!rows.length?<p>No completed inspections recorded.</p>:<>
