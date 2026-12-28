@@ -1,4 +1,5 @@
 "use client";
+import {guestMomentsRouteSupported} from '@/domain/guest-moments-route';
 import {BirthdayCelebrationPlans} from './BirthdayCelebrationPlans';
 
 import {createPortal} from "react-dom";
@@ -36,7 +37,7 @@ function statusLabel(record?:GuestMomentRecord){if(!record)return"SOURCE FACT";i
 
 async function postMoment(body:Record<string,unknown>){const response=await fetch("/api/guest-moments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const data=await response.json().catch(()=>null);if(!response.ok||!data?.ok)throw new Error(data?.error||"Guest Moment action failed.");return data;}
 
-export const guestMomentsRouteSupported=(pathname:string)=>pathname==="/app"||pathname==="/operations/bar"||pathname==="/operations/guest-care";
+export {guestMomentsRouteSupported};
 
 export function GuestMomentsBridge(){
  const pathname=usePathname(),calendarDate=useBirthdayCalendarDate(),{user,profile,verification}=useAccessSession();
