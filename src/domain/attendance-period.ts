@@ -1,3 +1,4 @@
+import type {AttendanceWeek} from './time-clock';
 import {addScheduleDays,timeMinutes,weekStartForDate} from './schedule-roster';
 
 export type AttendancePeriod={from:string;to:string};
@@ -38,4 +39,25 @@ export function startsInWindow(start:string,after:string,before:string){
  const value=timeMinutes(start),low=timeMinutes(after)??0,high=timeMinutes(before)??1439;
  if(value===null)return false;
  return low<=high?value>=low&&value<=high:value>=low||value<=high;
+}
+
+type AttendanceRow=AttendanceWeek['rows'][number];
+
+// Names can change between the saved arrival and today's schedule.
+export function attendanceStaff(rows:readonly Pick<AttendanceRow,'personId'|'name'>[]){
+ const names=new Map(rows.map(row=>[row.personId,row.name]));
+ const staff=Array.from(names,([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+ return staff.map(({id,name},i)=>{
+  const duplicate=staff[i-1]?.name===name||staff[i+1]?.name===name;
+  return {id,label:duplicate?name+' · '+id.slice(-6):name};
+ });
+}
+
+// Status buttons narrow the table, but the period totals always cover the selected staff and hours.
+export function attendanceSummary<T extends Pick<AttendanceRow,'personId'|'start'|'status'|'late'>>(
+ rows:readonly T[],personId:string,after:string,before:string
+){
+ const shifts=rows.filter(row=>(!personId||row.personId===personId)&&startsInWindow(row.start,after,before));
+ const late=shifts.filter(row=>row.status==='Late');
+ return {shifts,lateCount:late.length,lateMinutes:late.reduce((total,row)=>total+(row.late??0),0)};
 }
