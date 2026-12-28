@@ -1,3 +1,4 @@
+import {captureHouseScore} from '@/server/house-score-capture';
 import {timingSafeEqual} from 'node:crypto';
 import {LIVE_PROPERTY,refreshLiveSource} from '@/server/live-source-refresh';
 import {withCanonicalSourceRequest} from '@/server/canonical-refresh-diagnostics';
@@ -27,7 +28,7 @@ export async function GET(request:Request){
   const ok=results.every(r=>r.status==='CONFIRMED'||r.status==='NOT_DUE'&&r.previousStatus==='CONFIRMED');
   // Independent saved-data work: never refreshes a provider or changes source health.
   // A financial failure is explicit in its own receipt and cannot block Cleaning.
-  const scoreRead=import('@/server/house-score-capture').then(m=>m.captureHouseScore())
+  const scoreRead=captureHouseScore()
     .catch(()=>{console.error('house_score_capture_failed');return {current:'UNAVAILABLE',previous:'UNAVAILABLE'};});
   const turnoverSheet=await captureTurnoverSheet().catch(()=>{console.error('turnover_sheet_capture_failed');return 'UNAVAILABLE';});
   let accountingMonthEnd:Awaited<ReturnType<typeof generateEndedAccountingMonth>>|{status:'FAILED'};
