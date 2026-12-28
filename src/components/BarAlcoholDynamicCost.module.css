@@ -3,6 +3,3 @@
 .metrics a,.compact summary{font:8px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.04em}.metrics a{display:inline-block;margin-top:6px;text-underline-offset:3px}.compact summary{cursor:pointer}
 .receiptForm{display:grid;gap:12px;margin-top:18px}.receiptForm p{margin:0}.receiptForm>label{display:flex;gap:8px;align-items:flex-start}.receiptForm>.deliveryNote{display:grid;gap:6px}.saveFeedback{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px}.saveFeedback p{margin:0}.saveFeedback button{margin-top:10px}
 .recipe{display:grid;gap:12px;padding:12px 0}.recipe label{display:grid;gap:4px;min-width:0}.recipe select{max-width:100%;min-width:0;width:100%}.ingredient{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:end}@media(max-width:680px){.ingredient{grid-template-columns:minmax(0,1fr) auto}.ingredient label:first-child{grid-column:1/-1}}
-.compact .metrics .partial{display:block;color:var(--red);margin-top:5px;font:600 11px/1.3 var(--mono)}
-.compact .metrics details{margin-top:6px;overflow-wrap:anywhere}
-.compact .metrics small,.compact .metrics p,.compact .metrics summary,.compact .metrics a{font-size:10px;line-height:1.45}

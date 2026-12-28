@@ -3,8 +3,6 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {clearClientSecurity,establishClientSecurity,pauseClientSecurity} from '@/lib/client-security-context';
 import {masterAccessProfile} from '@/config/access/permissions';
-const route=vi.hoisted(()=>({path:'/operations/overview'}));
-vi.mock('next/navigation',()=>({usePathname:()=>route.path}));
 const f=vi.hoisted(()=>({profile:null as any,tools:{} as any,house:{} as any,toolsSync:{status:'SYNCED'},houseSync:{status:'SYNCED'},publish:vi.fn()}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:f.profile})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:f.house,sync:f.houseSync,publishRoster:f.publish})}));
@@ -40,18 +38,4 @@ it('waits for canonical Tools and a verified account without consuming the inten
  f.toolsSync={status:'LOADING'};await render();expect(f.publish).not.toHaveBeenCalled();
  f.toolsSync={status:'SYNCED'};pauseClientSecurity();await render();expect(f.publish).not.toHaveBeenCalled();
  establishClientSecurity(user,masterAccessProfile);await render();expect(f.publish).toHaveBeenCalledOnce();
-});
-
-it('never republishes Schedule from Bar and reconciles the latest publication on leaving',async()=>{
- route.path='/operations/bar';
- try{
-  await render();
-  f.tools={...f.tools,scheduleAssignments:[{...shift,notes:'New publication'}]};
-  await render();
-  expect(f.publish).not.toHaveBeenCalled();
-  route.path='/operations/overview';
-  await render();
-  expect(f.publish).toHaveBeenCalledTimes(1);
-  expect(f.publish.mock.calls[0][0].assignments[0].notes).toBe('New publication');
- }finally{route.path='/operations/overview'}
 });

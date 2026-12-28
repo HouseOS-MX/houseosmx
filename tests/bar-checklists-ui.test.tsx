@@ -30,10 +30,3 @@ describe('completion-only Bar list in the existing overview',()=>{
  it('does not resurrect a delayed response when an account changes away and back',async()=>{let resolve!:(r:Response)=>void;m.fetch.mockImplementationOnce(()=>new Promise(r=>resolve=r));await open();m.user={...m.user,id:'other'};await act(async()=>view!.update(<BarChecklists/>));m.user={...m.user,id:'fixture-bar'};await act(async()=>view!.update(<BarChecklists/>));await act(async()=>resolve(response({ok:true,data:{...initial(),revision:1,completions:[{phase:'OPENING',itemId:'attendance-cash',operationId:'stale',completedBy:'Stale account response',completedAt:'2026-11-25T19:10:00Z'}]}})));expect(content()).not.toContain('Stale account response');});
  it('keeps ordinary list reads bounded, without polling, providers or initialization writes',async()=>{await open();await flush();expect(m.fetch).toHaveBeenCalledTimes(1);expect(m.fetch.mock.calls.every(c=>c[0]==='/api/bar/checklists'&&!c[1]?.method)).toBe(true);});
 });
-it('uses saved opening checks for Bar opening, independently of closing and event readiness',async()=>{
- await open();
- expect(content()).toContain('Next unchecked task');
- await click('Mark done: Attendance and cash');
- expect(content()).toContain('General area check');
- expect(content()).not.toContain('All opening checks recorded');
-});

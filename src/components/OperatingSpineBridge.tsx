@@ -1,7 +1,6 @@
 "use client";
 
 import {useEffect,useMemo,useRef,useState} from "react";
-import {usePathname} from 'next/navigation';
 import {getClientSecuritySnapshot} from '@/lib/client-security-context';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
@@ -15,10 +14,6 @@ const rosterSignature=(rows:OperatingRosterAssignment[])=>rows
   .join("~");
 
 export function OperatingSpineBridge(){
-  // The Bar dashboard consumes published staffing. Its independent edits never
-  // require mirroring Schedule into House. Leave passive revision polling active.
-  const path=usePathname();
-  const barDashboard=path==='/operations/bar'||path==='/operations/bar/';
   const {profile}=useAccessSession();
   const {state:tools,sync:toolsSync}=useToolsRuntime();
   const {state:house,sync:houseSync,publishRoster}=useHouseRuntime();
@@ -47,14 +42,14 @@ export function OperatingSpineBridge(){
   useEffect(()=>{setHydrated(true)},[]);
 
   useEffect(()=>{
-    if(barDashboard||!hydrated||!wholeRosterSource||security.phase!=='VERIFIED'||toolsSync.status!=='SYNCED'||houseSync.status!=='SYNCED'||tools.scheduleStatus!=="PUBLISHED"||!publishedAssignments.length||toolsSignature===houseSignature||attemptedIntent.current===intent)return;
+    if(!hydrated||!wholeRosterSource||security.phase!=='VERIFIED'||toolsSync.status!=='SYNCED'||houseSync.status!=='SYNCED'||tools.scheduleStatus!=="PUBLISHED"||!publishedAssignments.length||toolsSignature===houseSignature||attemptedIntent.current===intent)return;
     // Fence before calling the writer: sync feedback/callback identity changes
     // cannot replay the same rejected or ambiguous automatic intent. Genuine
     // assignment/publication or verified account changes produce a new intent.
     attemptedIntent.current=intent;
     const dates=publishedAssignments.map(a=>a.date).sort();
     publishRoster({weekStart:dates[0]??house.operatingDate,publishedAt:new Date().toISOString(),assignments:publishedAssignments});
-  },[barDashboard,hydrated,wholeRosterSource,security.phase,toolsSync.status,houseSync.status,tools.scheduleStatus,publishedAssignments,toolsSignature,houseSignature,publicationSignature,intent,house.operatingDate,publishRoster]);
+  },[hydrated,wholeRosterSource,security.phase,toolsSync.status,houseSync.status,tools.scheduleStatus,publishedAssignments,toolsSignature,houseSignature,publicationSignature,intent,house.operatingDate,publishRoster]);
 
   return null;
 }

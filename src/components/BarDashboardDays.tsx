@@ -35,6 +35,6 @@ export function BarDashboardDays(){
  },[identity]);
  return <>{(['today','yesterday'] as const).map(key=>{
   const date=dates[key],result=pair?.identity===identity?pair[key]:undefined,current=result?.date===date?result:null;
-  return <section className="card" key={key} aria-label={`${key==='today'?'Today':'Yesterday'} Bar · ${date}`}><BarAlcoholDayView dashboardDay={key} heading={`${key==='today'?'Today':'Yesterday'} · ${date} · Profitability`} data={current?.ok?current:null} loading={loading||(!current&&!error)} error={error||(current?.ok===false?current.error:null)} showHourly showGuestYield={key==='yesterday'} guestYield={identity?currentBarGuestYield(pair?.identity===identity?pair.guestYield:undefined,Date.now(),Boolean(error)):undefined}/></section>;
+  return <section className="card" key={key} aria-label={`${key==='today'?'Today':'Yesterday'} Bar · ${date}`}><BarAlcoholDayView heading={`${key==='today'?'Today':'Yesterday'} · ${date} · bar sales + beer / alcohol profit`} data={current?.ok?current:null} loading={loading||(!current&&!error)} error={error||(current?.ok===false?current.error:null)} showHourly showGuestYield={key==='yesterday'} guestYield={identity?currentBarGuestYield(pair?.identity===identity?pair.guestYield:undefined,Date.now(),Boolean(error)):undefined}/></section>;
  })}</>;
 }
