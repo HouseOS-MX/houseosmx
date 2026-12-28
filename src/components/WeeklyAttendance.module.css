@@ -9,3 +9,18 @@
 .scroll th{text-transform:uppercase;font:12px monospace}
 .scroll td[data-state="Late"],.scroll td[data-state="Missing"]{color:#903f30;font-weight:bold}
 .scroll td[data-state="On time"]{color:#286546}
+.presets,.controls,.dates,.hours{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.controls{margin:14px 0;gap:12px 24px}
+.controls label{display:grid;min-width:0;gap:5px;font:12px monospace;text-transform:uppercase;letter-spacing:.04em}
+.controls input{min-width:0;max-width:100%;height:39px;border:1px solid #c8c4ba;border-radius:8px;background:#fffefa;color:#242421;padding:5px 9px;font:15px system-ui}
+.hours input{width:135px}
+.controls button{min-height:39px}
+.presets button[aria-pressed=true]{color:white;background:#252520}
+.wrap p[role=alert]{color:#903f30}
+@media(max-width:620px){
+ .dates,.hours{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .controls input{width:100%;box-sizing:border-box;font-size:16px;padding:4px}
+ .hours button{grid-column:span 2}
+ .line strong{order:-1;width:100%}
+ .line,.presets{gap:6px}
+}

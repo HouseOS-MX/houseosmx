@@ -1,9 +1,10 @@
 import {cookies} from 'next/headers';
 import {hasPropertyAccess} from '@/config/access/permissions';
 import {resolvedAccessProfileForUser} from './access-control';
-import {clockAccounts,getSharedDocument,readSharedDocumentFields,saveSharedDocument,sessionUser,type StoredUser} from './house-store';
+import {clockAccounts,getSharedDocument,readSharedDocumentFields,readSharedDocumentFieldsMany,saveSharedDocument,sessionUser,type StoredUser} from './house-store';
 import {attendanceWeek,clockPeople,clockShifts,DEVICE,findShift,localClock,matchingPunch,newPunch,type Punch} from '@/domain/time-clock';
 import type {RosterPerson,ScheduleAssignment} from '@/domain/tools';
+import {attendanceWeeks,type AttendancePeriod} from '@/domain/attendance-period';
 import {weekStartForDate} from '@/domain/schedule-roster';
 const property=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 export const configScope='time-clock-config-v1:'+property;
@@ -46,9 +47,19 @@ export async function enabledAt(){
  if(doc&&(!at||!Number.isFinite(Date.parse(at))))throw Error('Invalid clock activation');
  return at;
 }
-export async function report(week:string){
- const [source,log,enabled]=await Promise.all([roster(),records(week),enabledAt()]);
- return attendanceWeek(week,source.shifts,log.rows,new Date(),enabled);
+export async function report(period:AttendancePeriod){
+ const weeks=attendanceWeeks(period);
+ const [source,logs,enabled]=await Promise.all([
+  roster(),readSharedDocumentFieldsMany(weeks.map(weekly),['punches']),enabledAt()
+ ]);
+ const now=new Date();
+ const rows=weeks.flatMap(week=>{
+  const doc=logs.get(weekly(week));
+  const punches=(doc?.state as {punches?:Punch[]})?.punches;
+  if(doc&&!Array.isArray(punches))throw Error('Unreadable week');
+  return attendanceWeek(week,source.shifts,punches??[],now,enabled).rows;
+ }).filter(row=>row.day>=period.from&&row.day<=period.to);
+ return {...period,week:weeks[0],last:period.to,today:localClock(now).day,enabled:!!enabled,rows};
 }
 // Short device-level throttle. The keypad never lists staff or stores submitted codes.
 async function throttle(device:string,now:Date){

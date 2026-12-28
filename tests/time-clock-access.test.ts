@@ -68,3 +68,43 @@ it('reserves codes atomically, issues no staff login, and restricts a real devic
  expect((await admin.POST(request({action:'pin',pin:'8349'}))).status).toBe(200);
  expect(await store.sessionUser(kiosk,true)).toBeNull();
 },15000);
+
+it('loads consecutive weeks once, includes archived punches by shift date and restricts range access',async()=>{
+ const store=await import('@/server/house-store');
+ const {GET}=await import('@/app/api/time-clock/week/route');
+ const {clockShifts,newPunch}=await import('@/domain/time-clock');
+ const {configScope}=await import('@/server/time-clock');
+ const owner=await store.createUser('Manager','Owner','9876','01');
+ const employee=await store.createUser('Desk','Reception','9875','02');
+ const read=(query:string)=>GET(new Request('https://hotel.example/api/time-clock/week?'+query));
+ const range='from=2026-12-27&to=2026-12-28';
+ auth.token=(await store.createSession(employee.id)).token;
+ expect((await read(range)).status).toBe(403);
+ auth.token=(await store.createSession(owner.id)).token;
+ for(const q of ['from=2026-12-28','to=2026-12-28','from=2026-12-30&to=2026-12-28',range+'&week=2026-12-21','week=2026-12-27','from=2026-01-01&to=2027-01-02']){
+  expect((await read(q)).status).toBe(400);
+ }
+ const staff={id:'a',active:true,name:'Synthetic staff',staffType:'STAFF'};
+ const shifts=['2026-12-26','2026-12-27','2026-12-28','2026-12-29'].map((date,i)=>({
+  id:date,date,personId:'a',status:'PUBLISHED',start:i===1?'20:00':'08:00',end:i===1?'05:00':'16:00'
+ })) as import('@/domain/tools').ScheduleAssignment[];
+ const planned=clockShifts(shifts,[{...staff,kind:'Clock only',code:'05'}]);
+ const punches=planned.map((s,i)=>newPunch(s,'kiosk',new Date((i===1?'2026-12-28T00:01':s.day+'T08:00')+':00-06:00')));
+ // The Sunday shift is now off the roster. A saved arrival must still appear.
+ await store.saveSharedDocument('tools',{people:[staff],scheduleAssignments:shifts.filter((_,i)=>i!==1)},0,'SYSTEM');
+ const prefix=configScope.replace('config','week')+':';
+ await store.saveSharedDocument(prefix+'2026-12-21',{punches:punches.slice(0,2)},0,'SYSTEM');
+ await store.saveSharedDocument(prefix+'2026-12-28',{punches:punches.slice(2)},0,'SYSTEM');
+ const result=await (await read(range)).json();
+ expect(result.rows).toEqual([
+  expect.objectContaining({day:'2026-12-27',arrivalDay:'2026-12-28',overnight:true,status:'Late'}),
+  expect.objectContaining({day:'2026-12-28',status:'On time'})
+ ]);
+ const one=await (await read('from=2026-12-28&to=2026-12-28')).json();
+ expect(one.rows).toEqual([result.rows[1]]);
+ const week=await (await read('week=2026-12-28')).json();
+ expect(week).toMatchObject({week:'2026-12-28',last:'2027-01-03'});
+ expect(week.rows).toHaveLength(2);
+ await store.saveSharedDocument(prefix+'2027-01-04',{punches:null},0,'SYSTEM');
+ expect((await read('from=2026-12-27&to=2027-01-04')).status).toBe(503);
+});
