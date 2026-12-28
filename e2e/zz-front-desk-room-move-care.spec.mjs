@@ -88,6 +88,7 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   await page.goto('/app');
   const check=page.getByTestId('turnover-check-'+item.id+'-CORRECT_BED');
   await check.check({timeout:30000});
+  await page.getByTestId('dorm-bed-'+item.id).click();
   const editor=page.getByRole('form',{name:'Report maintenance'});
   await page.getByRole('button',{name:'Report maintenance · Room unavailable'}).click();
   await expect(page.getByRole('dialog',{name:/Report maintenance for/})).toBeInViewport();
@@ -120,7 +121,7 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   const usableHref=await link.getAttribute('href');
   // A second report on another bed cannot overwrite the first ticket.
   const second=data.queue.turnover[1];
-  await page.getByTestId('inspection-summary-'+second.id).click();
+  await page.getByTestId('dorm-bed-'+second.id).click();
   await page.getByRole('button',{name:'Report maintenance · Room unavailable'}).click();
   await expect(editor).toContainText(second.roomName);
   await editor.getByRole('combobox').selectOption('SANITATION');
@@ -149,8 +150,10 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   await save.click();
   const blockedLink=page.getByRole('link',{name:'Open ticket #def56789'});
   await expect(blockedLink).toBeVisible();
-  await expect(page.getByTestId('turnover-verify-'+second.id)).toBeDisabled();
-  await expect(page.getByTestId('turnover-verify-'+second.id)).toHaveText('Blocked');
+  await expect(page.getByTestId('dorm-bed-'+second.id)).toContainText('Maintenance hold');
+  await expect(page.getByText('Inspect beds 1, 3, 4, 5, 6',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('turnover-verify-'+item.id)).toHaveText('Verify 5 beds');
+  await expect(page.getByTestId('turnover-verify-'+item.id)).toBeDisabled();
   await expect.poll(()=>audits.length).toBe(2);
   await page.goto(usableHref);
   await expect(page.locator('#repair-'+stop.id)).toContainText(stop.detail);
@@ -159,7 +162,10 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
   expect(writes).toEqual([]);expect(errors).toEqual([]);
   return;
  }
- await page.goto('/app');const first=page.getByTestId('turnover-check-'+data.queue.turnover[0].id+'-CORRECT_BED');await expect(first).toBeEnabled({timeout:30000});await expect(page.locator('[data-testid^="inspection-summary-"]')).toHaveCount(30);await expect(page.locator('input[data-testid^="turnover-check-"]')).toHaveCount(28);await expect(page.getByLabel('Area underneath this bed clean')).toBeVisible();await expect(page.getByLabel('Floor swept, mopped and dry')).toBeVisible();await expect(page.locator('[data-guest-case]')).toHaveCount(10);const care=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});await expect(care).toContainText('10 OPEN');expect(reads.filter(r=>r.includes('houseCondition=1'))).toHaveLength(1);await expect(page.locator('[data-overview-section="condition"]')).toBeVisible();await page.screenshot({path:'.isolated/black-card-'+width+'.png',fullPage:true});
+ await page.goto('/app');const first=page.getByTestId('turnover-check-'+data.queue.turnover[0].id+'-CORRECT_BED');await expect(first).toBeEnabled({timeout:30000});await expect(page.locator('[data-testid^="inspection-summary-"]')).toHaveCount(6);
+ await expect(page.locator('[data-testid^="dorm-bed-"]')).toHaveCount(6);
+ await expect(page.getByText('Inspect beds 1, 2, 3, 4, 5, 6',{exact:true})).toBeVisible();
+ await expect(page.locator('input[data-testid^="turnover-check-"]')).toHaveCount(28);await expect(page.getByLabel('Area underneath this bed clean')).toBeVisible();await expect(page.getByLabel('Floor swept, mopped and dry')).toBeVisible();await expect(page.locator('[data-guest-case]')).toHaveCount(10);const care=page.locator('.fd-guest-care311').filter({has:page.getByRole('heading',{name:'Guest care',exact:true})});await expect(care).toContainText('10 OPEN');expect(reads.filter(r=>r.includes('houseCondition=1'))).toHaveLength(1);await expect(page.locator('[data-overview-section="condition"]')).toBeVisible();await page.screenshot({path:'.isolated/black-card-'+width+'.png',fullPage:true});
  const grid=page.locator('.fd-grid311');
  const verification=grid.locator('.fd-verification311');
  // Match the iPad's full-width view. With the sidebar open, available space governs stacking.
@@ -224,7 +230,12 @@ for(const width of [1280,1024,390])test(width===1024?'Inspection tickets keep th
  }
  await expect(refreshing).toHaveCount(0);
  expect(Math.abs(await programmingTop()-beforeRefresh)).toBeLessThan(1);
- await first.check();const next=page.getByTestId('inspection-summary-'+data.queue.turnover[1].id);await next.focus();await next.press('Enter');await expect(first).toHaveCount(0);await expect(page.getByTestId('turnover-check-'+data.queue.turnover[1].id+'-CORRECT_BED')).not.toBeChecked();const again=page.getByTestId('inspection-summary-'+data.queue.turnover[0].id);await again.focus();await again.press('Enter');await expect(first).toBeChecked();
+ await first.check();
+ await page.getByTestId('dorm-bed-'+data.queue.turnover[1].id).click();
+ await page.getByRole('button',{name:'Set aside for later'}).click();
+ await expect(page.getByText('Inspect beds 1, 3, 4, 5, 6',{exact:true})).toBeVisible();
+ await expect(first).toBeChecked();
+ const next=page.getByTestId('inspection-summary-'+data.queue.turnover[6].id);await next.focus();await next.press('Enter');await expect(first).toHaveCount(0);await expect(page.getByTestId('turnover-check-'+data.queue.turnover[6].id+'-CORRECT_BED')).not.toBeChecked();const again=page.getByTestId('inspection-summary-'+data.queue.turnover[0].id);await again.focus();await again.press('Enter');await expect(first).toBeChecked();
  // Keep the 28-bed and 12-room check dorm exercise above and test a private room independently.
  const privateId=data.queue.turnover[29].id;
  const privateSummary=page.getByTestId('inspection-summary-'+privateId);
