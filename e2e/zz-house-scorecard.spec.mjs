@@ -67,7 +67,7 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   await expect(service).toContainText('21/28 · 75.0% · 4/6 days');
   await expect(service).toContainText('2/8 · 25.0%');
   await expect(service).toContainText('None due');
-  await expect(page.locator('.sc-summary')).toContainText('Guest Journeys · 5% goal');
+  await expect(page.locator('.sc-summary')).toContainText('Guest Journeys · 5.00% vs 5% goal · 10.0/10');
   await expect(page.locator('.sc-summary')).toContainText('Game counter usage  5.0');
   await expect(page.locator('.sc-hero strong').nth(2)).toHaveText('9.0 / 10');
   await expect(page.locator('.sc-paper')).toContainText('8.00/10 from 8 reviews');
@@ -110,4 +110,26 @@ for(const width of [1440,390])test('House Scorecard · full synthetic report and
   await expect(service).toContainText('No reviews');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect(writes).toEqual([]);
+});
+
+test('House Scorecard · day eight has its own Rooms marks and the rolling journey score survives reload',async({page,baseURL})=>{
+  await signInGuestPanelPreview(page,baseURL);
+  await page.route('https://**/*',route=>route.abort());
+  const start='2026-03-01',end='2026-03-08',today='2026-03-10';
+  const days=Array.from({length:8},(_,i)=>({date:'2026-03-0'+(i+1),rooms:i===7?[98,98,400,380,98,1900,1800]:Array(7).fill(0),
+    net:null,drinks:null,entries:null,dob:null,activities:null,unlinkedShifts:null,closing:null}));
+  const report={from:start,to:end,propertyId,today,created:today+'T16:00:00Z',days,rating:null,complaints:null,
+    independent:{social:null,journey:{from:'2026-02-08',through:'2026-03-09',guests:916,reached:22}}};
+  await page.route('**'+api+'?*',route=>route.fulfill({json:{ok:true,report,canExport:true}}));
+  await page.goto(path+'?from='+start+'&to='+end);
+  for(const reload of [false,true]){
+    if(reload)await page.reload();
+    await expect(page.locator('.sc-summary')).toContainText('Guest Journeys · 2.40% vs 5% goal · 4.8/10');
+    await page.getByRole('button',{name:'Supporting detail'}).click();
+    const tables=page.getByRole('region',{name:'Daily bands'});
+    await expect(tables).toHaveCount(2);
+    await expect(tables.last()).toContainText('Sun 8');
+    await expect(tables.first().locator('tbody td:last-child')).toHaveText(Array(7).fill('0.0'));
+    await expect(tables.last().locator('tbody td:last-child')).toHaveText(Array(7).fill('10.0'));
+  }
 });
