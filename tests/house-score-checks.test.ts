@@ -171,3 +171,28 @@ it('shows only the overdue reminder before close and does not expose a premature
  expect(rows.find(r=>r.key==='opening')?.detail).toContain('Group messages · 17:30 reminder missing');
  expect(rows.filter(r=>r.area==='Bar').every(r=>!r.detail.includes('Unchecked'))).toBe(true);
 });
+it('settles the reminder once, with the fourteen other opening boxes priced independently',async()=>{
+ const cost=async()=>houseDayScore(date,instant('06:59').toISOString(),'CLOSED',await closedBarChecks(date,boundary),3).items;
+ const blank=await cost();
+ expect(blank[0].lost).toBeCloseTo(1+14/6);
+ expect(blank[1].lost).toBeCloseTo(10/3);
+ receipts('17:31:00');
+ expect((await cost())[0].lost).toBe(.5);
+ receipts('17:30:59');
+ expect((await cost())[0].lost).toBe(0);
+ const doc=docs.get(bar) as {state:{history:{itemId:string;requestedRevision:number}[]}};
+ const history=doc.state.history.filter(r=>r.itemId!=='group-messages').map((r,i)=>({...r,requestedRevision:i}));
+ save(bar,{...doc.state,history},history.length);
+ expect((await cost())[0].lost).toBe(1);
+});
+it('charges severity once and ignores an exception linked to the same repair',async()=>{
+ const createdAt=instant('11:00').toISOString();
+ const repair={id:'a',severity:'URGENT',status:'OPEN',reportedAt:createdAt,due:'Immediate'};
+ const issue={id:'b',status:'OPEN',kind:'ROOM',severity:'CRITICAL',deadline:'Immediate',createdAt,sourceRef:'a'};
+ const amount=async()=>houseDayScore(date,createdAt,'LIVE',await houseScoreChecks(date,instant('12:00'),false),3).items
+   .filter(i=>['maintenance','exceptions'].includes(i.key)).map(i=>i.lost);
+ controls([repair],[issue]);
+ expect(await amount()).toEqual([1.25,0]);
+ controls([{...repair,severity:'CRITICAL'}],[{...issue,sourceRef:'other',severity:'HIGH'}]);
+ expect(await amount()).toEqual([2.5,1.25]);
+});

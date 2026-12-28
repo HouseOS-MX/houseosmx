@@ -20,7 +20,6 @@ vi.mock('@/server/daily-dob',()=>({readDailyDob:async()=>[]}));
 vi.mock('@/server/overview-occupancy',()=>({readOverviewOccupancy:async(now:Date)=>({days:[{date:'2026-12-28',percent:90}],asOf:now.toISOString()})}));
 vi.mock('@/server/parrot-live-population',()=>({readParrotLivePopulation:async()=>null}));
 vi.mock('@/server/binding-store',()=>({readBedInspectionEvents:async()=>[]}));
-vi.mock('@/domain/guest-moments',()=>({normalizeGuestMomentState:(v:unknown)=>v,projectGuestMomentPrivacy:(v:unknown)=>v}));
 const date='2026-12-28',scope=scoreScope(date);
 const before=new Date('2026-12-29T12:56:00Z'),after=new Date('2026-12-29T13:01:00Z');
 const rights={manager:true,inspections:true,moments:true};
@@ -28,13 +27,28 @@ const read=()=>readScoreRecord(db.docs.get(scope),date)?.score;
 function seed(scope:string,state:unknown){
  db.docs.set(scope,{scope,state,updatedAt:before.toISOString(),revision:1,updatedBy:'test'});
 }
+function original(id:string){
+ const at=date+'T09:00:00-06:00';
+ return {kind:'BIRTHDAY',reservationID:'r-'+id,guestID:id,birthdayDate:date,createdAt:at,status:'OBSERVING',
+  sourceFacts:{source:'CLOUDBEDS',reservationID:'r-'+id,guestID:id,birthdayDate:date,
+   status:'checked_in',checkIn:date,checkOut:'2026-12-30',capturedAt:at}};
+}
+const completed={status:'COMPLETED',completion:{disposition:'COMPLETED',completedAt:date+'T12:00:00-06:00',
+ completedBy:'Fixture',recognitionRecorded:true,preference:'WANTS_ATTENTION',mandatoryPlanActionsComplete:true}};
+function checkedIn(){
+ const stamp=date+'T19:00:00-06:00';
+ const guest={reservationID:'r-test',guestID:'g-test',guestName:'Private name',checkIn:date,
+  checkOut:'2026-12-30',status:'checked_in',birthDate:'1999-12-28'};
+ const slice={membershipObservedAt:stamp,guests:[guest],evidence:{'g:g-test':'DOB_PRESENT'},
+  observedAtByGuest:{'g:g-test':stamp},upcomingBirthdays:[],verifiedMembershipGuestKeys:[JSON.stringify(['r-test','g:g-test'])]};
+ return {schemaVersion:1,date,horizonEnd:'2027-01-03',lastAttemptAt:date+'T18:59:58-06:00',roster:slice,birthdays:slice,status:'COMPLETE'};
+}
 beforeEach(()=>{
  db.docs.clear();db.net=30000;db.conflict=false;
  seed('tools',{calendarEvents:[{id:'one',date,start:'19:00',end:'21:00',title:'Karaoke',type:'EVENT',status:'PUBLISHED'}],
   eventPlans:[{eventId:'one',departmentWork:[]}],maintenanceTickets:[]});
  seed('house',{guestCases:[],operatingDate:date,eventPreflight:{},exceptions:[]});
- const b={kind:'BIRTHDAY',birthdayDate:date};
- seed('guest-moments',{one:{...b,status:'COMPLETED',completion:{disposition:'COMPLETED'}},two:{...b,status:'PENDING'}});
+ seed('guest-moments',{one:{...original('one'),...completed},two:original('two')});
 });
 describe('scheduled House score',()=>{
  it('freezes only the operating day that ended at 07:00, retaining its losses and no guest data',async()=>{
@@ -84,9 +98,57 @@ describe('scheduled House score',()=>{
     evidence:{'g:g':'DOB_PRESENT','g:tomorrow':'DOB_PRESENT'},observedAtByGuest:{'g:g':stamp,'g:tomorrow':stamp},upcomingBirthdays:[]};
   seed('canonical:8335835769864192:guest-dob-current-v1',{schemaVersion:1,date,horizonEnd:'2027-01-03',
     lastAttemptAt:stamp,roster:slice,birthdays:slice});
-  seed('guest-moments',{'r:g':{kind:'BIRTHDAY',reservationID:'r',guestID:'g',birthdayDate:date,status:'COMPLETED',completion:{disposition:'COMPLETED'}}});
+  seed('guest-moments',{'r:g':{kind:'BIRTHDAY',reservationID:'r',guestID:'g',birthdayDate:date,createdAt:date+'T08:00:00-06:00',...completed}});
   await captureHouseScore(new Date(stamp));
   expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,credit:1,lost:0});
+ });
+ it('closes a confirmed no-plan birthday once using the dated archive, even after PMS rolls over',async()=>{
+  const snap=checkedIn();
+  seed('guest-moments',{});
+  seed('canonical:8335835769864192:guest-dob-current-v1',snap);
+  await captureHouseScore(new Date(snap.roster.membershipObservedAt));
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,credit:'PENDING',lost:0});
+  seed('canonical:8335835769864192:guest-dob-birthdays-'+date+'-v1',snap);
+  seed('canonical:8335835769864192:guest-dob-current-v1',{...snap,date:'2026-12-29'});
+  await captureHouseScore(before);
+  const miss={credit:0,preflightCount:1,units:{missed:1},lost:2.5};
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject(miss);
+  await captureHouseScore(after);
+  expect(read()?.status).toBe('CLOSED');
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject(miss);
+  expect(JSON.stringify(db.docs.get(scope))).not.toMatch(/r-test|g-test|Private name|1999/);
+ });
+ it('uses exact archived DOB and in-house observations for the previous 18:00 cutoff, never just a booking',async()=>{
+  const snap=checkedIn(),previous='2026-12-27',early=previous+'T17:59:59-06:00';
+  const guest={...snap.roster.guests[0],checkIn:previous};
+  const slice={...snap.roster,guests:[guest],membershipObservedAt:early,observedAtByGuest:{'g:g-test':early}};
+  const prior={...snap,date:previous,lastAttemptAt:early,roster:slice,birthdays:slice};
+  const archive='canonical:8335835769864192:guest-dob-birthdays-'+previous+'-v1';
+  seed('guest-moments',{});
+  const current={...snap.roster,guests:[guest]};
+  seed('canonical:8335835769864192:guest-dob-current-v1',{...snap,roster:current,birthdays:current});
+  seed(archive,{...prior,roster:{...slice,membershipObservedAt:previous+'T18:00:00-06:00'}});
+  await captureHouseScore(new Date(date+'T19:00:00-06:00'));
+  expect(read()?.items.find(i=>i.key==='birthday')?.credit).toBe('PENDING');
+  seed(archive,prior);
+  await captureHouseScore(new Date(date+'T19:01:00-06:00'));
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({credit:0,lost:2.5,detail:expect.stringContaining('18:00')});
+  await captureHouseScore(before);
+  await captureHouseScore(after);
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({credit:0,lost:2.5,units:{missed:1}});
+ });
+ it('a late recorded no-attention preference supersedes the missed preflight and care even at close',async()=>{
+  const early='2026-12-27T09:00:00-06:00',record=original('one');
+  const prior={...record,createdAt:early,sourceFacts:{...record.sourceFacts,checkIn:early,capturedAt:early}};
+  seed('guest-moments',{one:prior,linked:{...prior,celebrationForKey:'one'}});
+  await captureHouseScore(new Date(date+'T20:00:00-06:00'));
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({preflightCount:1,units:{missed:1},lost:2.5});
+  seed('guest-moments',{one:{...prior,status:'PREFERS_NO_ATTENTION',completion:{disposition:'PREFERS_NO_ATTENTION',
+   completedAt:date+'T22:00:00-06:00',completedBy:'Fixture',preference:'NO_ATTENTION',recognitionRecorded:true}}});
+  await captureHouseScore(before);
+  await captureHouseScore(after);
+  expect(read()?.status).toBe('CLOSED');
+  expect(read()?.items.find(i=>i.key==='birthday')).toMatchObject({credit:1,preflightCount:1,units:{missed:0},lost:0});
  });
  it('cannot overwrite a newer observation or a different producer',async()=>{
   await captureHouseScore(before);

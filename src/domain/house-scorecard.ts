@@ -1,4 +1,4 @@
-import {HOUSE_SCORE_START,HOUSE_SCORE_WEIGHTS,type HouseDayScore,type HouseScoreItem} from './house-day-score';
+import {HOUSE_SCORE_START,HOUSE_SCORE_WEIGHTS,houseScoreLimit,type HouseDayScore,type HouseScoreItem} from './house-day-score';
 import {shiftServiceDate} from './reporting-period';
 import type {StayCharges} from './private-stay-rate';
 import {barDailyGoal} from './bar-goals';
@@ -106,6 +106,15 @@ export function gameMet(day:ScoreDay){
 // The ring total is a historical reading. Only its new checks enter the
 // department marks. Sales, DOB, and occupancy retain the closed report sources.
 type Loss={label:string;points:number};
+// Reuse the exact deduction at close, including any per-check cap. Historical
+// scores used a changing denominator, so only their raw credits are comparable.
+function savedCredit(item:HouseScoreItem,fixed:boolean){
+  if(typeof item.credit!=='number'||!(item.credit>=0&&item.credit<=1))return null;
+  if(!fixed)return item.credit;
+  const limit=houseScoreLimit(item.key);
+  return limit>0&&item.lost>=0&&item.lost<=limit?1-item.lost/limit:null;
+}
+
 function dailyResults(source:ScoreSource){
   const history=source.days.map(({date})=>{
     const candidates=source.dailyScores?.filter(row=>row.date===date&&row.status==='CLOSED');
@@ -117,33 +126,68 @@ function dailyResults(source:ScoreSource){
   const average=combine(eligible.map(({result})=>result&&!result.partial?result.percent:null));
   // Undefined denotes an explicit exemption. Missing or pending evidence
   // withholds the measure rather than improving it by dropping a day.
-  function measure(area:HouseScoreItem['area'],key?:string,parts?:Loss[]):Value|undefined{
+  function measure(area:HouseScoreItem['area'],key?:string,parts?:Loss[],days=eligible):Value|undefined{
     const deductions=new Map<string,Loss>();
     const marks:number[]=[];
-    for(const {result} of eligible){
+    for(const {result} of days){
       if(!result)return null;
       const checks=result.items.filter(row=>row.area===area&&(key?row.key===key:row.key!=='sales'));
       if(!checks.length||new Set(checks.map(c=>c.key)).size!==checks.length)return null;
+      if(area==='Bar'&&(!checks.some(c=>c.key==='opening')||!checks.some(c=>c.key==='closing')))return null;
       const applicable=checks.filter(c=>c.credit!=='NA');
       if(!applicable.length)continue;
-      const value=combine(applicable.map(({credit})=>typeof credit==='number'&&credit>=0&&credit<=1?credit*10:null));
-      if(value===null)return null;
-      marks.push(value);
-      if(parts)for(const check of applicable){
-        if(typeof check.credit!=='number'||check.credit===1)continue;
+      let mark=0;
+      for(const check of applicable){
+        const credit=savedCredit(check,result.formula===3);
+        if(credit===null)return null;
+        mark+=10*credit;
+        if(!parts||credit===1)continue;
         // A day's weight is shared only by checks due that day.
         const portion=deductions.get(check.key)??{label:check.label,points:0};
-        portion.points+=10*(1-check.credit)/applicable.length;
+        portion.points+=10*(1-credit)/applicable.length;
         deductions.set(check.key,portion);
       }
+      marks.push(mark/applicable.length);
     }
     if(parts&&marks.length)for(const row of deductions.values())parts.push({...row,points:row.points/marks.length});
-    return !eligible.length?null:marks.length?mean(marks):undefined;
+    return !days.length?null:marks.length?mean(marks):undefined;
   }
   const barLosses:Loss[]=[],opsLosses:Loss[]=[];
-  return {history,average,barLosses,opsLosses,partial:!eligible.length||eligible.length!==history.length||average===null,
+  const fixed=eligible.filter(d=>d.result?.formula===3);
+  const earlier=eligible.filter(d=>d.result?.formula!==3);
+  function operations(){
+    if(!fixed.length)return measure('Operations',undefined,opsLosses);
+    // Keep each field's budget fixed. A day without occupied turnovers must
+    // neither dilute an inspection loss nor transfer points to other checks.
+    const losses:Loss[]=[];
+    let applicable=false;
+    for(const key of ['walkthrough','morningHuddle','afternoonHuddle','housekeeping','handover','inspections','maintenance','exceptions']){
+      const field:Loss[]=[];
+      const mark=measure('Operations',key,field,fixed);
+      if(mark===null)return null;
+      if(mark===undefined)continue;
+      applicable=true;
+      const share=houseScoreLimit(key)/HOUSE_SCORE_WEIGHTS.Operations;
+      for(const loss of field)losses.push({...loss,points:loss.points*share*fixed.length/eligible.length});
+    }
+    if(!applicable)return null;
+    // A selection spanning the rule change preserves the former daily weights.
+    if(earlier.length){
+      const prior:Loss[]=[];
+      if(measure('Operations',undefined,prior,earlier)==null)return null;
+      for(const loss of prior)losses.push({...loss,points:loss.points*earlier.length/eligible.length});
+    }
+    for(const loss of losses){
+      const existing=opsLosses.find(row=>row.label===loss.label);
+      if(existing)existing.points+=loss.points;
+      else opsLosses.push(loss);
+    }
+    return 10-total(opsLosses.map(loss=>loss.points));
+  }
+  return {history,average,barLosses,opsLosses,fixedDays:fixed.length,earlierDays:earlier.filter(d=>d.result).length,
+    partial:!eligible.length||eligible.length!==history.length||average===null,
     checklist:measure('Bar',undefined,barLosses),birthday:measure('Front Desk','birthday'),followUp:measure('Front Desk','followUp'),
-    preflight:measure('Activities','preflight'),execution:measure('Activities','execution'),operations:measure('Operations',undefined,opsLosses)};
+    preflight:measure('Activities','preflight'),execution:measure('Activities','execution'),operations:operations()};
 }
 export function scorecard(source:ScoreSource,independent=source.independent){
   const {days}=source,{journey,social}=independent;

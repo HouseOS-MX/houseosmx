@@ -44,12 +44,14 @@ const metric=(value:number|null|undefined)=>value===undefined?'N/A':score(value)
 const areaName=(a:R['a'],i:number)=>a.areas[i].name+(a.daily?' · '+a.areas[i].weight+'%':'');
 
 const points=(n:number)=>n>0&&n<.01?'<0.01':number(n,2);
+const opsWeights='Of 10 House points, inspections carry 1, manager checks 0.5, urgent repairs 0.25 and exceptions 0.25.';
 function ScoreLosses({r}:{r:R}){
   const {a}=r;
   const total=a.house===null?'House total unconfirmed':points(10-a.house)+' of 10 lost';
   return <details className="sc-losses">
     <summary>What cost points · {total}{a.house!==null&&(a.partial||r.local)&&' · Provisional'}</summary>
-    <small>Each deduction is in House points after weighting. Figures are rounded. {a.daily&&'Daily percentages are shown separately and never added again.'}</small>
+    <small>These deductions are out of 10 after weighting and rounding. {a.daily&&'The daily percentage is for reference only.'}</small>
+    {!!a.daily?.fixedDays&&<small>Each saved check uses its capped loss averaged over applicable days. Occupancy, sales and DOB use closed report data. {opsWeights} {a.daily.earlierDays>0&&'Earlier days retain their original weights.'}</small>}
     {order(a).map(i=>{
       const area=a.areas[i];
       return <section key={area.name}>
@@ -71,11 +73,12 @@ function DailyScores({r}:{r:R}){
     <h3>Daily House Score{average!==null&&' · '+percent(average,1)+' average'}</h3>
     {!!history.length&&<dl>{history.map(({date,before,result})=><div key={date}>
       <dt>{day(date)}</dt>
-      <dd>{before?'Prior':!result?'Missing':result.percent===null?'Unscored':percent(result.percent,0)}{result?.partial&&' *'}</dd>
+      <dd>{before?'Prior':!result?'Missing':result.percent===null?'Unscored':result.percent+'%'}{result?.partial&&' *'}</dd>
     </div>)}</dl>}
     <small>Closed at 07:00 CDMX. {history.some(h=>h.before)&&'Prior dates precede daily scoring. '}{history.some(h=>h.result?.partial)&&'* Partial evidence. '}{average!==null?'Average shown for reference.':'Awaiting complete daily scores.'}</small>
     {history.some(h=>h.result)&&<details>
       <summary>Points lost, preflights and unconfirmed checks</summary>
+      <small>Daily deductions are out of 100. Open “What cost points” for their effect on the score out of 10.</small>
       {history.map(({date,result})=>{
         if(!result)return null;
         const count=result.items.reduce((sum,i)=>sum+(i.preflightCount??0),0);
@@ -126,7 +129,7 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
     ['Guest Journeys · '+journeyGoalPct+'% goal · '+score(a.journeys)+'/10','DOB capture  '+score(a.dob)],
     ['Promotion tasks  '+(a.promotionExempt?'N/A':score(a.promotions)),'Event debriefs  '+score(a.debrief)],
     ['Social density  '+number(a.rank,2),'Hostelworld  '+number(a.reviewAverage,2)],
-    ['Daily checks  '+metric(a.daily?.operations),'Inspections and handover']
+    ['Daily checks  '+metric(a.daily?.operations),a.daily?.fixedDays?'Inspections, manager and issues':'Inspections and handover']
   ];
   return <>
     <Strip cells={[[ 'House score',a.reviewCount===0?'Unconfirmed':mark(a.house)],['Bar score',mark(a.areas[1].score)],['Social score',a.reviewCount===0?'Unconfirmed':mark(a.socialScore)],['Hostelworld',a.reviewCount===0?'0 reviews':a.reviewAverage==null?'—':number(a.reviewAverage,2)+' / 10']]}/>
@@ -160,7 +163,7 @@ function Executive({s,r}:Section){
     'Guest Journeys · '+journeyGoalPct+'% goal ('+mark(a.journeys)+'). DOB capture · 100% goal ('+mark(a.dob)+'). '+(a.daily?'Birthday care ('+metric(a.daily.birthday)+') and follow-ups ('+metric(a.daily.followUp)+').':'Each contributes half of Front Desk.'),
     (a.promotionExempt?'No promotions required. ':paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and ')+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). '+(a.daily?'Preflights ('+metric(a.daily.preflight)+') and execution ('+metric(a.daily.execution)+').':'Both count equally.'),
     '50% density ('+number(a.rank,2)+') and 50% new Hostelworld reviews ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.'),
-    'Mean of each day’s applicable Operations checks. See daily scores and losses in section 4.'
+    a.daily?.fixedDays?opsWeights+(a.daily.earlierDays?' Earlier days keep their weights.':''):'Mean of each day’s applicable Operations checks. See daily scores and losses in section 4.'
   ];
   return <>
     <Strip cells={[[ 'Occupancy',percent(r.current.values[0])],['Bar sales MXN',money(r.total)],['Bar score',mark(a.areas[1].score)],['To goal MXN',money(r.gap)]]}/>
@@ -169,7 +172,7 @@ function Executive({s,r}:Section){
     <h3>{a.daily?'Six weighted scores':'Five equally weighted scores'} · House {mark(a.house)}</h3>
     <Table label="Calculation" heads={['Area','Score','How to read the score']} widths={[22,12,66]} rows={order(a).map(i=>[areaName(a,i),score(a.areas[i].score),explain[i]])}/>
     <ScoreLosses r={r}/>
-    <small>{a.daily?'Applicable measures within each area count equally.':'Historical · 20% each. Daily scoring from '+noteDate(HOUSE_SCORE_START)+'.'} The public rating and complaint count carry no points.</small>
+    <small>{a.daily?.fixedDays?'Only applicable days count for each saved check.':a.daily?'Applicable measures within each area count equally.':'Historical · 20% each. Daily scoring from '+noteDate(HOUSE_SCORE_START)+'.'} The public rating and complaint count carry no points.</small>
     <h3>New Hostelworld reviews · {reviewWindow(a)}</h3>
     {chunks(a.reviewDays,7).map((rows,i)=><Table key={i} style="sc-numeric" label="New Hostelworld reviews" heads={['First seen',...rows.map(v=>short(v.date))]} rows={[
       ['Reviews',...rows.map(v=>number(v.count))],
