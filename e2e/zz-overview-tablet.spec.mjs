@@ -93,9 +93,9 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   await expect(slot('coverage').locator('[data-coverage-department="Bar"]')).toBeVisible();
   const coverage=slot('coverage');
   await expect(coverage.getByText('Jordan C')).toBeVisible();
-  async function checkPeople(width){
+  async function checkPeople(width,card=coverage){
     const phone=width<=520;
-    const columns=await coverage.evaluate(root=>{
+    const columns=await card.evaluate(root=>{
       const positions=selector=>Array.from(root.querySelectorAll(selector+' [role="img"]'))
         .filter(photo=>photo.getClientRects().length)
         .map(photo=>{
@@ -156,6 +156,17 @@ test('Overview keeps the three dashboard cards side by side on tablets and prese
   expect(track.y).toBeGreaterThan(wave.y+wave.height);
   expect(track.y+track.height).toBeLessThanOrEqual(instrument.y+instrument.height);
   await checkLayout(true);
+
+  // The same published team should occupy the same columns on Front Desk.
+  await page.goto('/app');
+  const deskCoverage=page.locator('[data-house-coverage-layout]');
+  await expect(deskCoverage.getByText('Jordan C')).toBeVisible();
+  for(const width of [744,820,960,1024,1180,390]){
+    await page.setViewportSize({width,height:1180});
+    await checkPeople(width,deskCoverage);
+    expect(await deskCoverage.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    if(width===960)await deskCoverage.screenshot({path:test.info().outputPath('front-desk-coverage-960.png')});
+  }
 });
 
 test('Today keeps birthdays together even when the adjacent cards are tall',async({page})=>{
