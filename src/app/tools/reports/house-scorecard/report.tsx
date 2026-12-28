@@ -2,11 +2,12 @@ import {barDailyGoal,barPeriodGoal} from '@/domain/bar-goals';
 import {HOUSE_OCCUPANCY_TARGET,HOUSE_SCORE_START} from '@/domain/house-day-score';
 import {reviewSpread} from '@/domain/scorecard-service';
 import type {ReactNode} from 'react';
-import {bands,journeyGoalPct,bandPoints,gameMet,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
+import {bands,roomResults,journeyGoalPct,bandPoints,gameMet,type Independent,type ScoreSource,type Operations} from '@/domain/house-scorecard';
 import {cap,chunks,dateText,day,diff,dow,list,money,number,percent,period,repeat,review,score,short,signed,span,sum,time,words} from './analysis';
 
 type R=ReturnType<typeof review>;
 type Section={s:ScoreSource;r:R};
+const journeyRate=(j:R['journey'])=>percent(j?.guests?100*j.reached/j.guests:null);
 const mark=(n:number|null)=>score(n)+' / 10';
 const reviewsText=(a:R['a'])=>a.reviewCount===null?'Review coverage unavailable':a.reviewCount===0?'0 new reviews':number(a.reviewAverage,2)+'/10 from '+repeat(a.reviewCount,'review');
 const reviewWindow=(a:R['a'])=>a.reviewDays.length?period(a.reviewDays)+' '+a.reviewDays.at(-1)!.date.slice(0,4):'No closed dates';
@@ -145,7 +146,7 @@ function Quick({s,r}:{s:ScoreSource;r:R}){
   const measures=[
     [a.daily?.occupancy?'Dorm occupancy  '+score(a.roomScores[1]):'House occupancy  '+score(a.roomScores[0]),'Dorm bed rate  '+score(a.roomScores[2])],
     ['Sales target  '+score(a.sales),'Game counter usage  '+score(a.game)],
-    ['Guest Journeys · '+journeyGoalPct+'% goal · '+score(a.journeys)+'/10','DOB capture  '+score(a.dob)],
+    ['Guest Journeys · '+journeyRate(j)+' vs '+journeyGoalPct+'% goal · '+score(a.journeys)+'/10','DOB capture  '+score(a.dob)],
     ['Promotion tasks  '+(a.promotionExempt?'N/A':score(a.promotions)),'Event debriefs  '+score(a.debrief)],
     ['Social density  '+number(a.rank,2),'Hostelworld  '+number(a.reviewAverage,2)],
     ['Daily checks  '+metric(a.daily?.operations),a.daily?.fixedDays?'Inspections, manager and issues':'Inspections and handover']
@@ -178,9 +179,9 @@ function Executive({s,r}:Section){
   const {a,display,firsts,ties,colors}=r,c=s.complaints;
   const explain=[
     a.daily?.occupancy?'Six dorm and private measures keep their original weights. House occupancy is deducted separately.'+(a.daily.occupancy.earlier?' Earlier days keep their Rooms bands.':''):
-      'Average the seven scores on page 2. Across '+repeat(s.days.length,'day')+' there were '+colors.filter(n=>n===10).length+' green, '+colors.filter(n=>n===5).length+' yellow and '+colors.filter(n=>n===0).length+' red readings.',
+      (s.days.length>7?'Each measure uses all closed dates.':'Average the seven scores on page 2.')+' Across '+repeat(s.days.length,'day')+' there were '+colors.filter(n=>n===10).length+' green, '+colors.filter(n=>n===5).length+' yellow and '+colors.filter(n=>n===0).length+' red readings.',
     paired(a.met,a.knownSales)+' sales targets ('+score(a.sales)+') and '+(a.covered===a.misses?paired(a.gameHits,a.misses):'Incomplete')+' counter goals ('+score(a.game)+'). '+(a.daily?'Opening and closing checks ('+metric(a.daily.checklist)+'). ':'')+'All sales targets met earns full counter credit.',
-    'Guest Journeys · '+journeyGoalPct+'% goal ('+mark(a.journeys)+'). DOB capture · 100% goal ('+mark(a.dob)+'). '+(a.daily?'Birthday care ('+metric(a.daily.birthday)+') and follow-ups ('+metric(a.daily.followUp)+').':'Each contributes half of Front Desk.'),
+    'Guest Journeys · '+journeyRate(r.journey)+' vs '+journeyGoalPct+'% goal ('+mark(a.journeys)+'). DOB capture · 100% goal ('+mark(a.dob)+'). '+(a.daily?'Birthday care ('+metric(a.daily.birthday)+') and follow-ups ('+metric(a.daily.followUp)+').':'Each contributes half of Front Desk.'),
     (a.promotionExempt?'No promotions required. ':paired(a.logged,a.required)+' promotion tasks logged ('+score(a.promotions)+') and ')+paired(a.filed,a.events)+' published events with debriefs ('+score(a.debrief)+'). '+(a.daily?'Preflights ('+metric(a.daily.preflight)+') and execution ('+metric(a.daily.execution)+').':'Both count equally.'),
     '50% density ('+number(a.rank,2)+') and 50% new Hostelworld reviews ('+number(a.reviewAverage,2)+'). '+(a.scans?repeat(firsts.length-ties,'outright lead')+' and '+repeat(ties,'tie')+' for first in '+repeat(a.scans,'scan')+'.':'No comparable PULSE scans.'),
     a.daily?.fixedDays?opsWeights+(a.daily.earlierDays?' Earlier days keep their weights.':''):'Mean of each day’s applicable Operations checks. See daily scores and losses in section 4.'
@@ -235,23 +236,27 @@ function Rooms({s,r}:Section){
     <small>MXN · Private ADR and scored RevPAR use nightly charges before tax and adjustments per sold and available room respectively.</small>
     <h3>Rooms · daily results and scores out of 10</h3>
     {occupancy&&<small>House occupancy uses saved shortfalls below {HOUSE_OCCUPANCY_TARGET}%. {occupancy.earlier?'Earlier dates keep the occupancy band. ':''}Each dorm and private measure retains one seventh of the Rooms weight.</small>}
-    {chunks(s.days,7).map((group,k)=><Table key={k} label="Daily bands" style="sc-numeric sc-bands" heads={['Metric','Band / goal',...group.map(d=>day(d.date)),'Score']}
+    {s.days.length>7&&<small>Each table scores only the dates shown. The summary uses all selected closed dates.</small>}
+    {chunks(s.days,7).map((group,k)=>{
+      const {roomScores,occupancy,history}=roomResults(group,s.dailyScores);
+      return <Table key={k} label="Daily bands" style="sc-numeric sc-bands" heads={['Metric','Band / goal',...group.map(d=>day(d.date)),'Score']}
       widths={[19,15,...group.map(()=>57/group.length),9]}
       rows={bands.map(([label,lo,hi],i)=>{
         const pct=[0,1,4].includes(i);
-        if(i===0&&occupancy)return ['House shortfall','Daily pts',...group.map(d=>{
-          const loss=a.daily?.history.find(h=>h.date===d.date)?.occupancy;
+        if(i===0&&occupancy)return ['House shortfall','Daily pts',...group.map((_,index)=>{
+          const loss=history[index].occupancy;
           return loss==null?'—':number(loss,2);
         }),occupancy.lost===null?'—':occupancy.lost===0?'0':'−'+points(occupancy.lost)];
         return [i===0?'House occupancy':label,number(lo)+'–'+number(hi)+(pct?'%':''),...group.map(d=>
-          <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i,d.date)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(a.roomScores[i])];
-      }).concat(occupancy?.earlier?[['Earlier occupancy','80–90%',...group.map(d=>a.daily?.history.find(h=>h.date===d.date)?.occupancy===undefined?
-        percent(d.rooms[0],1):'—'),score(a.roomScores[0])]]:[])}/>)}
+          <span key={d.date} className={'sc-mark sc-b'+bandPoints(d.rooms[i],i,d.date)}>{pct?percent(d.rooms[i],1):number(d.rooms[i],i===5||i===6?2:0)}</span>),score(roomScores[i])];
+      }).concat(occupancy?.earlier?[['Earlier occupancy','80–90%',...group.map((d,index)=>history[index].occupancy===undefined?
+        percent(d.rooms[0],1):'—'),score(roomScores[0])]]:[])}/>;
+    })}
     <small>Above band earns 10, within 5, below 0. Private ADR excludes unsold nights. {occupancy?'Dorm and private occupancy earn 10 at 90%.':a.daily?'Occupancy of 90% earns 10 from '+short(HOUSE_SCORE_START)+'.':'Rounded MXN.'}</small>
     <h3>Front Desk · {a.daily?'capture and journeys':'two measures'}</h3>
     <p><b>DOB records</b> {[...s.days,...s.pending??[]].map(d=>day(d.date)+' '+(d.dob?d.dob.captured+'/'+d.dob.guests:'—')+(a.open.includes(d.date)?' open':'')).join(' · ')}</p>
     <p><b>DOB capture</b> {a.profiles?a.captured+'/'+a.profiles+' matched profiles had a DOB ('+(a.profiles-a.captured)+' without confirmation). Coverage was '+percent(100*a.captured/a.profiles)+' vs a 100% goal.':'Matched coverage unavailable.'} Prior · {percent(old.dob)}. {s.days.some(d=>!d.dob||d.dob.partial)?'Rosters are partial. ':''}Entry dates are unknown.</p>
-    <p><b>Guest Journeys</b> {j?j.reached+' of '+j.guests+' Apapacho guests made onward stays ('+percent(j.guests?100*j.reached/j.guests:null)+' vs '+journeyGoalPct+'% goal, '+span(j.from,j.through)+' '+year(j.through)+').':'Apapacho window unavailable. Goal '+journeyGoalPct+'%.'} Apapacho only. A matched stay does not prove a referral.</p>
+    <p><b>Guest Journeys</b> {j?j.reached+' of '+j.guests+' Apapacho guests made onward stays ('+journeyRate(j)+' vs '+journeyGoalPct+'% goal · '+score(a.journeys)+'/10, '+span(j.from,j.through)+' '+year(j.through)+').':'Apapacho window unavailable. Goal '+journeyGoalPct+'%.'} Apapacho only. A matched stay does not prove a referral.</p>
     <Service s={s} r={r} detail/>
     <h3>Reviews and guest signals</h3>
     <p><b>Public Hostelworld rating</b> {hw?fmtRating(hw.rating)+' on '+noteDate(hw.date)+' · '+hw.freshness.toLowerCase()+'.':'No saved rating.'} Lifetime reviews · {s.reviews?.map(v=>number(v.count)+' on '+short(v.date)).join(', ')||'—'}. </p>

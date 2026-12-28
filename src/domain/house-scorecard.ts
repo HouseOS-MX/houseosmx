@@ -125,15 +125,15 @@ function savedCredit(item:HouseScoreItem,fixed:boolean){
   return limit>0&&item.lost>=0&&item.lost<=limit?1-item.lost/limit:null;
 }
 
-function dailyResults(source:ScoreSource){
-  const history=source.days.map(({date})=>{
-    const candidates=source.dailyScores?.filter(row=>row.date===date&&row.status==='CLOSED');
+// The summary and each seven-day table use the same rules on their own dates.
+export function roomResults(days:ScoreDay[],dailyScores?:HouseDayScore[]){
+  const history=days.map(({date})=>{
+    const candidates=dailyScores?.filter(row=>row.date===date&&row.status==='CLOSED');
     const before=date<HOUSE_SCORE_START;
     const result=!before&&candidates?.length===1?candidates[0]:null;
     return {date,before,result,occupancy:occupancyLoss(result)};
   });
   const eligible=history.filter(row=>!row.before);
-  const average=combine(eligible.map(({result})=>result&&!result.partial?result.percent:null));
   const direct=history.filter(row=>row.occupancy!==undefined);
   // Divide by all closed days. Earlier days contribute their original room
   // deduction instead, in proportion to their share of this report.
@@ -142,6 +142,21 @@ function dailyResults(source:ScoreSource){
     lost:eligible.some(row=>!row.result)||direct.some(row=>row.occupancy===null)?null:
       total(direct.map(row=>row.occupancy!))/(10*history.length)
   }:null;
+  // A confirmed unsold night has no ADR. Missing evidence on a sold night
+  // must never narrow the denominator and award a partial-period score.
+  const roomRows=bands.map((_,i)=>days.flatMap((d,index)=>{
+    if(i===0&&history[index].occupancy!==undefined)return [];
+    if(i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0)return [];
+    return [bandPoints(d.rooms[i],i,d.date)];
+  }));
+  const roomScores=roomRows.map(combine);
+  const roomCount=roomRows.flat().filter(known).length;
+  return {history,occupancy,roomCount,roomScores};
+}
+
+function dailyResults({history,occupancy}:ReturnType<typeof roomResults>){
+  const eligible=history.filter(row=>!row.before);
+  const average=combine(eligible.map(({result})=>result&&!result.partial?result.percent:null));
   // Undefined denotes an explicit exemption. Missing or pending evidence
   // withholds the measure rather than improving it by dropping a day.
   function measure(area:HouseScoreItem['area'],key?:string,parts?:Loss[],days=eligible):Value|undefined{
@@ -209,7 +224,8 @@ function dailyResults(source:ScoreSource){
 }
 export function scorecard(source:ScoreSource,independent=source.independent){
   const {days}=source,{journey,social}=independent;
-  const daily=source.to>=HOUSE_SCORE_START?dailyResults(source):null;
+  const rooms=roomResults(days,source.dailyScores);
+  const daily=source.to>=HOUSE_SCORE_START?dailyResults(rooms):null;
   const selected=barReportDates(source.from,source.to,source.today);
   const knownSales=days.filter(d=>known(d.net)),misses=knownSales.filter(d=>d.net!<barDailyGoal(d.date));
   const met=knownSales.length-misses.length,covered=misses.filter(d=>gameMet(d)!==null);
@@ -217,16 +233,7 @@ export function scorecard(source:ScoreSource,independent=source.independent){
   // The counter denominator is every missed night. Missing evidence cannot narrow it.
   const game=!days.length||knownSales.length!==days.length||covered.length!==misses.length?null:
     misses.length?ratio(gameHits,misses.length):10;
-  // A confirmed unsold night has no ADR. Missing evidence on a sold night
-  // must never narrow the denominator and award a partial-period score.
-  const occupancy=daily?.occupancy;
-  const roomRows=bands.map((_,i)=>days.flatMap((d,index)=>{
-    if(i===0&&daily?.history[index].occupancy!==undefined)return [];
-    if(i===5&&d.privateStay?.sold===0&&d.mix?.[1]?.sold===0)return [];
-    return [bandPoints(d.rooms[i],i,d.date)];
-  }));
-  const roomScores=roomRows.map(combine);
-  const roomCount=roomRows.flat().filter(known).length;
+  const {roomCount,roomScores,occupancy}=rooms;
   const profiles=total(days.map(d=>d.dob?.guests??0)),captured=total(days.map(d=>d.dob?.captured??0));
   const dob=ratio(captured,profiles),journeys=journey?ratio(journey.reached*100,journey.guests*journeyGoalPct):null;
   const events=days.flatMap(d=>d.activities??[]),filed=events.filter(e=>e.filed).length;
