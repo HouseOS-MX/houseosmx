@@ -186,3 +186,9 @@ export function saveSharedDocument(scope:string,state:unknown,expectedRevision:n
 export function clearSuspendedVolunteerLogin(id:string,code:string){
  if(!openDatabase().prepare("UPDATE users SET user_code=NULL,pin_salt=?,pin_hash='disabled:volunteer' WHERE id=? AND active=0 AND user_code=?").run(randomBytes(16).toString('hex'),id,code).changes)throw Error('Login changed');
 }
+
+/** Inactive code reservations have no PIN. The same unique index covers ordinary logins. */
+export function reserveClockIdentity(id:string,code:string,label:string,role:'Time Clock'|'Clock only'){
+ openDatabase().prepare("INSERT INTO users(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at) VALUES(?,?,?,?,?,?,0,?)")
+  .run(id,code,label,role,randomBytes(16).toString('hex'),'clock-disabled',new Date().toISOString());
+}
