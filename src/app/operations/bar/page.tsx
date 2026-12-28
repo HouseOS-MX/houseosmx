@@ -9,7 +9,8 @@ import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {canReadWorldBarActivity} from '@/domain/world-at-bar';
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import BarMusicSense from "@/components/BarMusicSense";
-import {BarEventChecks} from './BarEventChecks';
+import dynamic from 'next/dynamic';
+import {BarAlcoholDashboardBridge} from '@/components/BarAlcoholDashboardBridge';
 import BarChecklists from "@/components/BarChecklists";
 import {BarDashboardPurchasing} from '@/components/BarDashboardPurchasing';
 import type {AlcoholReplenishmentSupply} from '@/domain/bar-alcohol-purchasing';
@@ -22,6 +23,10 @@ import {barClosedDayTargetState,evaluateBarLivePace,type BarPaceModel} from "@/d
 import {barSourceHasUsableValues,type BarSourceState} from "@/domain/bar-source-state";
 import styles from "./bar-week.module.css";
 import dashboard from "./bar-dashboard.module.css";
+
+const BarEventChecks=dynamic(()=>import('./BarEventChecks').then(module=>module.BarEventChecks),{
+ loading:()=> <span>Checking events…</span>
+});
 
 type ParrotToday={
  ok:true;source:"parrot";date:string;asOf:string;freshness:"LIVE"|"STALE";warning?:string;
@@ -228,6 +233,7 @@ export default function BarPage(){
   </div>}
   <div className="quick-grid"><button onClick={()=>quick("Guest issue")}>+ Guest issue</button><button onClick={()=>quick("Maintenance")}>+ Maintenance</button><button onClick={()=>quick("Stock issue")}>+ Stock issue</button><button onClick={()=>quick("Intoxication / safety")}>+ Intoxication / safety</button></div>
  </section>
+ {verification==="AUTHENTICATED"&&<BarAlcoholDashboardBridge/>}
  {parrot?.warning&&<section className="card bar-now"><div className="cardhead"><h3>Parrot sync</h3><span>STALE FALLBACK</span></div><p className="policy">{parrot.warning}. Last successful values remain visible and are explicitly marked stale.</p></section>}
  {parrotError&&<section className="card bar-now"><div className="cardhead"><h3>Parrot sync</h3><span>UNAVAILABLE</span></div><p className="policy">{parrotError}</p></section>}
 
