@@ -13,11 +13,12 @@ const stamp = (value?: string | null) => value && Number.isFinite(Date.parse(val
   : 'Unavailable';
 const field = (form: FormData, name: string) => String(form.get(name) || '').trim();
 const stage = { IN_HOUSE: 'In house', TODAY: 'Arriving today', UPCOMING: 'Upcoming', MANUAL: 'Walk-in' };
-const basis = { PROFILE: 'Cloudbeds guest profile', NAME_DOB: 'Name and date of birth', NAME: 'Name only' };
+const basis = { PROFILE: 'Cloudbeds guest profile', NAME_DOB: 'Name and date of birth', NAME: 'Name only', STAFF: 'Recognized by staff' };
 const policy = { REVIEW: 'Check on arrival', DENY: 'Deny after verification' };
 const reviewState = { ...policy, PENDING: 'Pending review', DECLINED: 'Declined', REVOKED: 'Revoked', EXPIRED: 'Expired' };
 const responseText = { MATCH: 'Identity matched', DIFFERENT: 'Different person reported', UNSURE: 'Identity uncertain', UPHELD: 'Restriction upheld' };
 const submitLabel = {
+  recognize: 'Alert manager', remove: 'Confirm start',
   approve: 'Confirm approval', decline: 'Confirm decline', renew: 'Confirm renewal', revoke: 'Confirm revocation',
   removeImage: 'Confirm removal', clear: 'Confirm clearance', override: 'Confirm exception', uphold: 'Confirm restriction',
   handled: 'Confirm handled', dismiss: 'Confirm no action', flag: 'Save arrival flag', request: 'Request review', check: 'Check guest', upload: 'Upload image',
@@ -69,6 +70,12 @@ function Editor({ actions, id, subject, referral, inHouse }: {
       command.reason = field(form, 'reason');
       if (String(command.reason).length < 6) return setProblem('Give a reason of at least six characters.');
     }
+    if (action === 'recognize') {
+      command.name = field(form, 'name');
+      command.savedName = field(form, 'savedName');
+      command.inHouse = form.has('inHouse');
+      if (field(form, 'reservationID')) command.reservationID = field(form, 'reservationID');
+    }
     if (action === 'request' && key) command.key = key;
     if (manual || action === 'check' || action === 'flag') {
       command.name = field(form, 'name');
@@ -104,6 +111,17 @@ function Editor({ actions, id, subject, referral, inHouse }: {
         })}
       </select>
     </label>}
+    {action === 'recognize' && <>
+      <p>Pause check-in. If the previous name is unknown, call the duty manager now to check the private list.</p>
+      <div className={styles.fields}>
+        <label>Name used today<input name="name" required maxLength={120}/></label>
+        <label>Name on the blacklist<input name="savedName" required maxLength={120}/></label>
+        <label>Reservation reference (optional)<input name="reservationID" maxLength={80}/></label>
+      </div>
+      <label className={styles.check}><input name="inHouse" type="checkbox"/>Already checked in</label>
+      <p>A matching record opens a red alert. Verify identity privately before making a decision.</p>
+    </>}
+    {action === 'remove' && <p>Start the removal process for this visit. Coordinate with security and record the outcome separately. House OS does not contact security or change Cloudbeds.</p>}
     {action === 'flag' && <p>Save a name and reason now. No booking needed. A name match prompts a private ID check. Only a manager can decide whether to refuse a stay.</p>}
     {(manual || action === 'check' || action === 'flag') && <>
       <div className={styles.fields}>
@@ -216,18 +234,19 @@ function IdViewer({ subject, close, owner }: { subject: Subject; close: () => vo
 function AlertCard({ item, actions }: { item: CheckDetail; actions: BoardActions }) {
   const send = (action: string) => actions.send({ ...target(item), action });
   const open = (action: FormAction) => actions.open(item.id, action);
-  const inside = item.stage === 'IN_HOUSE';
+  const inside = item.stage === 'IN_HOUSE' || item.reportedInHouse;
   const decision = item.response === 'UPHELD';
   return <article className={styles.card} data-tone={item.tone} data-alert-id={item.id} id={'entry-' + item.id}>
     <div className={styles.row}>
-      <div className={styles.tag}>{stage[item.stage]} · {basis[item.basis]}</div>
+      <div className={styles.tag}>{inside ? stage.IN_HOUSE : stage[item.stage]} · {basis[item.basis]}</div>
       <span>{item.ack ? 'Acknowledged by ' + item.ack.by + ' · ' + stamp(item.ack.at) : item.tone === 'amber' ? 'Verify privately' : 'Awaiting manager'}</span>
     </div>
     <div className={styles.row}><h3>{item.name}</h3><span>{item.reservationID} {item.checkIn} {item.checkOut && ' – ' + item.checkOut}</span></div>
     <p>On file · <strong>{item.savedName}</strong> · {policy[item.policy]} · {stamp(item.raisedAt)}</p>
     <div className={styles.instruction}>
-      <strong>{decision ? 'Restriction upheld' : inside ? 'Contact the duty manager now' : 'Pause check-in in Cloudbeds'}</strong>
-      <p>{inside ? 'Do not approach the guest alone. Coordinate with security and record how the arrival check was missed.'
+      <strong>{item.removalStarted ? 'Removal in progress' : decision ? 'Restriction upheld' : inside ? 'Contact the duty manager now' : 'Pause check-in in Cloudbeds'}</strong>
+      <p>{item.removalStarted ? 'The duty manager and security handle the removal. Do not approach the guest alone. Record the outcome when finished.'
+        : inside ? 'Verify identity privately. Do not approach the guest alone. Coordinate with security and record how the arrival check was missed.'
         : decision ? 'Follow the manager’s decision. Record the outcome after handling the guest.'
         : 'Compare the guest’s ID privately. A name alone cannot establish identity. House OS does not block Cloudbeds.'}</p>
     </div>
@@ -246,6 +265,8 @@ function AlertCard({ item, actions }: { item: CheckDetail; actions: BoardActions
     {actions.manage && <div className={styles.buttons}>
       {decision ? <button className="btn dark" onClick={() => open('handled')}>Record outcome</button> : <>
         {item.response === 'MATCH' && <button className="btn dark" onClick={() => open('uphold')}>Uphold restriction</button>}
+        {item.response === 'MATCH' && item.confirmed && item.tone === 'red' && (inside || item.arrived) &&
+          <button className="btn dark" onClick={() => open('remove')}>Start removal</button>}
         {!item.confirmed && <button className="btn" onClick={() => open('clear')}>Clear mismatch</button>}
         <button className="btn" onClick={() => open('override')}>Allow exception</button>
       </>}
@@ -394,6 +415,7 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
       <fieldset className={styles.stack} disabled={busy}>
         <div className={styles.buttons}>
           <button className="btn dark" onClick={() => actions.open('manual', 'check')}>Check walk-in</button>
+          <button className="btn" onClick={() => actions.open('manual', 'recognize')}>Recognized under another name</button>
           {manage && <>
             <button className="btn dark" onClick={() => actions.open('manual', 'flag')}>Add person manually</button>
             <button className="btn" onClick={() => actions.open('manual', 'request')}>Request restriction</button>

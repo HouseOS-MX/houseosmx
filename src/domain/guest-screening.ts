@@ -20,7 +20,8 @@ export type Restriction={
 };
 export type CheckDetail=ScreenAlert&{
  name:string;reservationID:string;checkIn:string;checkOut:string;savedName:string;
- basis:'PROFILE'|'NAME_DOB'|'NAME';hasImage:boolean;arrived:boolean;
+ basis:'PROFILE'|'NAME_DOB'|'NAME'|'STAFF';hasImage:boolean;arrived:boolean;
+ reportedInHouse?:boolean;removalStarted?:boolean;
  response?:'MATCH'|'DIFFERENT'|'UNSURE'|'UPHELD';policy:'REVIEW'|'DENY';
  reviewId:string;reviewVersion:number;result?:string;
 };

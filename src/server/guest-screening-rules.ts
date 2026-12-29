@@ -79,7 +79,7 @@ function ensureHold(reg:Registry,r:Review,p:ScreenPerson,at:string,next:ScreenAl
   system(reg,h.id,at,next==='IN_HOUSE'?'Already checked in · contact manager':'Identity check opened');
  }else if(h.stage!==next){
   h.stage=next;h.version++;h.raisedAt=at;delete h.ack;
-  if(next==='IN_HOUSE'){h.confirmed=false;delete h.response;}
+  if(next==='IN_HOUSE'){h.confirmed=false;delete h.response;delete h.removalStarted;}
   system(reg,h.id,at,next==='IN_HOUSE'?'Check-in during hold':'Arrival stage changed');
  }
  return h;
@@ -114,7 +114,7 @@ export function reconcile(reg:Registry,source:ScreeningSource,at:string){
 }
 export function publicHold(h:Hold):ScreenAlert{
  const {id,tone,stage,ack,raisedAt,version,confirmed}=h;
- return {id,tone,stage,...(ack?{ack}:{}),raisedAt,version,confirmed};
+ return {id,tone,stage:h.reportedInHouse?'IN_HOUSE':stage,...(ack?{ack}:{}),raisedAt,version,confirmed};
 }
 export function feed(reg:Registry,source:ScreeningSource,now:string,queue:number):ScreeningFeed{
  const active=reg.reviews.filter(open).length;
@@ -163,7 +163,7 @@ function manualCheck(reg:Registry,input:Input,source:ScreeningSource,at:string){
  const matches=reg.reviews.filter(r=>open(r)&&basis(r,p));
  const holds:Hold[]=[];
  for(const r of matches){
-  const existing=reg.holds.find(h=>!h.ended&&h.reviewId===r.id&&h.reservationID===rid&&sameName(h.name,name)&&(h.stage!=='MANUAL'||h.checkIn===source.today&&h.basis==='NAME'));
+  const existing=reg.holds.find(h=>!h.ended&&h.reviewId===r.id&&h.reservationID===rid&&sameName(h.name,name)&&(h.stage!=='MANUAL'||h.checkIn===source.today&&(h.basis==='NAME'||h.basis==='STAFF')));
   const h=existing??ensureHold(reg,r,p,at,'MANUAL',basis(r,p)!);
   if(h){
    if(h.tone==='amber'&&basis(r,p)==='NAME_DOB'){
@@ -178,6 +178,37 @@ function manualCheck(reg:Registry,input:Input,source:ScreeningSource,at:string){
  const message=first?'Pause key issue. Open the identity check.':matches.length?'A decision exists for this check. Confirm the outcome with a manager.':
   'No match on the details entered. Check every guest and any open holds.'+(!source.fresh||!source.complete?' Cloudbeds coverage is incomplete. Confirm with management.':'');
  return {message,id:first?.id??randomUUID(),action:'Manual identity check'};
+}
+// A staff observation opens a private check for this visit only. Do not
+// attach the presented name to the register or infer a Cloudbeds profile.
+function recognize(reg:Registry,input:Input,source:ScreeningSource,at:string){
+ const name=text(input.name,150,2),savedName=text(input.savedName,150,2);
+ requireCheck(normal(name).length>1&&normal(savedName).length>1,'Enter the current and previously recorded full names.');
+ requireCheck(input.inHouse===undefined||typeof input.inHouse==='boolean','Check whether the person is already inside.');
+ reason(input);
+ const rid=input.reservationID?text(input.reservationID,80):'Walk-in';
+ const reviews=reg.reviews.filter(r=>open(r)&&(!r.expiresOn||r.expiresOn>source.today)&&sameName(r.name,savedName));
+ const pause='Pause check-in and contact the duty manager privately.';
+ requireCheck(reviews.length===1,'Could not identify one active record. '+pause,409);
+ const review=reviews[0];
+ // A group reservation alone is never evidence about a specific guest.
+ const related=reg.holds.filter(h=>h.reviewId===review.id&&h.reservationID===rid&&sameName(h.name,name)&&
+  (h.stage==='MANUAL'?h.checkIn===source.today:!h.ended||h.checkIn<=source.today&&h.checkOut>=source.today));
+ const current=related.filter(h=>!h.ended);
+ requireCheck(current.length<=1,'Multiple identity checks need review. '+pause,409);
+ if(!current.length)requireCheck(!related.some(h=>h.ended==='DECIDED'),'A decision exists for this visit. '+pause,409);
+ const person:ScreenPerson={reservationID:rid,name,guestID:null,birthDate:null,checkIn:source.today,checkOut:'',inHouse:false};
+ const hold=current[0]??ensureHold(reg,review,person,at,'MANUAL','STAFF');
+ requireCheck(hold,'A decision exists for this visit. '+pause,409);
+ requireCheck(hold.response!=='UPHELD','A manager has already decided. Check the recorded instructions with them.',409);
+ const inside=input.inHouse===true&&!hold.reportedInHouse;
+ if(!hold.arrived||hold.tone!=='red'||inside){
+  hold.arrived=true;
+  if(inside)hold.reportedInHouse=true;
+  if(hold.basis==='NAME')hold.basis='STAFF';
+  raise(hold,at);hold.version++;
+ }
+ return {id:hold.id,action:'Staff reported a possible match',message:'Urgent check open. Contact the duty manager and verify identity privately.'};
 }
 // A manager may authorize a check on return without claiming that the guest
 // was already identified. Never infer a refusal, a booking or a verified ID.
@@ -234,6 +265,12 @@ function updateHold(h:Hold,input:Input,actor:Actor,at:string){
     action=h.confirmed?'Identity confirmed · management decision needed':h.response==='DIFFERENT'?'Conflicting identity · management review needed':'Identity uncertain · management review needed';
    }
    break;
+  case 'remove':
+   manager(actor);reason(input);
+   requireCheck(h.arrived||h.stage==='IN_HOUSE','Confirm the guest has arrived first.');
+   requireCheck(wasRed&&h.confirmed&&h.response==='MATCH','Confirm the identity first.');
+   h.removalStarted=true;h.response='UPHELD';h.ack??={by:actor.displayName,at};
+   action='Removal started · record the outcome';break;
   case 'clear':case 'override':case 'uphold':case 'handled':
    manager(actor);reason(input);
    if(input.action==='uphold'){
@@ -242,8 +279,8 @@ function updateHold(h:Hold,input:Input,actor:Actor,at:string){
    }else{
     if(input.action==='handled')requireCheck(h.response==='UPHELD','Confirm the restriction first.');
     if(input.action==='clear')requireCheck(!h.confirmed,'Use a stay exception for a confirmed identity.');
-    action=input.action==='clear'?'Different person · cleared by manager':input.action==='override'?'Exception for this stay':'Restriction handled';
-    if(input.action==='override')delete h.response;
+    action=input.action==='clear'?'Different person · cleared by manager':input.action==='override'?'Exception for this stay':h.removalStarted?'Removal outcome recorded':'Restriction handled';
+    if(input.action==='override'){delete h.response;delete h.removalStarted;}
     close(h,at,action,'DECIDED');
    }
    h.ack??={by:actor.displayName,at};break;
@@ -288,7 +325,7 @@ function updateReview(r:Review,input:Input,actor:Actor,today:string,reg:Registry
   for(const h of reg.holds.filter(h=>!h.ended&&h.reviewId===r.id)){
    h.version++;
    if(input.action==='removeImage'){
-    h.confirmed=false;h.response='UNSURE';raise(h,at);
+    h.confirmed=false;h.response='UNSURE';delete h.removalStarted;raise(h,at);
     system(reg,h.id,at,'ID removed · check identity again');
    }
   }
@@ -310,6 +347,7 @@ export function apply(reg:Registry,input:Input,actor:Actor,source:ScreeningSourc
  const r=reg.reviews.find(r=>r.id===input.id);
  let result:{id:string;action:string;message:string;alertId?:string};
  if(input.action==='check')result=manualCheck(reg,input,source,at);
+ else if(input.action==='recognize')result=recognize(reg,input,source,at);
  else if(input.action==='flag')result=flagArrival(reg,input,actor,source,at);
  else if(input.action==='request')result=requestReview(reg,input,actor,source,cases,at);
  else if(input.action==='dismiss'){
