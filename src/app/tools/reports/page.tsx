@@ -1,6 +1,6 @@
 "use client";
 import {ActivityPerformance} from '@/components/ActivityPerformance';
-import {canReadActivityPerformance,canReadActivityOutcomes} from '@/domain/activity-performance-access';
+import {canReadActivityPerformance} from '@/domain/activity-performance-access';
 import {WeeklyAttendance} from '@/components/WeeklyAttendance';
 import {canReadAttendance} from '@/domain/time-clock';
 import {OpsAttendance} from '@/app/operations/ops/OpsAttendance';
@@ -46,7 +46,7 @@ type BarSoldItem={name:string;category:string|null;quantity:number;revenue:numbe
 type BarFinancialSummary={netSales:number;grossSales:number;discounts:number;finishedOrders:number;itemsSold:number;averageOrder:number};
 type BarPeriodDetail={ok:true;source:"parrot";startDate:string;endDate:string;days:number;asOf:string;freshness:"LIVE"|"STALE";sourceState:BarSourceState;sourceDays?:Array<{date:string;state?:BarSourceState;itemsComplete?:boolean}>;warning?:string;financial:BarFinancialSummary;daily:Array<{date:string}&BarFinancialSummary>;summary:{distinctItems:number;quantity:number;lineRevenue:number};items:BarSoldItem[];hourlyMix:BarHourlyDrinkMix[];coverage:{daysLoaded:number;ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null;itemsComplete:boolean;hourlyComplete:boolean};economics:AlcoholEconomics;inventoryFreshness:"LIVE"|"STALE"};
 
-const reportLabels:Record<Exclude<ReportType,"EVENT">|"ACTIVITY_PERFORMANCE"|"DAILY_DOB"|"MAINTENANCE_LOG"|"OPS_VISITS"|"WEEKLY_ATTENDANCE",string>={WEEKLY_ATTENDANCE:"Weekly Attendance",DAILY_HOUSE:"Daily House Report",WEEKLY_HOUSE:"Weekly House Report",FINANCIAL:"Financial Report",BAR:"Bar Report",NATIONALITY:"Nationality Report",DAILY_DOB:"Daily DOB Capture",ACTIVITY_PERFORMANCE:"Activity Performance",STAFFING:"Staffing Report",OPS_VISITS:"OPS Visits",MAINTENANCE_LOG:"Maintenance Log",GUEST_CARE:"Guest cases and complaints",MONEY:"Money Control Report",STANDARDS:"Standards Report",LEARNING:"Learning Report"};
+const reportLabels:Record<ReportType|"ACTIVITY_PERFORMANCE"|"DAILY_DOB"|"MAINTENANCE_LOG"|"OPS_VISITS"|"WEEKLY_ATTENDANCE",string>={WEEKLY_ATTENDANCE:"Weekly Attendance",DAILY_HOUSE:"Daily House Report",WEEKLY_HOUSE:"Weekly House Report",FINANCIAL:"Financial Report",BAR:"Bar Report",NATIONALITY:"Nationality Report",DAILY_DOB:"Daily DOB Capture",EVENT:"Event Report",ACTIVITY_PERFORMANCE:"Activity Performance",STAFFING:"Staffing Report",OPS_VISITS:"OPS Visits",MAINTENANCE_LOG:"Maintenance Log",GUEST_CARE:"Guest cases and complaints",MONEY:"Money Control Report",STANDARDS:"Standards Report",LEARNING:"Learning Report"};
 const reportTypes=Object.keys(reportLabels) as (keyof typeof reportLabels)[];
 const q=(v:string|number)=>`"${String(v).replaceAll('"','""')}"`;
 function download(name:string,content:string,type:string){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
@@ -60,7 +60,7 @@ function weekStart(date:string){const d=new Date(`${date}T12:00:00Z`),day=(d.get
 
 export default function ReportsTool(){
  const {profile,user}=useAccessSession();
- const activityAllowed=canReadActivityPerformance(profile)||canReadActivityOutcomes(profile);
+ const activityAllowed=canReadActivityPerformance(profile);
  const attendanceAllowed=canReadAttendance(user?.role,profile);
  const opsAllowed=useOpsTab(user,profile,true);
  const {state:tools,recordExport}=useToolsRuntime();
@@ -103,8 +103,8 @@ export default function ReportsTool(){
  const itemCount=(value:number|null|undefined)=>count(value===0&&!longBar&&!barDetail?.coverage.itemsComplete?null:value);
  const exportBlocked=isBar?(barPending||!barFinancial):isNationality&&(!(historicalNationality?nationalityHistory:nationality)||nationalityLoading);
  useEffect(()=>{if(typeof window.addEventListener!=="function")return;const confirmed=(event:Event)=>{if(historicalNationality)return;setNationality((event as CustomEvent<Pick<CountryContextGaps,"report"|"context">>).detail.report);setNationalityError("")};window.addEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed);return()=>window.removeEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed)},[historicalNationality]);
- const selectReport=(type:keyof typeof reportLabels)=>{setReportType(type);setExportFeedback("");const url=new URL(window.location.href);for(const key of ['learningPeriod','learningDate','maintenanceFrom','maintenanceTo','activityPeriod','activityDate','activityKind','activityEvent','caseFrom','caseTo','caseStatus','dobFrom','dobTo','opsFrom','opsTo','opsPerson','attendanceFrom','attendanceTo','attendancePerson','shiftFrom','shiftTo'])url.searchParams.delete(key);if(type==="LEARNING"||type==="ACTIVITY_PERFORMANCE"||type==="WEEKLY_ATTENDANCE"||type==="OPS_VISITS"||type==="NATIONALITY"||type==="GUEST_CARE"||type==="DAILY_DOB"||type==="MAINTENANCE_LOG")url.searchParams.set("report",type);else url.searchParams.delete("report");window.history.replaceState(window.history.state,"",url)};
- useEffect(()=>{const q=new URL(window.location.href).searchParams;if(q.get('report')==='LEARNING')setReportType('LEARNING');else if(q.get('report')==='EVENT'||q.get('report')==='ACTIVITY_PERFORMANCE')setReportType('ACTIVITY_PERFORMANCE');else if(q.get('report')==='WEEKLY_ATTENDANCE')setReportType('WEEKLY_ATTENDANCE');else if(q.get('report')==='OPS_VISITS')setReportType('OPS_VISITS');else if(q.get('report')==='MAINTENANCE_LOG')setReportType('MAINTENANCE_LOG');else if(q.get('report')==='DAILY_DOB')setReportType('DAILY_DOB');else if(q.get('report')==='GUEST_CARE')setReportType('GUEST_CARE');else if(q.get('report')==='NATIONALITY'){setReportType('NATIONALITY');if(q.has('date')){setNationalityView('DATE');setNationalityStart(q.get('date')!)}else if(q.has('startDate')||q.has('endDate')){setNationalityView('RANGE');setNationalityStart(q.get('startDate')||'');setNationalityEnd(q.get('endDate')||'')}}},[]);
+ const selectReport=(type:keyof typeof reportLabels)=>{setReportType(type);setExportFeedback("");const url=new URL(window.location.href);for(const key of ['learningPeriod','learningDate','maintenanceFrom','maintenanceTo','activityPeriod','activityDate','activityKind','caseFrom','caseTo','caseStatus','dobFrom','dobTo','opsFrom','opsTo','opsPerson','attendanceFrom','attendanceTo','attendancePerson','shiftFrom','shiftTo'])url.searchParams.delete(key);if(type==="LEARNING"||type==="ACTIVITY_PERFORMANCE"||type==="WEEKLY_ATTENDANCE"||type==="OPS_VISITS"||type==="NATIONALITY"||type==="GUEST_CARE"||type==="DAILY_DOB"||type==="MAINTENANCE_LOG")url.searchParams.set("report",type);else url.searchParams.delete("report");window.history.replaceState(window.history.state,"",url)};
+ useEffect(()=>{const q=new URL(window.location.href).searchParams;if(q.get('report')==='LEARNING')setReportType('LEARNING');else if(q.get('report')==='ACTIVITY_PERFORMANCE')setReportType('ACTIVITY_PERFORMANCE');else if(q.get('report')==='WEEKLY_ATTENDANCE')setReportType('WEEKLY_ATTENDANCE');else if(q.get('report')==='OPS_VISITS')setReportType('OPS_VISITS');else if(q.get('report')==='MAINTENANCE_LOG')setReportType('MAINTENANCE_LOG');else if(q.get('report')==='DAILY_DOB')setReportType('DAILY_DOB');else if(q.get('report')==='GUEST_CARE')setReportType('GUEST_CARE');else if(q.get('report')==='NATIONALITY'){setReportType('NATIONALITY');if(q.has('date')){setNationalityView('DATE');setNationalityStart(q.get('date')!)}else if(q.has('startDate')||q.has('endDate')){setNationalityView('RANGE');setNationalityStart(q.get('startDate')||'');setNationalityEnd(q.get('endDate')||'')}}},[]);
  useEffect(()=>{
    if(!isNationality)return;let cancelled=false;setNationality(null);setNationalityHistory(null);setNationalityLoading(true);setNationalityError('');
    let query='';
@@ -152,7 +152,7 @@ export default function ReportsTool(){
  if(reportType==='ACTIVITY_PERFORMANCE')return <div className="page tools-page">
   <PageHeader eyebrow="Tools / 07" title="Reports" right="Apapacho"/><ToolsNav/>
   <section className="card tool-full">{reportSelector}
-   {activityAllowed?<ActivityPerformance key={JSON.stringify([user?.id,profile])} today={today}/>:<p role="alert">Activity Performance access required.</p>}
+   {activityAllowed?<ActivityPerformance key={user?.id} today={today}/>:<p role="alert">Activity Performance access required.</p>}
   </section>
  </div>;
  if(reportType==='WEEKLY_ATTENDANCE')return <div className="page tools-page"><PageHeader eyebrow="Tools / 07" title="Reports" right="Apapacho"/><ToolsNav/><section className="card tool-full">{reportSelector}{attendanceAllowed?<WeeklyAttendance key={user.id}/>:<p>Management report access required.</p>}</section></div>;

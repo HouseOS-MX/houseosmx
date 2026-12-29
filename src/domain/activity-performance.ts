@@ -1,24 +1,16 @@
 import {shiftServiceDate} from './reporting-period';
-import type {ActivityOutcomes} from './activity-outcomes';
-import type {ActivityMoney} from './activity-money';
 import type {CalendarEvent} from './tools';
 
 type Range='week'|'month';
 type Kind='ACTIVITY'|'EVENT';
-export type ActivityResult={
- eventId:string;title:string;kind:Kind;date:string;start:string;end:string;
- outcomes:ActivityOutcomes;money?:ActivityMoney;href:string;
- desk:{checked:number;total:number;beforeStart:boolean|null}|null;
-};
-type Showing={eventId?:string;date:string;start:string;end:string;sales:number};
+type Showing={date:string;start:string;end:string;sales:number};
 type Ranking={
  name:string;kind:Kind;average:number;total:number;perHour:number;count:number;
  weekdays:{day:string;average:number;count:number}[];events:Showing[];
 };
 export type ActivityReport={
  ok:true;range:Range;start:string;end:string;today:string;through:string|null;
- financial?:boolean;results?:ActivityResult[];barUnavailable?:boolean;
- rankings:Ranking[];excluded:{eventId?:string;name:string;kind:Kind;date:string;reason:string}[];
+ rankings:Ranking[];excluded:{name:string;kind:Kind;date:string;reason:string}[];
 };
 // A date in the map certifies a complete POS day. An empty list means no sales.
 export type ActivitySales=Map<string,{minute:number;net:number}[]>;
@@ -43,7 +35,7 @@ export function activityWindow(range:Range,date:string){
 const title=(e:Occurrence)=>e.title.trim().replace(/\s+/g,' ');
 // Include the adjacent dates to detect shared hours over a week/month boundary.
 // Use the published occurrence date, including moves, never the series template.
-export function activityCandidates(events:CalendarEvent[],start:string,end:string){
+function candidates(events:CalendarEvent[],start:string,end:string){
  const first=shiftServiceDate(start,-1),last=shiftServiceDate(end,1);
  const byId=new Map<string,Occurrence>();
  for(const e of events){
@@ -73,17 +65,17 @@ function interval(e:Occurrence){
  return {start,end:start+duration,duration,spans};
 }
 
-function prepare(range:Range,date:string,today:string,events:CalendarEvent[],noGo:ReadonlySet<string>,bounds=activityWindow(range,date),includeIds=false){
+function prepare(range:Range,date:string,today:string,events:CalendarEvent[],noGo:ReadonlySet<string>,bounds=activityWindow(range,date)){
  const {start,end}=bounds;
  const through=start>=today?null:end<today?end:shiftServiceDate(today,-1);
- const selected=activityCandidates(events,start,end);
+ const selected=candidates(events,start,end);
  const slots=selected.map(event=>({event,time:noGo.has(event.id)?null:interval(event)}));
  const excluded:ActivityReport['excluded']=[];
  const eligible:{event:Occurrence;time:NonNullable<ReturnType<typeof interval>>}[]=[];
  for(const slot of slots){
   const {event:e,time}=slot;
   if(e.date<start||e.date>end||e.date>=today)continue;
-  const exclude=(reason:string)=>excluded.push({...(includeIds?{eventId:e.id}:{}),name:title(e),kind:e.type,date:e.date,reason});
+  const exclude=(reason:string)=>excluded.push({name:title(e),kind:e.type,date:e.date,reason});
   if(noGo.has(e.id))exclude('No go');
   else if(!time)exclude('Check times');
   else if(time.spans.some(span=>span.date>=today))exclude('Awaiting close');
@@ -95,13 +87,13 @@ function prepare(range:Range,date:string,today:string,events:CalendarEvent[],noG
 
 export function activityDates(range:Range,date:string,today:string,events:CalendarEvent[],noGo?:ReadonlySet<string>){
  const {start,end}=activityWindow(range,date);
- if(!noGo)return [...new Set(activityCandidates(events,start,end).map(e=>e.date))];
+ if(!noGo)return [...new Set(candidates(events,start,end).map(e=>e.date))];
  const {eligible}=prepare(range,date,today,events,noGo);
  return [...new Set(eligible.flatMap(item=>item.time.spans.map(s=>s.date)))].sort();
 }
 
-export function buildActivityReport(range:Range,date:string,today:string,events:CalendarEvent[],days:ActivitySales,noGo:ReadonlySet<string>=new Set(),bounds=activityWindow(range,date),includeIds=false):ActivityReport{
- const {start,end,through,eligible,excluded}=prepare(range,date,today,events,noGo,bounds,includeIds);
+export function buildActivityReport(range:Range,date:string,today:string,events:CalendarEvent[],days:ActivitySales,noGo:ReadonlySet<string>=new Set(),bounds=activityWindow(range,date)):ActivityReport{
+ const {start,end,through,eligible,excluded}=prepare(range,date,today,events,noGo,bounds);
  const groups=new Map<string,{name:string;kind:Kind;cents:number;minutes:number;events:Showing[]}>();
  // Keep moved and renamed occurrences of a series together. Standalone copies
  // with the same normalized title join the group even without a series ID.
@@ -118,14 +110,14 @@ export function buildActivityReport(range:Range,date:string,today:string,events:
    }
   }
   if(!complete||!Number.isSafeInteger(cents)){
-   excluded.push({...(includeIds?{eventId:e.id}:{}),date:e.date,name,kind:e.type,reason:'Missing Bar sales'});
+   excluded.push({date:e.date,name,kind:e.type,reason:'Missing Bar sales'});
    continue;
   }
   const key=e.type+':'+name.normalize('NFKC').toLowerCase();
   const group=groups.get(key)??{name,kind:e.type,cents:0,minutes:0,events:[] as Showing[]};
   group.cents+=cents;
   group.minutes+=time.duration;
-  group.events.push({...(includeIds?{eventId:e.id}:{}),date:e.date,start:e.start,end:e.end,sales:cents/100});
+  group.events.push({date:e.date,start:e.start,end:e.end,sales:cents/100});
   groups.set(key,group);
  }
  const rankings=[...groups.values()].map(({name,kind,cents,minutes,events})=>{

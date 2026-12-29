@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {briefingKey} from '@/domain/event-board';
-import {programmingCheckKeys,programmingScope} from '@/domain/frontdesk-programming';
+import {programmingScope} from '@/domain/frontdesk-programming';
 import type {ArchivedParrotDay} from '@/server/parrot-history-read';
 
 const deps=vi.hoisted(()=>({
@@ -8,7 +8,7 @@ const deps=vi.hoisted(()=>({
 }));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'private-session'})})}));
 vi.mock('@/server/house-store',()=>({
- sessionUser:deps.session,readSharedDocumentFields:deps.tools,readSharedDocumentFieldsMany:deps.briefs,getSharedDocumentsRaw:deps.briefs,
+ sessionUser:deps.session,readSharedDocumentFields:deps.tools,readSharedDocumentFieldsMany:deps.briefs,
  saveSharedDocument:deps.write,commitEventBoard:deps.write,
 }));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:deps.profile}));
@@ -98,136 +98,5 @@ describe('Activity Performance report',()=>{
   deps.archive.mockRejectedValue(new Error('private-source-failure'));
   const response=await get();
   expect(response.status).toBe(503);expect(await response.text()).not.toContain('private-source-failure');
- });
-});
-
-const details='range=week&date=2026-12-03&details=1';
-const operations=['TOOLS_REPORTS','REPORT_EVENT_VIEW','EVENTS_VIEW'];
-const full=[...rights,'EVENTS_VIEW'];
-
-function detailedSource(permissions=full){
- deps.profile.mockResolvedValue({...profile,permissions});
- const plan={
-  id:'private-plan',status:'PUBLISHED',eventId:activity.id,notes:'private-plan-note',
-  performance:{participants:24,guestsInHouse:60,eventRevenue:9123.45,commissionAmount:77,notes:'private-finance'},
-  departmentWork:[{id:'private-task',task:'private-instructions',status:'DONE'}],
-  debrief:{worked:'Trivia cards',improve:'Volume',nextChange:'Lower the music',surprised:'Turnout',
-   improvementOwner:'Event lead',improvementOwnerId:'private-person',notes:'private-debrief'},
- };
- deps.tools.mockResolvedValue({scope:'tools',revision:4,state:{calendarEvents:[activity,noGo],eventPlans:[plan]}});
- const decisions={
-  [activity.id]:{decision:{value:'GO',by:'private-lead',at:'2026-12-04T01:15:00Z',note:'private-text'}},
-  [noGo.id]:{decision:{value:'NO GO',by:'private-lead',at:'2026-12-04T02:00:00Z',note:'private-reason'}},
- };
- // The old series date deliberately disagrees with the moved calendar date.
- const oldScope=programmingScope(activity.recurrenceDate);
- const checks=Object.fromEntries(programmingCheckKeys.map(key=>[activity.id+':'+key,true]));
- // A timely lead decision does not make the five separate Desk checks timely.
- const state={...checks,[briefingKey]:decisions,__housePreflightTimesV1:{
-   [activity.id]:{start:date+'T19:30:00-06:00',at:'2026-12-04T01:30:00Z'},
- }};
- deps.briefs.mockResolvedValue(new Map<string,unknown>([
-  [scope,{scope,revision:1,state}],
-  [oldScope,{scope:oldScope,revision:1,state:{[briefingKey]:{[activity.id]:decisions[noGo.id]}}}],
- ]));
-}
-function expectOnlyPublicFields(body:unknown){
- const text=JSON.stringify(body).replaceAll(activity.id,'').replaceAll(noGo.id,'');
- expect(text).not.toContain('private-');
- expect(text).not.toContain(store);
-}
-describe('Activity Performance opt-in event details',()=>{
- it('leaves the default report unchanged even for an Event Command reader',async()=>{
-  detailedSource();
-  const response=await get();
-  expect(response.status).toBe(200);
-  const body=await response.json();
-  expect(body).not.toHaveProperty('results');
-  expect(JSON.stringify(body)).not.toMatch(/private-|Lower the music|9123/);
-  expect(deps.tools).toHaveBeenCalledWith('tools',['calendarEvents']);
- });
- it('keeps financial rankings anonymous when Event Command access is absent',async()=>{
-  const response=await get(details);
-  expect(response.status).toBe(200);
-  const body=await response.json();
-  expect(body.rankings[0].total).toBe(120);
-  expect(body).not.toHaveProperty('results');
-  expect(JSON.stringify(body)).not.toContain('private-');
-  expect(deps.tools).toHaveBeenCalledWith('tools',['calendarEvents']);
- });
- it('gives operations dated outcomes without querying sales or disclosing money',async()=>{
-  detailedSource(operations);
-  expect((await get()).status).toBe(403);
-  expectNoReads();
-  const response=await get(details);
-  expect(response.status).toBe(200);
-  expect(response.headers.get('cache-control')).toContain('no-store');
-  const body=await response.json();
-  expect(body).toMatchObject({financial:false,rankings:[],excluded:[]});
-  expect(body.results).toHaveLength(2);
-  expect(body.results).toEqual(expect.arrayContaining([
-   expect.objectContaining({eventId:activity.id,kind:'ACTIVITY',date,title:'Karaoke',outcomes:expect.objectContaining({
-    participants:24,participationRatePct:40,decision:'GO',beforeStart:true,
-    execution:{done:1,total:1,blocked:0},debrief:expect.objectContaining({nextChange:'Lower the music',complete:true})
-   })}),
-   expect.objectContaining({eventId:noGo.id,kind:'EVENT',date,title:'Trivia',outcomes:expect.objectContaining({
-    decision:'NO GO',participants:null,debrief:null
-   })})
-  ]));
-  for(const row of body.results)expect(row).not.toHaveProperty('money');
-  expect(JSON.stringify(body)).not.toMatch(/9123|commissionAmount|eventRevenue|eventBarRevenue|ticketPrice/);
-  expectOnlyPublicFields(body);
-  expect(deps.archive).not.toHaveBeenCalled();
- });
- it('keeps exact occurrence links on ranked and excluded rows and joins only the dated receipt',async()=>{
-  detailedSource();
-  const response=await get(details);
-  expect(response.status).toBe(200);
-  const body=await response.json();
-  expect(body).toMatchObject({financial:true,
-   rankings:[{name:'Karaoke',total:120,events:[{eventId:activity.id,date,sales:120}]}],
-   excluded:[{name:'Trivia',eventId:noGo.id,reason:'No go'}],
-  });
-  expect(body.results).toHaveLength(2);
-  expect(body.results).toContainEqual(expect.objectContaining({
-   eventId:activity.id,kind:'ACTIVITY',date,title:'Karaoke',
-   desk:{checked:5,total:5,beforeStart:false},
-   money:expect.objectContaining({eventRevenue:9123.45,commissionAmount:77,netAfterCommission:9046.45}),
-   outcomes:expect.objectContaining({decision:'GO',decisionAt:'2026-12-04T01:15:00.000Z',beforeStart:true,participants:24}),
-  }));
-  expectOnlyPublicFields(body);
- });
- it('retains the saved dated results when an authorized Bar archive read fails',async()=>{
-  detailedSource();
-  deps.archive.mockRejectedValue(Error('private-outage'));
-  const response=await get(details);
-  expect(response.status).toBe(200);
-  const body=await response.json();
-  expect(body).toMatchObject({barUnavailable:true,financial:true,rankings:[]});
-  expect(body.results).toContainEqual(expect.objectContaining({
-   eventId:activity.id,date,outcomes:expect.objectContaining({participants:24}),
-  }));
-  expectOnlyPublicFields(body);
- });
- it.each(operations)('requires %s for the nonfinancial detail view',async right=>{
-  detailedSource(operations.filter(p=>p!==right));
-  expect((await get(details)).status).toBe(403);expectNoReads();
- });
- it('denies a revoked session, a different property and Front Desk only even with stale grants',async()=>{
-  detailedSource();
-  deps.session.mockResolvedValueOnce(null);
-  expect((await get(details)).status).toBe(401);
-  deps.profile.mockResolvedValueOnce({...profile,permissions:full,properties:['elsewhere']});
-  expect((await get(details)).status).toBe(403);
-  deps.profile.mockResolvedValue({...profile,permissions:full,frontDeskOnly:true});
-  expect((await get(details)).status).toBe(403);
-  expect((await get()).status).toBe(403);
-  expectNoReads();
- });
- it.each(['details=0','details=','details=true','details=1&details=1','details=1&financial=true','details=1&eventId=other'])
- ('rejects malformed or ambiguous details query %s before reading',async param=>{
-  detailedSource();
-  expect((await get('range=week&date=2026-12-03&'+param)).status).toBe(400);
-  expectNoReads();
  });
 });
