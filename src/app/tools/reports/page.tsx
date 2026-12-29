@@ -9,6 +9,7 @@ import {hasPermission} from '@/config/access/permissions';
 import {DailyDobReport} from '@/components/DailyDobReport';
 import {GuestCasesReport} from '@/components/GuestCasesReport';
 import Link from 'next/link';
+import {LearningReportView} from './LearningReport';
 import {MaintenanceLog} from './MaintenanceLog';
 import {canReadMaintenanceLog} from '@/domain/maintenance-log';
 import {useAccessSession} from '@/components/AccessGate';
@@ -102,8 +103,8 @@ export default function ReportsTool(){
  const itemCount=(value:number|null|undefined)=>count(value===0&&!longBar&&!barDetail?.coverage.itemsComplete?null:value);
  const exportBlocked=isBar?(barPending||!barFinancial):isNationality&&(!(historicalNationality?nationalityHistory:nationality)||nationalityLoading);
  useEffect(()=>{if(typeof window.addEventListener!=="function")return;const confirmed=(event:Event)=>{if(historicalNationality)return;setNationality((event as CustomEvent<Pick<CountryContextGaps,"report"|"context">>).detail.report);setNationalityError("")};window.addEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed);return()=>window.removeEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed)},[historicalNationality]);
- const selectReport=(type:keyof typeof reportLabels)=>{setReportType(type);setExportFeedback("");const url=new URL(window.location.href);for(const key of ['activityPeriod','activityDate','activityKind','caseFrom','caseTo','caseStatus','dobFrom','dobTo','opsFrom','opsTo','opsPerson','attendanceFrom','attendanceTo','attendancePerson','shiftFrom','shiftTo'])url.searchParams.delete(key);if(type==="ACTIVITY_PERFORMANCE"||type==="WEEKLY_ATTENDANCE"||type==="OPS_VISITS"||type==="NATIONALITY"||type==="GUEST_CARE"||type==="DAILY_DOB"||type==="MAINTENANCE_LOG")url.searchParams.set("report",type);else url.searchParams.delete("report");window.history.replaceState(window.history.state,"",url)};
- useEffect(()=>{const q=new URL(window.location.href).searchParams;if(q.get('report')==='ACTIVITY_PERFORMANCE')setReportType('ACTIVITY_PERFORMANCE');else if(q.get('report')==='WEEKLY_ATTENDANCE')setReportType('WEEKLY_ATTENDANCE');else if(q.get('report')==='OPS_VISITS')setReportType('OPS_VISITS');else if(q.get('report')==='MAINTENANCE_LOG')setReportType('MAINTENANCE_LOG');else if(q.get('report')==='DAILY_DOB')setReportType('DAILY_DOB');else if(q.get('report')==='GUEST_CARE')setReportType('GUEST_CARE');else if(q.get('report')==='NATIONALITY'){setReportType('NATIONALITY');if(q.has('date')){setNationalityView('DATE');setNationalityStart(q.get('date')!)}else if(q.has('startDate')||q.has('endDate')){setNationalityView('RANGE');setNationalityStart(q.get('startDate')||'');setNationalityEnd(q.get('endDate')||'')}}},[]);
+ const selectReport=(type:keyof typeof reportLabels)=>{setReportType(type);setExportFeedback("");const url=new URL(window.location.href);for(const key of ['learningPeriod','learningDate','maintenanceFrom','maintenanceTo','activityPeriod','activityDate','activityKind','caseFrom','caseTo','caseStatus','dobFrom','dobTo','opsFrom','opsTo','opsPerson','attendanceFrom','attendanceTo','attendancePerson','shiftFrom','shiftTo'])url.searchParams.delete(key);if(type==="LEARNING"||type==="ACTIVITY_PERFORMANCE"||type==="WEEKLY_ATTENDANCE"||type==="OPS_VISITS"||type==="NATIONALITY"||type==="GUEST_CARE"||type==="DAILY_DOB"||type==="MAINTENANCE_LOG")url.searchParams.set("report",type);else url.searchParams.delete("report");window.history.replaceState(window.history.state,"",url)};
+ useEffect(()=>{const q=new URL(window.location.href).searchParams;if(q.get('report')==='LEARNING')setReportType('LEARNING');else if(q.get('report')==='ACTIVITY_PERFORMANCE')setReportType('ACTIVITY_PERFORMANCE');else if(q.get('report')==='WEEKLY_ATTENDANCE')setReportType('WEEKLY_ATTENDANCE');else if(q.get('report')==='OPS_VISITS')setReportType('OPS_VISITS');else if(q.get('report')==='MAINTENANCE_LOG')setReportType('MAINTENANCE_LOG');else if(q.get('report')==='DAILY_DOB')setReportType('DAILY_DOB');else if(q.get('report')==='GUEST_CARE')setReportType('GUEST_CARE');else if(q.get('report')==='NATIONALITY'){setReportType('NATIONALITY');if(q.has('date')){setNationalityView('DATE');setNationalityStart(q.get('date')!)}else if(q.has('startDate')||q.has('endDate')){setNationalityView('RANGE');setNationalityStart(q.get('startDate')||'');setNationalityEnd(q.get('endDate')||'')}}},[]);
  useEffect(()=>{
    if(!isNationality)return;let cancelled=false;setNationality(null);setNationalityHistory(null);setNationalityLoading(true);setNationalityError('');
    let query='';
@@ -142,6 +143,12 @@ export default function ReportsTool(){
  const metricValue=(row:FinancialPeriodTargetRow,value:number|null)=>row.kind==="percent"?percent(value):money(value,currency);
 
  const reportSelector=<select aria-label="Report type" value={reportType} onChange={e=>selectReport(e.target.value as keyof typeof reportLabels)}>{reportTypes.filter(type=>type==="ACTIVITY_PERFORMANCE"?activityAllowed:type==="WEEKLY_ATTENDANCE"?attendanceAllowed:type==="OPS_VISITS"?opsAllowed:type!=="MAINTENANCE_LOG"||canReadMaintenanceLog(profile)).map(type=><option value={type} key={type}>{reportLabels[type]}</option>)}</select>;
+ if(reportType==='LEARNING')return <div className="page tools-page">
+  <PageHeader eyebrow="Tools / 07" title="Reports" right="Apapacho"/><ToolsNav/>
+  <section className="card tool-full">{reportSelector}
+   <LearningReportView key={JSON.stringify([user?.id,profile])} today={today}/>
+  </section>
+ </div>;
  if(reportType==='ACTIVITY_PERFORMANCE')return <div className="page tools-page">
   <PageHeader eyebrow="Tools / 07" title="Reports" right="Apapacho"/><ToolsNav/>
   <section className="card tool-full">{reportSelector}

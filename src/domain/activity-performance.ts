@@ -65,8 +65,8 @@ function interval(e:Occurrence){
  return {start,end:start+duration,duration,spans};
 }
 
-function prepare(range:Range,date:string,today:string,events:CalendarEvent[],noGo:ReadonlySet<string>){
- const {start,end}=activityWindow(range,date);
+function prepare(range:Range,date:string,today:string,events:CalendarEvent[],noGo:ReadonlySet<string>,bounds=activityWindow(range,date)){
+ const {start,end}=bounds;
  const through=start>=today?null:end<today?end:shiftServiceDate(today,-1);
  const selected=candidates(events,start,end);
  const slots=selected.map(event=>({event,time:noGo.has(event.id)?null:interval(event)}));
@@ -92,8 +92,8 @@ export function activityDates(range:Range,date:string,today:string,events:Calend
  return [...new Set(eligible.flatMap(item=>item.time.spans.map(s=>s.date)))].sort();
 }
 
-export function buildActivityReport(range:Range,date:string,today:string,events:CalendarEvent[],days:ActivitySales,noGo:ReadonlySet<string>=new Set()):ActivityReport{
- const {start,end,through,eligible,excluded}=prepare(range,date,today,events,noGo);
+export function buildActivityReport(range:Range,date:string,today:string,events:CalendarEvent[],days:ActivitySales,noGo:ReadonlySet<string>=new Set(),bounds=activityWindow(range,date)):ActivityReport{
+ const {start,end,through,eligible,excluded}=prepare(range,date,today,events,noGo,bounds);
  const groups=new Map<string,{name:string;kind:Kind;cents:number;minutes:number;events:Showing[]}>();
  // Keep moved and renamed occurrences of a series together. Standalone copies
  // with the same normalized title join the group even without a series ID.
