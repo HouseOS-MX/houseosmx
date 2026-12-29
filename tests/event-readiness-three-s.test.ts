@@ -29,3 +29,11 @@ describe('Three-S Phase 5 Event Readiness policy',()=>{
  it('does not mix Results or Debrief into readiness',()=>{const rich=plan([action('host')],{performance:{participants:0},debrief:{worked:'',improve:'',surprised:'',nextChange:'',improvementOwner:'',standardRevision:''}});expect(evaluate('2026-10-20T12:00:00Z',{plan:rich}).readiness).toBe('READY')});
  it('keeps the current-state fingerprint stable while unchanged truth remains in the same policy window',()=>expect(evaluate('2026-10-20T12:00:00Z').fingerprint).toBe(evaluate('2026-10-20T12:30:00Z').fingerprint));
 });
+
+it('retires an old alert after an occurrence moves beyond the readiness window',()=>{
+ const now='2026-10-20T12:00:00Z';
+ const base=projectEventReadinessRequirement(evaluate(now,{plan:null}),[]);
+ expect(base?.status).toBe('OPEN');
+ const later=evaluate(now,{event:{date:'2026-10-25'},plan:null});
+ expect(projectEventReadinessRequirement(later,[],base)).toMatchObject({status:'CANCELLED',deadline:later.readyBy});
+});
