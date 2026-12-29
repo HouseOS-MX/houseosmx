@@ -18,3 +18,18 @@ export function EventBriefContext({plan,showTargets=true}:{plan:EventPlan;showTa
     </div>
   </section>;
 }
+
+// Event Command already has a working Day Sheet. Its reference view only
+// needs supporting context and should not load the Event Builder editor.
+export function EventCommandReference({plan,children}:{plan:EventPlan;children?:React.ReactNode}){
+  return <section className="card event-command-execution-brief" aria-label="Approved execution brief">
+    <div className="cardhead"><h3>Approved execution brief</h3><span>READ ONLY · CANONICAL PLAN</span></div>
+    <p className="policy">Use this reference during execution. Live timing and status updates remain in the Day Sheet.</p>
+    {children}
+    <div className="event-command-supporting-context">
+      <article><span>Dependencies / readiness</span><List items={plan.dependencies} empty="No plan-level dependencies recorded."/></article>
+      <article><span>Contingencies</span><List items={plan.contingencies} empty="No contingencies recorded."/></article>
+      <article><span>Execution notes</span><p>{plan.notes||"No execution notes recorded."}</p></article>
+    </div>
+  </section>;
+}

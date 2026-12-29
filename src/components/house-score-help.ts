@@ -46,7 +46,7 @@ const fixedRules:Record<string,string>={
   handover:rules.handover+' Each missed item costs 0.10 points, up to 0.80.',
   inspections:'Each bed or private room must pass inspection before first occupancy. Each miss costs 0.50 points, up to 10 points per day. A later pass cannot recover those points.',
   maintenance:'Each overdue repair still open costs 1.25 points if urgent or 2.50 if critical. The daily limit is 2.50. Resolving the repair clears its live deduction.',
-  exceptions:'Each overdue issue still open costs 1.25 points if high priority or 2.50 if critical, up to 2.50 per day. Linked urgent repairs count only once.'
+  exceptions:'Each overdue issue still open costs 1.25 points if high priority or 2.50 if critical, up to 2.50 per day. Linked repairs count only once.'
 };
 
 const serviceRules:Record<string,string>={
@@ -59,7 +59,9 @@ export function explainCheck(item:HouseScoreItem,formula?:HouseDayScore['formula
   const {key,credit,lost}=item;
   if(key==='restricted')return rules.restricted;
   const active=formula===4?serviceRules:formula===3?fixedRules:rules;
-  const rule=Object.hasOwn(active,key)?active[key]:'This check uses the recorded result for the operating day.';
+  const rule=key==='maintenance'&&formula===4&&item.label==='Overdue repairs'?
+    'Normal repairs cost 0.50 points each after 72 hours from the original report. Overdue urgent repairs cost 1.25 and critical repairs cost 2.50. The daily limit is 2.50 points. Verification or closure clears the loss at the next live update.':
+    Object.hasOwn(active,key)?active[key]:'This check uses the recorded result for the operating day.';
   if(credit==='UNCONFIRMED')return rule+' The evidence is incomplete, so no points are deducted.';
   if(credit==='PENDING')return rule+' This check is still open. No points are deducted yet.';
   if(credit==='NA')return rule+' This item is excluded from scoring.';

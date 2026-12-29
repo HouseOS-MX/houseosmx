@@ -1,4 +1,4 @@
-import {eventResultBasis,measureActual,measureActualFact} from '@/domain/event-execution-plan';
+import {eventResultBasis,measureActual,measureActualFact,revenueBasis} from '@/domain/event-execution-plan';
 import {requirementTimestamp} from '@/domain/requirement-timestamp';
 import type {CalendarEvent,EventActualFact,EventDebrief,EventPerformanceFactKey,EventPlan,EventSuccessMeasure} from '@/domain/tools';
 
@@ -32,7 +32,7 @@ const relevantFacts=(measure:EventSuccessMeasure,performance:EventPlan['performa
  const fact=(key:EventPerformanceFactKey)=>facts[key];
  switch(measure.metric){
   case 'participants':return[fact(measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')];
-  case 'eventRevenue':return[fact(measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE'))];
+  case 'eventRevenue':return[fact(revenueBasis(measure))];
   case 'participationRate':return[fact('UNIQUE_EVENT_PARTICIPANTS'),fact(measure.denominator||'GUESTS_IN_HOUSE')];
   case 'averageGuestSpend':return measure.numerator&&measure.denominator?[fact(measure.numerator),fact(measure.denominator)]:[];
   default:return[];

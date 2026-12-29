@@ -1,5 +1,7 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {BAR_CHECKLIST_PROPERTY as propertyId,barChecklistItems} from '@/domain/bar-checklists';
+import {isScoredRepair,repairDeadline} from '@/domain/maintenance-deadline';
+import type {MaintenanceTicket} from '@/domain/tools';
 import {checkIds} from '@/domain/house-manager-day';
 import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from '@/domain/turnover-acceptance';
 import {houseDayScore,type HouseScoreInput} from '@/domain/house-day-score';
@@ -196,6 +198,73 @@ it('charges severity once and ignores an exception linked to the same repair',as
  expect(await amount()).toEqual([1.25,0]);
  controls([{...repair,severity:'CRITICAL'}],[{...issue,sourceRef:'other',severity:'HIGH'}]);
  expect(await amount()).toEqual([2.5,1.25]);
+});
+
+const normalRepair:MaintenanceTicket={
+ id:'private-ticket',severity:'NORMAL',status:'OPEN',reportedAt:'2026-12-25T12:00:00-06:00',
+ due:'Immediate',assignmentDue:'2027-01-03T12:00:00Z',title:'private',area:'private',owner:'private',
+ problemClass:'private',detail:'private',evidence:['private']
+};
+const repairInput=async(time:string,closing=false)=>
+ (await houseScoreChecks(date,instant(time),closing)).find(row=>row.key==='maintenance')!;
+it('uses exactly 72 elapsed hours from the report, regardless of assignment or edited due labels',async()=>{
+ expect(repairDeadline(normalRepair)).toBe(+instant('12:00'));
+ expect(repairDeadline({...normalRepair,reportedAt:'2026-12-25T18:00:00.000Z'})).toBe(+instant('12:00'));
+ expect(repairDeadline({...normalRepair,reportedAt:'2026-12-25T12:00'})).toBe(+instant('12:00'));
+ expect(repairDeadline({...normalRepair,severity:'URGENT',due:'Same day'})).toBe(Date.parse('2026-12-25T23:59:59-06:00'));
+ const urgent={...normalRepair,severity:'URGENT' as const,due:'Same day'};
+ expect(repairDeadline({...urgent,reportedAt:'2026-12-26T05:59:59Z'})).toBe(Date.parse('2026-12-25T23:59:59-06:00'));
+ expect(repairDeadline({...urgent,reportedAt:'2026-12-26T06:00:00Z'})).toBe(Date.parse('2026-12-26T23:59:59-06:00'));
+ expect(repairDeadline({...normalRepair,severity:'CRITICAL'})).toBe(Date.parse(normalRepair.reportedAt));
+ expect(repairDeadline({...normalRepair,severity:'PREVENTIVE'})).toBeNull();
+ controls([normalRepair]);
+ expect((await repairInput('11:59:59.999')).credit).toBe('PENDING');
+ expect((await repairInput('11:59:59.999',true)).credit).toBe('NA');
+ const row=await repairInput('12:00');
+ expect(row).toMatchObject({label:'Overdue repairs',credit:0,units:{missed:0,critical:0,normal:1},
+  legacyMaintenance:{label:'Urgent and critical repairs',credit:1,detail:'None outstanding'}});
+ expect(JSON.stringify(row)).not.toContain('private');
+ expect(houseDayScore(date,instant('12:00').toISOString(),'LIVE',[row],4).items[0].lost).toBe(0.5);
+});
+it('keeps unsupported report times unconfirmed alongside known overdue repairs',async()=>{
+ for(const reportedAt of ['','Now','Today 12:00','2026-12-24','2026-02-29T12:00:00Z','2026-12-24T25:00:00Z']){
+  expect(repairDeadline({...normalRepair,reportedAt})).toBeNull();
+ }
+ const missing={...normalRepair,id:'unknown',reportedAt:'Today 12:00'};
+ controls([missing]);
+ expect((await repairInput('12:00',true)).credit).toBe('UNCONFIRMED');
+ controls([normalRepair,missing]);
+ const row=await repairInput('12:00');
+ expect(row).toMatchObject({credit:0,units:{missed:0,critical:0,normal:1}});
+ expect(row.detail).toContain('1 deadline unconfirmed');
+});
+it('requires active, unverified corrective work and excludes preventive and archived tickets',async()=>{
+ for(const status of ['OPEN','DIAGNOSING','ASSIGNED','SUBMITTED'] as const)expect(isScoredRepair({...normalRepair,status})).toBe(true);
+ const ignored:MaintenanceTicket[]=[
+  {...normalRepair,status:'VERIFIED'}, {...normalRepair,status:'CLOSED'}, {...normalRepair,severity:'PREVENTIVE'},
+  {...normalRepair,ownerClosure:{at:normalRepair.reportedAt,userId:'private',name:'private'}}
+ ];
+ expect(ignored.some(isScoredRepair)).toBe(false);
+ controls(ignored);
+ const row=await repairInput('18:00');
+ expect(row.credit).toBe(1);
+ expect(row.legacyMaintenance).toBeUndefined();
+});
+it('deducts once per repair, preserves independent exceptions and caps combined maintenance losses',async()=>{
+ const urgent={...normalRepair,id:'urgent',severity:'URGENT'};
+ const critical={...normalRepair,id:'critical',severity:'CRITICAL'};
+ const issue={id:'issue',status:'OPEN',kind:'ROOM',severity:'HIGH',deadline:'Immediate',createdAt:normalRepair.reportedAt,sourceRef:normalRepair.id};
+ controls([normalRepair,normalRepair,urgent],[issue,{...issue,id:'second'},{...issue,id:'other',sourceRef:'other'}]);
+ const inputs=await houseScoreChecks(date,instant('12:01'),false);
+ const row=inputs.find(r=>r.key==='maintenance')!;
+ expect(row).toMatchObject({credit:0,detail:'1 normal · 1 urgent · 0 critical',units:{missed:1,normal:1,critical:0},
+  legacyMaintenance:{credit:0,units:{missed:1,critical:0},detail:'1 still open past deadline'}});
+ expect(inputs.find(r=>r.key==='exceptions')?.units).toEqual({missed:1,critical:0});
+ expect(houseDayScore(date,instant('12:01').toISOString(),'LIVE',[row],4).items[0].lost).toBe(1.75);
+ controls([normalRepair,urgent,critical]);
+ const closed=await repairInput('06:59',true);
+ expect(closed.units).toEqual({missed:1,normal:1,critical:1});
+ expect(houseDayScore(date,instant('06:59').toISOString(),'CLOSED',[closed],4).items[0].lost).toBe(2.5);
 });
 
 it('only scores proven releases and never imports a prior-day pass or an occupied-only row',async()=>{

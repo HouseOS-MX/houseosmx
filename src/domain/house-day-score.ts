@@ -13,10 +13,13 @@ export type HouseScoreInput={
   preflightCount?:number;
   /** Non-identifying counters for fixed deductions, never inferred from display text.
    * missed excludes critical issues and the separately priced Bar reminder. */
-  units?:{missed:number;critical?:number;reminder?:number;due?:number};
+  units?:{missed:number;critical?:number;normal?:number;reminder?:number;due?:number};
+  /** Capture-only fallback for deployments predating normal repair deductions. */
+  legacyMaintenance?:HouseScoreInput;
   credit:number|'PENDING'|'UNCONFIRMED'|'NA';
 };
 export type HouseScoreItem=HouseScoreInput & {
+  canViewRepairs?:true;
   state:'MET'|'MISSED'|'PARTIAL'|'PENDING'|'UNCONFIRMED'|'NA';
   lost:number;
 };
@@ -46,6 +49,7 @@ function fixedLoss(item:HouseScoreItem,credit:number,live:boolean){
   if(u){
     const count=(v:number)=>Number.isSafeInteger(v)&&v>=0;
     if(!count(u.missed)||u.critical!==undefined&&(!count(u.critical)||!['maintenance','exceptions'].includes(key))||
+       u.normal!==undefined&&(key!=='maintenance'||!count(u.normal))||
        u.reminder!==undefined&&(key!=='opening'||![0,0.5,1].includes(u.reminder))||
        u.due!==undefined&&(key!=='preflight'||!count(u.due)||!u.due||u.due>(preflightCount??0)))
       throw Error('Invalid deduction counts');
@@ -72,7 +76,7 @@ function fixedLoss(item:HouseScoreItem,credit:number,live:boolean){
     case 'execution':cost=0.25*missed;break;
     case 'inspections':cost=0.5*missed;break;
     case 'maintenance':
-    case 'exceptions':cost=1.25*missed+2.5*(u?.critical??0);break;
+    case 'exceptions':cost=1.25*missed+2.5*(u?.critical??0)+0.5*(u?.normal??0);break;
     // The other checklists have equal-cost boxes. Apply their actual missing
     // fraction to the fixed list limit (including the eleven closing checks).
   }
