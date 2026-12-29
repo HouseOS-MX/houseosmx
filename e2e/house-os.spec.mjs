@@ -1,3 +1,4 @@
+import {finishSafetyResponse} from './safety-fixture.mjs';
 import {test,expect} from "@playwright/test";
 import {scheduleFixture,completeSchedule} from './schedule-fixture.mjs';
 import {DatabaseSync} from "node:sqlite";
@@ -120,6 +121,7 @@ async function installE2EPolicyAndTruth(page){
   });
 
   const bedbug=(await guestCare(page,{action:"CREATE",guest:"E2E Bed Bug Guest",reservationID:`E2E-R-BEDBUG-${Date.now()}`,category:"Bed Bugs",severity:"high",detail:"E2E qualifying guest case",immediateAction:"Recorded through canonical Guest Care API",guestOwner:"Reception",opsOwner:"Reception"})).caseRecord;
+  await finishSafetyResponse(page,bedbug.id,'Bed Bugs');
   const noise=(await guestCare(page,{action:"CREATE",guest:"E2E Noise Guest",reservationID:`E2E-R-NOISE-${Date.now()}`,category:"Noise",severity:"low",detail:"E2E non-qualifying guest case",immediateAction:"Recorded through canonical Guest Care API",guestOwner:"Reception",opsOwner:"Reception"})).caseRecord;
   return{bedbugId:bedbug.id,noiseId:noise.id,activityStandardId:activityStandard.id};
 }
