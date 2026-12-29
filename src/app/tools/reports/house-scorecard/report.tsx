@@ -45,7 +45,7 @@ const metric=(value:number|null|undefined)=>value===undefined?'N/A':score(value)
 const areaName=(a:R['a'],i:number)=>a.areas[i].name+(a.daily?' · '+a.areas[i].weight+'%':'');
 
 const points=(n:number)=>n>0&&n<.01?'<0.01':number(n,2);
-const opsWeights='Of 10 House points, inspections carry 1, manager checks 0.5, urgent repairs 0.25 and exceptions 0.25.';
+const opsWeights='Of 10 House points, inspections carry 1, manager checks 0.5, overdue repairs 0.25 and exceptions 0.25.';
 const occupancyCost=(lost:number|null)=>lost===null?'Unconfirmed':lost===0?'No deduction':'−'+points(lost)+' pts';
 function ScoreLosses({r}:{r:R}){
   const {a}=r;

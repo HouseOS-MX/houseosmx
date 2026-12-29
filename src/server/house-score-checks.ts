@@ -3,7 +3,7 @@ import {exceptionAffectsHouseState} from '@/domain/exception-lifecycle';
 import type {HouseScoreInput} from '@/domain/house-day-score';
 import {validFields} from '@/domain/house-manager-day';
 import {sections} from '@/domain/house-manager-checklist';
-import {isActiveUrgentRepair} from '@/domain/maintenance-archive';
+import {isScoredRepair,repairDeadline} from '@/domain/maintenance-deadline';
 import {operatingDateFor} from '@/domain/operating-day';
 import {requirementDeadline,requirementTimestamp} from '@/domain/requirement-timestamp';
 import {inspectionScore,inspectionStart,validInspectionReleases} from '@/domain/turnover-inspection-deadline';
@@ -115,38 +115,68 @@ export async function closedInspectionChecks(date:string,boundary:Date):Promise<
  return inspections(date,new Date(boundary.getTime()-1),docs);
 }
 
-function unresolved(key:string,label:string,active:{deadline:string;createdAt:string;severity:string}[]|null,at:number,closing:boolean){
+type Control={deadline:number|null;severity:string};
+function unresolved(key:string,label:string,active:Control[]|null,at:number,closing:boolean,includeNormal=false):HouseScoreInput{
  if(!active)return op(key,label,'UNCONFIRMED','Current records unavailable');
- let overdue=0,critical=0,unknown=0;
+ let missed=0,critical=0,normal=0,unknown=0;
  for(const row of active){
-  try{
-   const deadline=requirementDeadline(row.deadline,row.createdAt);
-   if(!deadline)unknown++;
-   else if(Date.parse(deadline)<=at){overdue++;if(row.severity==='CRITICAL')critical++;}
-  }catch{unknown++;}
+  if(row.deadline===null||!Number.isFinite(row.deadline))unknown++;
+  else if(row.deadline<=at){
+   if(row.severity==='CRITICAL')critical++;
+   else if(row.severity==='NORMAL')normal++;
+   else missed++;
+  }
  }
- if(overdue)return {...op(key,label,0,overdue+' still open past deadline'+(critical?' · '+critical+' critical':'')+
-    (unknown?' · '+unknown+' deadlines unconfirmed':'')),units:{missed:overdue-critical,critical}};
- if(unknown)return op(key,label,'UNCONFIRMED',unknown+' deadlines unconfirmed');
+ const overdue=missed+critical+normal;
+ const uncertainty=unknown+(includeNormal&&unknown===1?' deadline':' deadlines')+' unconfirmed';
+ if(overdue){
+  const detail=includeNormal?normal+' normal · '+missed+' urgent · '+critical+' critical':
+    overdue+' still open past deadline'+(critical?' · '+critical+' critical':'');
+  return {...op(key,label,0,detail+(unknown?' · '+uncertainty:'')),
+    units:{missed,critical,...(normal?{normal}:{})}};
+ }
+ if(unknown)return op(key,label,'UNCONFIRMED',uncertainty);
  if(active.length)return op(key,label,closing?'NA':'PENDING',active.length+' open within deadline');
  return op(key,label,1,'None outstanding');
+}
+
+function exceptionDeadline(issue:OperationalException){
+ try{
+  const deadline=requirementDeadline(issue.deadline,issue.createdAt);
+  return deadline?Date.parse(deadline):null;
+ }catch{return null;}
 }
 
 function controls(date:string,at:number,closing:boolean,docs:Docs){
  const tickets=(docs?.get('tools')?.state as {maintenanceTickets?:MaintenanceTicket[]})?.maintenanceTickets;
  const house=docs?.get('house')?.state as {operatingDate?:string;exceptions?:OperationalException[]}|undefined;
- let maintenance:MaintenanceTicket[]|null=null,exceptions:OperationalException[]|null=null;
+ let maintenance:Control[]|null=null,exceptions:Control[]|null=null;
+ const repairs=new Set<string>();
  if(Array.isArray(tickets)&&tickets.every(t=>t?.id&&['OPEN','DIAGNOSING','ASSIGNED','SUBMITTED','VERIFIED','CLOSED'].includes(t.status)
-   &&['CRITICAL','URGENT','NORMAL','PREVENTIVE'].includes(t.severity)))maintenance=tickets.filter(isActiveUrgentRepair);
+   &&['CRITICAL','URGENT','NORMAL','PREVENTIVE'].includes(t.severity))){
+  maintenance=[];
+  for(const ticket of tickets){
+   if(!isScoredRepair(ticket)||repairs.has(ticket.id))continue;
+   repairs.add(ticket.id);
+   maintenance.push({deadline:repairDeadline(ticket),severity:ticket.severity});
+  }
+ }
  if(house?.operatingDate===date&&Array.isArray(house.exceptions)&&house.exceptions.every(e=>e?.id&&
    ['OPEN','MITIGATING','RESOLVED'].includes(e.status)&&['LOW','MEDIUM','HIGH','CRITICAL'].includes(e.severity))){
-  const repairs=new Set(maintenance?.map(t=>t.id));
-  exceptions=house.exceptions.filter(e=>['CRITICAL','HIGH'].includes(e.severity)&&!repairs.has(e.sourceRef)&&exceptionAffectsHouseState(e,date));
+  exceptions=[];
+  for(const issue of house.exceptions){
+   if(!['CRITICAL','HIGH'].includes(issue.severity)||repairs.has(issue.sourceRef)||!exceptionAffectsHouseState(issue,date))continue;
+   exceptions.push({deadline:exceptionDeadline(issue),severity:issue.severity});
+  }
  }
- return [
-  unresolved('maintenance','Urgent and critical repairs',maintenance?.map(t=>({deadline:t.due,createdAt:t.reportedAt,severity:t.severity}))??null,at,closing),
-  unresolved('exceptions','High and critical exceptions',exceptions,at,closing)
- ];
+ const repair=unresolved('maintenance','Overdue repairs',maintenance,at,closing,true);
+ // Retain the former evidence for readers that only understand urgent and
+ // critical repairs. Both versions use the exact same resolved deadlines.
+ if(maintenance?.some(row=>row.severity==='NORMAL')){
+  repair.legacyMaintenance=unresolved('maintenance','Urgent and critical repairs',
+   maintenance.filter(row=>row.severity!=='NORMAL'),at,closing);
+ }
+ return [repair,unresolved('exceptions','High and critical exceptions',exceptions,at,closing)];
 }
 
 /** No rollover, upstream refresh, scheduled work or saves. A missing dated
