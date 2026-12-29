@@ -14,8 +14,8 @@ export function planningDefinitionFromBrief(state:Pick<ToolsState,'calendarEvent
  if(plans.length!==1)throw new Error('A single saved Event brief is required. Save or resolve the source brief before recreating it as an Activity.');
  const plan=plans[0];
  const departmentWork=(plan.departmentWork||[]).map(row=>{
-  const {id,department,task,owner,executionRequired,executionExclusionReason,phase,workstream,workstreamOwner,dependencyImpact,scheduledAt}=row;
-  const planning={id,department,task,owner,executionRequired,executionExclusionReason,phase,workstream,workstreamOwner,dependencyImpact};
+  const {id,department,task,owner,executionRequired,executionExclusionReason,stage,phase,workstream,workstreamOwner,dependencyImpact,scheduledAt}=row;
+  const planning={id,department,task,owner,executionRequired,executionExclusionReason,stage,phase,workstream,workstreamOwner,dependencyImpact};
   // An occurrence-specific date must not become an expired deadline for every future Activity.
   const daysBefore=scheduledAt?Math.round((Date.parse(event.date+'T12:00:00Z')-Date.parse(scheduledAt.slice(0,10)+'T12:00:00Z'))/86400000):row.daysBefore;
   const timing=scheduledAt?`Source occurrence timing: ${scheduledAt.replace('T',' ')} CDMX. Review each future occurrence deadline.`:'';

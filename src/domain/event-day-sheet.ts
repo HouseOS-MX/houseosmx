@@ -53,9 +53,9 @@ export function buildEventDaySheet(event:DaySheetEvent,plan:Pick<EventPlan,'depa
   const dependencies=(action.dependencyIds||[]).map(id=>byId.get(id)).filter((row):row is EventDepartmentWork=>Boolean(row));
   const unresolvedDependencies=(action.dependencyIds||[]).map(id=>byId.get(id)).filter((row):row is EventDepartmentWork=>Boolean(row&&row.status!=='DONE'));
   let presentationState:DaySheetState;
-  if(!action.scheduledAt||!scheduledPattern.test(action.scheduledAt))presentationState='UNSCHEDULED';
-  else if(action.status==='DONE')presentationState='COMPLETED';
+  if(action.status==='DONE')presentationState='COMPLETED';
   else if(action.status==='BLOCKED'||unresolvedDependencies.length) presentationState='BLOCKED';
+  else if(!action.scheduledAt||!scheduledPattern.test(action.scheduledAt))presentationState='UNSCHEDULED';
   else if(action.scheduledAt>nowLocal)presentationState='UPCOMING';
   else if(activeTime===action.scheduledAt)presentationState='NOW';
   else presentationState='OVERDUE';
