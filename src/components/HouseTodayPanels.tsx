@@ -141,17 +141,14 @@ export function TodayContextPanel({operatingDate,contextState,pmsFailed,weather,
    <div data-frontdesk-birthday-cell={!canonicalEvidence&&frontDeskBirthdayCoverage?"true":undefined} className={`${styles.contextCell} ${(evidence?(evidence.birthdays??0)>0||(evidence.birthdaysTomorrow??0)>0:birthdaysToday.length||birthdaysTomorrow.length)?styles.birthdayAlert:""}`} data-birthday-card>{!canonicalEvidence&&typeof frontDeskBirthdayCoverage==='function'?frontDeskBirthdayCoverage((indicator,details)=><div className={birthdayStyles.card} data-birthday-copy="true">{birthdayCopy(indicator,details)}</div>):<div className={birthdayStyles.card} data-birthday-copy="true">{birthdayCopy(canonicalEvidence&&birthdayAllowed?<CanonicalBirthdayCoverage concise={compactBirthday} coverage={dobCoverage} birthdayToday={needsBirthdayVerification||(booked?hasUnexpiredBookedBirthday(booked,birthdayCalendarDate??evidence?.birthdayDate??''):evidence?.birthdayActive)} onOpen={onOpenDobDetails}/>:!canonicalEvidence&&typeof frontDeskBirthdayCoverage!=='function'?frontDeskBirthdayCoverage:undefined)}</div>}</div></div>{children}</Card>);
 }
 
-export function HouseProgrammingPanel({preflights,tools,operatingDate,eventPreflight,className="",calendarAccess=true,eventsAccess=false,children,rows}:{preflights?:import("@/domain/house-preflights").Preflight[];tools?:ToolsState;rows?:StaffProgramming[]|null;operatingDate:string;eventPreflight:Record<string,string>;className?:string;calendarAccess?:boolean;eventsAccess?:boolean;children?:ReactNode}){
- const todayCalendarItems=useMemo(()=>rows??(tools?.calendarEvents||[]).filter(i=>i.date===operatingDate&&!i.briefArchive&&!i.recurrenceArchived&&["EVENT","ACTIVITY"].includes(i.type)&&i.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[rows,tools?.calendarEvents,operatingDate]);
+export function HouseProgrammingPanel({tools,operatingDate,eventPreflight,className="",calendarAccess=true,eventsAccess=false,children,rows}:{tools?:ToolsState;rows?:StaffProgramming[]|null;operatingDate:string;eventPreflight:Record<string,string>;className?:string;calendarAccess?:boolean;eventsAccess?:boolean;children?:ReactNode}){
+ const recordedEventRisks=Object.entries(eventPreflight).filter(([,v])=>v!=="READY"),eventBlockers=recordedEventRisks.filter(([,v])=>v==="BLOCKER").length,eventAtRisk=recordedEventRisks.filter(([,v])=>v==="AT_RISK").length,recordedPreflight=Object.keys(eventPreflight).length,requiredPreflightChecks=15;
+ const eventReadiness=recordedPreflight===0?"NOT RECORDED":eventBlockers?"BLOCKER":eventAtRisk?"AT RISK":recordedPreflight<requiredPreflightChecks?"PARTIAL":"READY";
+ const todayCalendarItems=useMemo(()=>rows??(tools?.calendarEvents||[]).filter(i=>i.date===operatingDate&&["EVENT","ACTIVITY"].includes(i.type)&&i.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[rows,tools?.calendarEvents,operatingDate]);
  const activeActivity=selectedHouseActivity<(typeof todayCalendarItems)[number]>(todayCalendarItems),activeEvent=todayCalendarItems.find(i=>i.type==="EVENT"),activeEventPlan=activeEvent?tools?.eventPlans.find(p=>p.eventId===activeEvent.id&&p.status==="PUBLISHED"):undefined,extraCalendarItems=Math.max(0,todayCalendarItems.length-(activeActivity?1:0)-(activeEvent?1:0));
  const eventDescription=activeEvent&&(activeEventPlan?.guestPromise||('promise' in activeEvent?activeEvent.promise:undefined)||activeEventPlan?.intention);
  const activityLocation=activeActivity?.location?.trim()||'';
- const statusFor=(id:string)=>{
-  const hold=rows?rows.find(row=>row.id===id)?.readiness:eventPreflight[id];
-  if(hold&&hold!=='UNKNOWN'&&hold!=='READY')return hold.replaceAll('_',' ');
-  const preflight=preflights?.find(item=>item.eventId===id);
-  return preflight?(preflight.ready?'Ready':'Incomplete'):'Unconfirmed';
- };
+ const readiness=rows?rows.find(row=>row.id===activeEvent?.id)?.readiness||"UNKNOWN":eventReadiness;
  if(rows===null)return <section className={`card ${styles.eventCard} ${className} ${panel.program}`}><div className={styles.eventDay}>TODAY · HOUSE CALENDAR · ACTIVITY + EVENT</div><h2>House programming unavailable</h2><p>Published programming could not be established from the authorized source.</p>{children}</section>;
  return (
   <section className={`card ${styles.eventCard} ${className} ${panel.program}`}>
@@ -161,14 +158,14 @@ export function HouseProgrammingPanel({preflights,tools,operatingDate,eventPrefl
     <span>Daily activity</span>
     {activeActivity?<><h3>{activeActivity.title}</h3>
      <b aria-label="Activity time">{activeActivity.start}–{activeActivity.end}</b>
-     <div><span aria-label="Calendar location · as recorded">{activityLocation||"Not recorded"}</span> · <span aria-label="Activity owner · Calendar">{activeActivity.owner}</span>{preflights&&<> · {statusFor(activeActivity.id)}</>}</div>
+     <div><span aria-label="Calendar location · as recorded">{activityLocation||"Not recorded"}</span> · <span aria-label="Activity owner · Calendar">{activeActivity.owner}</span></div>
     </>:<div>Not published</div>}
    </div>
    <div className={panel.entry} data-program-item="event">
     <span>Event</span>
     {activeEvent?<><h3>{activeEvent.title}</h3>
      <b aria-label="Event time">{activeEvent.start}–{activeEvent.end}</b>
-     <div>{activeEvent.location} · <span aria-label="Event owner · readiness">{activeEvent.owner} · {statusFor(activeEvent.id)}</span></div>
+     <div>{activeEvent.location} · <span aria-label="Event owner · readiness">{activeEvent.owner} · {readiness}</span></div>
      {eventDescription&&<p>{eventDescription}</p>}
     </>:<div>Not published</div>}
    </div>

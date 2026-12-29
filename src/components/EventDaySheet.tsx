@@ -1,12 +1,10 @@
 'use client';
-import {eventEnded,eventStage,stages,type Stage} from '@/domain/event-board';
-import {EventOpening,useOpening} from './EventOpening';
-import './event-board.css';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import React,{useEffect,useMemo,useState} from 'react';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from '@/domain/tools';
 import {buildEventDaySheet,type DaySheetRow} from '@/domain/event-day-sheet';
 
+const phaseLabel={BEFORE:'Before opening',DURING:'During event',AFTER:'Close / reset'} as const;
 const stateLabel={COMPLETED:'Completed',BLOCKED:'Blocked',OVERDUE:'Overdue · unresolved',NOW:'Now',UPCOMING:'Upcoming',UNSCHEDULED:'Unscheduled'} as const;
 const timeLabel=(value?:string)=>value?value.slice(11).replace(/^0/,''):'Timing required';
 type ActionUpdate=Pick<EventDepartmentWork,'status'|'observation'|'blockedReason'|'owner'>;
@@ -29,70 +27,24 @@ function DaySheetAction({eventId,row,canUpdate,canAssignOwner,onActionSave,onOwn
   if(confirmed)recovery.forget(confirmed.split(',').flatMap(name=>[name,'original:'+name]));
  },[confirmed]);
  return <article className={`event-day-row state-${row.presentationState.toLowerCase()}`} aria-label={`Day Sheet action ${action.task}`}>
-  {canUpdate&&<input type="checkbox" aria-label={'Complete '+action.task} checked={action.status==='DONE'} disabled={busy||!!conflicted.length||draft.status!==original.status||draft.observation!==original.observation||draft.blockedReason!==original.blockedReason} onChange={()=>onActionSave?.(action.id,{status:action.status==='DONE'?'OPEN':'DONE',blockedReason:''})}/>}
   <div className="event-day-time"><b>{timeLabel(row.scheduledAt)}</b><span>{row.scheduledAt?.slice(0,10)||'Unscheduled'}</span></div>
-  <div className="event-day-action"><strong>{action.task}</strong>{action.workstream&&<small>{action.workstream}</small>}{action.phase==='AFTER'&&<small>Close / reset</small>}{action.note&&<small>{action.note}</small>}</div>
-  <div className="event-day-owner"><span>{action.department}</span><b>{action.owner||'Unassigned'}</b>{action.workstreamOwner&&<small>Lead · {action.workstreamOwner}</small>}</div>
-  {!!row.dependencies.length&&<div className="event-day-dependency"><span>Depends on</span><b>{row.dependencies.length?row.dependencies.map(item=>item.task).join('; '):'No prerequisite'}</b>{row.unresolvedDependencies.length>0&&<small>Waiting: {row.unresolvedDependencies.map(item=>item?.task||'Missing action').join('; ')}</small>}</div>}
-  <div className="event-day-status"><span className={`event-day-badge state-${row.presentationState.toLowerCase()}`}>{stateLabel[row.presentationState]}</span>{action.blockedReason&&action.status==='BLOCKED'&&<small>{action.blockedReason}</small>}{canUpdate?<details className="edit-action"><summary>Details / edit</summary><div className="event-day-update">{canAssignOwner&&<div><label>Action owner<input aria-label={`Action owner for ${action.task}`} value={draft.owner||''} disabled={busy} onChange={event=>{edit('owner',event.target.value)}} placeholder="Named accountable person"/></label><button className="btn" disabled={busy||conflicted.length>0||draft.owner===original.owner} onClick={()=>onOwnerSave?.(action.id,draft.owner||'')}>Save action owner</button></div>}<label>Status<select aria-label={`Update status for ${action.task}`} value={draft.status} disabled={busy} onChange={event=>{edit('status',event.target.value)}}><option value="OPEN">Open</option><option value="BLOCKED">Blocked</option><option value="DONE">Done</option></select></label><label>Operational observation<textarea aria-label={`Operational observation for ${action.task}`} value={draft.observation||''} maxLength={280} disabled={busy} onChange={event=>{edit('observation',event.target.value)}} placeholder="What happened during execution?"/></label>{draft.status==='BLOCKED'&&<label>Blocked reason<textarea aria-label={`Blocked reason for ${action.task}`} value={draft.blockedReason||''} maxLength={280} required disabled={busy} onChange={event=>{edit('blockedReason',event.target.value)}} placeholder="Why is this blocked?"/></label>}{recovery.error&&<small role="alert">{recovery.error}</small>}{conflicted.length>0&&<div role="alert">Another staff member saved changes. {conflicted.map(name=><p key={name}>{name} · saved value: {original[name]||'Empty'}</p>)}<button className="btn" onClick={()=>recovery.update(Object.fromEntries(conflicted.map(name=>['original:'+name,original[name]])))}>Keep my entries after review</button></div>}{validation&&<small role="alert">{validation}</small>}<button className="btn" disabled={busy||conflicted.length>0||(draft.status===original.status&&draft.observation===original.observation&&draft.blockedReason===original.blockedReason)} onClick={()=>{if(draft.status==='BLOCKED'&&!draft.blockedReason?.trim()){setValidation('Blocked actions require a reason.');return;}setValidation('');const {owner,...execution}=draft;onActionSave?.(action.id,execution)}}>{busy?'Saving…':'Save action update'}</button></div></details>:<><b>{action.status}</b>{action.observation&&<small>Observation: {action.observation}{action.observedBy?` · ${action.observedBy}`:''}{action.observedAt?` · ${new Date(action.observedAt).toLocaleString()}`:''}</small>}{action.blockedReason&&<small>Blocked reason: {action.blockedReason}</small>}</>}{action.evidence&&<small>Evidence · {action.evidence}</small>}</div>
-  {feedback&&<small className="sheet-feedback" role={feedback.error?'alert':'status'}>{feedback.message}</small>}
+  <div className="event-day-action"><strong>{action.task}</strong><span>{action.workstream||'Workstream not set'} · {action.phase?phaseLabel[action.phase]:'Phase not set'}</span>{action.note&&<small>{action.note}</small>}</div>
+  <div className="event-day-owner"><span>{action.department}</span><b>{action.owner||'Unassigned'}</b><small>Workstream owner: {action.workstreamOwner||'Unassigned'}</small></div>
+  <div className="event-day-dependency"><span>Depends on</span><b>{row.dependencies.length?row.dependencies.map(item=>item.task).join('; '):'No prerequisite'}</b>{row.unresolvedDependencies.length>0&&<small>Waiting: {row.unresolvedDependencies.map(item=>item?.task||'Missing action').join('; ')}</small>}</div>
+  <div className="event-day-status"><span className={`event-day-badge state-${row.presentationState.toLowerCase()}`}>{stateLabel[row.presentationState]}</span>{canUpdate?<div className="event-day-update">{canAssignOwner&&<div><label>Action owner<input aria-label={`Action owner for ${action.task}`} value={draft.owner||''} disabled={busy} onChange={event=>{edit('owner',event.target.value)}} placeholder="Named accountable person"/></label><button className="btn" disabled={busy||conflicted.length>0||draft.owner===original.owner} onClick={()=>onOwnerSave?.(action.id,draft.owner||'')}>Save action owner</button></div>}<label>Status<select aria-label={`Update status for ${action.task}`} value={draft.status} disabled={busy} onChange={event=>{edit('status',event.target.value)}}><option value="OPEN">Open</option><option value="BLOCKED">Blocked</option><option value="DONE">Done</option></select></label><label>Operational observation<textarea aria-label={`Operational observation for ${action.task}`} value={draft.observation||''} maxLength={280} disabled={busy} onChange={event=>{edit('observation',event.target.value)}} placeholder="What happened during execution?"/></label>{draft.status==='BLOCKED'&&<label>Blocked reason<textarea aria-label={`Blocked reason for ${action.task}`} value={draft.blockedReason||''} maxLength={280} required disabled={busy} onChange={event=>{edit('blockedReason',event.target.value)}} placeholder="Why is this blocked?"/></label>}{recovery.error&&<small role="alert">{recovery.error}</small>}{conflicted.length>0&&<div role="alert">Another staff member saved changes. {conflicted.map(name=><p key={name}>{name} · saved value: {original[name]||'Empty'}</p>)}<button className="btn" onClick={()=>recovery.update(Object.fromEntries(conflicted.map(name=>['original:'+name,original[name]])))}>Keep my entries after review</button></div>}{validation&&<small role="alert">{validation}</small>}<button className="btn" disabled={busy||conflicted.length>0||(draft.status===original.status&&draft.observation===original.observation&&draft.blockedReason===original.blockedReason)} onClick={()=>{if(draft.status==='BLOCKED'&&!draft.blockedReason?.trim()){setValidation('Blocked actions require a reason.');return;}setValidation('');const {owner,...execution}=draft;onActionSave?.(action.id,execution)}}>{busy?'Saving…':'Save action update'}</button>{feedback&&<small role={feedback.error?'alert':'status'}>{feedback.message}</small>}</div>:<><b>{action.status}</b>{action.observation&&<small>Observation: {action.observation}{action.observedBy?` · ${action.observedBy}`:''}{action.observedAt?` · ${new Date(action.observedAt).toLocaleString()}`:''}</small>}{action.blockedReason&&<small>Blocked reason: {action.blockedReason}</small>}</>}<small>Evidence: {action.evidence||'Not recorded'}</small></div>
  </article>;
 }
-export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=false,canAssignOwner=false,onActionSave,onOwnerSave,busyId,busyActions=[],actionFeedback={},now}:{event:CalendarEvent;plan:EventPlan;board?:boolean;missing?:boolean;canUpdate?:boolean;canAssignOwner?:boolean;onActionSave?:(id:string,patch:ActionUpdate)=>void;onOwnerSave?:(id:string,owner:string)=>void;busyId?:string|null;busyActions?:readonly string[];actionFeedback?:Record<string,EventActionFeedback>;now?:Date}){
+export function EventDaySheet({event,plan,canUpdate=false,canAssignOwner=false,onActionSave,onOwnerSave,busyId,busyActions=[],actionFeedback={},now}:{event:CalendarEvent;plan:EventPlan;canUpdate?:boolean;canAssignOwner?:boolean;onActionSave?:(id:string,patch:ActionUpdate)=>void;onOwnerSave?:(id:string,owner:string)=>void;busyId?:string|null;busyActions?:readonly string[];actionFeedback?:Record<string,EventActionFeedback>;now?:Date}){
  const [clock,setClock]=useState(now||new Date());
  useEffect(()=>{if(now)return;const timer=window.setInterval(()=>setClock(new Date()),60_000);return()=>window.clearInterval(timer)},[now]);
  const model=useMemo(()=>buildEventDaySheet(event,plan,clock),[event,plan,clock]);
- const [stage,setStage]=useState<Stage|'all'>('all'),[department,setDepartment]=useState('All'),[openOnly,setOpenOnly]=useState(false);
- const opening=useOpening(event,board);
- const rows=[...model.rows,...model.unscheduled];
- const choices=Array.from(new Set(rows.flatMap(r=>[r.action.department,...(r.action.supportingDepartments||[])]))).filter(d=>d!=='All');
- const match=(row:DaySheetRow)=>department==='All'||row.action.department===department||row.action.supportingDepartments?.includes(department as EventDepartmentWork['department']);
- const visible=(row:DaySheetRow)=>match(row)&&(!openOnly||row.action.status!=='DONE')&&(stage==='all'||eventStage(event,row.action)===stage);
- const action=(row:DaySheetRow)=><DaySheetAction eventId={event.id} key={row.action.id} row={row} canUpdate={canUpdate} canAssignOwner={canAssignOwner} onActionSave={onActionSave} onOwnerSave={onOwnerSave} busy={busyId===row.action.id||busyActions.includes(row.action.id)} feedback={actionFeedback[row.action.id]}/>;
- const focus=(label:string,items:DaySheetRow[])=> <div><small>{label}</small>{items.length?items.map(r=><p key={r.action.id}><b>{timeLabel(r.scheduledAt)} · {r.action.task}</b> · {r.action.owner||r.action.department}</p>):<p>—</p>}</div>;
- const recorded=opening.value?.record.decision;
- const decision=recorded?.value==='GO'&&(!opening.value?.checks.readiness||missing||opening.value.hold||rows.some(r=>r.action.status==='BLOCKED'||(eventStage(event,r.action)!=='live'&&r.action.status!=='DONE')))?undefined:recorded;
- const historical=eventEnded(event,model.nowLocal);
- const flightChecks=opening.value?Object.values(opening.value.checks):[];
- const countChecks=!historical||flightChecks.some(Boolean)||!!recorded;
- const groups=Object.keys(stages) as Stage[];
- const attention=rows.filter(r=>r.action.status!=='DONE'&&['OVERDUE','BLOCKED'].includes(r.presentationState));
- return <section className="event-day-sheet event-board" aria-label="Event Day Sheet">
-  <div className="sheet-top">
-   <div className="sheet-heading"><h3>Day Sheet</h3><span>{event.owner||'Unassigned'} · {model.nowLocal.slice(11)} CDMX</span></div>
-   <div className="sheet-rings">{groups.map(key=>{
-    const tasks=rows.filter(r=>eventStage(event,r.action)===key);
-    const flight=key==='flight'&&board;
-    const checks=flight&&countChecks?flightChecks:[];
-    const total=tasks.length+checks.length,done=tasks.filter(r=>r.action.status==='DONE').length+checks.filter(Boolean).length;
-    const risk=tasks.some(r=>attention.includes(r))||flight&&(missing||decision?.value==='NO GO'||opening.value?.hold||recorded&&!decision);
-    const tone=risk?'risk':!total||flight&&!opening.value?'muted':done===total?'good':tasks.some(r=>r.presentationState==='NOW')||done?'watch':'muted';
-    return <button key={key} type="button" aria-pressed={stage===key} onClick={()=>{setStage(stage===key?'all':key);setDepartment('All');setOpenOnly(false)}}>
-     <span className={'stage-ring '+tone} style={{'--progress':(total?done/total*100:0)+'%'} as React.CSSProperties}><b>{total?done+'/'+total:'—'}</b></span>
-     <span>{stages[key]}<small>{risk?'Needs attention':flight&&!opening.value?'Unconfirmed':flight&&decision?decision.value:!total?'No checks':done===total?'Complete':key==='live'?(historical?'Recorded tasks':model.nowLocal>=event.date+'T'+event.start?'In progress':'Starts '+event.start):key==='prep'?(event.type==='ACTIVITY'?'Activity setup':'Before event day'):'Before opening'}</small></span>
-    </button>;
-   })}</div>
-   <div className="board-focus">{focus('Now',model.now)}{focus('Next',model.next)}</div>
-  </div>
-  <div className="sheet-controls">
-   <button className="btn" aria-pressed={stage==='all'} onClick={()=>{setStage('all');setDepartment('All');setOpenOnly(false)}}>All tasks</button>
-   {choices.map(d=><button key={d} className="btn" aria-pressed={department===d} onClick={()=>setDepartment(department===d?'All':d)}>{d}</button>)}
-   <button className="btn" aria-pressed={openOnly} onClick={()=>setOpenOnly(!openOnly)}>Open only</button>
-  </div>
-  {!!attention.length&&<p className="board-alert">{attention.length} overdue or blocked · {attention.slice(0,3).map(r=>r.action.task).join(' · ')}</p>}
-  {board&&<details className="sheet-opening" open={stage==='flight'}><summary>Team briefings &amp; Go / No-Go <b>{opening.error?'Unconfirmed':decision?.value||'Review'}</b></summary>
-   <EventOpening opening={opening} event={event} plan={plan} today={model.nowLocal.slice(0,10)} missing={missing}/>
-  </details>}
-  {groups.filter(key=>stage==='all'||stage===key).map(key=>{
-   const items=rows.filter(r=>visible(r)&&eventStage(event,r.action)===key);
-   if(!items.length&&stage==='all')return null;
-   const timed=items.filter(r=>r.scheduledAt),untimed=items.filter(r=>!r.scheduledAt);
-   return <div key={key} className="sheet-stage">
-    <h4>{stages[key]} · {items.length} {items.length===1?'task':'tasks'}{key==='flight'&&board&&countChecks&&flightChecks.length===5?' + 5 shared checks above':''}</h4>
-    {timed.map(action)}
-    {!!untimed.length&&<><h5>Unscheduled / timing required</h5>{untimed.map(action)}</>}
-   </div>;
-  })}
-  {!rows.some(visible)&&<p>{rows.length?'No tasks match these filters.':'No checklist recorded for this event.'}</p>}
+ const focus=(title:string,rows:DaySheetRow[],empty:string)=><div className="event-day-focus"><span>{title}</span>{rows.length?rows.map(row=><div key={row.action.id}><b>{timeLabel(row.scheduledAt)} · {row.action.task}</b><small>{row.action.owner||'Unassigned'} · {row.action.department}{row.presentationState==='BLOCKED'?' · blocked':''}</small></div>):<p>{empty}</p>}</div>;
+ return <section className="event-day-sheet" aria-label="Event Day Sheet">
+  <div className="event-day-head"><div><span>LIVE EXECUTION · AMERICA/MEXICO_CITY</span><h3>Day Sheet</h3><p>Chronological projection of the canonical Master Execution Plan. Unfinished work is never inferred complete.</p></div><b>{model.nowLocal.replace('T',' ')} CDMX</b></div>
+  <div className="event-day-focus-grid">{focus('NOW',model.now,'No action is currently due.')}{focus('NEXT',model.next,'No later scheduled action remains.')}</div>
+  <div className="event-day-table-head"><span>Time</span><span>Action / outcome</span><span>Department / owner</span><span>Dependency</span><span>Status / evidence</span></div>
+  <div className="event-day-rows">{model.rows.map(row=><DaySheetAction eventId={event.id} key={row.action.id} row={row} canUpdate={canUpdate} canAssignOwner={canAssignOwner} onActionSave={onActionSave} onOwnerSave={onOwnerSave} busy={busyId===row.action.id||busyActions.includes(row.action.id)} feedback={actionFeedback[row.action.id]}/>)}</div>
+  {!model.rows.length&&<p className="policy">No scheduled actions are recorded. No operating sequence is inferred.</p>}
+  <div className="event-day-unscheduled"><h4>Unscheduled / timing required</h4>{model.unscheduled.length?model.unscheduled.map(row=><DaySheetAction eventId={event.id} key={row.action.id} row={row} canUpdate={canUpdate} canAssignOwner={canAssignOwner} onActionSave={onActionSave} onOwnerSave={onOwnerSave} busy={busyId===row.action.id||busyActions.includes(row.action.id)} feedback={actionFeedback[row.action.id]}/>):<p>All recorded actions have an execution time.</p>}</div>
  </section>;
 }

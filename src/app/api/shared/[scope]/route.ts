@@ -16,7 +16,7 @@ import {auditAppendOnly,staffPatchInstalled} from '@/server/staff-save-patch';
 import {beginDashboardAppend,readDashboardHouse} from '@/server/house-store';
 import {houseReadFields} from '@/server/shared-state-policy';
 import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
-import {visibleProgramming,timedProgramming,reconcileDeskChecks} from '@/domain/preflight-timing';
+import {visibleProgramming,timedProgramming} from '@/domain/preflight-timing';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
 import {linkPublishedActivities} from '@/domain/activity-publication';
@@ -148,7 +148,6 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
     const error=programmingWriteError(scope,visibleProgramming(current?.state),body.state,events);
     if(error)return Response.json({error},{status:400});
     body.state=timedProgramming(scope,current?.state,current?.updatedAt,body.state,events,new Date());
-    if(!reconcileDeskChecks(current?.state,body.state as Record<string,unknown>))return Response.json({error:'The event lead recorded No-Go. Resolve the hold in Event Command first.'},{status:409});
   }
   if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="tools" && current && !command){

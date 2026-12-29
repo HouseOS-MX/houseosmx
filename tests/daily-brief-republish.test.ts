@@ -1,12 +1,12 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),refresh:vi.fn(),horizon:vi.fn(),sources:vi.fn()}));
-vi.mock('@/server/house-store',()=>({getSharedDocument:mocks.read,readSharedDocumentFields:mocks.read,saveSharedDocument:mocks.save}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:mocks.read,saveSharedDocument:mocks.save}));
 vi.mock('@/server/daily-house-brief-snapshot',()=>({readDailyBriefSnapshot:vi.fn(),refreshDailyBriefSnapshotFromFreshSources:mocks.refresh}));
 vi.mock('@/server/cloudbeds-birthday-horizon',()=>({getCloudbedsBirthdayHorizon:mocks.horizon}));
 vi.mock('@/server/cloudbeds-travel-party',()=>({getBirthdayPartyContexts:async()=>({})}));
 vi.mock('@/server/preview-guest-fixtures',()=>({readPreviewBirthdayHorizon:async()=>null,readPreviewGuestConfig:async()=>null}));
 vi.mock('@/server/daily-brief-source-read',()=>({readDailyBriefSources:mocks.sources}));
-import {currentBriefProgramming,publishDailyBrief,republishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from '@/server/published-daily-house-brief';
+import {publishDailyBrief,republishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from '@/server/published-daily-house-brief';
 const date='2026-10-03',scope=`published-daily-house-brief:${date}`,stamp=`${date}T13:05:00Z`;
 let documents:Map<string,any>;
 const core=()=>({version:1,date,generatedAt:stamp,refreshedAt:stamp,data:{today:{date,counts:{inHouseGuests:15,arrivalUnits:4,departureUnits:7,pendingDepartureUnits:7,vacantDirtyUnits:2}},turnover:{date,plannedUnits:7,releasedUnits:0,pendingDepartureUnits:7,extendedUnits:0},guests:{date,upcomingBirthdays:[],birthdayHorizonDays:7,guestDataCoverage:{dobUnknown:null,dobCoverageStatus:'UNAVAILABLE'}}}});
@@ -102,17 +102,4 @@ describe('Daily Brief programming uses the event start date',()=>{
   expect(JSON.stringify(brief?.operationalView)).toContain('No Activity or Event is published for today');
   expect(mocks.save).not.toHaveBeenCalled();
  });
-});
-
-it('flags a moved event and refreshes only the current schedule without editing the saved publication',async()=>{
- const saved=await republishDailyBrief(date,'Owner',stamp);
- const before=structuredClone(saved);
- const tools=documents.get('tools').state;
- tools.calendarEvents=[{id:'new',type:'EVENT',title:'New place on calendar',date,start:'20:00',end:'22:00',location:'Bar',status:'PUBLISHED',owner:'Lead'}];
- const current=await currentBriefProgramming(saved!);
- expect(current.calendarNotice).toContain('Schedule changed');
- expect(current.data.programming.map(e=>e.id)).toEqual(['new']);
- expect(JSON.stringify(current.operationalView?.sections)).toContain('New place on calendar');
- expect(saved).toEqual(before);
- expect(mocks.save).toHaveBeenCalledTimes(1);
 });
