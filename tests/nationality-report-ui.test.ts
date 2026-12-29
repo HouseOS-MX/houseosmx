@@ -51,7 +51,7 @@ beforeEach(async()=>{
 });
 afterEach(async()=>{await act(async()=>renderer.unmount());vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers()});
 describe("Reports Nationality operator flow",()=>{
-  it("adds the new label while preserving all existing report options",()=>{
+  it("shows the consolidated Activity Performance option once alongside the other reports",()=>{
     const options=renderer.root.findAllByType("option");
     expect(options.find(option=>option.props.value==="NATIONALITY")?.children).toEqual(["Nationality Report"]);
     expect(options.some(option=>option.props.value==="EVENT")).toBe(false);
@@ -149,6 +149,12 @@ describe("Reports Nationality operator flow",()=>{
     await select("BAR");expect(text()).toContain("Net sales$600");expect(text()).toContain("BeerBeer6$600");expect(renderer.root.findAllByType("input")).toHaveLength(2);
     await act(async()=>button("Download CSV").props.onClick());expect(await downloads[0].text()).toContain('"Beer","Beer","6","600"');
     await act(async()=>button("Download JSON").props.onClick());const data=JSON.parse(await downloads[1].text());expect(data.metadata.reportType).toBe("BAR");expect(data.barDetail).toEqual(barPayload);expect(data.sourceData).toBeNull();
+  });
+  it("keeps historical Event Report exports identifiable after consolidation",async()=>{
+    recordExport({reportType:"EVENT",generatedBy:"Owner",dataStatus:"Historical",period:nationalityDate,format:"JSON"});
+    await select("STAFFING");
+    expect(text()).toContain("Event Report (historical)");
+    expect(tools.exportHistory[0].reportType).toBe("EVENT");
   });
   it("preserves other operational Reports and their existing exports",async()=>{
     await select("STAFFING");expect(text()).toContain("Staffing Report");expect(renderer.root.findAllByType("input")).toHaveLength(0);
