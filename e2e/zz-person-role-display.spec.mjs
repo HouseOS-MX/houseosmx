@@ -32,18 +32,31 @@ test('access role, work function and staff type remain independent through save,
  await page.unroute('**/api/shared/tools');await page.reload();await expect(card.locator(':scope > summary')).toContainText('Staff');expect(writes).toBe(1);
  const current=await read(),ticketId='MT-E2E-ROLE-DISPLAY';
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:{...current.state,maintenanceTickets:[...current.state.maintenanceTickets,{id:ticketId,title:'Synthetic role display',area:'Synthetic',owner:'Maintenance',detail:'Local fixture',severity:'NORMAL',status:'OPEN',reportedAt:'Now',due:'Today',evidence:[]}]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
- await page.goto('/tools/maintenance');await page.locator('.maintenance-row').filter({hasText:ticketId}).getByLabel('Assign to',{exact:true}).waitFor();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(t=>t.id===ticketId).status).toBe('OPEN');
+ const openUnassignedTicket=async target=>{
+  const row=target.locator('details.maintenance-row').filter({hasText:ticketId});
+  const summary=row.locator(':scope > summary');
+  const picker=row.getByLabel('Assign to',{exact:true});
+  await expect(row).toHaveJSProperty('open',false);
+  await expect(summary.locator('.tool-status')).toHaveText('Unassigned');
+  await expect(picker).toBeHidden();
+  await summary.click();
+  await expect(row).toHaveJSProperty('open',true);
+  await expect(picker).toBeVisible();
+  return picker;
+ };
+ await page.goto('/tools/maintenance');await openUnassignedTicket(page);
+ await expect.poll(async()=>(await read()).state.maintenanceTickets.find(t=>t.id===ticketId).status).toBe('OPEN');
  const second=await browser.newContext();const manager=await second.newPage();
  try{
   const signed=await manager.request.post('/api/auth/login',{data:{userCode:user.userCode,pin:'7755'}});expect(signed.ok()).toBe(true);
   await second.addCookies([{name:'houseos_session',value:cookie(signed),url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
   const visible=await manager.request.get('/api/people/role-labels');expect(visible.ok()).toBe(true);expect((await visible.json()).roles.find(p=>p.personId===person.id).role).toBe('Front Desk Lead');
-  await manager.goto('/tools/maintenance');const row=manager.locator('.maintenance-row').filter({hasText:ticketId});
-  const option=row.locator('select option').filter({hasText:person.name});
+  await manager.goto('/tools/maintenance');const picker=await openUnassignedTicket(manager);
+  const option=picker.locator('option').filter({hasText:person.name});
   await expect(option).toHaveText(`${person.name} · Front Desk Lead (custom permissions) · Function: Front Desk · Staff`);
   const latest=await read();const denied=await manager.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:{...latest.state,people:latest.state.people.map(p=>p.id===person.id?{...p,staffType:'VOLUNTEER'}:p)}}});expect(denied.status()).toBe(403);
   await manager.route('**/api/people/role-labels',route=>route.fulfill({status:503,json:{ok:false,error:'Synthetic unavailable'}}));
-  await manager.reload();await expect(option).toHaveText(`${person.name} · Access role unavailable · Function: Front Desk · Staff`);
+  await manager.reload();await openUnassignedTicket(manager);await expect(option).toHaveText(`${person.name} · Access role unavailable · Function: Front Desk · Staff`);
  }finally{await second.close()}
  // All identities/state are synthetic and confined to the runner's disposable SQLite database.
 });

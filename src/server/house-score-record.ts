@@ -7,13 +7,25 @@ export const scoreScope=(date:string)=>'house-score-v1:'+property+':'+date;
 export const scoreWriter='SYSTEM · House daily score';
 export const scoreBoundary=(date:string)=>Date.parse(date+'T07:00:00-06:00')+86400000;
 export const grace=10*60_000;
-export type ScoreRecord={version:1|2|3|4;property:string;score:HouseDayScore;birthdayClose?:{met:number;total:number}};
+export type ScoreRecord={version:1|2|3|4;property:string;score:HouseDayScore;legacyMaintenance?:HouseScoreInput;birthdayClose?:{met:number;total:number}};
 // Older writers also validate the previous observation before they can save.
 // Keep their v1 checksum readable across a rollback. A single set of inputs
 // backs all calculations. Receipts prior to v3 retain their original marks.
 // Older builds ignore the additional fixed-rule checksum during rollback.
 export function storedScoreRecord(record:ScoreRecord){
-  const {score}=record;
+  const {legacyMaintenance,...base}=record;
+  let score=record.score;
+  // A rollback must still be able to read and close the original v1–4 receipt.
+  // Keep the new counts separate from the strict historical units schema.
+  let repairRule;
+  if(legacyMaintenance){
+    const maintenance=score.items.find(row=>row.key==='maintenance');
+    if(!maintenance||record.version!==4)throw Error('Missing repair check');
+    repairRule={normal:maintenance.units?.normal??0,credit:maintenance.credit,detail:maintenance.detail,
+      lost:maintenance.lost,percent:score.percent};
+    score=houseDayScore(score.date,score.asOf,score.status,score.items.map(row=>
+      row.key==='maintenance'?legacyMaintenance:row),4);
+  }
   if(record.version===1)return record;
   if(record.version===3||record.version===4){
     if(score.formula!==record.version)throw Error('Missing fixed score');
@@ -23,7 +35,7 @@ export function storedScoreRecord(record:ScoreRecord){
     // reader verifies the same inputs again under the operating-day rule.
     const fixedPercent=record.version===4?houseDayScore(score.date,score.asOf,score.status,score.items,3).percent:score.percent;
     const service=record.version===4?{serviceFormula:4 as const,servicePercent:score.percent}:{};
-    return {...record,version:1 as const,...live,formula:3 as const,fixedPercent,...service,score:compatible};
+    return {...base,version:1 as const,...live,formula:3 as const,fixedPercent,...service,score:compatible,...(repairRule?{repairRule}:{})};
   }
   if(score.status!=='LIVE')throw Error('Only live scores can use the reminder rule');
   return {...record,version:1 as const,livePercent:score.percent,
@@ -39,7 +51,8 @@ const size=Object.values(expected).flat().length;
 // A score has no user-writable shared scope. Check the property, date, producer,
 // unique inputs and the recomputed result before exposing any stored score.
 export function readScoreRecord(doc:SharedDocument|null|undefined,date:string):ScoreRecord|null{
-  const record=doc?.state as (ScoreRecord & {livePercent?:number|null;formula?:3;fixedPercent?:number|null;serviceFormula?:4;servicePercent?:number|null})|undefined;
+  const record=doc?.state as (ScoreRecord & {livePercent?:number|null;formula?:3;fixedPercent?:number|null;serviceFormula?:4;servicePercent?:number|null;
+    repairRule?:{normal:number;credit:HouseScoreInput['credit'];detail:string;lost:number;percent:number|null}})|undefined;
   const score=record?.score;
   if(doc?.scope!==scoreScope(date)||doc.updatedBy!==scoreWriter||record?.property!==property||
     score?.date!==date||!['LIVE','CLOSED'].includes(score.status)||
@@ -75,10 +88,27 @@ export function readScoreRecord(doc:SharedDocument|null|undefined,date:string):S
       checked=houseDayScore(date,score.asOf,score.status,inputs,4);
       if(checked.percent!==record.servicePercent)return null;
     }
+    let legacyMaintenance:HouseScoreInput|undefined;
+    if(record.repairRule!==undefined){
+      const rule=record.repairRule;
+      if(!rule||checked.formula!==4||!Number.isSafeInteger(rule.normal)||rule.normal<0||
+        typeof rule.detail!=='string'||rule.detail.length>250)return null;
+      const prior=inputs.find(item=>item.key==='maintenance');
+      if(!prior)return null;
+      const missed=prior.units?.missed??0,critical=prior.units?.critical??0;
+      const total=missed+critical+rule.normal;
+      if(total?rule.credit!==0:!['PENDING','NA','UNCONFIRMED'].includes(String(rule.credit)))return null;
+      if(rule.credit==='PENDING'&&score.status!=='LIVE')return null;
+      const repair:HouseScoreInput={area:'Operations',key:'maintenance',label:'Overdue repairs',
+        credit:rule.credit,detail:rule.detail,...(total?{units:{missed,critical,...(rule.normal?{normal:rule.normal}:{})}}:{})};
+      checked=houseDayScore(date,score.asOf,score.status,inputs.map(row=>row===prior?repair:row),4);
+      if(checked.percent!==rule.percent||checked.items.find(t=>t.key==='maintenance')?.lost!==rule.lost)return null;
+      legacyMaintenance=prior;
+    }
     const b=record.birthdayClose;
     if(b!==undefined&&(!b||score.status!=='LIVE'||!Number.isSafeInteger(b.met)||!Number.isSafeInteger(b.total)||
        b.met<0||b.total<=b.met))return null;
-    return {version:checked.formula??(record.livePercent===undefined?1:2),property,score:checked,...(b?{birthdayClose:{met:b.met,total:b.total}}:{})};
+    return {version:checked.formula??(record.livePercent===undefined?1:2),property,score:checked,...(legacyMaintenance?{legacyMaintenance}:{}),...(b?{birthdayClose:{met:b.met,total:b.total}}:{})};
   }catch{return null;}
 }
 
