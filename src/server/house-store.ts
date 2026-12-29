@@ -867,16 +867,3 @@ export async function commitGuestSafety(before:SharedDocument,state:unknown,safe
  return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',
   body:JSON.stringify({p_writes:writes,p_events:[],p_updated_by:user.displayName})});
 }
-
-/** Keep the ID outside the register and every generic read model. Commit the
- * attachment and its access history together or neither. */
-export async function commitScreeningEvidence(board:RoomMoveWrite,image:RoomMoveWrite,user:StoredUser){
- const actor=await currentHumanAttribution();
- if(!actor||actor.actorUserId!==user.id||board.assertOnly||image.assertOnly||
-    board.scope!=='guest-screening-v1-8335835769864192'||!/^guest-id-v1-8335835769864192-[0-9a-f-]{36}$/.test(image.scope))
-  throw Error('Invalid guest evidence transaction.');
- const writes=[board,image];
- if(!remoteConfig())return sqlite.saveRoomMoveDocuments(writes,undefined,user.displayName);
- return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',
-  body:JSON.stringify({p_writes:writes,p_events:[],p_updated_by:user.displayName})});
-}
