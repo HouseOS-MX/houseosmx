@@ -1,6 +1,7 @@
 "use client";
 import {IDLE_HEADER,IDLE_NOTICE,monitorIdleSession} from '@/lib/session-idle';
 import {IdleWarning} from './IdleWarning';
+import {OpsSafety} from './OpsSafety';
 import dynamic from 'next/dynamic';
 const TimeClock=dynamic(()=>import('./TimeClock'));
 import {EmailLogin} from "./EmailLogin";
@@ -159,6 +160,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
   if(!ready)return <SessionLoading/>;
   if(user&&String(user.role)==='Time Clock')return unavailable?<div className="session-verification-screen">{warning}</div>:<TimeClock logout={logout}/>;
   if(user)return <AccessContext.Provider key={clientSecurityIdentity(user,profile)+':'+security.resetVersion} value={{user,profile,verification:unavailable?'VERIFICATION_UNAVAILABLE':verification,logout}}><div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}
+    <OpsSafety enabled={!unavailable&&verification==='AUTHENTICATED'} signOut={()=>void logout()}/>
     {idleSeconds!==null&&<IdleWarning seconds={idleSeconds} stay={()=>idle.current?.stay()} signOut={()=>{expiring.current=idle.current?.scope??null;void logout();}}/>}
   </AccessContext.Provider>;
   if(unavailable&&!logoutFailed)return <div className="session-verification-screen">{warning}</div>;

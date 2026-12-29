@@ -1,3 +1,4 @@
+import {finishSafetyResponse} from './safety-fixture.mjs';
 import {test,expect} from '@playwright/test';
 import {DatabaseSync} from 'node:sqlite';
 import {basename,dirname} from 'node:path';
@@ -60,6 +61,7 @@ test('Guest cases report keeps the actual closing user across refresh, role, exp
   expect(await viewer.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
   const reopened=await page.request.post('/api/guest-care',{data:{action:'REOPEN_CASE',id,expectedVersion:1,operationId:'report-e2e-reopen',note:'Synthetic guest reported a new concern'}});
   expect(reopened.ok(),await reopened.text()).toBe(true);
+  await finishSafetyResponse(page,id,'Safety');
   await page.getByLabel('Current status').selectOption('OPEN');await page.getByRole('button',{name:'Generate report'}).click();
   await expect(entry(page).getByRole('cell',{name:'open',exact:true})).toBeVisible();await expect(entry(page).getByRole('cell',{name:'—',exact:true})).toHaveCount(2);
   await expect(entry(page)).toContainText('Reopened');await expect(entry(page)).toContainText(staffName);

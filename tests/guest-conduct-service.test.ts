@@ -1,6 +1,10 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
 const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),reconcile:vi.fn(),event:vi.fn(),cloudbeds:vi.fn()}));
-vi.mock("@/server/house-store",()=>({getSharedDocument:mocks.read,saveSharedDocument:mocks.save}));
+vi.mock("@/server/house-store",()=>({getSharedDocument:(scope:string)=>scope==='house'?mocks.read(scope):Promise.resolve(null),saveSharedDocument:mocks.save,
+ commitGuestSafety:(before:{revision:number},state:unknown,alert:{state:{active:unknown[]}},user:{displayName:string})=>{
+  expect(alert.state.active).toHaveLength(1);
+  return mocks.save('house',state,before.revision,user.displayName);
+ }}));
 vi.mock("@/server/requirement-engine",()=>({reconcileRequirements:mocks.reconcile}));
 vi.mock("@/server/binding-store",()=>({appendOperationalEvent:mocks.event,appendOperationalEventOnce:mocks.event}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:mocks.cloudbeds}));

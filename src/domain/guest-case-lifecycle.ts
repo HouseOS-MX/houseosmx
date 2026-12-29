@@ -65,8 +65,10 @@ export function applyCaseTransition(row:GuestCase,action:CaseTransition,mutation
    if(!action.offense||!isGuestConductOffense(action.offense))throw new Error('An explicit governed offense is required; do not infer it from wording.');
    const definition=guestConductDefinition(action.offense),level=definition.level;
    if(conduct&&conduct.policyLevel!==null&&(level===null||level<conduct.policyLevel))throw new Error('A weaker classification cannot replace an unresolved stronger policy obligation.');
-   const occurredAt=conduct?.occurredAt||action.occurredAt;
-   if(!occurredAt||!/^\d{4}-\d{2}-\d{2}T/.test(occurredAt)||!Number.isFinite(Date.parse(occurredAt)))throw new Error('Evidence must establish the occurrence timestamp.');
+   const occurredAt=conduct?.occurredAt||action.occurredAt||'';
+   // An explicitly unknown original time must never block escalation of a recorded incident.
+   const unknownTime=conduct&&row.intake?.happened.precision==='unknown'&&!occurredAt;
+   if(!unknownTime&&(!occurredAt||!/^\d{4}-\d{2}-\d{2}T/.test(occurredAt)||!Number.isFinite(Date.parse(occurredAt))))throw new Error('Evidence must establish the occurrence timestamp.');
    const base=conduct||row.conduct;
    next={...row,category:CONDUCT_CATEGORY,severity:guestConductSeverity(level),guestOwner:guestConductOwner(level),opsOwner:guestConductOwner(level),conduct:{...base,propertyId:base?.propertyId||'8335835769864192',reservationID:row.reservationID||'',offense:action.offense,offenseLabel:definition.label,policyLevel:level,classificationState:level===null?'MANAGEMENT_REVIEW_REQUIRED':'POLICY_ASSIGNED',description:base?.description||row.detail,qualifiers:base?.qualifiers||{},reportingActor:base?.reportingActor||{id:actor.id,displayName:actor.displayName},occurredAt,createdAt:base?.createdAt||at,managementNotification:guestConductNotification(level),requiredActions:[...guestConductRequiredActions(level)],evidenceReferences:[...(base?.evidenceReferences||[]),action.evidenceReference.trim()],witnessReferences:base?.witnessReferences||[],actionsTaken:base?.actionsTaken||[],outcome:guestConductOutcome(level),previousIncidentIds:base?.previousIncidentIds||[],blacklistReview:base?.blacklistReview||'NOT_REQUIRED',futureManagementNotification:level!==null&&level>=3?notificationEvent():undefined}};
    if(!next.reservationID)throw new Error('Retained reservation identity is required for reclassification.');
