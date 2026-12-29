@@ -1,4 +1,5 @@
 'use client';
+import {eventWorkAnchor} from '@/domain/handover-event-link';
 import React,{useEffect,useRef,useState} from 'react';
 import {EventExtraChecks} from './EventExtraChecks';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
@@ -74,7 +75,7 @@ function TeamBriefing({team,opening,plan,rows,date}:{team:Team;opening:ReturnTyp
  }
  return <details>
   <summary>{team} <small>{!value?'Unconfirmed':done?'✓ Briefed'+(saved?' · '+stamp(saved):''):instructions?'Brief saved · pending':required?'Pending':'If applicable'}</small></summary>
-  <p>{briefTeams[team]}</p>
+  <p id={eventWorkAnchor('team',team)} tabIndex={-1}>{briefTeams[team]}</p>
   {security&&<div className="capture-list"><b>Security plan</b><p className="team-note">{security}</p></div>}
   {team==='Event Lead'&&value&&<p><b>{resolveEventRole(value.schedule,'Event Lead')}</b></p>}
   {!!shots.length&&<div className="capture-list"><b>Content capture</b>
@@ -124,11 +125,11 @@ export function EventOpening({opening,event,plan,today,missing,sheet=buildEventD
   <h4>Go / No-Go</h4>
   <p>These four checks are required for every event.</p>
   {value?(<>
-   {(['details','owner','brief','guest-impact'] as const).map(key=><label key={key}>
+   {(['details','owner','brief','guest-impact'] as const).map(key=><label key={key} id={key==='brief'?undefined:eventWorkAnchor('check',key)} tabIndex={-1}>
     <input type="checkbox" checked={checks[key]} disabled={disabled||key==='brief'} onChange={()=>void submit({kind:'check',key,done:!checks[key]})}/>{checkLabels[key]}{key==='brief'&&!checks.brief?' · confirm above':''}
    </label>)}
    <EventExtraChecks key={event.id} opening={opening}/>
-   <p><b>{decision?(decision.value==='GO'&&(!checks.readiness||pending||blocked.length||missing)?'Review prior Go':decision.value)+' · '+stamp(decision):checks.readiness?'Readiness checked · no lead decision recorded':'No decision recorded'}</b> {decision?.note}</p>
+   <p id={eventWorkAnchor('check','readiness')} tabIndex={-1}><b>{decision?(decision.value==='GO'&&(!checks.readiness||pending||blocked.length||missing)?'Review prior Go':decision.value)+' · '+stamp(decision):checks.readiness?'Readiness checked · no lead decision recorded':'No decision recorded'}</b> {decision?.note}</p>
    {value.canWrite&&<>
     {reason&&<p>{reason}</p>}
     <div className="brief-buttons">{note('Decision','Reason required for No-Go')}

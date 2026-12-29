@@ -1,11 +1,11 @@
 import {createHash} from 'node:crypto';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import {coverageClock} from '@/domain/house-coverage';
-import {HANDOVER_PROPERTY,personalHandoverAccess} from '@/domain/handover-context';
+import {HANDOVER_PROPERTY} from '@/domain/handover-context';
 import {handoverPlan,blockedPlan} from '@/domain/handover-plan';
 import type {Requirement} from '@/domain/requirement';
 import type {ToolsState} from '@/domain/tools';
-import {accessWithAssignment} from './access-control';
+import {handoverRecipients} from './handover-access';
 import {listUserAccessAssignments} from './access-assignments';
 import {listAllUsers,readSharedDocumentFields} from './house-store';
 import {listCanonicalPeople,type CanonicalPerson} from './person-model';
@@ -14,15 +14,13 @@ import {applyRequirementLifecycle,requirementTransferPending} from '@/domain/req
 
 export async function readHandoverPlanner(profile:AccessProfile,directory?:CanonicalPerson[]){
  const [doc,access,users]=await Promise.all([
-  readSharedDocumentFields('tools',['scheduleAssignments','schedulePublications','standingResponsibilityLinks']),
+  readSharedDocumentFields('tools',['people','scheduleAssignments','schedulePublications','standingResponsibilityLinks']),
   listUserAccessAssignments(),listAllUsers()
  ]);
  if(!doc?.state||typeof doc.state!=='object')throw Error('Coverage is unavailable.');
  const state=doc.state as Partial<ToolsState>;
- const people=(directory??await listCanonicalPeople(users)).filter(p=>{
-  const user=users.find(u=>u.id===p.auth?.userId);
-  return user?.active&&personalHandoverAccess(accessWithAssignment(user,access[user.id]??null));
- });
+ const eligible=handoverRecipients(state.people,users,access);
+ const people=(directory??await listCanonicalPeople(users)).filter(p=>p.auth&&p.auth.userId===eligible.get(p.id));
  const clock=coverageClock();
  const viewSchedule=hasPermission(profile,'SCHEDULE_PROPERTY_VIEW')||hasPermission(profile,'HOUSE_COVERAGE_VIEW');
  return (work:Requirement)=>{

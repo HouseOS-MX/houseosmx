@@ -1,4 +1,5 @@
 'use client';
+import {eventWorkAnchor} from '@/domain/handover-event-link';
 import React,{useState} from 'react';
 import {eventCheckLimit} from '@/domain/event-extra-checks';
 import type {useOpening} from './EventOpening';
@@ -18,7 +19,7 @@ export function EventExtraChecks({opening}:{opening:ReturnType<typeof useOpening
   {value.canWrite&&<p>Anything you add here is required for Go at this event only.</p>}
   {checks.map(check=>{
    const receipt=check.done||check.reopened||check.added;
-   return <div key={check.id} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBlock:8}}>
+   return <div key={check.id} id={eventWorkAnchor('extra',check.id)} tabIndex={-1} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBlock:8}}>
     <label style={{flex:'1 1 190px'}}>
      <input type="checkbox" aria-label={check.label} checked={!!check.done} disabled={!value.canWrite||busy}
       onChange={()=>void submit({kind:'extra',op:'tick',checkId:check.id,done:!check.done})}/>
