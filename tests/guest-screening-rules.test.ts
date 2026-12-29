@@ -210,3 +210,147 @@ describe('Restricted screening evidence',()=>{
   expect(()=>imageFor(reg,h,desk)).toThrow('No ID');
  });
 });
+
+describe('Manager arrival flags',()=>{
+ it('starts matching immediately on a private name-only flag, then escalates uncertainty without confirming identity',()=>{
+  const entry=act('flag',undefined,{name:person.name,reason});
+  const flag=reg.reviews[0];
+  expect(flag).toMatchObject({id:entry.id,state:'REVIEW',birthDate:null,owner:gm.id});
+  expect(reg.history[0]).toMatchObject({actor:gm.id,reason,id:entry.id,action:'Arrival flag activated'});
+  expect(feed(reg,source,at,0)).toMatchObject({active:1,pending:0,alerts:[]});
+  source.today='2027-03-01';source.fresh=false;
+  const check=act('check',undefined,{name:'Example Be',birthDate:person.birthDate},desk);
+  const h=reg.holds[0];
+  expect(h).toMatchObject({id:check.id,basis:'NAME',tone:'amber',confirmed:false,arrived:true,stage:'MANUAL'});
+  expect(()=>act('uphold',h,{reason})).toThrow('Confirm the identity');
+  act('unsure',h,{},desk);
+  expect(h).toMatchObject({tone:'red',confirmed:false,response:'UNSURE'});
+  expect(()=>act('uphold',h,{reason})).toThrow('Confirm the identity');
+  act('clear',h,{reason});
+  expect(feed(reg,source,later,0)).toMatchObject({active:1,pending:0,alerts:[]});
+  source.today='2027-03-02';
+  act('check',undefined,{name:person.name},desk);
+  expect(feed(reg,source,later,0).alerts).toMatchObject([{tone:'amber',confirmed:false}]);
+ });
+ it('rejects invalid names, unsafe notes, fabricated linkage, and attempts to turn a flag into a denial',()=>{
+  for(const other of [{name:'--'},{birthDate:'2026-02-31'},{birthDate:'2027-02-01'},{reason:'Passport 123456789'},{policy:'DENY'},{caseId:referral.id},{key:'tampered'},{reservationID:'booking'}]){
+   expect(()=>act('flag',undefined,{name:person.name,reason,...other})).toThrow();
+  }
+  expect(reg.history).toHaveLength(0);expect(reg.reviews).toHaveLength(0);
+ });
+ it('guards pending and active records while keeping distinct people with different birth dates separate',()=>{
+  request();
+  for(const data of [{},{birthDate:person.birthDate}]){
+   expect(()=>act('flag',undefined,{name:'  EXAMPLE - Be ',reason,...data})).toThrow('already exists');
+  }
+  act('flag',undefined,{name:person.name,birthDate:'1985-01-03',reason});
+  expect(reg.reviews.map(r=>r.state)).toEqual(['PENDING','REVIEW']);
+  act('revoke',reg.reviews[1],{reason});
+  act('flag',undefined,{name:person.name,birthDate:'1985-01-03',reason});
+  expect(reg.reviews.map(r=>r.state)).toEqual(['PENDING','REVOKED','REVIEW']);
+ });
+});
+
+describe('Staff recognition and managed removal',()=>{
+ const name='Presented Name';
+ const report={name,savedName:'  Example BE ',reason:'Recognized at reception'};
+ const recognize=(data:Input={})=>act('recognize',undefined,{...report,...data},desk);
+ function flag(){
+  source.people=[];
+  act('flag',undefined,{name:person.name,reason});
+  return reg.reviews.at(-1)!;
+ }
+ it('opens one red private hold under the presented name without adding an alias or confirming identity',()=>{
+  const entry=flag();
+  act('upload',entry,{redacted:true});
+  const result=recognize({reservationID:'visit',inHouse:true});
+  reconcile(reg,source,later);
+  const h=reg.holds[0];
+  expect(h).toMatchObject({name,id:result.id,reviewId:entry.id,stage:'MANUAL',basis:'STAFF',reservationID:'visit',
+   arrived:true,tone:'red',reportedInHouse:true,confirmed:false,policy:'REVIEW'});
+  expect(h.ended).toBeUndefined();expect(h.response).toBeUndefined();
+  expect(reg.reviews).toMatchObject([{name:person.name,state:'REVIEW'}]);
+  expect(reg.history.at(-1)).toMatchObject({actor:desk.id,reason:report.reason,id:h.id});
+  expect(imageFor(reg,h,desk)).toBe(entry);act('view',h,{},desk);
+  expect(reg.history.at(-1)).toMatchObject({action:'Redacted ID opened',alertId:h.id});
+  reg.feed=feed(reg,source,later,0);
+  expect(reg.feed.alerts).toMatchObject([{stage:'IN_HOUSE',tone:'red'}]);
+  for(const secret of [person.name,name,'visit',entry.id,report.reason,'reportedInHouse'])expect(JSON.stringify(reg.feed)).not.toContain(secret);
+  const privateView=board(reg,desk,source,[]);
+  expect(privateView.alerts).toMatchObject([{name,savedName:person.name,hasImage:true,stage:'MANUAL',reportedInHouse:true}]);
+  expect(JSON.stringify(privateView)).not.toContain(report.reason);
+  act('ack',h);expect(recognize({reservationID:'visit',inHouse:true}).id).toBe(h.id);
+  expect(h.ack?.by).toBe(gm.displayName);
+  act('different',h,{},desk);expect(h.ended).toBeUndefined();
+  act('clear',h,{reason});expect(()=>recognize({reservationID:'visit'})).toThrow('decision');
+  expect(reg.holds).toHaveLength(1);
+ });
+ it('never guesses a record, exposes candidates, or trusts an asserted policy or profile',()=>{
+  expect(()=>recognize()).toThrow('contact the duty manager');
+  const pending=request();
+  expect(()=>recognize()).toThrow('contact the duty manager');
+  act('decline',pending,{reason});
+  for(const birthDate of ['1985-01-03','1986-01-03'])act('flag',undefined,{name:person.name,birthDate,reason});
+  expect(()=>recognize({id:reg.reviews[1].id})).toThrow('contact the duty manager');
+  expect(reg.holds).toHaveLength(0);
+  act('revoke',reg.reviews[2],{reason});
+  for(const fields of [{savedName:'Example'},{name:'-'},{inHouse:'true'},{reason:''},{reason:'passport 123456789'}]){
+   expect(()=>recognize(fields)).toThrow();
+  }
+  expect(reg.holds).toHaveLength(0);
+  recognize({policy:'DENY',guestID:person.guestID,confirmed:true});
+  expect(reg.holds[0]).toMatchObject({policy:'REVIEW',confirmed:false,basis:'STAFF'});
+  expect(reg.holds[0].member).toBeUndefined();
+ });
+ it('honors expiry and revocation without promoting the presented name into a permanent rule',()=>{
+  const entry=flag();recognize();const h=reg.holds[0];
+  act('renew',entry,{reviewOn:'2027-01-01',expiresOn:'2027-01-02',reason});
+  source.today='2027-01-02';reconcile(reg,source,later);
+  expect(h.ended).toBe('ENDED');expect(()=>recognize()).toThrow('contact the duty manager');
+  const next=flag();recognize();act('revoke',next,{reason});reconcile(reg,source,later);
+  expect(feed(reg,source,later,0).alerts).toHaveLength(0);
+ });
+ it('reuses a stable profile match under a different name and never treats it as an automatic refusal',()=>{
+  const h=active({name});
+  expect(h).toMatchObject({basis:'PROFILE',tone:'red',confirmed:false,name});
+  expect(h.response).toBeUndefined();
+  expect(recognize({reservationID:person.reservationID}).id).toBe(h.id);
+  expect(h).toMatchObject({basis:'PROFILE',arrived:true,confirmed:false});
+  expect(reg.holds).toHaveLength(1);
+  act('match',h,{},desk);act('uphold',h,{reason});
+  expect(()=>recognize({reservationID:person.reservationID})).toThrow('already decided');
+  act('handled',h,{reason});expect(h.result).toBe('Restriction handled');
+ });
+ it('requires physical arrival, identity confirmation, a manager and a reason, then records start and outcome separately',()=>{
+  flag();recognize();const h=reg.holds[0];
+  expect(()=>act('remove',h,{reason})).toThrow('identity first');
+  act('match',h,{},desk);
+  expect(()=>act('remove',h,{reason},desk)).toThrow('Management');
+  expect(()=>act('remove',h)).toThrow();
+  act('remove',h,{reason});
+  expect(h).toMatchObject({removalStarted:true,response:'UPHELD',ack:{by:gm.displayName}});
+  expect(h.ended).toBeUndefined();expect(feed(reg,source,later,0).alerts).toHaveLength(1);
+  expect(()=>act('remove',h,{reason})).toThrow();
+  expect(()=>act('handled',h,{reason},desk)).toThrow('Management');
+  act('handled',h,{reason:'Guest left voluntarily'});
+  expect(h.ended).toBe('DECIDED');expect(h.result).toBe('Removal outcome recorded');
+  expect(reg.history.slice(-2)).toMatchObject([
+   {actor:gm.id,action:'Removal started · record the outcome',reason},
+   {actor:gm.id,action:'Removal outcome recorded',reason:'Guest left voluntarily'},
+  ]);
+  expect(reg.reviews[0].state).toBe('REVIEW');
+  expect(()=>recognize()).toThrow('decision');
+ });
+ it('blocks pre-arrival removal and invalidates removal state on a new check-in or withdrawn ID',()=>{
+  const h=active(),review=reg.reviews[0];
+  act('match',h,{},desk);
+  expect(()=>act('remove',h,{reason})).toThrow('arrived first');
+  act('arrived',h,{},desk);act('remove',h,{reason});
+  source.people[0].inHouse=true;reconcile(reg,source,later);
+  expect(h.removalStarted).toBeUndefined();expect(h.confirmed).toBe(false);
+  act('upload',review,{redacted:true});act('match',h,{},desk);act('remove',h,{reason});
+  act('removeImage',review,{reason});
+  expect(h.removalStarted).toBeUndefined();expect(h.confirmed).toBe(false);
+  expect(()=>act('handled',h,{reason})).toThrow('restriction first');
+ });
+});
