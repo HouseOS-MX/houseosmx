@@ -14,13 +14,13 @@ const stamp = (value?: string | null) => value && Number.isFinite(Date.parse(val
 const field = (form: FormData, name: string) => String(form.get(name) || '').trim();
 const stage = { IN_HOUSE: 'In house', TODAY: 'Arriving today', UPCOMING: 'Upcoming', MANUAL: 'Walk-in' };
 const basis = { PROFILE: 'Cloudbeds guest profile', NAME_DOB: 'Name and date of birth', NAME: 'Name only' };
-const policy = { REVIEW: 'Check on arrival', DENY: 'Deny after verification' };
+const policy = { REVIEW: 'Manager review', DENY: 'Deny after verification' };
 const reviewState = { ...policy, PENDING: 'Pending review', DECLINED: 'Declined', REVOKED: 'Revoked', EXPIRED: 'Expired' };
 const responseText = { MATCH: 'Identity matched', DIFFERENT: 'Different person reported', UNSURE: 'Identity uncertain', UPHELD: 'Restriction upheld' };
 const submitLabel = {
   approve: 'Confirm approval', decline: 'Confirm decline', renew: 'Confirm renewal', revoke: 'Confirm revocation',
   removeImage: 'Confirm removal', clear: 'Confirm clearance', override: 'Confirm exception', uphold: 'Confirm restriction',
-  handled: 'Confirm handled', dismiss: 'Confirm no action', flag: 'Save arrival flag', request: 'Request review', check: 'Check guest', upload: 'Upload image',
+  handled: 'Confirm handled', dismiss: 'Confirm no action', request: 'Request review', check: 'Check guest', upload: 'Upload image',
 };
 type FormAction = keyof typeof submitLabel;
 type Subject = Pick<CheckDetail, 'id' | 'version'>;
@@ -70,7 +70,7 @@ function Editor({ actions, id, subject, referral, inHouse }: {
       if (String(command.reason).length < 6) return setProblem('Give a reason of at least six characters.');
     }
     if (action === 'request' && key) command.key = key;
-    if (manual || action === 'check' || action === 'flag') {
+    if (manual || action === 'check') {
       command.name = field(form, 'name');
       if (field(form, 'birthDate')) command.birthDate = field(form, 'birthDate');
       if (manual) command.verified = form.has('verified');
@@ -104,20 +104,18 @@ function Editor({ actions, id, subject, referral, inHouse }: {
         })}
       </select>
     </label>}
-    {action === 'flag' && <p>Save a name and reason now. No booking needed. A name match prompts a private ID check. Only a manager can decide whether to refuse a stay.</p>}
-    {(manual || action === 'check' || action === 'flag') && <>
+    {(manual || action === 'check') && <>
       <div className={styles.fields}>
         <label>Full name<input name="name" required maxLength={120} /></label>
-        <label>Date of birth{!manual && ' (optional)'}<input name="birthDate" type="date" max={actions.today} required={manual}/></label>
+        <label>Date of birth<input name="birthDate" type="date" max={actions.today} required={manual}/></label>
         {action === 'check' && <label>Reservation reference (optional)<input name="reservationID" maxLength={80}/></label>}
       </div>
-      {manual && !referral && <p>For a verified identity. This request stays pending until approved. To flag a name for arrival now, use Add person manually.</p>}
       {manual && referral && <p>If two people share a name, verify the specific guest’s name and date of birth against their ID.</p>}
       {manual && <label className={styles.check}><input name="verified" type="checkbox" required/>I verified this person against their ID</label>}
-      {action === 'check' && <p>Check the name on the ID, including for arrivals without a reservation. If the identity is unclear, choose Unsure and contact a manager.</p>}
+      {action === 'check' && <p>Use the name on the ID. A date of birth helps distinguish similar names.</p>}
     </>}
     {dateReview && <div className={styles.fields}>
-      {action === 'approve' && <label>Policy<select name="policy" required><option value="REVIEW">Check on arrival</option><option value="DENY">Deny after verification</option></select></label>}
+      {action === 'approve' && <label>Policy<select name="policy" required><option value="REVIEW">Manager review</option><option value="DENY">Deny after verification</option></select></label>}
       <label>Review date<input name="reviewOn" type="date" min={tomorrow} required/></label>
       <label>Expiry date<input name="expiresOn" type="date" min={tomorrow}/></label>
     </div>}
@@ -264,7 +262,7 @@ function ReviewCard({ item, actions }: { item: Restriction; actions: BoardAction
     <p>{item.birthDate && 'DOB ' + item.birthDate + ' · '}{item.by} · {stamp(item.createdAt)}
       {item.caseId && <> · <Link href={'/operations/guest-care?case=' + encodeURIComponent(item.caseId)}>Open case</Link></>}</p>
     <p>{item.reason}</p>
-    {active && <p>{item.reviewOn && 'Review ' + item.reviewOn + ' · '}{item.expiresOn ? 'Expires ' + item.expiresOn : 'No expiry date'}</p>}
+    {active && <p>Review {item.reviewOn} · {item.expiresOn ? 'Expires ' + item.expiresOn : 'No expiry date'}</p>}
     <div className={styles.buttons}>
       {actions.manage && pending && <><button className="btn dark" onClick={() => open('approve')}>Approve</button>
         <button className="btn" onClick={() => open('decline')}>Decline</button></>}
@@ -301,14 +299,14 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
       const result = await response.json().catch(() => null);
       if (turn !== serial.current) return;
       if (!response.ok || !result?.ok || !result.canVerify || !Array.isArray(result.reviews)) {
-        throw new Error(result?.error || 'Guest Blacklist could not be loaded.');
+        throw new Error(result?.error || 'Guest verification could not be loaded.');
       }
       setBoard(result);
       setProblem('');
     } catch (e) {
       if (turn !== serial.current) return;
       setBoard(null); setActive(null); close();
-      setProblem(e instanceof Error ? e.message : 'Guest Blacklist unavailable. Contact the duty manager.');
+      setProblem(e instanceof Error ? e.message : 'Guest verification unavailable. Contact the duty manager.');
     } finally { if (turn === serial.current) setLoading(false); }
   }, [requested, close]);
   useEffect(() => { void load(); return () => { serial.current++; }; }, [load]);
@@ -372,7 +370,7 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
   return <main className={ui.page + ' ' + styles.page}>
     <header className={ui.header}>
       <div><Link href="/operations/guest-care" className={styles.tag}>← Guest Care · Private</Link>
-        <h1>Guest Blacklist</h1></div>
+        <h1>Guest verification</h1></div>
       <button className="btn" disabled={busy || loading || !!active} onClick={() => { setMessage(''); void load(); }}>Refresh</button>
     </header>
     {(busy || message || problem) && <div role={problem ? 'alert' : 'status'} className={styles.notice}>
@@ -384,7 +382,7 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
       <div className={ui.summary}>
         <div><b>{board.alerts.length}</b><span>Open alerts</span></div>
         <div><b>{board.pending}</b><span>{manage ? 'Needs review' : 'My pending requests'}</span></div>
-        {manage && <div><b>{board.active}</b><span>Active entries</span></div>}
+        {manage && <div><b>{board.active}</b><span>Active restrictions</span></div>}
         <div><b>{stamp(board.asOf)}</b><span>Cloudbeds · Mexico City</span></div>
       </div>
       {(!board.fresh || !board.complete) && <div className={styles.warning} role="status">
@@ -394,10 +392,7 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
       <fieldset className={styles.stack} disabled={busy}>
         <div className={styles.buttons}>
           <button className="btn dark" onClick={() => actions.open('manual', 'check')}>Check walk-in</button>
-          {manage && <>
-            <button className="btn dark" onClick={() => actions.open('manual', 'flag')}>Add person manually</button>
-            <button className="btn" onClick={() => actions.open('manual', 'request')}>Request restriction</button>
-          </>}
+          {manage && <button className="btn" onClick={() => actions.open('manual', 'request')}>New review</button>}
           <span>Keep this screen out of guest view.</span>
         </div>
         <Editor key={active?.action} id="manual" actions={actions}/>
@@ -407,9 +402,6 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
           {!board.alerts.length && <p>No open alerts. Verify each guest’s ID before issuing keys.</p>}
           {board.alerts.map(item => <AlertCard key={item.id} item={item} actions={actions}/>)}
         </section>
-        {manage && <section className={styles.stack}><h2>Active entries · {registry.length}</h2>
-          {registry.length ? reviews(registry) : <p>No arrival flags or restrictions.</p>}
-        </section>}
         {requested && !board.cases.some(c => c.id === requested) && <p>The requested case is unavailable for review.</p>}
         {board.cases.length > 0 && <section className={styles.stack}><h2>Guest Care referrals · {board.cases.length}</h2>
           {board.cases.map(item => <article key={item.id} className={styles.card} data-case-id={item.id} id={'entry-' + item.id}>
@@ -425,10 +417,11 @@ function Board({ requested, alert, owner }: { requested: string; alert: string; 
             <Editor key={active?.action} id={item.id} referral={item} actions={actions}/>
           </article>)}
         </section>}
-        {pending.length > 0 && <section className={styles.stack}>
+        <section className={styles.stack}>
           <h2>{manage ? 'Pending reviews' : 'My pending requests'} · {pending.length}</h2>
           {reviews(pending)}
-        </section>}
+        </section>
+        {manage && <section className={styles.stack}><h2>Active restrictions · {registry.length}</h2>{reviews(registry)}</section>}
         {recent.length > 0 && <section className={styles.stack}><h2>Closed in the last 24 hours</h2>
           {recent.map(item => <div key={item.id} className={styles.row} id={'entry-' + item.id}>
             <strong>{item.name} · {item.reservationID}</strong><span>{item.result}</span>
@@ -455,10 +448,10 @@ function AuthorizedBoard() {
   const search = useSearchParams();
   const requested = search?.get('case') || '', alert = search?.get('alert') || '';
   const rights = screeningRights(user, profile);
-  if (verification !== 'AUTHENTICATED' || !rights.verify) return <p className={ui.page} role="status">Sign in with Guest Blacklist access to continue.</p>;
+  if (verification !== 'AUTHENTICATED' || !rights.verify) return <p className={ui.page} role="status">Verified guest screening access is required.</p>;
   return <Board key={JSON.stringify([user.id, rights.manage, requested, alert])} requested={requested} alert={alert} owner={user.role === 'Owner'}/>;
 }
 
 export default function GuestVerificationPage() {
-  return <Suspense fallback={<p role="status">Opening Guest Blacklist…</p>}><AuthorizedBoard/></Suspense>;
+  return <Suspense fallback={<p role="status">Opening guest verification…</p>}><AuthorizedBoard/></Suspense>;
 }

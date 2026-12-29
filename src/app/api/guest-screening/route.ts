@@ -16,7 +16,7 @@ async function handle(request:Request){
   const user=await sessionUser((await cookies()).get('houseos_session')?.value);
   requireCheck(user,'Sign in to House OS.',401);
   const rights=screeningRights(user,await resolvedAccessProfileForUser(user));
-  requireCheck(rights.verify,'Guest Blacklist access required.',403);
+  requireCheck(rights.verify,'Guest verification access required.',403);
   const url=new URL(request.url),actor={...user,manage:rights.manage};
   if(request.method==='GET'){
    if(url.searchParams.get('feed')==='1')return json(await screeningFeed(actor.manage));
@@ -26,7 +26,7 @@ async function handle(request:Request){
   // origin with the host it actually reached, including its nonstandard port.
   const host=request.headers.get('host')||url.host,scheme=request.headers.get('x-forwarded-proto');
   const protocol=process.env.VERCEL_ENV==='production'?'https:':scheme==='https'||scheme==='http'?scheme+':':url.protocol;
-  requireCheck(request.headers.get('origin')===protocol+'//'+host&&request.headers.get('sec-fetch-site')!=='cross-site','Open Guest Blacklist in House OS.',403);
+  requireCheck(request.headers.get('origin')===protocol+'//'+host&&request.headers.get('sec-fetch-site')!=='cross-site','Open the verification page in House OS.',403);
   requireCheck(request.headers.get('content-type')?.split(';')[0]==='application/json'&&Number(request.headers.get('content-length'))<=2_810_000,'Check the file size and format.');
   const input=await request.json().catch(()=>null);
   requireCheck(input&&typeof input==='object'&&!Array.isArray(input)&&typeof input.action==='string','Invalid request.');
@@ -42,7 +42,7 @@ async function handle(request:Request){
   return json(result);
  }catch(error){
   if(error instanceof ScreeningError)return json({ok:false,error:error.message},error.status);
-  return json({ok:false,error:'Guest Blacklist unavailable. Keep holds in place, contact the duty manager and refresh before retrying.'},503);
+  return json({ok:false,error:'Guest verification unavailable. Keep holds in place, contact the duty manager and refresh before retrying.'},503);
  }
 }
 export const GET=handle;

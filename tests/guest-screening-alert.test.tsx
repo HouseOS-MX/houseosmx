@@ -64,7 +64,7 @@ describe('Guest verification on shared staff screens',()=>{
  it.each(['Reception','Front Desk Lead','Night Staff'])('protects management controls from %s, links all live views to the same hold',async role=>{
   await render(role);
   expect(show).toHaveBeenCalledOnce();expect(text()).toContain('Pause check-in');
-  expect(text()).toContain('1 check-in on hold');expect(text()).toContain('Guest Blacklist');
+  expect(text()).toContain('1 check-in on hold');expect(text()).toContain('Live guest verification');
   expect(links().filter(h=>h===board+'?alert=opaque%2Fone')).toHaveLength(3);
   expect(links()).toContain(board);expect(links()).toContain(board+'?case=case%2Fone');
   expect(text()).not.toContain('Take charge');expect(text()).not.toContain('Private');
@@ -116,7 +116,7 @@ describe('Guest verification on shared staff screens',()=>{
   expect(text()).not.toContain('unavailable');expect(text()).not.toContain('alertdialog');
   feed.fresh=false;await event();expect(text()).toContain('Screening unavailable');
   feed.fresh=true;feed.complete=true;feed.alerts=[];await event();
-  expect(view!.root.findAllByType('a').map(a=>a.children)).toEqual([['Guest Blacklist'],['Guest Blacklist']]);
+  expect(text()).toContain('Guest verification · Walk-ins');expect(text()).not.toContain('Live guest verification');
   expect(text()).not.toContain('alertdialog');expect(links()).toEqual([board,board+'?case=case%2Fone']);
  });
 });

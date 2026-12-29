@@ -137,13 +137,13 @@ function Screening({signOut,publish,rights}:Props&{rights:ReturnType<typeof scre
  useEffect(()=>{
   if(!canOpen){publish(null);return;}
   publish({
-   desk:update?<small>Guest Blacklist · {update}</small>:null,
+   desk:<a className="iconbtn" href={board}>Guest verification · Walk-ins{update?' · '+update:''}</a>,
    today:headline?<a className={styles.card} data-urgent={urgent} href={href}>
-    <Shield/><span className={styles.copy}><span>Guest Blacklist</span><strong>{headline}</strong>
+    <Shield/><span className={styles.copy}><span>Guest verification</span><strong>{headline}</strong>
     <span>{note}</span>{update&&headline!==update&&(!stale||urgent)&&<span>{update}</span>}</span><span aria-hidden="true">›</span>
    </a>:null,
    handover:headline?<a className={styles.handover} data-urgent={urgent} href={href}>
-    <strong>Guest Blacklist</strong> · {headline} · {note}{update&&headline!==update&&(!stale||urgent)?' · '+update:''} →
+    <strong>Live guest verification</strong> · {headline} · {note}{update&&headline!==update&&(!stale||urgent)?' · '+update:''} →
    </a>:null
   });
  },[publish,canOpen,href,headline,note,urgent,stale,update]);
@@ -206,7 +206,7 @@ function Screening({signOut,publish,rights}:Props&{rights:ReturnType<typeof scre
  return <dialog aria-labelledby="screening-title" aria-describedby="screening-guidance" role="alertdialog"
    className={styles.screen} ref={dialog} onCancel={e=>{e.preventDefault();pause();}} onKeyDown={e=>e.stopPropagation()}>
   <div className={styles.panel}>
-   <div className={styles.label}><Shield/>Guest Blacklist · {headline}</div>
+   <div className={styles.label}><Shield/>Guest verification · {headline}</div>
    <h2 id="screening-title" ref={title} tabIndex={-1} aria-live="assertive">
     {backup?'Call the backup manager now':allInHouse?'Contact the duty manager':'Pause check-in'}
    </h2>
