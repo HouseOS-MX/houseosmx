@@ -1,5 +1,4 @@
 "use client";
-import {GuestScreeningLink} from '@/components/GuestScreeningSlots';
 import {maintenanceStage} from '@/domain/maintenance-stage';
 import {useStaffNotePrompt} from './StaffNotePrompt';
 import {useFrontDeskMilestone} from '@/lib/front-desk-startup';
@@ -416,7 +415,7 @@ export default function FrontDeskCommand311(){
  const pmsSource={state:pmsError?(pms?"LAST_CONFIRMED" as const:"UNAVAILABLE" as const):pms?"CURRENT" as const:"UNAVAILABLE" as const,value:pms,lastConfirmedValue:pms,lastConfirmedAt:pms?.sync?.syncedAt||null,lastAttemptAt:null,latestAttempt:pmsError?"FAILED" as const:pms?"SUCCESS" as const:pmsAttempted?"FAILED" as const:null,error:pmsError,loading:reading,refresh:()=>retrySources.current?.()};
  const readinessSource={...pmsSource,value:queue,lastConfirmedValue:queue,lastConfirmedAt:null,latestAttempt:queueError?"FAILED" as const:queue?"SUCCESS" as const:null,error:queueError};
  return <div className="page frontdesk311">{inspectionNotes.element}
-  <div className={`pagehead ${styles.pageHeader}`}><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className={todayStyles.headerActions}><GuestScreeningLink place="desk"/><FrontDeskPendingBalances operatingDate={state.operatingDate}/><div className={styles.sourceStatus}>current bed actions → guest follow-ups → House context<br/>{state.operatingDate} · Saved bed work · {workSync.status} · Inspection · {inspectionLabel}</div></div></div>
+  <div className={`pagehead ${styles.pageHeader}`}><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className={todayStyles.headerActions}><FrontDeskPendingBalances operatingDate={state.operatingDate}/><div className={styles.sourceStatus}>current bed actions → guest follow-ups → House context<br/>{state.operatingDate} · Saved bed work · {workSync.status} · Inspection · {inspectionLabel}</div></div></div>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className={`fd-grid311 ${styles.commandGrid} ${profile&&hasPermission(profile,"HOUSE_STATE_VIEW")?'':todayStyles.partialHeader}`}>
    <FrontDeskSavedHouseContext key={conditionScope} scope={conditionScope} preflights={{

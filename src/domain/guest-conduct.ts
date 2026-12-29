@@ -28,7 +28,6 @@ export const guestConductActions:Record<GuestConductLevel,readonly string[]>={
 };
 
 export type GuestConductIncident={
- restrictionReview?:true;
  propertyId:string;reservationID:string;offense:GuestConductOffense;offenseLabel:string;qualifiers:Record<string,string>;policyLevel:GuestConductLevel|null;classificationState:GuestConductClassificationState;description:string;reportingActor:{id:string;displayName:string};occurredAt:string;createdAt:string;managementNotification:GuestConductNotificationState;requiredActions:string[];evidenceReferences:string[];witnessReferences:string[];actionsTaken:Array<{type:string;note:string;at:string;actorId:string;actorName:string}>;outcome:GuestConductOutcomeState;previousIncidentIds:string[];managementOverride?:{level:GuestConductLevel;reason:string;at:string;actorId:string;actorName:string};blacklistReview:GuestConductBlacklistReviewState;blacklistReviewNote?:string;futureManagementNotification?:{version:1;transport:"UNSPECIFIED";eventType:"GUEST_CONDUCT_MANAGEMENT_NOTIFICATION_REQUIRED";minimumFields:string[]};
 };
 
