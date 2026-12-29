@@ -50,6 +50,14 @@ export function useStaffDraft(scope:string){
 
 /** A receipt may arrive after a reload and before the original editor is reopened. */
 export function clearConfirmedStaffDraft(operationId:string){
+ settleStaffDraft(operationId,false);
+}
+// A cancelled submission is permanently fenced. Keep the operator's new-entry
+// fields but never let a reopened draft submit the cancelled operation again.
+export function renewCancelledStaffDraft(operationId:string){
+ return settleStaffDraft(operationId,true);
+}
+function settleStaffDraft(operationId:string,renew:boolean){
  const security=getClientSecuritySnapshot();
  if(security.phase!=='VERIFIED'||!operationId)return;
  const prefix=scopedClientCacheKey('staff-draft:',security);
@@ -57,8 +65,15 @@ export function clearConfirmedStaffDraft(operationId:string){
   const key=sessionStorage.key(index);
   if(!key?.startsWith(prefix))continue;
   const raw=sessionStorage.getItem(key);
-  try{if(raw&&JSON.parse(raw).id===operationId)sessionStorage.removeItem(key);}catch{/* An unrelated malformed draft cannot invalidate a confirmed save. */}
- }}catch{/* Browser storage can become unavailable after a successful server write. */}
+  if(!raw)continue;
+  let draft:Draft;
+  try{draft=JSON.parse(raw)}catch{continue}
+  if(draft?.id!==operationId)continue;
+  if(renew)sessionStorage.setItem(key,JSON.stringify({...draft,id:crypto.randomUUID()}));
+  else sessionStorage.removeItem(key);
+  return true;
+ }}catch{if(renew)throw Error('Could not restore the draft. Check browser storage and try again.')}
+ return false;
 }
 
 /** Bind structured editor values to one staff- and record-scoped recovery entry. */
