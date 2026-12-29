@@ -57,7 +57,9 @@ export function MaintenanceSteps({ticket,people,profile,personId,available,onSav
  };
  return <section className={styles.panel} aria-label={`Repair steps for ${ticket.title}`}>
   {recovery.error&&<p role="alert">{recovery.error}</p>}
-  {progress.total>0&&<div className={styles.heading}><span>{progress.complete}/{progress.total} completed</span></div>}
+  <div className={styles.heading}><h4>Repair steps</h4><span>{progress.complete}/{progress.total} completed</span></div>
+  <p className={styles.context}>Ordered work and handover · not spending approval, repair verification or bathroom acceptance.</p>
+  {progress.next?<p className={styles.next}><b>Next:</b> {progress.next.personName} · {progress.next.action}{progress.next.status==='BLOCKED'?' · BLOCKED':''}</p>:progress.total>0?<p className={styles.next}>All steps recorded complete. Use the existing evidence, submission and independent verification workflow.</p>:<p>No repair steps recorded.</p>}
   {!active&&<p>Steps are read-only after submission. An authorized repair reopen is required before changes.</p>}
   {!active&&draft&&<p style={{overflowWrap:'anywhere'}}><b>Your unsaved step draft:</b> {draft.action} · {people.find(person=>person.id===draft.personId)?.name??'Selected Person not available in this view'}{draft.note&&<> · {draft.note}</>} · not submitted. Saved work is now read-only.</p>}
   <ol className={styles.list}>{work?.steps.map((step,index)=>{
@@ -92,7 +94,6 @@ export function MaintenanceSteps({ticket,people,profile,personId,available,onSav
   {uncertain&&<button className="btn" type="button" disabled={busy} onClick={()=>void save(uncertain)}>Check / retry same action</button>}
   {rejected&&<div className={styles.editor}><p>The action was rejected. Refresh saved steps, then compare their current actions, owners and progress with your entered work. Using the reviewed version keeps your draft and notes; it does not save or accept any new step automatically.</p><button className="btn" type="button" disabled={busy||!available||!active||!refreshedForReview} onClick={reviewRejected}>Use reviewed saved version</button><button className="btn" type="button" disabled={busy} onClick={()=>{pending.current=null;setRejected(null);setRefreshedForReview(false);setError('');}}>Dismiss rejected action · keep entered work</button></div>}
   <button className={`btn ${styles.refresh}`} type="button" disabled={busy} onClick={async()=>{if(saving.current)return;saving.current=true;setBusy(true);try{await onRefresh();setRefreshedForReview(true);setNotice(uncertain?'Saved steps refreshed. The uncertain action keeps its original request; use Check / retry same action.':'Saved repair steps refreshed. Entered fields remain unchanged. Review rejected work before submitting it again.');if(!uncertain)setError('');}catch(e){setRefreshedForReview(false);setError(e instanceof Error?e.message:'Saved repair steps are unavailable.');}finally{saving.current=false;setBusy(false);}}}>Refresh saved steps</button>
-  <p className={styles.context}>Steps track progress only. They are not spending approval, repair verification or bathroom acceptance.</p>
   {work?.history.length? <details className={styles.history}><summary>Step history · {work.history.length} receipts</summary><ol>{work.history.map(receipt=><li key={receipt.id}><b>{receipt.type.replaceAll('_',' ')}</b> · {receipt.actorName} · <time>{receipt.at}</time><br/>{receipt.after.action} · {receipt.after.personName} · {receipt.before?.status??'NEW'} → {receipt.after.status}{receipt.after.note&&<> · {receipt.after.note}</>}</li>)}</ol></details>:null}
  </section>;
 }

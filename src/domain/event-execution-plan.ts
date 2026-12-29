@@ -102,14 +102,10 @@ export function eventResultBasis(saved:EventSuccessMeasure):EventSuccessMeasure{
  return saved;
 }
 
-export function revenueBasis(measure:EventSuccessMeasure):EventRevenueBasis{
- return measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE');
-}
-
 export function measureActual(measure:EventSuccessMeasure,performance:EventPerformance={}){
  if(measure.metric==='manual')return measure.actualVerification&&measure.actualVerification!=='UNKNOWN'?measure.actual:undefined;
  if(measure.metric==='participants')return verifiedFact(performance,measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')?.value;
- if(measure.metric==='eventRevenue')return verifiedFact(performance,revenueBasis(measure))?.value;
+ if(measure.metric==='eventRevenue')return verifiedFact(performance,measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE'))?.value;
  if(measure.metric==='participationRate'){
   const numerator=verifiedFact(performance,'UNIQUE_EVENT_PARTICIPANTS')?.value,denominator=verifiedFact(performance,'GUESTS_IN_HOUSE')?.value;
   return numerator!==undefined&&denominator!==undefined&&denominator>0?100*numerator/denominator:undefined;
@@ -131,19 +127,6 @@ export function measureResultState(target:number|undefined,actual:number|undefin
 }
 
 const currencyUnits=new Set(['mxn','mx$','$','currency','pesos']);
-/** Use the saved occurrence's whole-night comparator. Different targets for
- * the same night require review, never addition or picking one by row order. */
-export function plannedNightBarTarget(measures:EventSuccessMeasure[]=[]){
- const values=new Set<number>();
- for(const m of measures){
-  if(m.metric!=='eventRevenue'||revenueBasis(m)!=='FULL_NIGHT_BAR_REVENUE'||m.target===undefined)continue;
-  if(!Number.isFinite(m.target)||m.target<0||!currencyUnits.has(m.unit?.trim().toLowerCase()))return {source:'review'} as const;
-  values.add(m.target);
- }
- if(values.size>1)return {source:'review'} as const;
- return values.size?{source:'brief',target:[...values][0]} as const:{source:'daily'} as const;
-}
-
 const percentUnits=new Set(['%','percent','percentage']);
 export function formatMeasureValue(value:number|undefined,unit:string,{signed=false}:{signed?:boolean}={}){
  if(value===undefined)return 'Unknown';
@@ -159,7 +142,7 @@ export function measureSourceDescription(measure:EventSuccessMeasure){
  const intended=measure.intendedActualSource?.trim()?` Intended source: ${measure.intendedActualSource.trim()}.`:'';
  switch(measure.metric){
   case 'participants':return `Derived from the verified ${labelBasis(measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')} population.${intended}`;
-  case 'eventRevenue':return `Derived from verified ${labelBasis(revenueBasis(measure))}. No date or Bar revenue is attributed automatically.${intended}`;
+  case 'eventRevenue':return `Derived from verified ${labelBasis(measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE'))}. No date or Bar revenue is attributed automatically.${intended}`;
   case 'participationRate':return `Derived from verified unique event participants divided by verified guests in house.${intended}`;
   case 'averageGuestSpend':return hasAverageGuestSpendBasis(measure)?`Average Guest Spend = verified event-attributed Bar revenue / verified unique event participants. Full-night Bar revenue and attendance observations are excluded.${intended}`:`Unknown: the saved target does not contain the approved Average Guest Spend definition. Its original definition is preserved; revise through Event Builder and Activity Standard governance.${intended}`;
   default:return `Recorded manually with verification provenance for this occurrence.${intended}`;
@@ -170,7 +153,7 @@ export function measureDefinition(measure:EventSuccessMeasure){return {metric:me
 export function measureActualFact(measure:EventSuccessMeasure,performance:EventPerformance):EventActualFact|undefined{
  if(measure.metric==='manual'||!measure.metric)return measure.actualVerification?{value:measure.actual,verification:measure.actualVerification,source:measure.actualSource,actor:measure.actualActor,recordedAt:measure.actualRecordedAt}:undefined;
  if(measure.metric==='participants')return performance.facts?.[measure.denominator||'UNIQUE_EVENT_PARTICIPANTS'];
- if(measure.metric==='eventRevenue')return performance.facts?.[revenueBasis(measure)];
+ if(measure.metric==='eventRevenue')return performance.facts?.[measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE')];
  if(measure.metric==='averageGuestSpend'&&averageGuestSpendActual(measure,performance)===undefined)return undefined;
  const inputs=measure.metric==='participationRate'?[verifiedFact(performance,'UNIQUE_EVENT_PARTICIPANTS'),verifiedFact(performance,'GUESTS_IN_HOUSE')]:measure.metric==='averageGuestSpend'&&measure.numerator&&measure.denominator?[verifiedFact(performance,measure.numerator),verifiedFact(performance,measure.denominator)]:[];
  if(inputs.length===2&&inputs.every(Boolean)){

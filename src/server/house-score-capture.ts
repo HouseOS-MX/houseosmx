@@ -174,10 +174,9 @@ async function observe(date:string,now:Date):Promise<ScoreRecord>{
   const valid=program&&(!program.doc||program.doc.scope===checks&&raw&&typeof raw==='object'&&!Array.isArray(raw));
   const data=tools&&house?.eventPreflight&&valid?{...tools,updatedAt:program?.doc?.updatedAt,readiness:house.eventPreflight,checks:(raw??{}) as Record<string,unknown>}:null;
   const events=scoreProgramming(date,now,data);
-  const legacyMaintenance=base.find(item=>item.key==='maintenance')?.legacyMaintenance;
-  const inputs=[occupancy,bar,...base.map(({legacyMaintenance:_,...item})=>item),...front.items,...events];
+  const inputs=[occupancy,bar,...base,...front.items,...events];
   const score=houseDayScore(date,now.toISOString(),'LIVE',inputs,4);
-  return {version:4,property,score,legacyMaintenance,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
+  return {version:4,property,score,...(front.birthdayClose?{birthdayClose:front.birthdayClose}:{})};
 }
 
 async function save(record:ScoreRecord,prior:SharedDocument|null){
@@ -236,9 +235,7 @@ async function closePrevious(date:string,now:Date){
   });
   const version=row.version===4?4:row.version===3?3:1;
   const score=houseDayScore(date,row.score.asOf,'CLOSED',inputs,version);
-  const legacyMaintenance=row.legacyMaintenance?.credit==='PENDING'?
-    {...row.legacyMaintenance,credit:'NA' as const}:row.legacyMaintenance;
-  await save({version,property,score,legacyMaintenance},doc);
+  await save({version,property,score},doc);
   return 'CLOSED';
 }
 

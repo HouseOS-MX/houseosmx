@@ -208,14 +208,3 @@ it('explains the same point shortfall and 14:00 deadline without the old weekly 
  for(const text of ['90%','10.5','−10 pts','−0.5 pts','14:00','Each percentage point below 90%','Checks assessed'])expect(html).toContain(text);
  expect(html).not.toMatch(/53.15|3.57|1.79|weekly points/);
 });
-
-it('explains overdue repairs and offers the live queue only to team-wide readers',()=>{
- const reading=houseDayScore('2026-12-28',asOf,'LIVE',[{area:'Operations',key:'maintenance',label:'Overdue repairs',
-   detail:'1 normal · 0 urgent · 0 critical',credit:0,units:{missed:0,normal:1}}],4);
- const html=()=>renderToStaticMarkup(<HouseScoreDetails score={reading} busy={false} failed={false} refresh={()=>{}}/>);
- expect(html()).toContain('0.50 points each after 72 hours');
- expect(html()).toContain('−0.5 pts');
- expect(html()).not.toContain('filter=score');
- reading.items[0].canViewRepairs=true;
- expect(html()).toContain('/tools/maintenance?filter=score');
-});

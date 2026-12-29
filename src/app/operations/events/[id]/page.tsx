@@ -1,7 +1,8 @@
 "use client";
 
 import eventStyles from "../performance.module.css";
-import {EventBriefContext,EventCommandReference} from '@/components/EventBriefContext';
+import {EventBriefContext} from '@/components/EventBriefContext';
+import {EventCommandBrief} from '@/components/EventCommandBrief';
 import {EventCommandExecution} from '@/components/EventCommandExecution';
 import {EventResultsPanel} from '@/components/EventResultsPanel';
 import {EventCloseoutStatus} from '@/components/EventCloseoutStatus';
@@ -233,7 +234,7 @@ export default function EventCommandPage(){
 <div className="card tool-full">Day Sheet · No linked checklist or briefing recorded. No progress can be calculated.</div></>}
   {plan&&<div inert={data.contextState==='DENIED'} style={{display:'contents'}}><div id="event-execution" style={{gridColumn:"1 / -1"}}><EventCommandExecution board key={event.id+event.date} event={event} plan={plan} revision={data.revision} approvedActions={data.approvedActions} canExecuteAssignedActions={data.canExecuteAssignedActions} onSaved={acceptSaved}/></div>
    <details className="event-details card" id="event-brief"><summary>Event brief · Guest promise, standards and contingencies</summary>
-   <EventBriefContext plan={plan} showTargets={false}/><EventCommandReference plan={plan}/>
+   <EventBriefContext plan={plan} showTargets={false}/><EventCommandBrief plan={plan} referenceOnly/>
    {canAccessProductionPath(profile,'/tools/events')&&<Link className="btn" href={"/tools/events?event="+encodeURIComponent(event.id)}>Open Event Builder</Link>}
      {block("Close conditions",plan?.closeConditions||[])}
 </details>

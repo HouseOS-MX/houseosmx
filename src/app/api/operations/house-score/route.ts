@@ -17,9 +17,6 @@ const fail=(status:number)=>Response.json({ok:false},{status,headers});
 function project(score:HouseDayScore,profile:AccessProfile){
   const access=staffOverviewAccess(profile);
   const management=!profile.frontDeskOnly&&canReadHouseScorecard(profile);
-  const teamRepairs=!profile.frontDeskOnly&&(hasPermission(profile,'MAINTENANCE_ASSIGN')||
-    hasPermission(profile,'MAINTENANCE_HISTORY_VIEW')||hasPermission(profile,'MAINTENANCE_VERIFY')||
-    hasPermission(profile,'TOOLS')&&hasPermission(profile,'MAINTENANCE_VIEW'));
   const items:HouseDayScore['items']=[];
   let hidden=0;
   for(const item of score.items){
@@ -28,7 +25,7 @@ function project(score:HouseDayScore,profile:AccessProfile){
       item.key==='birthday'?access.birthdays:item.key==='dob'?hasPermission(profile,'GUEST_VIEW'):
       item.key==='followUp'?hasPermission(profile,'GUEST_CASE_VIEW'):
       item.key==='inspections'?access.turnover:hasPermission(profile,'HOUSE_MANAGER_DAILY');
-    if(allowed)items.push(item.key==='maintenance'&&item.lost>0&&teamRepairs?{...item,canViewRepairs:true}:item);
+    if(allowed)items.push(item);
     else hidden+=item.lost;
   }
   if(hidden>0)items.push({area:'Operations',key:'restricted',label:'Other House checks',detail:'Breakdown restricted to authorized roles',state:'PARTIAL',lost:hidden,credit:0});
