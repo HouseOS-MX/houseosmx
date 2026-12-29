@@ -64,20 +64,3 @@
 .board-focus{grid-template-columns:1fr;gap:6px}
 }
 .sheet-rings .stage-ring.risk+span small{color:#ffac98}
-.briefing-teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;align-items:start}
-.briefing-teams details[open]{grid-column:1/-1;padding:0 12px 10px;background:var(--card,#fffdf8);border:1px solid var(--line);border-radius:8px}
-.briefing-teams summary{min-height:44px;line-height:1.35}
-.briefing-teams summary small{text-align:right;max-width:48%}
-.briefing-teams textarea{width:100%;min-height:78px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:6px;resize:vertical;font:inherit}
-.briefing-teams .team-note{white-space:pre-wrap}
-.briefing-teams ul{padding-left:20px;line-height:1.5;margin:6px 0}
-.briefing-teams .team-tasks li+li{margin-top:5px}
-.briefing-teams .team-tasks span{color:var(--muted)}
-.briefing-teams .capture-list{border-left:3px solid #40815e;padding:4px 10px;margin:12px 0}
-.briefing-teams .btn,.opening-panel .brief-buttons .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%}
-@container(max-width:680px){
- .briefing-teams{grid-template-columns:minmax(0,1fr)}
- .briefing-teams summary{gap:6px}
- .briefing-teams summary small{font-size:10px}
- .opening-panel{padding-inline:6px}
-}

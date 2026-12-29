@@ -8,10 +8,8 @@ import {BoardError,calendarMoves,moveChecks} from '@/server/calendar-moves';
 import {hasPermission} from '@/config/access/permissions';
 import {isAssignedEventLead} from '@/domain/event-debrief-access';
 import {programmingScope,programmingCheckKeys} from '@/domain/frontdesk-programming';
-import {changeEventCheck,hasPendingExtraChecks} from '@/domain/event-extra-checks';
 import {timedProgramming,visibleProgramming} from '@/domain/preflight-timing';
-import {readEventRoleSchedule} from '@/domain/event-role-projection';
-import {briefingLimit,briefingTeam,currentBrief,briefingKey,eventEnded,openingBlockers,validDay,type BriefRecord,type Move} from '@/domain/event-board';
+import {briefTeams,briefingKey,eventEnded,openingBlockers,validDay,type BriefRecord,type Team,type Move} from '@/domain/event-board';
 import {mexicoCityMinute} from '@/domain/event-day-sheet';
 import {approvedEventActions,eventExecutionReadiness} from '@/domain/event-action-readiness';
 import type {ToolsState} from '@/domain/tools';
@@ -32,7 +30,7 @@ async function handle(request:Request,write=false){
   if(!body||typeof body!=='object'||Array.isArray(body))return fail('Invalid event operation.',400);
   const actor=write?await currentHumanAttribution():null;
   if(write&&(!actor||actor.actorUserId!==user.id))return fail('Sign in to record an event change.',403);
-  const tools=write?await readScheduleActivityDocument():await readSharedDocumentFields('tools',['calendarEvents','eventPlans','people','scheduleAssignments','schedulePublications']);
+  const tools=write?await readScheduleActivityDocument():await readSharedDocumentFields('tools',['calendarEvents','eventPlans','people']);
   const state=tools?.state as ToolsState;
   if(!tools||!Array.isArray(state?.calendarEvents)||!Array.isArray(state.eventPlans))return fail('Calendar unavailable.',503);
   const now=new Date(),at=now.toISOString(),local=mexicoCityMinute(now);
@@ -62,7 +60,7 @@ async function handle(request:Request,write=false){
   if(body.date!==event.date)return reply({ok:false,moved:true,error:'Event date changed. Refresh Event Command.'},409);
   const scope=programmingScope(event.date),doc=await getSharedDocumentRaw(scope);
   const prior=(doc?.state||{}) as Record<string,unknown>,records=(prior[briefingKey]||{}) as Record<string,BriefRecord>;
-  const record=Object.hasOwn(records,event.id)?currentBrief(records[event.id]):{};
+  const record=Object.hasOwn(records,event.id)?records[event.id]:{};
   const field=(k:string)=>event.id+':'+k;
   const checks=Object.fromEntries(programmingCheckKeys.map(k=>[k,prior[field(k)]===true]));
   const plans=state.eventPlans.filter(p=>p.eventId===event.id),plan=plans[0];
@@ -70,56 +68,23 @@ async function handle(request:Request,write=false){
   const house=await readSharedDocumentFields('house',['eventPreflight']);
   const readiness=(house?.state as {eventPreflight?:Record<string,string>})?.eventPreflight?.[event.id];
   const hold=!house?'House readiness unavailable':readiness&&!['READY','UNKNOWN'].includes(readiness)?readiness:undefined;
-  if(!write)return reply({ok:true,eventId:event.id,date:event.date,revision:doc?.revision??0,checks,record,canWrite,hold,schedule:readEventRoleSchedule(event,plan,state)});
+  if(!write)return reply({ok:true,eventId:event.id,date:event.date,revision:doc?.revision??0,checks,record,canWrite,hold});
   if(!canWrite)return fail('Only the authorized lead or planner can update a published, open event.',403);
   if(body.revision!==(doc?.revision??0))return fail('Checks changed. Refresh and review the latest status.',409);
   const next={...record},values={...prior};
   const stamp={at,by:actor!.actorName,note:typeof body.note==='string'?body.note.trim().slice(0,400):''};
-  let extraAudit;
-  if(body.kind==='extra'){
-   const change=changeEventCheck(record,body,stamp,randomUUID);
-   if('error' in change)return fail(change.error,change.status);
-   next.extraChecks=change.checks;
-   extraAudit=change.audit;
-   // An amended checklist needs a fresh decision. A No-Go remains in force.
-   if(body.op!=='tick'||!body.done){
-    if(next.decision?.value==='GO')delete next.decision;
-    values[field('readiness')]=false;
-   }
-  }else if(body.kind==='team'||body.kind==='instructions'){
-   const team=briefingTeam(body.team);
-   if(!team||body.kind==='team'&&typeof body.done!=='boolean')return fail('Choose a valid team and action.',400);
-   if(body.note!==undefined&&(typeof body.note!=='string'||body.note.length>briefingLimit))return fail('Check the length of the briefing note.',400);
-   const receipt=record.teams?.[team];
-   const briefed=team==='Front Desk'?checks.brief:!!receipt;
-   // Instructions can be prepared in advance. Saving them never confirms a
-   // briefing or changes the shared Front Desk check.
-   if(body.kind==='instructions'){
-    if(typeof body.note!=='string')return fail('Provide the briefing instructions.',400);
-    if(briefed)return fail('Reopen the team briefing before changing the instructions.',409);
-    next.instructions={...record.instructions};
-    if(body.note?.trim())next.instructions[team]={...stamp,note:body.note.trim()};
-    else delete next.instructions[team];
-   }else{
-    if(briefed&&body.done)return fail('This team is already briefed. Reopen to make changes.',409);
-    next.teams={...record.teams};
-    if(body.done){
-     next.teams[team]={...stamp,note:(body.note??record.instructions?.[team]?.note??'').trim()};
-     if(record.instructions?.[team]){next.instructions={...record.instructions};delete next.instructions[team];}
-    }else{
-     if(receipt?.note)next.instructions={...record.instructions,[team]:receipt};
-     delete next.teams[team];
-    }
-    if(team==='Front Desk')values[field('brief')]=body.done;
-    if(!body.done&&next.decision?.value==='GO'){delete next.decision;values[field('readiness')]=false;}
-   }
+  if(body.kind==='team'&&typeof body.team==='string'&&Object.hasOwn(briefTeams,body.team)&&typeof body.done==='boolean'){
+   const team=body.team as Team;
+   next.teams={...record.teams};
+   if(body.done)next.teams[team]=stamp;else delete next.teams[team];
+   if(team==='Front Desk')values[field('brief')]=body.done;
+   if(!body.done&&next.decision?.value==='GO'){delete next.decision;values[field('readiness')]=false;}
   }else if(body.kind==='check'&&programmingCheckKeys.includes(body.key)&&!['brief','readiness'].includes(body.key)&&typeof body.done==='boolean'){
    values[field(body.key)]=body.done;
    if(!body.done&&next.decision?.value==='GO'){delete next.decision;values[field('readiness')]=false;}
   }else if(body.kind==='decision'&&['GO','NO GO'].includes(body.value)){
    if(body.value==='GO'){
     if(local.slice(0,10)!==event.date)return fail('Confirm Go on the event day.',409);
-    if(hasPendingExtraChecks(record))return fail('Complete the event-specific checks before Go.',409);
     const ready=eventExecutionReadiness(approvedEventActions({standards:state.standards||[]},plan),plan.departmentWork||[]);
     if(hold||ready.missing.length||ready.incompleteReasons.length||ready.unassigned.length||openingBlockers(event,plan).length||
        programmingCheckKeys.some(k=>k!=='readiness'&&!checks[k]))return fail('Resolve opening checks, assignments and blockers before Go.',409);
@@ -131,7 +96,7 @@ async function handle(request:Request,write=false){
   const result=await commitEventBoard([{scope:'tools',expectedRevision:tools.revision,assertOnly:true},
    ...(body.kind==='decision'&&body.value==='GO'&&house?[{scope:'house',expectedRevision:house.revision,assertOnly:true}]:[]),
    {scope,expectedRevision:doc?.revision??0,state:{...timed,[briefingKey]:{...records,[event.id]:next}}}],
-   audit('EVENT_BRIEF_RECORDED',event.id,{kind:body.kind,team:body.kind==='team'||body.kind==='instructions'?briefingTeam(body.team):undefined,decision:next.decision?.value,date:event.date,check:body.kind==='check'?body.key:undefined,done:extraAudit?extraAudit.done:body.done===true,extraCheck:extraAudit}));
+   audit('EVENT_BRIEF_RECORDED',event.id,{kind:body.kind,team:body.kind==='team'?body.team:undefined,decision:next.decision?.value,date:event.date,check:body.kind==='check'?body.key:undefined,done:body.done===true}));
   if(!result.ok)return fail('Event changed during save. Refresh and review.',409);
   return reply({ok:true,revision:(doc?.revision??0)+1});
  }catch(error){return error instanceof BoardError?fail(error.message,error.status):fail('Event state unconfirmed. Refresh before retrying.',503);}
