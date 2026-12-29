@@ -30,13 +30,3 @@ describe('Calendar meaning remains distinct from published staffing',()=>{
  it('keeps the generic recorded label and Calendar owner without inventing staffing or a venue-validation action',()=>{const rows=[{id:'activity',type:'ACTIVITY' as const,title:'Fixture activity',start:'19:00',end:'21:00',location:'Guest activity',owner:'Calendar owner',readiness:'UNKNOWN'}],before=structuredClone(rows);const programming=renderToStaticMarkup(<HouseProgrammingPanel rows={rows} operatingDate={date} eventPreflight={{}}/>),coverage=render([]);expect(programming).toContain('Calendar location · as recorded');expect(programming).toContain('Guest activity');expect(programming).toContain('Calendar owner');expect(programming).toContain('Activity owner · Calendar');expect(programming).not.toMatch(/Venue to confirm|Venue not specified/);expect(programming).toContain('href="/tools/calendar"');expect(coverage).toContain('Activities staffing');expect(coverage).toContain('No published Activities shift');expect(coverage).not.toContain('Calendar owner');expect(rows).toEqual(before);});
  it('keeps missing/unavailable and restricted navigation truthful',()=>{const html=renderToStaticMarkup(<HouseProgrammingPanel rows={null} operatingDate={date} eventPreflight={{}} calendarAccess={false}/>);expect(html).toContain('House programming unavailable');expect(html).not.toContain('Calendar activity owner');expect(html).not.toContain('/tools/calendar');});
 });
-
-it('matches readiness by occurrence when two dates use the same event title',()=>{
- const rows=[{id:'current',title:'Repeat',type:'EVENT' as const,start:'19:00',end:'21:00',location:'Bar',owner:'Lead',readiness:'UNKNOWN'}];
- const card=(eventId:string,ready:boolean)=>renderToStaticMarkup(<HouseProgrammingPanel rows={rows} operatingDate={date} eventPreflight={{}} preflights={[{kind:'EVENT',name:'Repeat',eventId,ready}]}/>);
- expect(card('earlier',true)).toContain('Lead · Unconfirmed');
- expect(card('current',true)).toContain('Lead · Ready');
- expect(card('current',false)).toContain('Lead · Incomplete');
- rows[0].readiness='BLOCKER';
- expect(card('current',true)).toContain('Lead · BLOCKER');
-});

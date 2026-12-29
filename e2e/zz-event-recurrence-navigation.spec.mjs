@@ -38,7 +38,6 @@ test("recurring Builder groups dates, opens their exact Command and never writes
   const first=dates[0],command=core.getByRole("link",{name:"Open Event Command · "+first.date,exact:true});
   await expect(command).toHaveAttribute("href","/operations/events/"+first.id);await command.click();
   await expect(page.getByRole("heading",{name:series.title,exact:true})).toBeVisible();
-    await page.locator('#event-brief > summary').click();
   await expect(page.getByRole("region",{name:"Event overview"})).toContainText(standard.activityDefinition.intention);
   await expect(page.getByRole("region",{name:"Event Day Sheet"})).toBeVisible();await expect(page.getByRole("region",{name:"Event results"})).toBeVisible();
   await page.goto("/tools/events?series="+series.id);

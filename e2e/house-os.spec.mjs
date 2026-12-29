@@ -294,7 +294,6 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await expect(page.getByText("E2E Event Command")).toBeVisible();
     await page.getByRole("link",{name:"Command",exact:true}).click();
     await expect(page.getByRole("heading",{name:"E2E Event Command"})).toBeVisible();
-    await page.locator('#event-brief > summary').click();
     await expect(page.getByText("E2E dependency")).toBeVisible();
 
     // The common map is static inventory; separate operational room routes remain available.
@@ -348,8 +347,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect(occurrence,"generated weekly occurrence").toBeTruthy();
     await page.goto(`/operations/events/${encodeURIComponent(occurrence.id)}`);
     await expect(page.getByRole("heading",{name:"E2E Mother Funkers"})).toBeVisible();
-    await page.locator('#event-brief > summary').click();
-    await expect(page.locator('#event-brief').getByText("Bar ready")).toBeVisible();
+    await expect(page.getByText("Bar ready")).toBeVisible();
     await expect(page.getByRole("region",{name:"Event overview"})).toContainText("Hosted with E2E Apapacho warmth");
     await expect(page.getByRole("region",{name:"Event results"})).toContainText("40 guests");
   });

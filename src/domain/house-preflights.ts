@@ -4,7 +4,7 @@ import {BIRTHDAY_CONFIRMATION_MS} from './birthday-source';
 import {guestMomentKey,type GuestMomentRecord} from './guest-moments';
 import type {TaskInstance} from './types';
 
-export type Preflight={eventId?:string;kind:'ACTIVITY'|'EVENT'|'BIRTHDAY';name:string;ready:boolean;expiresAt?:number};
+export type Preflight={kind:'ACTIVITY'|'EVENT'|'BIRTHDAY';name:string;ready:boolean;expiresAt?:number};
 export type PreflightList={operatingDate:string;calendarDate:string;items:Preflight[];partial:boolean};
 type Program={id:string;type:string;title:string;readiness?:string};
 export function programPreflights(rows:Program[],checks:Record<string,unknown>|null):Preflight[]{
@@ -12,7 +12,7 @@ export function programPreflights(rows:Program[],checks:Record<string,unknown>|n
   if(row.type!=='ACTIVITY'&&row.type!=='EVENT')return [];
   const ready=!!row.id&&programmingCheckKeys.every(key=>checks?.[row.id+':'+key]===true)
    &&(!row.readiness||row.readiness==='UNKNOWN'||row.readiness==='READY');
-  return [{eventId:row.id,kind:row.type,name:row.title,ready}];
+  return [{kind:row.type,name:row.title,ready}];
  }).sort((a,b)=>a.kind.localeCompare(b.kind));
 }
 export function birthdayReady(guest:BookedBirthday,record:GuestMomentRecord|undefined,tasks:Pick<TaskInstance,'id'|'status'|'verifier'|'verifiedByUserId'>[]){
