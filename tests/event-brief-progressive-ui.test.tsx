@@ -82,5 +82,12 @@ it('confirms a save before held context, rejects its late old frame, and finds t
  const held=deferred<Response>();let saved=false;fetcher.mockImplementation(async(url:string,init?:RequestInit)=>{
   if(init?.method==='PATCH'){state.eventPlans[0]={...state.eventPlans[0],...JSON.parse(String(init.body)).results};saved=true;return Response.json({ok:true,revision:11,plan:state.eventPlans[0]})}
   if(view(url)==='brief-context')return held.promise;if(view(url)==='save-confirmation')return Response.json({ok:true,revision:11,event:state.calendarEvents[0],plan:state.eventPlans[0]});return Response.json({...core(),revision:saved?11:10});
- });await mount();await edit('What worked?','Synthetic saved before slow context');await act(async()=>button('Save event results').props.onClick());expect(text()).toContain('Canonical readback confirmed');expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);await act(async()=>held.resolve(Response.json({...context(),marketing:[{id:'old',eventId:id,title:'Pre-save late context'}]})));expect(text()).not.toContain('Pre-save late context');expect(field('What worked?').props.value).toBe('Synthetic saved before slow context');await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(field('What worked?').props.value).toBe('Synthetic saved before slow context');expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);
+ });await mount();await edit('What worked?','Synthetic saved before slow context');await act(async()=>button('Save event results').props.onClick());
+ // The click does not return the async save. Wait for its readback while
+ // keeping the older supporting response unresolved.
+ await vi.waitFor(async()=>{
+  await act(async()=>{});
+  expect(text()).toContain('Canonical readback confirmed');
+ },{timeout:3000,interval:20});
+ expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);await act(async()=>held.resolve(Response.json({...context(),marketing:[{id:'old',eventId:id,title:'Pre-save late context'}]})));expect(text()).not.toContain('Pre-save late context');expect(field('What worked?').props.value).toBe('Synthetic saved before slow context');await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(field('What worked?').props.value).toBe('Synthetic saved before slow context');expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);
 });
