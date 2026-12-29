@@ -26,7 +26,9 @@ export function RecurringActivityBuilder({entry}:{entry:BuilderSeries}){
       <p className="policy">Future and historical dates remain separate. Open the specific date for execution and learning.</p>
       <div className="rows">{occurrences.map(event=><div className="row" key={event.id}>
         <div><b>{event.date} · {event.title}</b><p>{event.start}–{event.end} · Standard v{event.activityStandardVersion??"unavailable"} · {event.briefArchive?"ARCHIVED BRIEF":event.status.replaceAll("_"," ")}{event.recurrenceOverride?" · individually edited":""}</p></div>
-        <Link className="btn" href={eventCommandHref(event)}>Open Event Command · {event.date}</Link>
+        <div className="buttonrow">
+        {!event.briefArchive&&<Link className="btn" href={'/tools/events?event='+encodeURIComponent(event.id)}>Review brief · {event.date}</Link>}
+        <Link className="btn" href={eventCommandHref(event)}>Open Event Command · {event.date}</Link></div>
       </div>)}</div>
       {!occurrences.length&&<p>No dated occurrences are currently stored for this series. View recurrence in House Calendar.</p>}
     </details>
