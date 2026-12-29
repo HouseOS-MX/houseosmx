@@ -853,17 +853,3 @@ export async function commitEventBoard(writes:RoomMoveWrite[],audit:OperationalE
  }
  return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:actor.actorName})});
 }
-
-/** One authenticated Guest Care change, including the private Ops alert in the same transaction. */
-export async function commitGuestSafety(before:SharedDocument,state:unknown,safety:RoomMoveWrite,user:StoredUser){
- const actor=await currentHumanAttribution();
- if(before.scope!=='house'||safety.scope!=='ops-safety-'+(process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192')||
-    !safety.state||safety.assertOnly||!actor||actor.actorUserId!==user.id||actor.actorName!==user.displayName)
-  throw Error('Authenticated safety response unavailable. Call management directly.');
- (await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(before.state,state);
- const next=operationalHouseState(attributeHumanWrite('house',before.state,state,actor,true));
- const writes=[{scope:'house',expectedRevision:before.revision,state:next},safety];
- if(!remoteConfig())return sqlite.saveRoomMoveDocuments(writes,undefined,user.displayName);
- return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',
-  body:JSON.stringify({p_writes:writes,p_events:[],p_updated_by:user.displayName})});
-}

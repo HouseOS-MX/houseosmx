@@ -1,4 +1,3 @@
-import {finishSafetyResponse} from './safety-fixture.mjs';
 import {test,expect} from "@playwright/test";
 
 const owner={displayName:"E2E Owner",userCode:"01",pin:"2468"};
@@ -75,7 +74,6 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  await expect(incident.getByRole("button",{name:"Record removal outcome"})).toHaveCount(0);
  const final=(await (await page.request.get("/api/guest-care")).json()).cases.filter(x=>x.guest==="E2E Conduct Guest");
  expect(final).toHaveLength(1);expect(final[0].lifecycleHistory.map(x=>x.action)).toEqual(["RECORD_FINAL_WARNING","RESOLVE_CONDUCT","REOPEN_CASE","RECLASSIFY_CASE"]);
- await finishSafetyResponse(page,final[0].id,'Guest conduct');
  await managerContext.close();
 });
 
