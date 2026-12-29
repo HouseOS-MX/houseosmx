@@ -52,6 +52,12 @@ export function useEventBrief(eventId:string,identity:string){
   catch(reason){if(isCurrent(eventId,identity,run)&&!abort.signal.aborted){setError(reason instanceof Error?reason.message:'The saved brief is unavailable.');if(denied)setData(latest=>latest?denyReading(latest):latest);}}
   finally{if(isCurrent(eventId,identity,run)){coreBusy.current=false;setRefreshing(false);}}
  };
+ useEffect(()=>{
+  if(typeof window==='undefined'||typeof window.addEventListener!=='function')return;
+  const changed=(e:Event)=>{if((e as CustomEvent).detail===eventId)void reload(true)};
+  window.addEventListener('event-date-changed',changed);
+  return()=>window.removeEventListener('event-date-changed',changed);
+ },[eventId,identity]);
  useEffect(()=>{void reload(false);return()=>{sequence.current++;controller.current?.abort();historyController.current?.abort();};
  // Every request is scoped to the actual current identity and occurrence.
  // eslint-disable-next-line react-hooks/exhaustive-deps

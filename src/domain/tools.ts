@@ -93,6 +93,7 @@ export interface EventDepartmentWork extends HumanAttributed{
   note?:string;
   status:EventDepartmentWorkStatus;
   phase?:"BEFORE"|"DURING"|"AFTER";
+  stage?:"prep"|"flight"|"live";
   workstream?:string;
   workstreamOwner?:string;
   supportingDepartments?:EventDepartment[];

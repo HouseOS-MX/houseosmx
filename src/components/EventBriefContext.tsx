@@ -4,7 +4,7 @@ import {activityPlanningMeasures} from "@/domain/event-brief";
 
 const List=({items,empty}:{items?:string[];empty:string})=>items?.length?<ul>{items.map((item,index)=><li key={`${item}-${index}`}>{item}</li>)}</ul>:<p>{empty}</p>;
 
-export function EventBriefContext({plan}:{plan:EventPlan}){
+export function EventBriefContext({plan,showTargets=true}:{plan:EventPlan;showTargets?:boolean}){
   const targets=activityPlanningMeasures(plan);
   return <section className="card" aria-label="Event overview">
     <div className="cardhead"><h3>Event overview</h3><span>{plan.status.replaceAll("_"," ")} brief · read only</span></div>
@@ -14,7 +14,7 @@ export function EventBriefContext({plan}:{plan:EventPlan}){
       <article data-overview-section="anti-standards"><span>02 · What this event must not become</span><List items={plan.antiStandards} empty="No anti-standard recorded."/></article>
       <article data-overview-section="property-expression"><span>03 · What makes this activity uniquely Apapacho</span><p>{plan.propertyExpression||"Not recorded for this event."}</p></article>
       <article data-overview-section="decision-rules"><span>04 · Decision Rules</span><List items={plan.decisionRules} empty="No decision rules recorded."/></article>
-      <article className="event-command-targets" data-overview-section="targets"><span>05 · Targets</span>{targets.length?targets.map(target=><div key={target.id} className="event-command-target"><b>{target.name}</b><p>{target.target??"Not set"} {target.unit||""}</p><small>Threshold: {target.successThreshold||"Not set"}</small><small>Assumptions: {target.planningAssumptions||"Not set"}</small></div>):<p>No approved planning targets recorded.</p>}</article>
+      {showTargets&&<article className="event-command-targets" data-overview-section="targets"><span>05 · Targets</span>{targets.length?targets.map(target=><div key={target.id} className="event-command-target"><b>{target.name}</b><p>{target.target??"Not set"} {target.unit||""}</p><small>Threshold: {target.successThreshold||"Not set"}</small><small>Assumptions: {target.planningAssumptions||"Not set"}</small></div>):<p>No approved planning targets recorded.</p>}</article>}
     </div>
   </section>;
 }
