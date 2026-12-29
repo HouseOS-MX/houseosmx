@@ -1,5 +1,6 @@
 "use client";
 import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
+import {resolveEventRole,type EventRoleSchedule} from '@/domain/event-role-schedule';
 import {toolsWriteBody} from '@/domain/tools-write';
 import {useStaffDraft,staffDraftField} from '@/lib/use-staff-draft';
 import {useRef,useState} from 'react';
@@ -9,7 +10,7 @@ import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import type {CalendarEvent,RosterPerson,ToolsState} from '@/domain/tools';
 
 /** Reconcile an occurrence's lead explicitly; never derive authority from owner text. */
-export function EventLeadIdentityAssignment({event,people}:{event:CalendarEvent;people:RosterPerson[]}){
+export function EventLeadIdentityAssignment({event,people,schedule}:{event:CalendarEvent;people:RosterPerson[];schedule?:EventRoleSchedule}){
  const draft=useStaffDraft('event-lead:'+event.id),sending=useRef(false);
  const {profile}=useAccessSession(),[personId,setPersonId]=staffDraftField(draft,'personId',event.eventLeadPersonId||''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const eligible=people.filter(person=>person.authUserId&&explicitPersonForAuthUser(people,person.authUserId)?.id===person.id);
@@ -22,7 +23,7 @@ export function EventLeadIdentityAssignment({event,people}:{event:CalendarEvent;
    const read=await fetch('/api/shared/tools',{cache:'no-store'}),document=await read.json();if(!read.ok||!document.state)throw new Error(document.error||'Calendar state is unavailable. Nothing was saved.');
    const state=document.state as ToolsState,current=state.calendarEvents.find(row=>row.id===event.id);
    if(current && (current.eventLeadPersonId||'')===personId){
-    draft.clear();setNotice('Event Lead confirmed in the saved occurrence.');setConfirmed(false);return;
+    draft.clear();setNotice(personId?'Event Lead confirmed in the saved occurrence.':'This event follows the published schedule.');setConfirmed(false);return;
    }
    if(!current||(current.eventLeadPersonId||'')!==(draft.fields.originalLead??event.eventLeadPersonId??''))throw new Error('Event Lead changed. Refresh before assigning; nothing was overwritten.');
    const body=toolsWriteBody(state,{...state,calendarEvents:state.calendarEvents.map(row=>row.id===event.id?{...row,eventLeadPersonId:personId||undefined}:row)},document.revision);sent=true;
@@ -31,11 +32,11 @@ export function EventLeadIdentityAssignment({event,people}:{event:CalendarEvent;
    if(!response.ok){rejected=response.status<500;throw new Error(result.error||'Event Lead save unavailable.');}
    const saved=(result.state as ToolsState)?.calendarEvents.find(row=>row.id===event.id);
    if(saved?.eventLeadPersonId!==(personId||undefined))throw new Error('Assignment could not be confirmed. Refresh before retrying.');
-   draft.clear();setNotice(`Event Lead saved: ${people.find(row=>row.id===personId)?.name||'Unassigned'}.${result.auditWarning?' Audit recording failed; reconcile before retrying.':''}`);setConfirmed(false);
+   draft.clear();setNotice(`Event Lead saved: ${people.find(row=>row.id===personId)?.name||'Use published schedule'}.${result.auditWarning?' Audit recording failed; reconcile before retrying.':''}`);setConfirmed(false);
   }catch(error){setNotice(sent&&!rejected?'Event Lead save is unconfirmed. Refresh saved state before retrying; no automatic retry was made.':error instanceof Error?error.message:'Assignment was not saved.');}finally{sending.current=false;setBusy(false);}
  }
- return <section className="builder-section"><h4>Event Lead · this occurrence</h4><p className="policy">Current: {assigned?.name||'Not explicitly assigned'}. The owner label does not grant login access. This assignment preserves the Activity Standard and the event brief.</p>
-  {allowed?<><label><span className="eyebrow">Select Event Lead</span><select value={personId} onChange={e=>{if(draft.read().originalLead===undefined)draft.change('originalLead',event.eventLeadPersonId||'');setPersonId(e.target.value);setConfirmed(false);}}><option value="">Unassigned</option>{eligible.map(person=><option key={person.id} value={person.id}>{person.name} · User {person.userCode}</option>)}</select></label><label className="token"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this occurrence's Event Lead.</label><button className="btn" disabled={busy||!confirmed} onClick={()=>void save()}>{busy?'Saving…':'Save Event Lead'}</button></>:<p className="policy">An authorized event manager must reconcile this assignment.</p>}
+ return <section className="builder-section"><h4>Event Lead · this occurrence</h4><p className="policy">{assigned?'Assigned directly · '+assigned.name:event.eventLeadPersonId?'Assigned person unavailable':schedule?resolveEventRole(schedule,'Event Lead'):'See Event Command for published coverage'}. A named lead takes priority. Schedule changes update role labels without granting editing access.</p>
+  {allowed?<><label><span className="eyebrow">Select Event Lead</span><select value={personId} onChange={e=>{if(draft.read().originalLead===undefined)draft.change('originalLead',event.eventLeadPersonId||'');setPersonId(e.target.value);setConfirmed(false);}}><option value="">Use schedule · no named lead</option>{eligible.map(person=><option key={person.id} value={person.id}>{person.name} · User {person.userCode}</option>)}</select></label><label className="token"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this occurrence's Event Lead.</label><button className="btn" disabled={busy||!confirmed} onClick={()=>void save()}>{busy?'Saving…':'Save Event Lead'}</button></>:<p className="policy">An authorized event manager must reconcile this assignment.</p>}
   {draft.error&&<p role="alert">{draft.error}</p>}{notice&&<p role="status">{notice}</p>}
  </section>;
 }
