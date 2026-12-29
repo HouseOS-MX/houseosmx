@@ -90,7 +90,7 @@ export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=fa
   </div>
   {!!attention.length&&<p className="board-alert">{attention.length} overdue or blocked · {attention.slice(0,3).map(r=>r.action.task).join(' · ')}</p>}
   {board&&<details className="sheet-opening" open={stage==='flight'}><summary>Team briefings &amp; Go / No-Go <b>{opening.error?'Unconfirmed':decision?.value||'Review'}</b></summary>
-   <EventOpening opening={opening} event={event} plan={plan} today={model.nowLocal.slice(0,10)} missing={missing}/>
+   <EventOpening opening={opening} sheet={model} event={event} plan={plan} today={model.nowLocal.slice(0,10)} missing={missing}/>
   </details>}
   {groups.filter(key=>stage==='all'||stage===key).map(key=>{
    const items=rows.filter(r=>visible(r)&&eventStage(event,r.action)===key);

@@ -144,3 +144,27 @@ it('preserves the service-day totals across roles while keeping occupancy detail
  expect(score.items).toContainEqual(expect.objectContaining({key:'inspections',lost:0.5}));
  expect(JSON.stringify(score)).not.toMatch(/occupancy|Rooms|sales/);
 });
+
+it('links the overdue queue only for authorized team readers, preserving all readers’ totals',async()=>{
+ const doc=record();
+ const inputs=doc.state.score.items.map(item=>({...item,credit:1,
+   ...(item.key==='preflight'?{preflightCount:1,units:{missed:0,due:1}}:{})}));
+ const legacyMaintenance=inputs.find(item=>item.key==='maintenance')!;
+ const full=houseDayScore(date,asOf,'LIVE',inputs.map(item=>item===legacyMaintenance?
+  {...item,credit:0,label:'Overdue repairs',detail:'1 normal',units:{missed:0,critical:0,normal:1}}:item),4);
+ f.read.mockResolvedValue({...doc,state:storedScoreRecord({version:4,property,score:full,legacyMaintenance})});
+ for(const [reader,link,restricted] of [
+   [profile(),true,false],
+   [profile(['HOUSE_STATE_VIEW','HOUSE_MANAGER_DAILY','MAINTENANCE_VERIFY']),true,false],
+   [profile(['HOUSE_STATE_VIEW','HOUSE_MANAGER_DAILY','MAINTENANCE_VIEW']),false,false],
+   [profile(['HOUSE_STATE_VIEW','MAINTENANCE_ASSIGN']),false,true]
+ ] as const){
+   f.profile.mockResolvedValue(reader);
+   const {score}=await (await GET()).json();
+   expect(score.percent).toBe(full.percent);
+   const loss=score.items.find((item:{lost:number})=>item.lost>0);
+   expect(loss).toMatchObject({key:restricted?'restricted':'maintenance',lost:.5});
+   expect(!!loss.canViewRepairs).toBe(link);
+   expect(JSON.stringify(score)).not.toMatch(/legacyMaintenance|repairRule/);
+ }
+});

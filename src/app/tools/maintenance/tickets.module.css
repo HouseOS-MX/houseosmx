@@ -11,5 +11,88 @@
 .intake .options input {width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--ink);appearance:auto}
 .decision {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:12px}
 .decision button[aria-pressed=true] {color:white;background:#20201e}
-.urgent {color:#963409}
-@media(max-width:900px){:global(#new-repair):has(.intake) {grid-row:1;scroll-margin-top:85px}}
+.queue {container:queue / inline-size; --subtle:#5f5c53; --wash:#ebe9e1; --danger:#9a321e}
+.controls,.filters,.dates,.place,.receipt {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.controls input {flex:1 1 190px}
+.controls select {flex:0 1 155px}
+.queue .controls :is(input,select),.queue .editor :is(input,select,textarea) {
+  min-width:0;box-sizing:border-box;font:400 16px/1.35 var(--sans,sans-serif);
+  color:var(--ink);border:1px solid #bcb9ae;border-radius:7px;background:#fffefa;padding:9px;
+}
+.queue .controls :is(input,select),.queue .assignment :is(input,select) {height:44px;align-self:start;white-space:nowrap;text-overflow:ellipsis}
+.filters {gap:6px;margin:12px 0 16px}
+.queue .filters select {width:129px}
+.queue .filters select.selected {width:auto}
+.filters button,.dates button,.queue .filters select {font:600 14px/1.2 var(--sans,sans-serif);color:var(--ink);background:none;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:8px 11px;min-height:38px}
+.filters button:hover,.dates button:hover,.ticket>.row:hover {background:var(--wash)}
+.filters button[aria-pressed=true],.queue .filters select.selected {background:var(--ink);color:white;border-color:var(--ink)}
+.filters button span {margin-left:4px;font-variant-numeric:tabular-nums;opacity:.82}
+.queue details.ticket {display:block;border-top:1px solid var(--line);padding:0;min-width:0}
+.queue details.ticket[hidden] {display:none}
+.queue .ticket[open] {border-block:1px solid #afa99e}
+.queue .ticket[open]+.ticket {border-top:0}
+.queue .row {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr) minmax(160px,1fr) 12px;gap:14px;align-items:center;list-style:none;padding:17px 9px;min-width:0;font:400 14px/1.35 var(--sans,sans-serif)}
+.row::-webkit-details-marker {display:none}
+.ticket[open]>.row {background:var(--wash);box-shadow:inset 3px 0 0 var(--orange,#fc692c)}
+.issue,.who,.phase {min-width:0;display:grid;gap:5px}
+.place {gap:4px 8px;font-size:13px;font-weight:500;color:var(--subtle)}
+.place [data-priority] {font-size:12px;text-transform:capitalize;display:inline-flex;align-items:center;gap:6px;font-weight:650}
+.place [data-priority]::before {content:"";width:8px;height:8px;background:#938f85;border-radius:50%}
+.place [data-priority=CRITICAL]::before,.place [data-priority=URGENT]::before {background:#bb3214}
+.place [data-priority=CRITICAL],.place [data-priority=URGENT],.place strong,.warn {color:var(--danger);font-weight:700}
+.place [data-priority=PREVENTIVE]::before {background:#628476}
+.issue .subject,.step {display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.issue .subject {font-size:17px;font-weight:700;line-height:1.28;letter-spacing:-.012em}
+.ticket[open] .subject,.ticket[open] .step {display:block;overflow:visible}
+.step,.age,.who {font-size:14px;color:var(--subtle)}
+.who strong {font-weight:600;font-size:15px;color:var(--ink)}
+.phase {justify-items:start}
+.queue .phase .badge {font:650 13px/1.3 var(--sans,sans-serif);text-transform:none;letter-spacing:0;border:none;border-radius:6px;color:#23486c;background:#e2ebf5;padding:5px 9px}
+.queue .phase .badge:before {display:none}
+.phase .badge:is([data-stage="Blocked"],[data-stage="Unassigned"],[data-stage="Finish assignment"]) {color:var(--danger);background:#f9e3d8}
+.phase .badge:is([data-stage="Needs evidence"],[data-stage="In progress"]) {color:#75500c;background:#f7ecd0}
+.phase .badge:is([data-stage="Needs verification"],[data-stage="Needs closure"]) {color:#554180;background:#ebe6f7}
+.phase .badge[data-stage="Verified and closed"] {color:#205337;background:#dcece1}
+.arrow {width:9px;height:9px;border:solid var(--subtle);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);align-self:center;justify-self:center}
+.ticket[open] .arrow {transform:rotate(225deg)}
+.editor {display:grid;gap:10px;padding:8px 12px 18px;font-size:15px;line-height:1.45;grid-template-columns:minmax(0,1fr)}
+.queue .editor>p,.editor .decision {margin:0}
+.editor>button,.assignment button {justify-self:start}
+.queue .editor :global(.btn) {min-height:42px}
+.editor .fold {border-top:1px solid var(--line)}
+.editor .fold>summary {font-size:14px}
+.editor label,.record {min-width:0;display:grid;gap:5px;font-weight:600;font-size:14px}
+.record {font-weight:400;line-height:1.5}
+.record a,.receipt a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+.editor :is(input,select,textarea) {width:100%;min-width:0}
+.editor textarea {resize:vertical;min-height:72px}
+.queue .editor .assignment,.evidence {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}
+.dates,.full {grid-column:1/-1}
+.dates {font-size:13px;color:var(--subtle)}
+.dates button {font-size:13px}
+.evidence {grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.editor [role=status],.receipt {font-weight:600;color:#1c523a;background:#e2eee5;font-size:15px;padding:9px}
+.editor [role=alert] {font-weight:650;color:var(--danger);font-size:15px}
+.receipt {margin:8px 0;scroll-margin:120px}
+.archive {border-top:1px solid var(--line);padding-top:18px;margin-top:8px}
+.archive h4 {font-size:18px;margin:0 0 8px}
+.archive>div {border-top:1px solid var(--line)}
+@container queue (max-width:620px){
+  .queue .row {grid-template-columns:minmax(0,1fr) minmax(0,1fr) 10px;gap:10px 6px;padding:15px 6px}
+  .issue {grid-column:1/3}
+  .phase {grid-column:2/4;justify-items:end;text-align:right}
+  .arrow {grid-column:3;grid-row:1}
+  .queue .editor .assignment,.evidence {grid-template-columns:minmax(0,1fr)}
+  .editor {padding:8px 4px 14px}
+  .queue .editor :global(.btn),.filters button,.dates button,.queue .filters select {min-height:44px}
+  .evidence button,.editor>button,.assignment button {justify-self:stretch}
+  .filters button,.queue .filters select {font-size:13px;padding:7px;min-height:44px}
+  .controls select {flex:auto}
+  .queue .filters select {width:115px}
+  .age,.who {font-size:13px}
+}
+
+.queue .filters select option {background:#fffefa;color:var(--ink)}
+.sr {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.queue .editor button:disabled {background:var(--wash);border-color:var(--line);color:#69665d;cursor:not-allowed}

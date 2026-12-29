@@ -2,6 +2,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {EventExtraChecks} from './EventExtraChecks';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
+import {buildEventDaySheet,type DaySheetRow,type DaySheetModel} from '@/domain/event-day-sheet';
 import {resolveEventRole} from '@/domain/event-role-schedule';
 import {briefingLimit,briefTeams,captureTeam,actionForTeam,checkLabels,openingBlockers,type Team,type BriefView,type Stamp} from '@/domain/event-board';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
@@ -47,12 +48,21 @@ export function useOpening(event:CalendarEvent,enabled:boolean,plan?:EventPlan){
 function stamp(s:Stamp){
  return s.by+' · '+new Date(s.at).toLocaleString('en-GB',{timeZone:'America/Mexico_City',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 }
-function TeamBriefing({team,opening,plan}:{team:Team;opening:ReturnType<typeof useOpening>;plan:EventPlan}){
+function briefingTime(at:string|undefined,date:string){
+ if(!at)return 'Timing required';
+ const day=at.slice(0,10),time=at.slice(11);
+ if(day===date)return time;
+ // Both values are already Mexico City wall time. Format the calendar day
+ // separately so an operator's device time zone cannot shift the date.
+ const label=new Date(day+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
+ return label+' · '+time;
+}
+function TeamBriefing({team,opening,plan,rows,date}:{team:Team;opening:ReturnType<typeof useOpening>;plan:EventPlan;rows:DaySheetRow[];date:string}){
  const {value,busy,submit}=opening;
  const [draft,setDraft]=useState<{text:string;base:string}>();
  const saved=value?.record.teams?.[team],instructions=value?.record.instructions?.[team];
  const done=team==='Front Desk'?value?.checks.brief:!!saved;
- const tasks=(plan.departmentWork??[]).filter(a=>a.executionRequired!==false&&actionForTeam(a,team));
+ const tasks=rows.filter(row=>actionForTeam(row.action,team));
  const shots=team===captureTeam?plan.contentCapture??[]:[];
  const base=JSON.stringify([saved,instructions,done]);
  const conflict=draft&&draft.base!==base;
@@ -70,8 +80,8 @@ function TeamBriefing({team,opening,plan}:{team:Team;opening:ReturnType<typeof u
   {!!shots.length&&<div className="capture-list"><b>Content capture</b>
    <ul>{shots.map((shot,i)=><li key={i}>{shot}</li>)}</ul>
   </div>}
-  {!!tasks.length&&<ul className="team-tasks">{tasks.map(a=><li key={a.id}>
-   {a.scheduledAt&&<small>{a.scheduledAt.slice(11)} · </small>}{a.task}
+  {!!tasks.length&&<ul className="team-tasks">{tasks.map(({action:a,scheduledAt})=><li key={a.id}>
+   <small>{briefingTime(scheduledAt,date)} · </small>{a.task}
    {a.owner&&<span> · {resolveEventRole(value?.schedule,a.owner,a.id)}</span>}
   </li>)}</ul>}
   {saved?.note&&<p className="team-note">{saved.note}</p>}
@@ -90,7 +100,9 @@ function TeamBriefing({team,opening,plan}:{team:Team;opening:ReturnType<typeof u
   </>}
  </details>;
 }
-export function EventOpening({opening,event,plan,today,missing}:{opening:ReturnType<typeof useOpening>;event:CalendarEvent;plan:EventPlan;today:string;missing:boolean}){
+export function EventOpening({opening,event,plan,today,missing,sheet=buildEventDaySheet(event,plan)}:{opening:ReturnType<typeof useOpening>;event:CalendarEvent;plan:EventPlan;today:string;missing:boolean;sheet?:DaySheetModel}){
+ // Brief every department from the complete Day Sheet, independent of its active filters.
+ const rows=[...sheet.rows,...sheet.unscheduled];
  const {value,submit,busy,notice,error}=opening;
  const [notes,setNotes]=useState<Record<string,string>>({});
  const decision=value?.record.decision,checks=value?.checks||{};
@@ -107,7 +119,7 @@ export function EventOpening({opening,event,plan,today,missing}:{opening:ReturnT
   {value?.canWrite&&<p>Save instructions in advance. Confirm each briefing after you speak to the team.</p>}
   {!!plan.contingencies?.length&&<p><b>Backup plan</b> · {plan.contingencies.join(' · ')}</p>}
   <div className="briefing-teams">
-   {(Object.keys(briefTeams) as Team[]).map(team=><TeamBriefing key={event.id+team} team={team} opening={opening} plan={plan}/>)}
+   {(Object.keys(briefTeams) as Team[]).map(team=><TeamBriefing key={event.id+team} team={team} opening={opening} plan={plan} rows={rows} date={event.date}/>)}
   </div>
   <h4>Go / No-Go</h4>
   <p>These four checks are required for every event.</p>
