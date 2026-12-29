@@ -1,3 +1,4 @@
+import {cloudbedsStaffDirectory, STAFF_NAME_UNAVAILABLE} from "./cloudbeds-checkin-names";
 import {createHash,timingSafeEqual} from "node:crypto";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 
@@ -98,23 +99,42 @@ type UserDirectory=Map<string,string>;
 let userCache:{expires:number;value:UserDirectory}|null=null;
 async function getCloudbedsUserDirectory(signal?:AbortSignal):Promise<UserDirectory>{
  if(userCache&&userCache.expires>Date.now())return userCache.value;
- const payload=await webhookRequest(API_V13,`getUsers?property_ids=${encodeURIComponent(PROPERTY_ID)}`,signal?{signal}:undefined);
- const map=new Map<string,string>();
- for(const row of dataRows(payload)){
-  const id=str(row,["userID","userId","id"]);if(!id)continue;
-  const first=str(row,["firstName","userFirstName","first_name"]),last=str(row,["lastName","userLastName","last_name"]);
-  const full=[first,last].filter(Boolean).join(" ").trim();
-  const name=str(row,["displayName","userName","username","name","email"])||full||`Cloudbeds user ${id}`;
-  map.set(id,name);
- }
- userCache={expires:Date.now()+USER_CACHE_MS,value:map};return map;
+ const timeout=AbortSignal.timeout(3500);
+ const payload=await webhookRequest(API_V13,`getUsers?property_ids=${encodeURIComponent(PROPERTY_ID)}`,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const names=cloudbedsStaffDirectory(payload,PROPERTY_ID);
+ // An unavailable or malformed response must be retriable on the next read.
+ if(names.size)userCache={expires:Date.now()+USER_CACHE_MS,value:names};
+ return names;
 }
 
 export async function getCloudbedsCheckInActors(reservationIDs:string[],options?:{signal?:AbortSignal}):Promise<Record<string,CloudbedsCheckInActor>>{
- const state=normalizeState((await getSharedDocument(SCOPE))?.state),unique=[...new Set(reservationIDs.filter(Boolean))];
- const userIds=[...new Set(unique.map(id=>state.events[id]).filter(event=>event?.actorType==="user"&&event.actorID).map(event=>event.actorID as string))];
- let directory=new Map<string,string>();if(userIds.length)try{directory=await getCloudbedsUserDirectory(options?.signal)}catch{}
+ const state=normalizeState((await getSharedDocument(SCOPE))?.state);
+ const unique=[...new Set(reservationIDs.filter(Boolean))];
+ const eventFor=(id:string)=>{
+  const event=state.events[id];
+  return event?.reservationID===id&&event.propertyID===PROPERTY_ID?event:undefined;
+ };
+ const needsNames=unique.some(id=>{
+  const event=eventFor(id);
+  return event?.actorType==="user"&&event.actorID;
+ });
+ // An unavailable directory should leave the original audit time and the
+ // distinction between a staff check-in, automation and missing history intact.
+ const directory=needsNames?await getCloudbedsUserDirectory(options?.signal).catch(()=>null):null;
  const result:Record<string,CloudbedsCheckInActor>={};
- for(const reservationID of unique){const event=state.events[reservationID];if(!event){result[reservationID]={reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"HISTORY_NOT_CAPTURED"};continue;}if(event.actorType==="user"){result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:event.actorID?(directory.get(event.actorID)||`Cloudbeds user ${event.actorID}`):"Cloudbeds user",attribution:"CAPTURED_USER"};continue;}result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:"Cloudbeds system",attribution:"CAPTURED_SYSTEM"};}
+ for(const reservationID of unique){
+  const event=eventFor(reservationID);
+  if(!event){
+   result[reservationID]={reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"HISTORY_NOT_CAPTURED"};
+   continue;
+  }
+  const user=event.actorType==="user";
+  // Retain provider IDs only in the server-side audit document.
+  result[reservationID]={
+   reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:null,
+   actorName:user?(event.actorID&&directory?.get(event.actorID)||STAFF_NAME_UNAVAILABLE):"Cloudbeds system",
+   attribution:user?"CAPTURED_USER":"CAPTURED_SYSTEM",
+  };
+ }
  return result;
 }
