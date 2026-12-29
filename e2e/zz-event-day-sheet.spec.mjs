@@ -38,14 +38,16 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
  await expect(sheet).toBeVisible();
  await expect(sheet.locator('.event-day-action strong')).toHaveText(work.map(x=>x.task));
  await expect(sheet.locator('.event-day-badge')).toHaveText(['Completed','Overdue · unresolved','Now','Blocked','Upcoming','Upcoming','Upcoming','Unscheduled']);
- await expect(sheet.locator('.event-day-focus').first()).toContainText('Run guest welcome');
- await expect(sheet.locator('.event-day-focus').nth(1)).toContainText('Publish live recap');
+ await expect(sheet.locator('.board-focus > div').first()).toContainText('Run guest welcome');
+ await expect(sheet.locator('.board-focus > div').nth(1)).toContainText('Publish live recap');
  await expect(sheet.getByRole('article',{name:'Day Sheet action Publish live recap'})).toContainText('Waiting: Run guest welcome');
  await expect(sheet.getByText('Unassigned',{exact:true})).toHaveCount(2);
  await expect(sheet.getByText('Confirm supplier follow-up')).toBeVisible();
  await expect(sheet).not.toContainText('Attendance');
  await expect(sheet).not.toContainText('At least 40');
- await expect(page.getByRole('region',{name:'Event overview'})).toContainText('Attendance');
+ await page.locator('#event-brief > summary').click();
+ await expect(page.getByRole('region',{name:'Event overview'})).not.toContainText('Attendance');
+ await expect(page.getByRole('region',{name:'Approved execution brief'})).not.toContainText('Confirm opening stock');
  await expect(page.getByRole('region',{name:'Event results'})).toContainText('Attendance');
  for(const width of [1440,1024,768,390]){
   await page.setViewportSize({width,height:900});await sheet.scrollIntoViewIfNeeded();
@@ -55,6 +57,7 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
  }
  await page.setViewportSize({width:1440,height:900});
  let writeCount=0;page.on('request',request=>{if(request.method()==='PATCH'&&request.url().includes('/api/events/'))writeCount++});
+ await sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).locator('summary').click();
  await sheet.getByLabel(/Update status for Run guest welcome/).selectOption('DONE');
  await sheet.getByLabel(/Operational observation for Run guest welcome/).fill('Welcome completed at the live checkpoint.');
  await sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).getByRole('button',{name:'Save action update'}).click();
@@ -69,6 +72,7 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
  await expect(sheet.getByRole('article',{name:'Day Sheet action Publish live recap'}).getByText('Upcoming',{exact:true})).toBeVisible();
 
  const blockedAction=sheet.getByRole('article',{name:'Day Sheet action Prepare quiet-hours handover'});
+ await blockedAction.locator('summary').click();
  await blockedAction.getByLabel(/Update status/).selectOption('BLOCKED');
  await expect(blockedAction.getByLabel(/Blocked reason/)).toBeVisible();
  await blockedAction.getByRole('button',{name:'Save action update'}).click();
