@@ -10,7 +10,7 @@ export function hasDebriefLearning(debrief:EventDebrief|undefined){
 
 export function standardRevisionRequested(debrief:EventDebrief|undefined){
  if(debrief?.standardRevisionNeeded!==undefined)return debrief.standardRevisionNeeded;
- return /^(yes|true|needed|required|review)\b/i.test(debrief?.standardRevision.trim()||'');
+ return /^(yes|true|needed|required|review)\b/i.test(debrief?.standardRevision?.trim()||'');
 }
 
 /**

@@ -9,7 +9,13 @@ const initial:LogFilter={from:'',to:'',status:'ALL',route:'ALL'};
 export function MaintenanceLog({selector}:{selector:ReactNode}){
  const {profile}=useAccessSession();
  const {state,sync}=useToolsRuntime();
- const [filters,set]=useState(initial);
+ const [filters,set]=useState(()=>{
+   if(typeof window==='undefined')return initial;
+   const q=new URLSearchParams(window.location.search);
+   const from=q.get('maintenanceFrom')||'',to=q.get('maintenanceTo')||'';
+   const valid=(s:string)=>/^20\d{2}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+   return valid(from)&&valid(to)?{...initial,from,to}:initial;
+ });
  if(!profile||!canReadMaintenanceLog(profile))return <section className="card tool-full">{selector}<p>Maintenance log access required.</p></section>;
  const invalid=!!filters.to&&filters.from>filters.to;
  const byClosure=filters.status==='CLOSED';

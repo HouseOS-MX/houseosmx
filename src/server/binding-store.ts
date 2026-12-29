@@ -48,6 +48,36 @@ export async function readBedInspectionEvents(from:string,until:string){
  return saved.map(row=>JSON.parse(String(row.payload_json)) as Record<string,unknown>);
 }
 
+// The learning report compares recorded rejections with later passes. Keep
+// free text, reservation and actor fields out of this bounded projection.
+export type InspectionDecision={at:string;kind:string;workId:string;unitId:string};
+export async function readInspectionDecisions(from:string,until:string){
+ const property='8335835769864192',limit=500;
+ if(remoteConfig()){
+  const rows:InspectionDecision[]=[];
+  const select='at:occurred_at,kind:event_type,workId:payload_json->>workId,unitId:payload_json->>roomID';
+  for(let page=0;page<10;page++){
+   const q=new URLSearchParams({select,property_id:'eq.'+property,
+    event_type:'in.(TURNOVER_VERIFICATION_REJECTED,TURNOVER_VERIFIED_READY)',
+    order:'occurred_at.asc,id.asc',limit:String(limit),offset:String(rows.length)});
+   q.append('occurred_at','gte.'+from);
+   q.append('occurred_at','lt.'+until);
+   const batch=await remoteRequest<InspectionDecision[]>('houseos_operational_events?'+q);
+   if(!Array.isArray(batch))throw Error('Inspection decisions unavailable');
+   rows.push(...batch);
+   if(batch.length<limit)return rows;
+  }
+  throw Error('Inspection decisions exceed report limit');
+ }
+ const rows=localDb().prepare(`SELECT occurred_at AS at,event_type AS kind,
+  json_extract(payload_json,'$.workId') AS workId,json_extract(payload_json,'$.roomID') AS unitId
+  FROM houseos_operational_events WHERE property_id=?
+  AND event_type IN ('TURNOVER_VERIFICATION_REJECTED','TURNOVER_VERIFIED_READY')
+  AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at,id LIMIT 5000`).all(property,from,until);
+ if(rows.length===5000)throw Error('Inspection decisions exceed report limit');
+ return rows as unknown as InspectionDecision[];
+}
+
 export async function firstPhysicalInspectionAt(propertyId:string):Promise<string|null>{
  if(propertyId!=='8335835769864192')throw Error('Invalid map property.');
  if(remoteConfig()){
