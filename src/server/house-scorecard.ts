@@ -153,7 +153,7 @@ async function complaints(from:string,to:string,dates:string[]){
 }
 
 
-async function roomRecords(dates:string[],now:Date){
+export async function roomRecords(dates:string[],now:Date){
   if(!dates.length)return null;
   const rows=await readCanonicalDataMany<unknown>(dates.flatMap(d=>['reporting-'+d,roomKey(d)]),property);
   const missing=dates.filter(d=>closedDayPicture(d,property,rows,now).data?.occupancyPct==null);

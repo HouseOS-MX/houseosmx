@@ -10,7 +10,7 @@ import {getArchivedParrotDays,type ArchivedParrotDay} from './parrot-history-rea
 const minute=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',minute:'2-digit'});
 // Use Bar Performance's validated finished checks. Its hourly totals cannot
 // distinguish a 19:30 start from a 19:00 start, so retain the minute here.
-function closedSales(archives:Map<string,ArchivedParrotDay>,dates:string[]){
+export function closedSales(archives:Map<string,ArchivedParrotDay>,dates:string[]){
  const days:ActivitySales=new Map();
  for(const date of dates){
   const day=archives.get(date);
