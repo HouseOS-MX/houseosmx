@@ -195,8 +195,8 @@ export default function FrontDeskCommand311(){
  const landedCheck=useRef('');
  useEffect(()=>{
   if(eventCheckStatus!=='SYNCED'||typeof window==='undefined')return;
-  const anchor=window.location.hash.slice(1);
-  if(!anchor.startsWith('desk-programme-')||landedCheck.current===anchor)return;
+  const anchor=window.location?.hash?.slice(1);
+  if(!anchor?.startsWith('desk-programme-')||landedCheck.current===anchor)return;
   const check=document.getElementById(anchor);
   if(check){landedCheck.current=anchor;check.scrollIntoView({block:'center'});check.focus({preventScroll:true});}
  },[eventCheckStatus,programming]);
