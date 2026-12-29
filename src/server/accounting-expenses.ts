@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {getSharedDocument,getSharedDocumentsRaw,readSharedDocumentFields,saveSharedDocument,commitAccountingDocuments} from './house-store';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import {financialCalendarDate} from '@/domain/payment-reporting';
-import {accountingPeriod,emptyExpenseLedger,ExpenseError,expenseValues,expenseRows,monthDates,previousAccountingMonth,summarizeExpenses,summarizeBusinessPnl,type ExpenseActor,type ExpenseLedger,type ExpenseRecord,type ExpenseValues,type ExpenseSummary,type MonthReport} from '@/domain/accounting-expenses';
+import {accountingIntent,type AccountingCommand as Command,accountingPeriod,emptyExpenseLedger,ExpenseError,expenseValues,expenseRows,monthDates,previousAccountingMonth,summarizeExpenses,summarizeBusinessPnl,type ExpenseActor,type ExpenseLedger,type ExpenseRecord,type ExpenseValues,type ExpenseSummary,type MonthReport} from '@/domain/accounting-expenses';
 import {accountingIncomeScopes,readAccountingIncome} from './accounting-income';
 import {activeBarPurchases,emptyBarPurchaseLedger,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import type {AccountingWrite} from './accounting-transaction';
@@ -19,7 +19,7 @@ const fingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(va
 function reportSummary(summary:ExpenseSummary,expenses:ExpenseRecord[]):ExpenseSummary{
  return{...summary,rows:summary.rows.map(({paidFromAccount,cashSource,receiptPath,...row})=>({...row,revision:expenses.find(e=>e.id===row.classificationId)?.reportingRevision??row.revision}))};
 }
-const intentHash=(body:Command)=>fingerprint({action:body.action,expenseId:body.expenseId,values:body.values,period:body.period,reason:body.reason,completeness:body.completeness,...(body.purchasePeriod!==undefined?{purchasePeriod:body.purchasePeriod,barPurchaseId:body.barPurchaseId,expectedPurchaseRevision:body.expectedPurchaseRevision}:{})});
+const intentHash=(body:Command)=>fingerprint(accountingIntent(body));
 export const ACCOUNTING_LEDGER_MAX_BYTES=2*1024*1024;
 export function accountingAccess(profile:AccessProfile,propertyId:string){if(propertyId!==ACCOUNTING_PROPERTY||!hasPropertyAccess(profile,propertyId)||!hasPermission(profile,'MONEY_CONTROL'))throw new ExpenseError('Money Control and matching property access are required.',403);}
 export const accountingIncomeAccess=(profile:AccessProfile)=>hasPermission(profile,'FINANCIAL_HISTORY')||hasPermission(profile,'OWNER_FINANCIAL_PULSE');
@@ -65,7 +65,7 @@ export async function accountingHistory(profile:AccessProfile,expenseId:string|n
  if(!accountingPeriod(period)||!Number.isSafeInteger(version))throw new ExpenseError('A valid month and report version are required.');
  const report=state.reports[period]?.find(r=>r.version===version);if(!report)throw new ExpenseError('Report version not found.',404);return{ok:true,report};
 }
-type Command={action?:unknown;operationId?:unknown;propertyId?:unknown;expectedRevision?:unknown;expenseId?:unknown;expectedRecordRevision?:unknown;values?:unknown;period?:unknown;reason?:unknown;completeness?:unknown;purchasePeriod?:unknown;barPurchaseId?:unknown;expectedPurchaseRevision?:unknown};
+
 /** Actor-bound saved receipt only; never applies an expense or refreshes a source. */
 export async function accountingOperation(profile:AccessProfile,actorId:string,operationId:string){
  accountingAccess(profile,ACCOUNTING_PROPERTY);if(!/^[-A-Za-z0-9]{8,80}$/.test(operationId))throw new ExpenseError('A valid operation ID is required.');
@@ -74,7 +74,7 @@ export async function accountingOperation(profile:AccessProfile,actorId:string,o
  if(op.actorId!==actorId)throw new ExpenseError('That receipt belongs to another actor.',403);
  if(op.recordId.includes(':ACCOUNTING-')&&!accountingIncomeAccess(profile))throw new ExpenseError('Financial-report authority is required for this receipt.',403);
  const expense=state.expenses.find(e=>op.recordId.endsWith(':'+e.id));
- return{ok:true as const,status:op.outcome==='CANCELLED'?'CANCELLED' as const:'COMMITTED' as const,operationId,revision,recordId:op.recordId,period:op.period??expense?.expenseDate.slice(0,7)??op.recordId.slice(0,7),currency:op.currency??expense?.currency??'MXN'};
+ return{ok:true as const,status:op.outcome==='CANCELLED'?'CANCELLED' as const:'COMMITTED' as const,operationId,revision,intent:op.intent,recordId:op.recordId,period:op.period??expense?.expenseDate.slice(0,7)??op.recordId.slice(0,7),currency:op.currency??expense?.currency??'MXN'};
 }
 /** Explicit cancellation fences the same operation in the same CAS as normal saves.
  * If its original request wins, recover that result. If cancellation wins, no late
@@ -128,6 +128,16 @@ async function persist(state:ExpenseLedger,revision:number,actor:string,operatio
  const readback=await ledger();if(!isDeepStrictEqual(readback.state.operations.find(o=>o.id===operationId),state.operations.find(o=>o.id===operationId)))throw new ExpenseError('Save readback is unconfirmed. Refresh the saved result before retrying.',503);
  return readback;
 }
+// Manual entries can arrive in a second tab with a new operation ID. A match
+// requires review, never a silent merge. Separate purchases can be identified
+// by their own supplier references or distinct linked payments.
+const normalized=(value:string)=>value.trim().replace(/\s+/g,' ').toLowerCase();
+function matchesManualExpense(a:ExpenseValues,b:ExpenseValues){
+ return a.expenseDate===b.expenseDate&&a.currency===b.currency&&a.amount===b.amount&&
+  normalized(a.description)===normalized(b.description)&&normalized(a.supplier)===normalized(b.supplier)&&
+  !(a.paymentRequestId&&b.paymentRequestId&&a.paymentRequestId!==b.paymentRequestId)&&
+  (!a.reference||normalized(a.reference)===normalized(b.reference));
+}
 export async function changeAccounting(body:Command,profile:AccessProfile,actor:ExpenseActor){
  accountingAccess(profile,String(body.propertyId));
  if(Object.keys(body).some(k=>!['action','operationId','propertyId','expectedRevision','expenseId','expectedRecordRevision','values','period','reason','completeness','purchasePeriod','barPurchaseId','expectedPurchaseRevision'].includes(k))||typeof body.operationId!=='string'||!/^[-A-Za-z0-9]{8,80}$/.test(body.operationId)||!Number.isSafeInteger(body.expectedRevision)||Number(body.expectedRevision)<0)throw new ExpenseError('A stable operation ID and expected revision are required.');
@@ -143,7 +153,7 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
   if(old?.voided)throw new ExpenseError('This entry was deleted. Its history is preserved.',409);
   // An older client omitting new metadata must not erase the assigned account.
   if(old&&values.paid===true&&!Object.hasOwn(body.values,'paidFromAccount')&&old.paidFromAccount!==undefined)values.paidFromAccount=old.paidFromAccount;
-  if(old&&old.revision!==body.expectedRecordRevision)throw new ExpenseError('This expense changed. Refresh and review.',409);
+  if(old&&old.revision!==body.expectedRecordRevision)throw new ExpenseError('This expense changed. Choose Reconcile without applying this save, then reopen the saved entry to review.',409);
   const reason=typeof body.reason==='string'?body.reason.trim():'';if(old&&!reason)throw new ExpenseError('A correction reason is required.');
   period=values.expenseDate.slice(0,7);currency=values.currency;reportOpen(state,period);if(old)reportOpen(state,old.expenseDate.slice(0,7));
   // The account and source describe a single actual. Never create an advance or a second cost.
@@ -167,8 +177,11 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
    if(values.cashSource&&bar.barRevision)writes.push({scope:'bar-purchases:'+ACCOUNTING_PROPERTY+':'+period,expectedRevision:bar.barRevision,assertOnly:true});
   }
   for(const other of state.expenses.filter(e=>e.id!==old?.id)){
-   if(!other.voided&&(cash||other.paidFromAccount==='CASH')&&sameCashPurchase(values,other))throw new ExpenseError('Possible duplicate cash expense. Check saved expenses and edit the existing entry. Separate purchases need distinct receipt references.',409);
+   if(!other.voided&&(cash||other.paidFromAccount==='CASH')&&sameCashPurchase(values,other))throw new ExpenseError(`Possible duplicate cash expense. Check saved expense ${other.id} on ${other.expenseDate}. Separate purchases need distinct receipt references.`,409);
    if(values.paymentRequestId&&other.paymentRequestId===values.paymentRequestId||values.barPurchaseId&&other.barPurchaseId===values.barPurchaseId||values.reference&&other.reference.toLowerCase()===values.reference.toLowerCase()&&other.supplier.toLowerCase()===values.supplier.toLowerCase())throw new ExpenseError('That payment, Bar purchase or supplier reference is already linked to a saved expense. Edit the existing record.',409);
+   if(!other.voided&&!values.barPurchaseId&&matchesManualExpense(values,other)&&(!old||!matchesManualExpense(old,other))){
+    throw new ExpenseError(`Possible duplicate of ${other.id} on ${other.expenseDate}. Check Saved expenses. For a separate purchase, use its own reference.`,409);
+   }
   }
   if(old&&!old.barPurchaseId&&values.barPurchaseId)throw new ExpenseError('An Accounting actual cannot be converted into a different canonical Bar purchase.',409);
   if(old?.paymentRequestId&&(values.paymentRequestId!==old.paymentRequestId||values.amount!==old.amount||values.currency!==old.currency||values.paid!==old.paid||values.paymentDate!==old.paymentDate))throw new ExpenseError('This entry has a linked payment request. Correct or reconcile that payment through Payments before changing its financial fields; no payment was reversed.',409);

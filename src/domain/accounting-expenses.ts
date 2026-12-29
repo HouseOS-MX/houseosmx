@@ -6,6 +6,11 @@ import type {DailyFinancialFact} from './financial';
 import {financialCalendarDate} from './payment-reporting';
 import {sameExpenseCategory,validMoney,validBudgetPeriod} from './payment-budget';
 
+// The document revision can advance independently of a save. Keep the receipt
+// identity stable across explicit retries, including drafts from older clients.
+export type AccountingCommand={action?:unknown;operationId?:unknown;propertyId?:unknown;expectedRevision?:unknown;expenseId?:unknown;expectedRecordRevision?:unknown;values?:unknown;period?:unknown;reason?:unknown;completeness?:unknown;purchasePeriod?:unknown;barPurchaseId?:unknown;expectedPurchaseRevision?:unknown};
+export const accountingIntent=(body:AccountingCommand)=>({action:body.action,expenseId:body.expenseId,values:body.values,period:body.period,reason:body.reason,completeness:body.completeness,...(body.purchasePeriod!==undefined?{purchasePeriod:body.purchasePeriod,barPurchaseId:body.barPurchaseId,expectedPurchaseRevision:body.expectedPurchaseRevision}:{})});
+
 export const accountingTreatments={UNCLASSIFIED:'Awaiting P&L treatment',PNL_COST:'P&L cost',CAPITAL:'Capital asset',INVENTORY:'Inventory purchase',PRINCIPAL:'Loan principal',TAX_LIABILITY:'Tax liability',OTHER_NON_PNL:'Other non-P&L'} as const;
 export type AccountingTreatment=keyof typeof accountingTreatments;
 export type ExpenseActor={id:string;name:string};

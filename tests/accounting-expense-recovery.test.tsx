@@ -149,3 +149,50 @@ it('retains a deletion whose response was lost and confirms its real void receip
  await act(async()=>{await form.props.remove('Synthetic deletion recovery')});expect(f.storage.size).toBe(1);expect(f.posts).toHaveLength(2);await remount();expect(output()).toContain('previous save');expect(output()).toContain('DELETE');
  await act(async()=>button('Check saved result').props.onClick());expect(output()).toContain('Deleted from active totals');expect(f.storage.size).toBe(0);expect(f.posts).toHaveLength(2);expect(f.docs.get(scope).state.removedExpenses[0].history).toHaveLength(2);
 });
+it('retries a held new entry on the current ledger without changing its identity or doubling P&L',async()=>{
+ await mount();
+ const other={action:'SAVE',operationId:'other-valid-operation',propertyId,expectedRevision:0,values:{...values,description:'Another entry',amount:20}};
+ const send=(command:unknown)=>POST(new Request('https://synthetic.invalid/api/money/expenses',{method:'POST',body:JSON.stringify(command)}));
+ expect((await send(other)).status).toBe(200);
+ await enter();const original=JSON.parse(f.posts[0]);
+ expect(output()).toContain('changed elsewhere');await remount();
+ await act(async()=>button('Check saved result').props.onClick());expect(f.posts).toHaveLength(1);
+ await act(async()=>button('Review and retry original save').props.onClick());
+ expect(JSON.parse(f.posts[1])).toEqual({...original,expectedRevision:1});
+ expect(output()).toContain('saved and found');expect(f.storage.size).toBe(0);
+ expect((await send(original)).status).toBe(200);
+ const snapshot=await (await GET(new Request('https://synthetic.invalid/api/money/expenses?period=2026-11&currency=MXN'))).json();
+ expect(snapshot.summary.rows).toHaveLength(2);expect(snapshot.summary.pnlCosts).toBe(1270);
+ expect(f.docs.get(scope).state.operations).toHaveLength(2);
+});
+it.each([false,true])('retries an expense date correction only if the saved record is unchanged (concurrent edit %s)',async(changed)=>{
+ await mount();await enter();
+ const saved=f.docs.get(scope).state.expenses[0];
+ await act(async()=>button('Edit').props.onClick());
+ const other={action:'SAVE',operationId:'second-valid-operation',propertyId,expectedRevision:1,values:{...values,description:'Other work',amount:10},...(changed?{expenseId:saved.id,expectedRecordRevision:1,reason:'Separate edit'}:{})};
+ expect((await POST(new Request('https://synthetic.invalid/api/money/expenses',{method:'POST',body:JSON.stringify(other)}))).status).toBe(200);
+ const editor=tree!.root.findAll(n=>typeof n.type==='function'&&n.type.name==='ExpenseEditor')[0];
+ await act(async()=>{await editor.props.save({...values,expenseDate:'2026-11-02'},'Correct date')});
+ expect(output()).toContain('changed elsewhere');await remount();
+ await act(async()=>button('Review and retry original save').props.onClick());
+ expect(JSON.parse(f.posts[2])).toEqual({...JSON.parse(f.posts[1]),expectedRevision:2});
+ const matching=f.docs.get(scope).state.expenses.filter((e:any)=>e.id===saved.id);
+ expect(matching).toHaveLength(1);expect(matching[0].history).toHaveLength(2);
+ if(changed){
+  expect(output()).toContain('This expense changed');expect(matching[0].amount).toBe(10);
+  expect(f.storage.size).toBe(1);expect(output()).not.toContain('saved and found');
+ }else{
+  expect(output()).toContain('saved and found');expect(f.storage.size).toBe(0);
+  expect(matching[0]).toMatchObject({expenseDate:'2026-11-02',amount:1250});
+ }
+});
+it('does not present a different earlier submission as a successful retry',async()=>{
+ await mount();f.dropAfterCommit=true;await enter();
+ const key=accountingPendingKey(f.user.id,propertyId);
+ const reused=JSON.parse(f.storage.get(key)!);
+ const original=JSON.parse(reused.body);original.values.amount=270;
+ f.storage.set(key,JSON.stringify({...reused,body:JSON.stringify(original)}));await remount();
+ await act(async()=>button('Review and retry original save').props.onClick());
+ expect(output()).toContain('This change was not saved');expect(output()).not.toContain('saved and found');
+ expect(f.posts).toHaveLength(1);expect(f.docs.get(scope).state.expenses[0].amount).toBe(1250);
+});

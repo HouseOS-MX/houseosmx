@@ -1,5 +1,5 @@
 'use client';
-import {useStaffDraft,clearConfirmedStaffDraft} from '@/lib/use-staff-draft';
+import {useStaffDraft,clearConfirmedStaffDraft,renewCancelledStaffDraft} from '@/lib/use-staff-draft';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
@@ -9,7 +9,7 @@ import {IncomeStatement} from './IncomeStatement';
 import {MoneyExportButton} from './MoneyExportButton';
 import {ExpenseCategoryFields} from './ExpenseCategoryFields';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
-import {accountingPeriod,accountingTreatments,paidFromAccounts,expenseBusinesses,expenseBusiness,type ExpenseBusiness,type BusinessPnl,type PaidFromAccount,type ExpenseRow,type ExpenseValues,type AccountingTreatment,type ExpenseRecord,type MonthReport} from '@/domain/accounting-expenses';
+import {accountingIntent,accountingPeriod,accountingTreatments,paidFromAccounts,expenseBusinesses,expenseBusiness,type ExpenseBusiness,type BusinessPnl,type PaidFromAccount,type ExpenseRow,type ExpenseValues,type AccountingTreatment,type ExpenseRecord,type MonthReport} from '@/domain/accounting-expenses';
 import {financialCalendarDate} from '@/domain/payment-reporting';
 import type {ExpenseCategory} from '@/domain/types';
 import type {readAccounting} from '@/server/accounting-expenses';
@@ -52,19 +52,45 @@ export function AccountingExpenses({actorId,section='all',embedded=false}:{actor
  }
  async function confirm(p:PendingAccountingIntent,result:Awaited<ReturnType<typeof receipt>>,sequence:number){
   if(!mounted.current||sequence!==request.current)return false;
-  if(result.status==='NOT_FOUND'){setError('No saved receipt was found yet. The original request may still finish. Check again, retry only the retained save, or reconcile it safely.');return false;}
-  if(result.status==='COMMITTED'){
+  if(result.status==='NOT_FOUND'){setError('No receipt yet. The original save may still finish. Review the entry above and choose “Review and retry original save” to check again and save it once.');return false;}
+  const command=JSON.parse(p.body);
+  // An old browser draft could reuse the ID of an earlier cancelled or saved
+  // command. Never acknowledge a different payload as the operator's save.
+  let different=false;
+  if(result.intent){
+   const bytes=new TextEncoder().encode(JSON.stringify(accountingIntent(command)));
+   const digest=await crypto.subtle.digest('SHA-256',bytes);
+   different=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')!==result.intent;
+  }
+  if(result.status==='COMMITTED'&&!different){
    const saved=await read(result.period,result.currency);if(!mounted.current||sequence!==request.current)return false;
-   const command=JSON.parse(p.body);if(command.action==='SAVE'&&!saved.summary.rows.some(r=>result.recordId.endsWith(':'+r.id)||!!r.classificationId&&result.recordId.endsWith(':'+r.classificationId)))throw Error('Canonical receipt exists but its expense could not be found. Keep the retained intent.');
+   if(command.action==='SAVE'&&!saved.summary.rows.some(r=>result.recordId.endsWith(':'+r.id)||!!r.classificationId&&result.recordId.endsWith(':'+r.classificationId)))throw Error('Canonical receipt exists but its expense could not be found. Keep the retained intent.');
    if(command.action==='DELETE'&&!(saved.removedExpenses??[]).some(r=>r.id===command.expenseId&&r.voided?.operationId===command.operationId)&&!(saved.removedPurchases??[]).some(r=>r.id===command.barPurchaseId&&r.voided?.operationId===command.operationId))throw Error('Deletion receipt exists but retained history is unconfirmed. Keep the retained intent.');
    if(!['SAVE','DELETE'].includes(command.action)&&!saved.reportHistory.some(r=>result.recordId.endsWith(':'+r.id)))throw Error('Canonical report readback is incomplete. Keep the retained intent.');
    clearConfirmedStaffDraft(command.operationId);
    releaseAccountingIntent(p);setPending(null);setBlocked(false);setPeriod(result.period);setCurrency(result.currency);setCategoryFilter('');setBusinessFilter('');setPendingOnly(false);remember(result.period,result.currency);setView(saved);setNotice(command.action==='DELETE'?'Deleted from active totals. Attributable history is retained; no payment or stock was reversed.':`${result.recordId} · saved and found in canonical ${result.period} records.${command.action==='SAVE'&&command.values?.treatment==='PNL_COST'?' This amount is now included in P&L costs.':command.action==='SAVE'&&command.values?.treatment&&command.values.treatment!=='UNCLASSIFIED'?' This amount is recorded outside P&L costs.':''}`);
-  }else{releaseAccountingIntent(p);setPending(null);setBlocked(false);setNotice('The original save is canonically cancelled. It cannot be applied by a late response or retry. No expense was removed.');}
+  }else{
+   // Cancellation itself advances the ledger. Refresh before allowing a new
+   // submission. Never reapply old edit fields over another person's changes.
+   const latest=await read();if(!mounted.current||sequence!==request.current)return false;
+   const edit=command.expenseId||command.barPurchaseId||command.values?.barPurchaseId;
+   const restored=command.action==='SAVE'&&!edit&&renewCancelledStaffDraft(command.operationId);
+   if(edit)clearConfirmedStaffDraft(command.operationId);
+   releaseAccountingIntent(p);setPending(null);setBlocked(false);setView(latest);
+   const next=restored?` Reopen ${command.values.cashSource?'+ Cash expense':'+ Actual expense'} to review your draft.`:edit?' Reopen the saved entry to review the latest details.':'';
+   setNotice((different?'This ID belongs to an earlier request. This change was not saved. Check Saved expenses before continuing.':'The original save is canonically cancelled. No expense was removed.')+next);
+  }
   setError('');setEditor(null);setDeletion(null);return true;
  }
- async function submitRetained(p:PendingAccountingIntent,sequence:number){
-  const response=await fetch('/api/money/expenses',{method:'POST',headers:{'content-type':'application/json'},body:p.body,signal:AbortSignal.timeout(20000)}),body=await response.json();
+ async function submitRetained(p:PendingAccountingIntent,sequence:number,currentRevision?:number){
+  const command=JSON.parse(p.body);
+  // Only an explicit retry after a NOT_FOUND receipt may advance the ledger
+  // version. Preserve the operation, amount, record and source preconditions.
+  const canRefresh=command.action==='SAVE'&&!command.barPurchaseId&&!command.values?.barPurchaseId&&
+   (!command.expenseId||Number.isSafeInteger(command.expectedRecordRevision));
+  const payload=canRefresh&&currentRevision!==undefined&&Number.isSafeInteger(currentRevision)&&currentRevision>command.expectedRevision
+   ?JSON.stringify({...command,expectedRevision:currentRevision}):p.body;
+  const response=await fetch('/api/money/expenses',{method:'POST',headers:{'content-type':'application/json'},body:payload,signal:AbortSignal.timeout(20000)}),body=await response.json();
   if(!mounted.current||sequence!==request.current)return false;
   if(!response.ok||!body?.ok){if(response.status===401||response.status===403){setView(null);setEditor(null);setDeletion(null);setDenied(true);}throw Error(body?.error||'Save could not be confirmed.');}
   return confirm(p,await receipt(p),sequence);
@@ -82,12 +108,12 @@ export function AccountingExpenses({actorId,section='all',embedded=false}:{actor
    if(mode==='SUBMIT')return await submitRetained(p,sequence);
    const found=await receipt(p);if(!mounted.current||sequence!==request.current)return false;
    if(found.status!=='NOT_FOUND'||mode==='CHECK')return await confirm(p,found,sequence);
-   if(mode==='RETRY')return await submitRetained(p,sequence);
+   if(mode==='RETRY')return await submitRetained(p,sequence,found.revision);
    const response=await fetch('/api/money/expenses',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'RECONCILE',propertyId,expectedRevision:found.revision,original:JSON.parse(p.body)}),signal:AbortSignal.timeout(20000)}),body=await response.json();
    if(response.status===401||response.status===403){setView(null);setEditor(null);setDeletion(null);setDenied(true);}
    if(!response.ok||!body?.ok)throw Error(body?.error||'Safe reconciliation is unconfirmed.');
    return await confirm(p,await receipt(p),sequence);
-  }catch(e){if(mounted.current&&sequence===request.current){setError((e instanceof Error?e.message:'Save outcome is unknown.')+' The exact save is retained for this account. No automatic write retry occurred.');setBlocked(true);}return false;
+  }catch(e){if(mounted.current&&sequence===request.current){setError((e instanceof Error?e.message:'Save outcome is unknown.')+' Your entry is held in this tab. Nothing was retried automatically.');setBlocked(true);}return false;
   }finally{inFlight.current=false;if(mounted.current)setBusy(false)}
  }
  async function refresh(){if(inFlight.current)return;setError('');setLoading(true);const sequence=++request.current;try{const data=await read();if(mounted.current&&sequence===request.current){setView(data);setNotice('Saved records reloaded. Any retained save still requires receipt confirmation or safe reconciliation.');}}catch(e){if(mounted.current&&sequence===request.current){setView(null);setError(e instanceof Error?e.message:'Saved records unavailable.')}}finally{if(mounted.current)setLoading(false)}}
@@ -116,7 +142,7 @@ export function AccountingExpenses({actorId,section='all',embedded=false}:{actor
  const periodFilters=<div className={section==='pnl'?`${styles.filters} ${styles.pnlFilters}`:styles.filters}><label>Property<select value={propertyId} disabled><option value={propertyId}>Apapacho</option></select></label><label>Reporting month<input type="month" value={period} max={today.slice(0,7)} disabled={busy||!!editor||!!deletion} onChange={e=>{setPeriod(e.target.value);remember(e.target.value,currency)}}/></label><label>Currency<select value={currency} disabled={busy||!!editor||!!deletion} onChange={e=>{setCurrency(e.target.value);remember(period,e.target.value)}}>{['MXN','USD','EUR','GBP','CAD'].map(c=><option key={c}>{c}</option>)}</select></label><label>Business view<select aria-label="Business view" disabled={busy||!!editor||!!deletion} value={businessFilter} onChange={e=>{setBusinessFilter(e.target.value as ExpenseBusiness|'');setCategoryFilter('')}}><option value="">All · global</option>{Object.entries(expenseBusinesses).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label></div>;
  return <div className={section==='pnl'?`${embedded?'':'page '}${styles.pnlLayout}`:embedded?undefined:'page'} style={embedded?{display:'grid',gap:12,minWidth:0}:undefined}>
   {section==='pnl'?<header className={styles.pnlHeader}>{heading}<div className={styles.pnlToolbar}>{periodFilters}{refreshControl}</div></header>:<><div className="pagehead">{heading}<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{refreshControl}<MoneyExportButton kind="expenses" actorId={actorId} snapshot={view?.exportSnapshot} unavailableReason={view?.canExport===false?'Financial export access is required.':undefined} disabled={busy||loading||denied} parameters={{propertyId,period,currency,business:businessFilter,category:categoryFilter,pendingOnly:pendingOnly?'1':'0'}}/></div></div>{periodFilters}</>}
-  {pending&&!denied&&<RetainedSave pending={pending} busy={busy} recover={mode=>void run(pending,mode)}/>}
+  {pending&&!denied&&<RetainedSave pending={pending} busy={busy||loading} recover={mode=>run(pending,mode)}/>}
   {(error||notice)&&<div ref={saveFeedback} tabIndex={-1} aria-label="Expense save feedback">{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}</div>}{loading&&<p role="status">Reading saved expenses…</p>}
   {view?.storage&&view.storage.bytes>=view.storage.reviewAtBytes&&<p role="status">Accounting history is approaching its safety capacity. Arrange a reviewed archival/rollover before 2 MiB; history will not be deleted or truncated automatically.</p>}
   {view&&<>{section!=='pnl'&&<section className={`card ${styles.metrics} ${styles.businessTotals}`} aria-label="Monthly recorded totals"><div><span>Global recorded actuals · all groups</span><b>{money(view.summary.recordedTotal,currency)}</b></div><div><span>Hostel recorded actuals</span><b>{money(view.businessPnl?.HOSTEL.recordedTotal??null,currency)}</b></div><div><span>Bar recorded actuals</span><b>{money(view.businessPnl?.BAR.recordedTotal??null,currency)}</b></div><div><span>Classified P&amp;L costs</span><b>{money(view.summary.pnlCosts,currency)}</b></div><div><span>Outside P&amp;L costs</span><b>{money(view.summary.nonPnlTotal,currency)}</b></div><div><span>Awaiting P&amp;L treatment</span><b>{money(view.summary.unclassifiedTotal,currency)}</b><small>{view.summary.unclassifiedCount} entries · category and Hostel/Bar group do not determine P&amp;L treatment.</small></div></section>}
@@ -138,7 +164,7 @@ export function AccountingExpenses({actorId,section='all',embedded=false}:{actor
 }
 function RetainedSave({pending,busy,recover}:{pending:PendingAccountingIntent;busy:boolean;recover:(mode:'CHECK'|'RETRY'|'CANCEL')=>void}){
  const command=JSON.parse(pending.body),v=command.values as ExpenseValues|undefined;
- return <section className="card" aria-label="Retained unconfirmed save"><h2>A previous save needs confirmation</h2><p>This exact entry survived browser refresh for your account. New entries are blocked until it is found or safely reconciled. Nothing is retried automatically.</p>{v?<p><b>{v.expenseDate} · {v.description} · {money(v.amount,v.currency)}</b><br/>{categoryName(v.category)} · {accountingTreatments[v.treatment]}</p>:<p>{command.action} · {command.expenseId||command.barPurchaseId||command.period}</p>}<details><summary>Retained entry details</summary><p>Original save ID: {command.operationId}</p>{v&&<p>{v.supplier||'Supplier not recorded'} · {v.reference||'Reference not recorded'} · {v.paid===true?'Paid':v.paid===false?'Unpaid':'Payment not recorded'}{v.paid===true&&!v.barPurchaseId?' · Paid from: '+(v.paidFromAccount?paidFromAccounts[v.paidFromAccount]:'Unassigned / unknown'):''}{v.paymentDate?' · '+v.paymentDate:''}{v.paymentRequestId?' · '+v.paymentRequestId:''}</p>}{command.reason&&<p>{command.reason}</p>}</details><div className="actions"><button className="btn" disabled={busy} onClick={()=>recover('CHECK')}>Check saved result</button><button className="btn" disabled={busy} onClick={()=>recover('RETRY')}>Review and retry original save</button><button className="btn" disabled={busy} onClick={()=>recover('CANCEL')}>Reconcile without applying this save</button></div><p>Reconciliation first checks for a committed result. Otherwise it records a cancellation that prevents any late original request from applying; it never deletes an expense.</p></section>;
+ return <section className="card" aria-label="Retained unconfirmed save"><h2>A previous save needs confirmation</h2><p>Check the saved result first. If there is no receipt, review the details and retry here. Do not enter the expense again.</p>{v?<p><b>{v.expenseDate} · {v.description} · {money(v.amount,v.currency)}</b><br/>{categoryName(v.category)} · {accountingTreatments[v.treatment]}</p>:<p>{command.action} · {command.expenseId||command.barPurchaseId||command.period}</p>}<details><summary>Retained entry details</summary><p>Original save ID: {command.operationId}</p>{v&&<p>{v.supplier||'Supplier not recorded'} · {v.reference||'Reference not recorded'} · {v.paid===true?'Paid':v.paid===false?'Unpaid':'Payment not recorded'}{v.paid===true&&!v.barPurchaseId?' · Paid from: '+(v.paidFromAccount?paidFromAccounts[v.paidFromAccount]:'Unassigned / unknown'):''}{v.paymentDate?' · '+v.paymentDate:''}{v.paymentRequestId?' · '+v.paymentRequestId:''}</p>}{command.reason&&<p>{command.reason}</p>}</details><div className="actions"><button className="btn" disabled={busy} onClick={()=>recover('CHECK')}>Check saved result</button><button className="btn" disabled={busy} onClick={()=>recover('RETRY')}>Review and retry original save</button><button className="btn" disabled={busy} onClick={()=>recover('CANCEL')}>Reconcile without applying this save</button></div><p>If the entry is a duplicate or needs changes, choose Reconcile. This cancels only the unsaved attempt. Saved expenses stay in place.</p></section>;
 }
 function BusinessPnlHistory({value}:{value:BusinessPnl}){
  return <div className={styles.tableScroll}><table aria-label="Saved Hostel and Bar P&L"><thead><tr><th>Business</th><th>Income</th><th>P&amp;L costs</th><th>Provisional result</th></tr></thead><tbody>{(Object.keys(expenseBusinesses) as ExpenseBusiness[]).map(id=><tr key={id}><td>{expenseBusinesses[id]}</td><td>{money(value[id].income)}</td><td>{money(value[id].pnlCosts)}</td><td>{money(value[id].provisionalResult)}</td></tr>)}</tbody></table><p>Shared costs under Hostel. Unknown income or treatment stays unknown; recorded purchases are not automatically COGS.</p></div>;

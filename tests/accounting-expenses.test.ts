@@ -190,3 +190,13 @@ describe('Cash expenses use the Accounting ledger',()=>{
   await expect(save({values:cash(extra)})).rejects.toThrow();expect(f.docs.has(scope)).toBe(false);
  });
 });
+
+it('blocks repeat manual entries under a new ID and allows separately identified purchases',async()=>{
+ await save();
+ await expect(save({operationId:'second-manual-attempt',values:values({paid:true,description:'  synthetic  ELECTRICITY actual  ',treatment:'CAPITAL'})})).rejects.toThrow(/Possible duplicate/);
+ expect((await view()).summary.pnlCosts).toBe(100);
+ await save({operationId:'distinct-receipt',values:values({reference:'Invoice B'})});
+ await expect(save({operationId:'repeated-receipt',values:values({reference:'invoice b'})})).rejects.toThrow(/already linked/);
+ await save({operationId:'second-supplier',values:values({supplier:'Entirely different supplier'})});
+ expect((await view()).summary.pnlCosts).toBe(300);
+});
