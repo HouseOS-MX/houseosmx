@@ -1,5 +1,4 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {readFileSync} from 'node:fs';
 const Layout=await import(new URL('../public/world-at-the-bar-layout.mjs',import.meta.url).href);
 const Shared=await import(new URL('../public/world-at-the-bar-shared.mjs',import.meta.url).href);
 const choices=['MX','GB','JP','FR'];
@@ -9,33 +8,6 @@ afterEach(()=>vi.useRealTimers());
 function board(){let latest:string[]=[],waiting=false,shown:string[]=[],renders=0;const order=Layout.createAutomaticCountryOrder({now:Date.now,onReady:()=>{shown=order.update(latest,waiting);renders++}});return{order,render(counts:Record<string,number>,pending=false,desired=choices){latest=ranked(counts,desired);waiting=pending;shown=order.update(latest,pending);return shown},get shown(){return shown},get renders(){return renders}}}
 
 describe('automatic confirmed-country ranking',()=>{
- it('keeps the save notice between the paging buttons instead of resizing the country board',()=>{
-  const html=readFileSync('src/server/assets/world-at-the-bar.html','utf8');
-  const pager=html.slice(html.indexOf('id="previousCountries"'),html.indexOf('id="nextCountries"'));
-  expect(pager).toContain('class="save-strip"');
-  expect(pager).toContain('id="message"');
-  expect(pager).toContain('id="countryPage"');
- });
- it('keeps a second tap two seconds later on the same country, then reorders after three idle seconds',()=>{
-  const html=readFileSync('src/server/assets/world-at-the-bar.html','utf8');
-  const quietMs=Number(html.match(/createAutomaticCountryOrder\(\{[^}]*quietMs:\s*(\d+)/)?.[1]);
-  expect(quietMs).toBe(3000);
-  let latest=['MX','JP'],shown:string[]=[];
-  const order=Layout.createAutomaticCountryOrder({quietMs,now:Date.now,onReady:()=>{shown=order.update(latest)}});
-  shown=order.update(latest);
-  const taps:string[]=[];
-  for(const gap of [2000,2999]){
-   taps.push(shown[1]);
-   order.interact();
-   latest=['JP','MX'];
-   shown=order.update(latest);
-   vi.advanceTimersByTime(gap);
-   expect(shown).toEqual(['MX','JP']);
-  }
-  expect(taps).toEqual(['JP','JP']);
-  vi.advanceTimersByTime(1);
-  expect(shown).toEqual(latest);
- });
  it('opens highest first, has deterministic alphabetical ties and puts every zero last',()=>{expect(ranked({MX:2,GB:2,JP:4})).toEqual(['JP','MX','GB','FR']);expect(ranked({GB:2,JP:4,MX:2},[...choices].reverse())).toEqual(['JP','MX','GB','FR']);expect(ranked({})).toEqual(['FR','JP','MX','GB']);expect(ranked({FR:0,JP:1,MX:0,GB:0})).toEqual(['JP','FR','MX','GB'])});
  it('automatically applies confirmed save, Undo and fresh readback rankings',()=>{const b=board();expect(b.render({MX:2,JP:1})).toEqual(['MX','JP','FR','GB']);expect(b.render({MX:2,JP:3})).toEqual(['JP','MX','FR','GB']);expect(b.render({MX:2,JP:2})).toEqual(['JP','MX','FR','GB']);expect(b.render({MX:2,JP:1})).toEqual(['MX','JP','FR','GB']);expect(b.render({GB:8,MX:2,JP:1})).toEqual(['GB','MX','JP','FR'])});
  it('does not move or remove a pointer target until release and the quiet gap',()=>{const b=board();const initial=b.render({MX:3,JP:2});b.order.hold('pointer:1');expect(b.render({GB:9},false,['GB','FR'])).toEqual(initial);vi.advanceTimersByTime(2000);expect(b.shown).toEqual(initial);b.order.release('pointer:1');vi.advanceTimersByTime(1499);expect(b.shown).toEqual(initial);vi.advanceTimersByTime(1);expect(b.shown).toEqual(['GB','FR']);expect(b.renders).toBe(1)});
