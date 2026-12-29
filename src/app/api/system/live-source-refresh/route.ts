@@ -1,3 +1,4 @@
+import {refreshGuestScreening} from '@/server/guest-screening';
 import {captureHouseScore} from '@/server/house-score-capture';
 import {timingSafeEqual} from 'node:crypto';
 import {LIVE_PROPERTY,refreshLiveSource} from '@/server/live-source-refresh';
@@ -28,7 +29,7 @@ export async function GET(request:Request){
   const ok=results.every(r=>r.status==='CONFIRMED'||r.status==='NOT_DUE'&&r.previousStatus==='CONFIRMED');
   // Independent saved-data work: never refreshes a provider or changes source health.
   // A financial failure is explicit in its own receipt and cannot block Cleaning.
-  const screening=import('@/server/guest-screening').then(m=>m.refreshGuestScreening())
+  const screening=refreshGuestScreening()
     .catch(()=>{console.error('guest_screening_failed');return 'UNAVAILABLE';});
   const scoreRead=captureHouseScore()
     .catch(()=>{console.error('house_score_capture_failed');return {current:'UNAVAILABLE',previous:'UNAVAILABLE'};});

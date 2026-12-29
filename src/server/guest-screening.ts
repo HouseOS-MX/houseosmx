@@ -5,7 +5,6 @@ import {getSharedDocumentRaw,commitScreeningEvidence,saveSharedDocument,readShar
 import {listGuestCases} from './guest-case-service';
 import {screeningSource,type ScreeningSource} from './guest-screening-source';
 import {initial,apply,board,casesFor,feed,imageFor,reconcile,requireCheck,ScreeningError,type Actor,type Input,type Registry} from './guest-screening-rules';
-import {normalizeStaffPhoto} from './staff-photo-storage';
 
 const scope='guest-screening-v1-'+screeningProperty;
 const imageScope=(id:string)=>'guest-id-v1-'+screeningProperty+'-'+id;
@@ -25,6 +24,7 @@ async function normalize(input:Input){
  requireCheck(input.redacted===true&&typeof input.image==='string'&&input.image.length<2_800_000,'Choose a redacted ID under 2 MiB.');
  const match=/^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/]+=*)$/.exec(input.image);
  requireCheck(match,'Choose a JPEG, PNG or WebP image.');
+ const {normalizeStaffPhoto}=await import('./staff-photo-storage');
  try{return (await normalizeStaffPhoto(Buffer.from(match[2],'base64'),match[1],true)).toString('base64')}
  catch{throw new ScreeningError('Use a valid, non-animated JPEG, PNG or WebP up to 2 MiB.')}
 }
