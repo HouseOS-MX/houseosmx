@@ -1,5 +1,6 @@
 "use client";
 
+import {GuestScreeningLink} from '@/components/GuestScreeningSlots';
 import ui from "../operations-review.module.css";
 import styles from "./handover.module.css";
 import {pollVisibleSource} from "@/lib/poll-visible-source";
@@ -123,6 +124,7 @@ export default function HandoverPage(){
        {canAccessProductionPath(profile,"/operations/automation")&&<Link className="btn" href="/operations/automation">Open Deeper House</Link>}
      </div>
    </header>
+   <GuestScreeningLink place="handover"/>
    {data&&<nav aria-label="Handover queues" className={ui.summary}>
      {data.currentPerson&&<>
        <div><a href="#incoming"><b>{incoming.length}</b><span>Incoming ↓</span></a></div>

@@ -1,4 +1,5 @@
 "use client";
+import {GuestScreeningLink} from '@/components/GuestScreeningSlots';
 import type {FrontDeskDailyBrief} from "@/domain/front-desk-daily-brief";
 import {ActorSnapshot} from '@/components/ActorSnapshot';
 import {useEffect,useRef,useState} from 'react';
@@ -77,6 +78,7 @@ function DatedDailyBriefNarrative({mode='page',onClose,date,audience}:DailyBrief
  const body=<article className={`${styles.sheet} ${mode==='modal'?styles.modalSheet:''}`}>
   <header className={styles.header}><div><div className={styles.eyebrow}>HOUSE OS · DAILY BRIEF · 07:00 OPERATING BOUNDARY</div><h1>{fmtDate(date)}</h1><div className={styles.meta}>Apapacho · one shared brief{brief?` · published ${fmtPublished(brief.generatedAt)}`:''}</div></div>{mode==='modal'&&<button type="button" className={styles.close} onClick={onClose} aria-label="Close Daily Brief">×</button>}</header>
   <div className={styles.content}>
+   {authorized&&<GuestScreeningLink place="handover"/>}
    {canRepublish&&brief&&!limited&&<div className={styles.publication}><button type="button" onClick={()=>void republish()} disabled={busy}>{busy?'Regenerating today’s Brief…':'Regenerate and republish today’s Brief'}</button><p>Uses current sources and retains the previous edition. Operational records are not changed by publication.</p></div>}
    {feedback&&<p role="status" className={styles.feedback}>{feedback}</p>}{error&&<p role="alert" className={styles.feedback}>{error}</p>}
    {!authorized?null:!loaded?<div className={styles.intro}><p>Opening the published Brief…</p></div>:!brief?<div className={styles.intro}><p><strong>{audience==="front-desk"?"No published Daily Brief is available for this operating date.":"Today’s 07:00 Brief has not been published yet."}</strong></p><p>The shared morning picture requires current canonical sources. Until it is published, use the live House Overview.</p></div>:view&&<>

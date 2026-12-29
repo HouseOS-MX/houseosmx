@@ -53,7 +53,7 @@ export function canAccessProductionPath(profile:AccessProfile|null,pathname:stri
  if(profile.frontDeskOnly){
   const path=pathname.replace(/\/+$/,'');
   return path==='/app'?hasPermission(profile,'FRONT_DESK_VIEW'):
-   path==='/operations/guest-care'?hasPermission(profile,'GUEST_CASE_VIEW'):
+   (path==='/operations/guest-care'||path==='/operations/guest-care/verification')?hasPermission(profile,'GUEST_CASE_VIEW'):
    path==='/tools/maintenance'&&hasPermission(profile,'MAINTENANCE_CREATE');
  }
  if(pathname==='/tools/reports/bed-inspections'||pathname.startsWith('/tools/reports/bed-inspections/'))return canReadBedInspections(profile);
