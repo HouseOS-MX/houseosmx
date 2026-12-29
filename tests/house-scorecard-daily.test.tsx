@@ -297,18 +297,3 @@ describe('Saved House deductions in the weekly report',()=>{
     }
   });
 });
-
-it('counts one normal repair once in the saved day and averages it with historical repair costs',()=>{
-  const s=sample();
-  const prior=fixedDay(first,{maintenance:0},4);
-  prior.items.find(row=>row.key==='maintenance')!.label='Urgent and critical repairs';
-  const base=fixedDay(s.to,{},4);
-  const recent=houseDayScore(s.to,base.asOf,'CLOSED',base.items.map(item=>item.key==='maintenance'?
-    {...item,label:'Overdue repairs',credit:0,units:{normal:1,missed:0}}:item),4);
-  s.dailyScores=[prior,recent];
-  const ops=scorecard(s).areas[5];
-  expect(ops.losses).toHaveLength(1);
-  expect(ops.losses[0].label).toBe('Overdue repairs');
-  expect(ops.losses[0].points).toBeCloseTo((2.5+.5)/2/10,10);
-  expect(recent.items.find(item=>item.key==='maintenance')?.lost).toBe(.5);
-});

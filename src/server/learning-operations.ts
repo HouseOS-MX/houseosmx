@@ -235,7 +235,7 @@ async function deadlines({current,previous,scores,profile}:LearningContext):Prom
         evidence:['Closed scores only, by the day due. Unconfirmed dates are excluded.',...now.evidence],
         ...(now.misses?{tone:'review',action:'Check release times and arrange inspection cover before the deadline.'}:{})},
       {title:'Overdue at day close',value:now.overdue,prior:prior.overdue,links,
-        detail:canReadMaintenanceLog(profile)?'Days with overdue repairs or high-priority exceptions.':'Days with overdue high-priority exceptions.',
+        detail:canReadMaintenanceLog(profile)?'Days with overdue urgent repairs or high-priority exceptions.':'Days with overdue high-priority exceptions.',
         evidence:['Each confirmed day counts once, even with multiple overdue items.',...now.late],
         ...(now.late.length?{tone:'review',action:'Check what carried into the next shift.'}:{})}
     ],
