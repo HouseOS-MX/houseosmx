@@ -35,4 +35,3 @@
  .details .field>summary{gap:7px}
  .summary:has(>[open]){grid-template-columns:1fr}
 }
-.field p a{display:block;width:fit-content;padding:12px 0 6px;color:inherit;font-weight:650;font-size:15px;text-decoration:underline;text-underline-offset:3px}
