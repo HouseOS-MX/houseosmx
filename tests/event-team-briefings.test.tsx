@@ -1,6 +1,7 @@
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,expect,it} from 'vitest';
+import {EventDaySheet} from '@/components/EventDaySheet';
 import {EventOpening,type useOpening} from '@/components/EventOpening';
 import {actionForTeam,actionTeam,briefTeams,captureTeam,currentBrief,type BriefRecord} from '@/domain/event-board';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from '@/domain/tools';
@@ -15,6 +16,38 @@ function markup(record:BriefRecord={},allow=true){
  return renderToStaticMarkup(<EventOpening event={event} plan={plan} today={event.date} missing={false} opening={opening}/>);
 }
 describe('Team briefings',()=>{
+ it('runs each team list in Day Sheet order from prep through midnight, with undated work last',()=>{
+  const bar:EventDepartmentWork={id:'untimed',department:'Bar',task:'Contact supplier',owner:'Ben',status:'OPEN'};
+  const departmentWork:EventDepartmentWork[]=[
+   bar,
+   {...bar,id:'reset',scheduledAt:'2027-01-01T01:30',task:'Reset bar',status:'DONE'},
+   {...bar,id:'call',scheduledAt:'2026-12-31T23:00',task:'Last call announced with microphone, service stopped at agreed time',phase:'DURING'},
+   {...bar,id:'spare',scheduledAt:'2026-12-31T16:00',task:'Set up second bar'},
+   {...bar,id:'b',scheduledAt:'2026-12-31T13:00',task:'Check glassware'},
+   {...bar,id:'a',scheduledAt:'2026-12-31T13:00',task:'Check supplies'},
+   {...lead,id:'support',scheduledAt:'2026-12-31T23:35',task:'Prepare toast',supportingDepartments:['Bar']},
+   {...bar,id:'before',scheduledAt:'2026-12-30T20:00',task:'Order ice',status:'BLOCKED'},
+   {...bar,id:'skip',executionRequired:false,task:'Retired task'},
+  ];
+  const existing={...plan,departmentWork},before=JSON.stringify(existing);
+  const html=renderToStaticMarkup(<EventDaySheet board event={event} plan={existing} now={new Date('2026-12-31T18:00Z')}/>);
+  const team=(name:string)=>html.split('<details>').find(s=>s.startsWith('<summary>'+name+' '))?.split('</details>')[0]||'';
+  const lines=team('Bar').match(/<li>.*?<\/li>/g)?.map(line=>line.replace(/<[^>]+>/g,''));
+  expect(lines).toEqual([
+   'Dec 30 · 20:00 · Order ice · Ben',
+   '13:00 · Check supplies · Ben',
+   '13:00 · Check glassware · Ben',
+   '16:00 · Set up second bar · Ben',
+   '23:35 · Prepare toast · Event Lead · schedule unavailable',
+   '23:40 · Last call announced with microphone, service stopped at agreed time · Ben',
+   'Jan 1 · 01:30 · Reset bar · Ben',
+   'Timing required · Contact supplier · Ben',
+  ]);
+  expect(team('Event Lead')).toContain('Prepare toast');
+  expect(html).not.toContain('Retired task');
+  expect(JSON.stringify(existing)).toBe(before);
+ });
+
  it('shows a dedicated lead, reroutes earlier lead tasks and keeps separate Operations coverage',()=>{
   const html=markup();
   expect(actionTeam(lead)).toBe('Event Lead');

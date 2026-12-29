@@ -1,8 +1,8 @@
 "use client";
 
+import dynamic from 'next/dynamic';
 import eventStyles from "../performance.module.css";
-import {EventBriefContext} from '@/components/EventBriefContext';
-import {EventCommandBrief} from '@/components/EventCommandBrief';
+import {EventBriefContext,EventCommandReference} from '@/components/EventBriefContext';
 import {EventCommandExecution} from '@/components/EventCommandExecution';
 import {EventResultsPanel} from '@/components/EventResultsPanel';
 import {EventCloseoutStatus} from '@/components/EventCloseoutStatus';
@@ -213,7 +213,9 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
  </div>;
 }
 
+const PartnerTimeline=dynamic(()=>import('@/components/PartnerTimeline'),{ssr:false,loading:({error,retry})=>error?<button className="btn" onClick={retry}>Retry PDF export</button>:<span role="status">Preparing timeline…</span>});
 export default function EventCommandPage(){
+ const [exportOpen,setExportOpen]=useState(false);
  const {profile,user}=useAccessSession(),identity=clientSecurityIdentity(user,profile);
  const params=useParams<{id:string}>();
  const {data,error,refreshing,reload,loadHistory,acceptSaved}=useEventBrief(params.id,identity);
@@ -229,12 +231,16 @@ export default function EventCommandPage(){
    </>}
    <a className="btn" href="#event-work">Live requirements</a>
    <a className="btn" href="#event-history">History</a>
+   {event&&plan&&profile&&!error&&data.contextState!=='DENIED'&&hasPermission(profile,'EVENTS_VIEW')&&(hasPermission(profile,'REPORT_EXPORT')||hasPermission(profile,'EVENT_EDIT')||hasPermission(profile,'EVENT_PUBLISH'))&&<>
+    <button type="button" className="btn" disabled={refreshing} onClick={()=>setExportOpen(true)}>Export timeline PDF</button>
+    {exportOpen&&<PartnerTimeline key={event.id+':'+data.revision} event={event} plan={plan} close={()=>setExportOpen(false)}/>}
+   </>}
   </nav>
   {!plan&&<>  <section className="card"><div className="cardhead"><h3>Event instance</h3><span>{event.status.replaceAll("_"," ")}</span></div><div className="rows"><div className="row"><div><b>Owner</b><p>{event.owner||"Not assigned"}</p></div></div><div className="row"><div><b>Guest promise</b><p>{event.promise||"No guest-facing promise recorded."}</p></div></div><div className="row"><div><b>Plan</b><p>No Event Plan linked to this event instance.</p></div>{canAccessProductionPath(profile,'/tools/events')&&<Link className="btn" href={"/tools/events?event="+encodeURIComponent(event.id)}>Open Event Builder</Link>}</div></div></section>
 <div className="card tool-full">Day Sheet · No linked checklist or briefing recorded. No progress can be calculated.</div></>}
   {plan&&<div inert={data.contextState==='DENIED'} style={{display:'contents'}}><div id="event-execution" style={{gridColumn:"1 / -1"}}><EventCommandExecution board key={event.id+event.date} event={event} plan={plan} revision={data.revision} approvedActions={data.approvedActions} canExecuteAssignedActions={data.canExecuteAssignedActions} onSaved={acceptSaved}/></div>
    <details className="event-details card" id="event-brief"><summary>Event brief · Guest promise, standards and contingencies</summary>
-   <EventBriefContext plan={plan} showTargets={false}/><EventCommandBrief plan={plan} referenceOnly/>
+   <EventBriefContext plan={plan} showTargets={false}/><EventCommandReference plan={plan}/>
    {canAccessProductionPath(profile,'/tools/events')&&<Link className="btn" href={"/tools/events?event="+encodeURIComponent(event.id)}>Open Event Builder</Link>}
      {block("Close conditions",plan?.closeConditions||[])}
 </details>

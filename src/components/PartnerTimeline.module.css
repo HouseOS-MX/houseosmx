@@ -1,0 +1,28 @@
+.dialog{margin:auto;padding:20px;box-sizing:border-box;width:min(820px,96vw);height:min(880px,94dvh);max-height:94dvh;max-width:96vw;color:#22211e;background:#f8f6f0;border:1px solid #c6c1b6;border-radius:14px;overflow:auto;overscroll-behavior:contain}
+.dialog[open]{display:flex;flex-direction:column;gap:12px}
+.dialog::backdrop{background:#171510aa}
+.dialog>header,.dialog>footer,.tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dialog h2,.dialog h3,.dialog p{margin:0}
+.dialog h2{font-size:24px;letter-spacing:-.03em}
+.dialog small,.list h3{display:block;font:600 12px/1.4 ui-monospace,monospace}
+.dialog p,.dialog>footer{font:14px/1.4 system-ui;color:#504c43}
+.controls{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
+.controls label{display:grid;min-width:0;gap:4px;font:600 13px/1.3 system-ui}
+.controls input,.controls select,.row textarea{box-sizing:border-box;width:100%;margin:0;min-width:0;min-height:42px;font:16px/1.35 system-ui;color:#22211e;padding:8px;background:#fff;border:1px solid #bfb9ae;border-radius:7px}
+.list,.dialog iframe{flex:1;min-height:150px;overflow:auto;width:100%;border:1px solid #cfc8ba;border-radius:8px;background:white}
+.list h3{padding:9px 12px;background:#e9e6de;position:sticky;top:0;z-index:1}
+.row{display:grid;grid-template-columns:175px minmax(0,1fr);align-items:center;border-top:1px solid #e6e2d9;gap:8px;padding:10px}
+.row label{display:flex;align-items:center;gap:10px;font:600 15px/1.4 system-ui}
+.row label input{width:20px;height:20px;min-height:0;margin:0;flex-shrink:0;accent-color:#305941}
+.row small{font-family:system-ui;font-weight:400;line-height:1.25;color:#575249;overflow-wrap:anywhere}
+.row textarea{resize:vertical;field-sizing:content}
+.row textarea:disabled{opacity:.55}
+@media(max-width:620px){
+ .dialog{padding:12px;gap:8px}
+ .controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}
+ .controls label:first-child{grid-column:1/-1}
+ .row{grid-template-columns:1fr}
+ .row small{display:inline;margin-left:10px}
+ .dialog>footer{font-size:12px}
+ .dialog>footer>span{max-width:44%}
+}
