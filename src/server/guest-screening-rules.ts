@@ -179,6 +179,22 @@ function manualCheck(reg:Registry,input:Input,source:ScreeningSource,at:string){
   'No match on the details entered. Check every guest and any open holds.'+(!source.fresh||!source.complete?' Cloudbeds coverage is incomplete. Confirm with management.':'');
  return {message,id:first?.id??randomUUID(),action:'Manual identity check'};
 }
+// A manager may authorize a check on return without claiming that the guest
+// was already identified. Never infer a refusal, a booking or a verified ID.
+function flagArrival(reg:Registry,input:Input,actor:Actor,source:ScreeningSource,at:string){
+ manager(actor);
+ requireCheck(!input.caseId&&!input.key&&!input.reservationID&&!input.policy,'Use a separate arrival flag without a reservation or restriction.');
+ const name=text(input.name,120,2);
+ requireCheck(normal(name).length>1,'Enter a guest name.');
+ const birthDate=input.birthDate??null;
+ requireCheck(birthDate===null||validDay(birthDate)&&birthDate<=source.today,'Check the date of birth.');
+ const duplicate=reg.reviews.some(r=>live(r)&&sameName(name,r.name)&&(!birthDate||!r.birthDate||r.birthDate===birthDate));
+ requireCheck(!duplicate,'An active or pending entry already exists for this name. Check it before adding another.',409);
+ const r:Review={id:randomUUID(),version:1,state:'REVIEW',name,birthDate,hasImage:false,
+  owner:actor.id,by:actor.displayName,reason:reason(input),createdAt:at};
+ reg.reviews.push(r);
+ return {id:r.id,action:'Arrival flag activated',message:'Arrival flag saved. Verify ID on return. No automatic refusal.'};
+}
 function requestReview(reg:Registry,input:Input,actor:Actor,source:ScreeningSource,cases:ScreeningCase[],at:string){
  const referral=input.caseId?cases.find(c=>c.id===input.caseId):undefined;
  requireCheck(referral||!input.caseId&&actor.manage,'Select a valid Guest Care case.',403);
@@ -294,6 +310,7 @@ export function apply(reg:Registry,input:Input,actor:Actor,source:ScreeningSourc
  const r=reg.reviews.find(r=>r.id===input.id);
  let result:{id:string;action:string;message:string;alertId?:string};
  if(input.action==='check')result=manualCheck(reg,input,source,at);
+ else if(input.action==='flag')result=flagArrival(reg,input,actor,source,at);
  else if(input.action==='request')result=requestReview(reg,input,actor,source,cases,at);
  else if(input.action==='dismiss'){
   manager(actor);reason(input);
