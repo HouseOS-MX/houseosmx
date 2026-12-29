@@ -18,8 +18,7 @@ import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission} from '@/config/access/permissions';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import {MaintenanceSteps} from '@/components/MaintenanceSteps';
-import {isMaintenanceContributor} from '@/domain/maintenance-steps';
-import {nextMaintenanceStep} from '@/domain/maintenance-steps';
+import {isMaintenanceContributor,nextMaintenanceStep} from '@/domain/maintenance-steps';
 
 import {personRoleText,staffTypeText,type PersonRoleLabel} from "@/domain/person-role-label";
 
@@ -205,8 +204,6 @@ export default function MaintenancePage(){
       if(!t.evidence.length)return 'Repair submitted. Save completion notes before verification.';
       return independent(t)?'Check the work against the required outcome, then verify and close.':'Waiting for an independent manager to verify the repair.';
     }
-    const step=nextMaintenanceStep(t.workSteps);
-    if(step)return [step.personName,step.action,step.status==='BLOCKED'?step.note:''].filter(Boolean).join(' · ');
     if(!t.assignedPersonId&&t.repairRoute==='ESCALATE')return 'Manager review needed. Arrange help and assign the follow-up.';
     if(!t.assignedPersonId)return allowed('MAINTENANCE_ASSIGN')?'Choose a person and set a due date.':'Waiting for assignment.';
     if(!t.requiredOutcome?.trim()||!t.assignmentDue?.trim())return allowed('MAINTENANCE_ASSIGN')?'Complete the assignment details.':'Ask a manager to finish the assignment.';
@@ -274,7 +271,22 @@ export default function MaintenancePage(){
     const age=time.daysOpen;
     const late=time.daysLate;
     const deadline=deadlines.get(t.id);
-
+    const showSteps=working||Boolean(t.workSteps?.steps.length||t.workSteps?.history.length);
+    const steps=<details className={styles.fold} open={working&&Boolean(t.workSteps?.steps.length)}>
+          <summary>{t.workSteps?.steps.length?'Repair steps · '+t.workSteps.steps.length:working?'Repair steps (optional)':'Repair steps'}</summary>
+          <MaintenanceSteps ticket={t} people={state.people} profile={profile} personId={self?.id}
+            available={sync.status==='SYNCED'} onRefresh={refreshMaintenanceSteps} onSave={async command=>{
+              const result=await saveMaintenanceStep(t.id,command);
+              if(result.ok)keepVisible(t.id);
+              return result;
+            }}/>
+        </details>;
+    const handling=canDecide&&<div className={styles.decision} role="group" aria-label="Repair handling">
+          <strong>Can the team fix it?</strong>
+          {(['IN_HOUSE','ESCALATE'] as const).map(route=><button key={route} type="button" className="btn"
+            aria-pressed={t.repairRoute===route} disabled={pending||sync.status!=='SYNCED'}
+            onClick={()=>{if(t.repairRoute!==route)void decide(t.id,route)}}>{routes[route]}</button>)}
+        </div>;
     return <details className={`maintenance-row ${styles.ticket}`} key={t.id} id={`repair-${t.id}`} hidden={hidden}>
       <summary className={styles.row}>
         <span className={styles.issue}>
@@ -282,7 +294,7 @@ export default function MaintenancePage(){
             <span data-priority={t.severity}>{t.severity.toLowerCase()}</span>
             {t.area}
             {t.repairRoute==='ESCALATE'&&<strong>Escalated</strong>}
-            {pastTarget(t)&&<strong>Past target</strong>}
+            {pastTarget(t)&&<strong>Past target{t.severity==='NORMAL'?' · 72h':''}</strong>}
             {isScoredRepair(t)&&deadline==null&&<strong>Target unknown</strong>}
           </span>
           <strong className={styles.subject}>{turnover?t.detail:t.title}</strong>
@@ -291,7 +303,7 @@ export default function MaintenancePage(){
         </span>
         <span className={styles.who}>
           <strong>{t.assignedPersonName||(t.assignedPersonId?'Name unavailable':'No assignee')}</strong>
-          {!closed&&<span className={late?styles.warn:undefined}>{time.due?'Due '+time.due:'No due date'}</span>}
+          {!closed&&<span className={late?styles.warn:undefined}>{time.due?'Due '+time.due:'No date set'}</span>}
         </span>
         <span className={styles.phase}>
           <span className={`tool-status ${styles.badge}`} data-stage={stage}>{pending?"Saving…":stage}</span>
@@ -300,10 +312,10 @@ export default function MaintenancePage(){
         <span className={styles.arrow} aria-hidden="true"/>
       </summary>
       <div className={styles.editor}>
-        {t.detail&&t.detail!==t.title&&<p>{turnover?t.title:t.detail}</p>}
+        {!turnover&&t.detail&&t.detail!==t.title&&<p>{t.detail}</p>}
         {t.defectImpact==='BLOCKING'&&!closed&&<strong className={styles.warn}>Blocks room or bed release</strong>}
         {t.ownerClosure&&<p>Closed without verification by {t.ownerClosure.name} · {t.ownerClosure.at}</p>}
-        {!closed&&<p className={view.next}>{pending?"Saving…":nextStep(t)}</p>}
+        {!closed&&(!next||pending)&&<p className={view.next}>{pending?"Saving…":nextStep(t)}</p>}
         {assignmentSaved[t.id]&&<small role="status">Assignment saved.</small>}
         {assignmentErrors[t.id]&&<small role="alert">{assignmentErrors[t.id]}</small>}
         {t.assignedPersonId&&<div className={styles.record}><strong>Required outcome</strong>{t.requiredOutcome||"Not recorded"}</div>}
@@ -333,16 +345,8 @@ export default function MaintenancePage(){
             <button className="btn primary" type="button" onClick={commitAssignment} disabled={pending}>{assignmentPending[t.id]?"Saving…":t.assignedPersonId?"Update assignment":"Assign"}</button>
           </div>
         </details>}
-        <details className={styles.fold} open={working&&Boolean(t.workSteps?.steps.length)}>
-          <summary>Repair steps · {t.workSteps?.steps.length??0}</summary>
-          <MaintenanceSteps ticket={t} people={state.people} profile={profile} personId={self?.id}
-            available={sync.status==='SYNCED'} onRefresh={refreshMaintenanceSteps} onSave={async command=>{
-              const result=await saveMaintenanceStep(t.id,command);
-              if(result.ok)keepVisible(t.id);
-              return result;
-            }}/>
-        </details>
-        {canNote&&<details className={styles.fold} open={Boolean(t.assignedPersonId&&!t.evidence.length||unsavedNote)}>
+        {showSteps&&steps}
+        {canNote&&<details className={styles.fold} open={Boolean(!next&&t.assignedPersonId&&!t.evidence.length||unsavedNote)}>
           <summary>{t.evidence.length?'Add more evidence':'Completion notes'}</summary>
           <div className={styles.evidence}>
           <label><span className={styles.sr}>Completion notes / evidence</span>
@@ -356,14 +360,12 @@ export default function MaintenancePage(){
         {unsavedNote&&(canSubmit||canCheck)&&<p>Save your notes before continuing.</p>}
         {canSubmit&&<button disabled={pending||!maintenanceCanSubmit(t)||unsavedNote} className="btn primary" onClick={()=>changeStatus(t.id,"SUBMITTED")}>Mark completed</button>}
         {canCheck&&<button disabled={pending||!t.evidence.length||unsavedNote||!!next} className="btn primary" onClick={()=>changeStatus(t.id,t.status==="SUBMITTED"?"VERIFIED":"CLOSED")}>{t.status==="SUBMITTED"?"Verify and close":"Close ticket"}</button>}
-        {canDecide&&<div className={styles.decision} role="group" aria-label="Repair handling">
-          <strong>Can the team fix it?</strong>
-          {(['IN_HOUSE','ESCALATE'] as const).map(route=><button key={route} type="button" className="btn"
-            aria-pressed={t.repairRoute===route} disabled={pending||sync.status!=='SYNCED'}
-            onClick={()=>{if(t.repairRoute!==route)void decide(t.id,route)}}>{routes[route]}</button>)}
-        </div>}
+        {working&&handling}
         <details className={styles.fold}><summary>Ticket details</summary>
+          {!working&&handling}
+          {!showSteps&&steps}
           <div className={styles.record}>
+            {turnover&&<span>{t.title}</span>}
             <span>Ticket ID · {t.id}</span>
             <span>Reported · {t.reportedAt||'Unknown'}</span>
             <span>{t.owner} · {t.problemClass} · {routeLabel(t)}</span>
@@ -388,7 +390,7 @@ export default function MaintenancePage(){
     <div className={view.repairs}>
       <section className={`card tool-main ${styles.queue}`} aria-label="Maintenance queue">
         <div className={styles.controls}>
-          <input type="search" aria-label="Find a repair" placeholder="Find a room, repair or person" value={search} onChange={event=>setSearch(event.target.value)}/>
+          <input type="search" aria-label="Find a repair" placeholder="Room, issue or name" value={search} onChange={event=>setSearch(event.target.value)}/>
           <select aria-label="Sort repairs" value={sort} onChange={event=>setSort(event.target.value)}>
             <option>Priority first</option><option>Oldest first</option>
           </select>
