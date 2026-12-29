@@ -5,7 +5,7 @@ import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
 import {mexicoOperatingDate} from "@/server/daily-house-brief-snapshot";
-import {currentBriefProgramming,publishDailyBrief,republishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from "@/server/published-daily-house-brief";
+import {publishDailyBrief,republishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from "@/server/published-daily-house-brief";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -32,12 +32,11 @@ export async function GET(request:Request){
  if(frontDeskView&&!await userHasPermissionResolved(user,"FRONT_DESK_VIEW"))return permissionDenied("FRONT_DESK_VIEW");
  const management=["Owner","General Manager","Operations Manager"].includes(user.role);
  if(frontDeskView||!management){
-  let retained=await readPublishedDailyBrief(date);
-  if(retained&&date===mexicoOperatingDate())retained=await currentBriefProgramming(retained);
+  const retained=await readPublishedDailyBrief(date);
   const canViewGuests=await userHasPermissionResolved(user,"GUEST_VIEW"),guestContext=canViewGuests&&await userHasPermissionResolved(user,"GUEST_MOMENTS_VIEW");
   const projected=retained?frontDeskDailyBrief(retained,guestContext):null;
   if(projected&&canViewGuests)projected.view=withReturningArrivalsBrief(projected.view,retained!.data.guests?.returningArrivalsBaseline);
-  return Response.json({ok:true,brief:projected&&retained?.calendarNotice?{...projected,calendarNotice:retained.calendarNotice}:projected,canRepublish:false},{headers:{"cache-control":"no-store"}});
+  return Response.json({ok:true,brief:projected,canRepublish:false},{headers:{"cache-control":"no-store"}});
  }
  let brief=await readPublishedDailyBrief(date);
  if(!brief){
@@ -46,7 +45,6 @@ export async function GET(request:Request){
   if(canPublish)brief=await publishDailyBrief(date,"SYSTEM · Daily Brief fallback publisher").catch(()=>null);
  }
  if(brief&&date===mexicoOperatingDate())brief=await withCurrentDailyBriefExceptions(brief).catch(()=>brief);
- if(brief&&date===mexicoOperatingDate())brief=await currentBriefProgramming(brief);
  return Response.json({ok:true,brief:brief?publicReturningArrivalsBrief(brief,await userHasPermissionResolved(user,'GUEST_VIEW')):null,canRepublish:user.role==='Owner'&&date===mexicoOperatingDate()&&mexicoHour()>=7},{headers:{"cache-control":"no-store"}});
 }
 

@@ -1,6 +1,6 @@
 import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 import {scheduleTouchesDate} from "@/domain/schedule-roster";
-import {getSharedDocument,saveSharedDocument,readSharedDocumentFields} from "@/server/house-store";
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {readDailyBriefSnapshot,refreshDailyBriefSnapshotFromFreshSources,type DailyBriefGuestData,type DailyBriefTurnover} from "@/server/daily-house-brief-snapshot";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {readPreviewBirthdayHorizon,readPreviewGuestConfig} from "@/server/preview-guest-fixtures";
@@ -47,7 +47,6 @@ export type PublishedGuestData=DailyBriefGuestData&{
 };
 
 export type PublishedDailyHouseBrief=HumanAttributed&{
- calendarNotice?:string;
  version:1;
  date:string;
  briefTime:"07:00";
@@ -143,7 +142,7 @@ function toolsState(value:unknown):Partial<ToolsState>{
 }
 
 function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
- const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>item.date===date&&scheduleTouchesDate(item,date)&&!item.briefArchive&&!item.recurrenceArchived&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
+ const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>item.date===date&&scheduleTouchesDate(item,date)&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
  const standards=tools.standards??[];
  return events.map(event=>{
   const plan=(tools.eventPlans??[]).find(row=>row.eventId===event.id)??null;
@@ -311,21 +310,4 @@ export async function publishPreviewDailyBrief(actor:string){
  const config=await readPreviewGuestConfig();
  if(!config)throw new Error("An active isolated Preview guest rehearsal is required.");
  return publishAtScope(config.operatingDate,actor,previewBriefScope(config.runTag,config.operatingDate));
-}
-
-// A dated read overlay. Never republish, overwrite the morning record or
-// refresh unrelated guest, financial or turnover sources during a calendar move.
-export async function currentBriefProgramming(brief:PublishedDailyHouseBrief){
- try{
-  const doc=await readSharedDocumentFields('tools',['calendarEvents','eventPlans','standards']);
-  const tools=doc?.state as Partial<ToolsState>;
-  if(!Array.isArray(tools?.calendarEvents)||!Array.isArray(tools.eventPlans))throw Error();
-  const programming=programmingFor(brief.date,tools);
-  const identity=(items:PublishedProgrammingItem[])=>JSON.stringify(items.map(i=>[i.id,i.start,i.title,i.owner,i.location]));
-  if(identity(brief.data.programming)===identity(programming))return brief;
-  const overlay={...brief,data:{...brief.data,programming},calendarNotice:'Schedule changed since publication. Today’s programming reflects House Calendar.'};
-  const view=composeDailyBrief(overlay);
-  if(brief.operationalView)overlay.operationalView={...brief.operationalView,sections:brief.operationalView.sections.map(s=>s.title==='Programming today.'?view.sections.find(v=>v.title===s.title)||s:s),commitments:view.commitments,successConditions:view.successConditions};
-  return overlay;
- }catch{return {...brief,calendarNotice:'Live calendar unavailable. Showing the published schedule.'};}
 }

@@ -3,7 +3,7 @@ const mocks=vi.hoisted(()=>({user:vi.fn(),permission:vi.fn(),read:vi.fn(),publis
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/house-store',()=>({sessionUser:mocks.user}));
 vi.mock('@/server/access-control',()=>({userHasPermissionResolved:mocks.permission,permissionDenied:(p:string)=>Response.json({ok:false,error:p},{status:403})}));
-vi.mock('@/server/published-daily-house-brief',()=>({currentBriefProgramming:async (brief:unknown)=>brief,readPublishedDailyBrief:mocks.read,publishDailyBrief:mocks.publish,withCurrentDailyBriefExceptions:mocks.current,republishDailyBrief:vi.fn()}));
+vi.mock('@/server/published-daily-house-brief',()=>({readPublishedDailyBrief:mocks.read,publishDailyBrief:mocks.publish,withCurrentDailyBriefExceptions:mocks.current,republishDailyBrief:vi.fn()}));
 import {GET} from '@/app/api/operations/daily-brief/published/route';
 const brief={version:1,date:'2026-10-27',briefTime:'07:00',generatedAt:'2026-10-27T13:00:00Z',sourceSnapshotGeneratedAt:'2026-10-27T12:59:00Z',data:{today:null,turnover:null,guests:null,guestMoments:{},programming:[],coverage:[],exceptions:[{title:'PRIVATE_MANAGEMENT',summary:'PRIVATE_SOURCE'}]}};
 const request=(query='date=2026-10-27&audience=front-desk')=>new Request('https://isolated.example/api/operations/daily-brief/published?'+query);
