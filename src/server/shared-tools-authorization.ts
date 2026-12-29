@@ -1,7 +1,8 @@
+import {guestAccessError} from '@/domain/brief-guest-access';
 import {editorRole} from '@/domain/volunteers';
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 import type {StoredUser} from "@/server/house-store";
-import {executionPlanError} from '@/domain/event-execution-plan';
+import {executionPlanError,participationPlanningError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState} from '@/domain/tools';
 import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from './event-average-guest-spend-governance';
 import {planningDefinitionFromBrief} from '@/domain/event-to-activity';
@@ -129,6 +130,14 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
   if(key==='eventPlans'){const denied=need('EVENT_EDIT');if(denied)return denied;}
+  if(key==='eventPlans'||key==='standards')for(const row of rows){
+   const previous=prior.find(p=>p.id===row.id);
+   if(equal(previous,row))continue;
+   const source=key==='eventPlans'?row:object(row.activityDefinition);
+   const wasLive=previous?.status==='PUBLISHED';
+   const securityError=guestAccessError(source,row.status==='PUBLISHED',wasLive?(key==='eventPlans'?previous:object(previous.activityDefinition)):undefined);
+   if(securityError)return securityError;
+  }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
   if(['calendarEvents','eventPlans'].includes(key))for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(equal(previous,row))continue;const denied=need(key==='eventPlans'||previous?'EVENT_EDIT':'EVENT_CREATE');if(denied)return denied;}
   // New recreation targets have already matched canonical source planning above.
@@ -152,7 +161,21 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   }
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
   if(key==='standards'&&prior.some(row=>['PUBLISHED','ARCHIVED'].includes(String(row.status))&&(row as unknown as StandardTemplateDefinition).activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend')&&!rows.some(item=>item.id===row.id)))return 'Published Average Guest Spend Standard history cannot be removed.';
-  if(key==='standards')for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(equal(previous,row))continue;try{const invalid=averageGuestSpendStandardDenial(row as unknown as StandardTemplateDefinition,previous as unknown as StandardTemplateDefinition|undefined);if(invalid)return invalid;}catch{return 'Invalid Average Guest Spend Standard definition. Nothing was saved.';}}
+  if(key==='standards')for(const row of rows){
+   const standard=row as unknown as StandardTemplateDefinition;
+   const previous=prior.find(p=>p.id===row.id) as unknown as StandardTemplateDefinition|undefined;
+   if(equal(previous,row))continue;
+   try{
+    const invalid=averageGuestSpendStandardDenial(standard,previous);
+    if(invalid)return invalid;
+    // A revision starts as an exact copy. Allow the planner to open it and
+    // correct an older target before publication, preserving its source.
+    const source=previous??(standard.status==='DRAFT'&&standard.activityDefinition?.activityKey?
+     (prior as unknown as StandardTemplateDefinition[]).find(p=>p.status==='PUBLISHED'&&p.version+1===standard.version&&p.activityDefinition?.activityKey===standard.activityDefinition?.activityKey):undefined);
+    const rateError=participationPlanningError(standard.activityDefinition?.successMeasures,source?.activityDefinition?.successMeasures,standard.status==='PUBLISHED'&&previous?.status!=='PUBLISHED');
+    if(rateError)return rateError;
+   }catch{return 'Invalid Activity Standard target. Nothing was saved.';}
+  }
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
  }
  const recurrenceState=next as unknown as Partial<ToolsState>,previousEvents=(old as unknown as Partial<ToolsState>).calendarEvents||[];

@@ -1,3 +1,4 @@
+import type {BriefGuestAccess} from './brief-guest-access';
 import type {HumanAttributed} from '@/domain/human-attribution';
 import type {ExecutableStandardConfig} from "@/domain/standard-execution";
 import type {RevenueSeason,RevenueStrategyConfig} from "@/domain/revenue-strategy";
@@ -175,7 +176,7 @@ export interface EventPerformance{
   /** Typed occurrence facts; legacy aggregate fields above remain readable. */
   facts?:Partial<Record<EventPerformanceFactKey,EventActualFact>>;
 }
-export interface EventPlan extends HumanAttributed{
+export interface EventPlan extends HumanAttributed,BriefGuestAccess{
   /** Planning provenance only; execution/results belong independently to this plan. */
   recreatedFrom?:{eventId:string;eventPlanId:string;title:string;date:string};
   /** Immutable acknowledgement of one planning-only recreation/adoption attempt. */
@@ -196,7 +197,7 @@ export interface EventPlan extends HumanAttributed{
   /** First persisted instant when a completed occurrence had both Results and Debrief complete. */
   closeoutCompletedAt?:string;
 }
-export interface ActivityStandardDefinition{
+export interface ActivityStandardDefinition extends BriefGuestAccess{
   /** Saved calendar brief used as planning source; its object/history is never converted. */
   sourceEvent?:{eventId:string;eventPlanId:string;title:string;date:string};
   activityKey:string;

@@ -1,3 +1,4 @@
+import {guestAccessFields,type BriefGuestAccess} from './brief-guest-access';
 import type {ActivityStandardDefinition,EventPlan,EventSuccessMeasure} from "@/domain/tools";
 
 export const EVENT_BRIEF_SECTION_ORDER=[
@@ -9,8 +10,9 @@ export const EVENT_BRIEF_SECTION_ORDER=[
   "Master Execution Plan",
 ] as const;
 
-export function activityBriefFields(plan:EventPlan):Pick<ActivityStandardDefinition,"propertyExpression"|"experienceStandards"|"antiStandards"|"decisionRules">{
+export function activityBriefFields(plan:EventPlan):Pick<ActivityStandardDefinition,"propertyExpression"|"experienceStandards"|"antiStandards"|"decisionRules">&BriefGuestAccess{
   return{
+    ...guestAccessFields(plan),
     propertyExpression:plan.propertyExpression||"",
     experienceStandards:[...(plan.experienceStandards||[])],
     antiStandards:[...(plan.antiStandards||[])],
@@ -18,8 +20,9 @@ export function activityBriefFields(plan:EventPlan):Pick<ActivityStandardDefinit
   };
 }
 
-export function planBriefFields(definition:ActivityStandardDefinition):Pick<EventPlan,"propertyExpression"|"experienceStandards"|"antiStandards"|"decisionRules">{
+export function planBriefFields(definition:ActivityStandardDefinition):Pick<EventPlan,"propertyExpression"|"experienceStandards"|"antiStandards"|"decisionRules">&BriefGuestAccess{
   return{
+    ...guestAccessFields(definition),
     propertyExpression:definition.propertyExpression||"",
     experienceStandards:[...(definition.experienceStandards||[])],
     antiStandards:[...(definition.antiStandards||[])],

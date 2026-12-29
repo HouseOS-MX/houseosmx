@@ -57,13 +57,15 @@ function TeamBriefing({team,opening,plan}:{team:Team;opening:ReturnType<typeof u
  const base=JSON.stringify([saved,instructions,done]);
  const conflict=draft&&draft.base!==base;
  const text=draft?.text??instructions?.note??'';
- const required=team==='Front Desk'||tasks.length||shots.length||!!instructions;
+ const security=team==='Security'?plan.securityPlan?.trim():undefined;
+ const required=team==='Front Desk'||security||tasks.length||shots.length||!!instructions;
  async function save(confirm:boolean){
   if(await submit(confirm?{kind:'team',team,done:!done,note:text}:{kind:'instructions',team,note:text}))setDraft(undefined);
  }
  return <details>
   <summary>{team} <small>{!value?'Unconfirmed':done?'✓ Briefed'+(saved?' · '+stamp(saved):''):instructions?'Brief saved · pending':required?'Pending':'If applicable'}</small></summary>
   <p>{briefTeams[team]}</p>
+  {security&&<div className="capture-list"><b>Security plan</b><p className="team-note">{security}</p></div>}
   {team==='Event Lead'&&value&&<p><b>{resolveEventRole(value.schedule,'Event Lead')}</b></p>}
   {!!shots.length&&<div className="capture-list"><b>Content capture</b>
    <ul>{shots.map((shot,i)=><li key={i}>{shot}</li>)}</ul>

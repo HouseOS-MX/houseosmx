@@ -27,7 +27,10 @@ describe("Recurring Activity Builder navigation",()=>{
  it("presents one recurring choice and a collapsed list of canonical Command links",async()=>{
    const before=JSON.stringify(mocks.runtime.state);await render();
    expect(primary().findAllByType("option").map(row=>row.props.value)).toEqual(["","series:REC-weekly-music"]);
-   const details=renderer!.root.findByType("details");expect(details.props.open).not.toBe(true);expect(details.findAllByType("a")).toHaveLength(12);
+   const details=renderer!.root.findByType("details");expect(details.props.open).not.toBe(true);const links=details.findAllByType("a");
+   expect(links.filter(a=>a.props.href.startsWith("/operations/events/"))).toHaveLength(12);
+   expect(links.filter(a=>a.props.href.startsWith("/tools/events?event="))).toHaveLength(12);
+   expect(link("Review brief · 2026-10-03").props.href).toBe("/tools/events?event=ACT-rec-weekly-music-2026-10-03");
    expect(link("Open Event Command · 2026-10-03").props.href).toBe("/operations/events/ACT-rec-weekly-music-2026-10-03");
    expect(link("Open pinned Activity Standard v3").props.href).toBe("/tools/events?create=activity-standard&standard=standard-v3&returnSeries=REC-weekly-music");
    expect(text()).toContain("Weekly · Saturday");expect(text()).toContain("Hosted music");expect(JSON.stringify(mocks.runtime.state)).toBe(before);
