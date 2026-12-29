@@ -1,4 +1,5 @@
 'use client';
+import {eventWorkAnchor} from '@/domain/handover-event-link';
 import {eventOwnerRole,eventRoleLabels,resolveEventRole,type EventRoleSchedule} from '@/domain/event-role-schedule';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
 import {actionTeam,eventTeamLabel,actionForTeam,eventEnded,eventStage,stages,type Stage} from '@/domain/event-board';
@@ -30,7 +31,7 @@ function DaySheetAction({eventId,row,schedule,canUpdate,canAssignOwner,onActionS
  useEffect(()=>{
   if(confirmed)recovery.forget(confirmed.split(',').flatMap(name=>[name,'original:'+name]));
  },[confirmed]);
- return <article className={`event-day-row state-${row.presentationState.toLowerCase()}`} aria-label={`Day Sheet action ${action.task}`}>
+ return <article id={eventWorkAnchor('action',action.id)} tabIndex={-1} className={`event-day-row state-${row.presentationState.toLowerCase()}`} aria-label={`Day Sheet action ${action.task}`}>
   {canUpdate&&<input type="checkbox" aria-label={'Complete '+action.task} checked={action.status==='DONE'} disabled={busy||!!conflicted.length||draft.status!==original.status||draft.observation!==original.observation||draft.blockedReason!==original.blockedReason} onChange={()=>onActionSave?.(action.id,{status:action.status==='DONE'?'OPEN':'DONE',blockedReason:''})}/>}
   <div className="event-day-time"><b>{timeLabel(row.scheduledAt)}</b><span>{row.scheduledAt?.slice(0,10)||'Unscheduled'}</span></div>
   <div className="event-day-action"><strong>{action.task}</strong>{action.workstream&&<small>{action.workstream}</small>}{action.phase==='AFTER'&&<small>Close / reset</small>}{action.note&&<small>{action.note}</small>}</div>
@@ -49,6 +50,20 @@ export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=fa
  const model=useMemo(()=>buildEventDaySheet(event,plan,clock),[event,plan,clock]);
  const [stage,setStage]=useState<Stage|'all'>('all'),[department,setDepartment]=useState('All'),[openOnly,setOpenOnly]=useState(false);
  const opening=useOpening(event,board,plan);
+ // Targets arrive asynchronously with the dated brief or its opening receipts.
+ // Follow the link once. A polling refresh must never interrupt later edits.
+ const landed=React.useRef('');
+ useEffect(()=>{
+  if(!board||typeof document==='undefined'||typeof window==='undefined')return;
+  const anchor=window.location?.hash?.slice(1);
+  if(!anchor?.startsWith('event-work-')||landed.current===anchor)return;
+  const node=document.getElementById(anchor);
+  if(!node)return;
+  landed.current=anchor;
+  for(let parent=node.closest('details');parent;parent=parent.parentElement?.closest('details')??null)parent.open=true;
+  node.scrollIntoView({block:'center'});
+  node.focus({preventScroll:true});
+ },[board,opening.value,plan]);
  const schedule=opening.value?.schedule;
  const rows=[...model.rows,...model.unscheduled];
  const choices=Array.from(new Set(rows.flatMap(r=>[actionTeam(r.action),...(r.action.supportingDepartments||[]).map(eventTeamLabel)]))).filter(d=>d!=='All');

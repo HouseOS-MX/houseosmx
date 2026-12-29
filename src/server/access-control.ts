@@ -29,18 +29,20 @@ async function receptionRoster(){
  const read=pendingRoster??=readSharedDocumentFields("tools",["people"]);
  try{return await read;}finally{if(pendingRoster===read)pendingRoster=undefined;}
 }
+const scopedReception=(user:StoredUser)=>user.role==="Reception"&&user.active&&PROPERTY_ID==="8335835769864192";
 async function resolvedAccessProfileForUserUntimed(user:StoredUser):Promise<AccessProfile|null>{
  if(!isPosition(user.role))return null;
- if(user.role!=="Reception"||!user.active||PROPERTY_ID!=="8335835769864192")
+ if(!scopedReception(user))
   return accessWithAssignment(user,await getUserAccessAssignment(user.id));
  const [assignment,roster]=await Promise.all([getUserAccessAssignment(user.id),receptionRoster()]);
+ if(!roster)return accessWithAssignment(user,assignment);
+ return accessWithRoster(user,assignment,(roster.state as Partial<ToolsState>|undefined)?.people);
+}
+/** Resolve a bulk review from one request-local snapshot with the same desk limits as login. */
+export function accessWithRoster(user:StoredUser,assignment:UserAccessAssignment|null,people:ToolsState["people"]|undefined):AccessProfile|null{
  const profile=accessWithAssignment(user,assignment);
- if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return profile;
- const people=(roster?.state as Partial<ToolsState>|undefined)?.people;
- if(!Array.isArray(people)){
-  if(roster)throw Error("Staff directory unavailable.");
-  return profile;
- }
+ if(!scopedReception(user)||!profile||!hasPropertyAccess(profile,PROPERTY_ID))return profile;
+ if(!Array.isArray(people))throw Error("Staff directory unavailable.");
  const person=explicitPersonForAuthUser(people,user.id,user.userCode);
  if(!person){
   if(people.some(p=>p.authUserId===user.id&&p.primaryFunction==="Front Desk"))return null;
