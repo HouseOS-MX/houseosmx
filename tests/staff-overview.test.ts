@@ -113,11 +113,11 @@ it('projects only saved published activity checks on House Overview and reflects
  const scope='frontdesk-programming-'+staffDate;
  const load=()=>loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'});
  mocks.docs.set(scope,checks);
- expect((await load()).preflights?.items).toContainEqual({kind:'ACTIVITY',name:'Synthetic Karaoke',ready:false});
+ expect((await load()).preflights?.items).toContainEqual({eventId:'published-activity',kind:'ACTIVITY',name:'Synthetic Karaoke',ready:false});
  (mocks.docs.get('house') as {eventPreflight:Record<string,string>}).eventPreflight['published-activity']='READY';
- expect((await load()).preflights?.items).toContainEqual({kind:'ACTIVITY',name:'Synthetic Karaoke',ready:true});
+ expect((await load()).preflights?.items).toContainEqual({eventId:'published-activity',kind:'ACTIVITY',name:'Synthetic Karaoke',ready:true});
  mocks.docs.set(scope,{...checks,'published-activity:owner':false});
- expect((await load()).preflights?.items).toContainEqual({kind:'ACTIVITY',name:'Synthetic Karaoke',ready:false});
+ expect((await load()).preflights?.items).toContainEqual({eventId:'published-activity',kind:'ACTIVITY',name:'Synthetic Karaoke',ready:false});
 });
 it.each(['house','staff'] as const)('%s common map keeps the physical source boundary independent of Overview thirty-second qualification',async surface=>{
  const p=mocks.canonical.get('pms-today') as any,source=p.data,house=mocks.docs.get('house') as any,unit='123-3';
