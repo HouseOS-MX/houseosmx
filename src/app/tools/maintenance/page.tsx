@@ -361,7 +361,7 @@ export default function MaintenancePage(){
         {canSubmit&&<button disabled={pending||!maintenanceCanSubmit(t)||unsavedNote} className="btn primary" onClick={()=>changeStatus(t.id,"SUBMITTED")}>Mark completed</button>}
         {canCheck&&<button disabled={pending||!t.evidence.length||unsavedNote||!!next} className="btn primary" onClick={()=>changeStatus(t.id,t.status==="SUBMITTED"?"VERIFIED":"CLOSED")}>{t.status==="SUBMITTED"?"Verify and close":"Close ticket"}</button>}
         {working&&handling}
-        <details className={styles.fold}><summary>Ticket details</summary>
+        <details className={styles.fold}><summary>Ticket details{t.id.startsWith("maint-turnover-")&&<span> · Ticket #{t.id.slice(-8)}</span>}</summary>
           {!working&&handling}
           {!showSteps&&steps}
           <div className={styles.record}>
