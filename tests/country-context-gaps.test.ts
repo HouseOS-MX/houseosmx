@@ -63,7 +63,7 @@ describe("Country-context detail canonical projection",()=>{
   const read=source();Object.assign(read.data.countryContextGaps!.guests[0],{guestID:"private-id",birthDate:"1990-01-01",email:"private@example.test",phone:"123",passportNumber:"ABC",balance:123,address:"Street",raw:{secret:true}});
   const detail=buildCountryContextGaps(read,{"R-gap":{reservationID:"R-gap",checkedInAt:null,actorType:"user",actorID:"123",actorName:"private@example.test",attribution:"CAPTURED_USER"}},{status:"ACTIVE"});
   expect(Object.keys(detail.guests[0]).sort()).toEqual(["guestName","reservationID","checkIn","checkOut","nationality","residenceCountry","checkInActor","attribution"].sort());
-  expect(detail.guests[0].checkInActor).toBe("Cloudbeds user 123");
+  expect(detail.guests[0].checkInActor).toBe("Staff name unavailable");
   expect(JSON.stringify(detail)).not.toMatch(/private@|private-id|passport|birthDate|phone|balance|Street|secret/);
  });
  it.each(["absent","inconsistent"])("retains aggregate counts with %s detail rather than showing zero",kind=>{

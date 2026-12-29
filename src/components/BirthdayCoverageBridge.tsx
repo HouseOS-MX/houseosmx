@@ -210,7 +210,7 @@ export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshD
        <div><b>{guest.guestName}</b><span className={styles.dobMissing}>DOB unavailable in House OS</span></div>
        <div><b>{guest.reservationID}</b><span>{context.type==='UNKNOWN'?'Unknown · party size unknown':`${context.type==='SINGLE'?'Single':'Shared'} · ${context.expectedGuests} guest${context.expectedGuests===1?'':'s'}`}</span><span>{context.matchedGuests??'Unknown'} matched profiles · {context.unresolvedGuests??'Unknown'} unresolved positions</span>{context.type==='UNKNOWN'&&<span>{context.explanation}</span>}</div>
        <div><b>{shortDate(guest.checkIn)} → {shortDate(guest.checkOut)}</b><span>Currently in house</span></div>
-       <div><b>{captured?(audit.actorName||'Cloudbeds actor'):historical?'History not captured':detail.attributionStatus==='PENDING'?'Checking optional attribution…':'Attribution unavailable'}</b><span>{captured?(checkedInAt(audit.checkedInAt)||audit.attribution.replaceAll('_',' ')):historical?'Checked in before House OS audit trail':'DOB list does not depend on attribution'}</span></div>
+       <div><span>Checked in by</span><b>{captured?(audit.actorName||'Staff name unavailable'):historical?'History not captured':detail.attributionStatus==='PENDING'?'Checking optional attribution…':'Attribution unavailable'}</b><span>{captured?(checkedInAt(audit.checkedInAt)||audit.attribution.replaceAll('_',' ')):historical?'Checked in before House OS audit trail':'DOB list does not depend on attribution'}</span></div>
       </li>})}</ul>}
      </section>)}
     </div>}
