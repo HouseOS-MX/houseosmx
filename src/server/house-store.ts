@@ -839,3 +839,17 @@ export async function sessionUser(token:string|undefined,allowTimeClock=false){
  const u=await sharedSessionUser(token);
  return u&&clockIdentity(u.role)&&!(allowTimeClock===true&&u.role===DEVICE)?null:u;
 }
+
+/** One revision-checked operation for an occurrence and its dated checks. */
+export async function commitEventBoard(writes:RoomMoveWrite[],audit:OperationalEvent){
+ const actor=await currentHumanAttribution();
+ if(!actor||actor.actorUserId!==audit.payload.actorUserId||audit.actor!==actor.actorName||
+    !['EVENT_CALENDAR_MOVED','EVENT_BRIEF_RECORDED'].includes(audit.eventType)||audit.propertyId!=='8335835769864192'||
+    writes.length>25||writes.filter(w=>w.scope==='tools').length!==1||
+    writes.some(w=>w.scope!=='tools'&&!(w.scope==='house'&&w.assertOnly===true)&&!/^frontdesk-programming-\d{4}-\d{2}-\d{2}$/.test(w.scope)))throw Error('Invalid event operation.');
+ if(!remoteConfig()){
+  await (await import('./binding-store')).listOperationalEvents({entityId:audit.entityId,limit:1});
+  return sqlite.saveRoomMoveDocuments(writes,audit,actor.actorName);
+ }
+ return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:actor.actorName})});
+}
