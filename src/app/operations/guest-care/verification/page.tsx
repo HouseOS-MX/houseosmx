@@ -219,7 +219,7 @@ function AlertCard({ item, actions }: { item: CheckDetail; actions: BoardActions
   return <article className={styles.card} data-tone={item.tone} data-alert-id={item.id} id={'entry-' + item.id}>
     <div className={styles.row}>
       <div className={styles.tag}>{stage[item.stage]} · {basis[item.basis]}</div>
-      <span>{item.ack ? 'Acknowledged by ' + item.ack.by + ' · ' + stamp(item.ack.at) : 'Awaiting manager'}</span>
+      <span>{item.ack ? 'Acknowledged by ' + item.ack.by + ' · ' + stamp(item.ack.at) : item.tone === 'amber' ? 'Verify privately' : 'Awaiting manager'}</span>
     </div>
     <div className={styles.row}><h3>{item.name}</h3><span>{item.reservationID} {item.checkIn} {item.checkOut && ' – ' + item.checkOut}</span></div>
     <p>On file · <strong>{item.savedName}</strong> · {policy[item.policy]} · {stamp(item.raisedAt)}</p>

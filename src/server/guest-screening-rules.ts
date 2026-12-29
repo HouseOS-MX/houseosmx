@@ -13,7 +13,7 @@ export type Actor={id:string;displayName:string;manage:boolean};
 export type Input=Record<string,unknown>;
 export type Review=Restriction&{owner:string;guestID?:string;imageRevision?:number};
 export type Hold=Omit<CheckDetail,'savedName'|'reviewVersion'|'hasImage'>&{key:string;member?:string;ended?:string;closedAt?:string};
-type Log=ScreeningBoard['history'][number]&{actor:string;operation?:string;message?:string};
+type Log=ScreeningBoard['history'][number]&{actor:string;operation?:string;message?:string;alertId?:string};
 export type Registry={reviews:Review[];holds:Hold[];history:Log[];feed?:ScreeningFeed};
 export const initial=():Registry=>({reviews:[],holds:[],history:[]});
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -145,8 +145,10 @@ export function board(reg:Registry,actor:Actor,source:ScreeningSource,cases:Scre
  const recent=reg.holds.filter(h=>h.closedAt&&h.closedAt>=new Date(Date.parse(reg.feed!.now)-86400000).toISOString())
   .sort((a,b)=>b.closedAt!.localeCompare(a.closedAt!)).slice(0,30).map(detail);
  const visible=new Set([...alerts,...recent,...reviews].map(x=>x.id));
- const history=reg.history.filter(l=>actor.manage||visible.has(l.id)).map(({id,at,by,action,reason})=>({
-  id,at,by,action,...(actor.manage?{reason}:{})
+ // One access has one audit entry. The register and the desk can retrieve
+ // it by their respective identifiers without duplicating the event.
+ const history=reg.history.filter(l=>actor.manage||visible.has(l.alertId??l.id)).map(({id,alertId,at,by,action,reason})=>({
+  id:actor.manage?id:alertId??id,at,by,action,...(actor.manage?{reason}:{})
  })).reverse();
  return {...reg.feed!,canManage:actor.manage,pending:actor.manage?reg.feed!.pending:reviews.length,active:actor.manage?reg.feed!.active:alerts.length,
   alerts,recent,history,reviews,today:source.today,cases};
@@ -290,7 +292,7 @@ export function apply(reg:Registry,input:Input,actor:Actor,source:ScreeningSourc
  requireCheck(!previous,'This action was already recorded. Refresh to see the result.',409);
  const h=reg.holds.find(h=>h.id===input.id&&!h.ended);
  const r=reg.reviews.find(r=>r.id===input.id);
- let result:{id:string;action:string;message:string};
+ let result:{id:string;action:string;message:string;alertId?:string};
  if(input.action==='check')result=manualCheck(reg,input,source,at);
  else if(input.action==='request')result=requestReview(reg,input,actor,source,cases,at);
  else if(input.action==='dismiss'){
@@ -301,8 +303,7 @@ export function apply(reg:Registry,input:Input,actor:Actor,source:ScreeningSourc
  }else if(input.action==='view'){
   // The caller must reauthenticate and persist this audit before serving any bytes.
   const review=imageFor(reg,input,actor);
-  result={id:review.id,action:'Redacted ID opened',message:'Access recorded.'};
-  if(h)reg.history.push({id:h.id,at,actor:actor.id,by:actor.displayName,action:result.action});
+  result={id:review.id,alertId:h?.id,action:'Redacted ID opened',message:'Access recorded.'};
  }else{
   requireCheck((h||r)&&(h??r)?.version===input.version,'This record changed. Refresh and check the latest decision.',409);
   result=h?updateHold(h,input,actor,at):updateReview(r!,input,actor,source.today,reg,at);

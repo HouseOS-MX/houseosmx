@@ -198,7 +198,13 @@ describe('Restricted screening evidence',()=>{
   expect(()=>imageFor(reg,r,desk)).toThrow('No ID');
   expect(imageFor(reg,h,desk)).toBe(r);
   expect(()=>imageFor(reg,{id:h.id,version:h.version-1},desk)).toThrow('record changed');
-  act('view',h,{},desk);expect(reg.history.some(l=>l.id===h.id&&l.action==='Redacted ID opened')).toBe(true);
+  act('view',h,{},desk);
+  reg.feed=feed(reg,source,later,0);
+  expect(reg.history.filter(l=>l.action==='Redacted ID opened')).toMatchObject([{id:r.id,alertId:h.id}]);
+  for(const user of [desk,gm]){
+   const views=board(reg,user,source,[]).history.filter(l=>l.action==='Redacted ID opened');
+   expect(views).toMatchObject([{id:user.manage?r.id:h.id}]);
+  }
   act('match',h,{},desk);act('ack',h);act('removeImage',r,{reason});
   expect(h).toMatchObject({confirmed:false,tone:'red',response:'UNSURE'});expect(h.ack).toBeUndefined();
   expect(()=>imageFor(reg,h,desk)).toThrow('No ID');
