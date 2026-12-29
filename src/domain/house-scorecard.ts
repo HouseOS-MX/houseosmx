@@ -177,6 +177,7 @@ function dailyResults({history,occupancy}:ReturnType<typeof roomResults>){
         if(!parts||credit===1)continue;
         // A day's weight is shared only by checks due that day.
         const portion=deductions.get(check.key)??{label:check.label,points:0};
+        if(check.key==='maintenance'&&check.label==='Overdue repairs')portion.label=check.label;
         portion.points+=10*(1-credit)/applicable.length;
         deductions.set(check.key,portion);
       }

@@ -22,7 +22,9 @@ function Rows({items,formula}:{items:Item[];formula:HouseDayScore['formula']}){
      <span className={styles.main}><small>{item.area}</small><b>{item.label}</b><span>{item.detail}</span></span>
      <span className={styles.points}>{item.lost>0&&<strong>{pointsLost(item.lost)}</strong>}<span>{labels[item.state]}</span></span>
     </summary>
-    <p>{explainCheck(item,formula)}</p>
+    <p>{explainCheck(item,formula)}
+      {item.key==='maintenance'&&item.canViewRepairs&&<a href="/tools/maintenance?filter=score">View overdue repairs →</a>}
+    </p>
    </details>
   </li>)}
  </ul>;
