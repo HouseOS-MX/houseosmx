@@ -1,10 +1,14 @@
 'use client';
 import React,{useEffect,useRef,useState} from 'react';
-import {briefTeams,checkLabels,openingBlockers,type Team,type BriefView,type Stamp} from '@/domain/event-board';
+import {EventExtraChecks} from './EventExtraChecks';
+import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
+import {resolveEventRole} from '@/domain/event-role-schedule';
+import {briefingLimit,briefTeams,captureTeam,actionForTeam,checkLabels,openingBlockers,type Team,type BriefView,type Stamp} from '@/domain/event-board';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 
 const endpoint='/api/events/board';
-export function useOpening(event:CalendarEvent,enabled:boolean){
+export function useOpening(event:CalendarEvent,enabled:boolean,plan?:EventPlan){
+ const owners=JSON.stringify(plan?.departmentWork?.map(a=>[a.id,a.owner,a.scheduledAt,a.workstreamOwner,a.executionRequired,a.daysBefore]));
  const [saved,setSaved]=useState<BriefView>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const lock=useRef(false),seq=useRef(0);
  const value=saved?.eventId===event.id&&saved.date===event.date?saved:undefined;
@@ -23,7 +27,7 @@ export function useOpening(event:CalendarEvent,enabled:boolean){
   refresh();window.addEventListener('focus',refresh);
   const timer=window.setInterval(()=>{if(document.visibilityState==='visible')refresh()},45000);
   return()=>{seq.current++;window.removeEventListener('focus',refresh);window.clearInterval(timer)};
- },[enabled,event.id,event.date]);
+ },[enabled,event.id,event.date,event.start,event.end,event.owner,event.eventLeadPersonId,owners]);
  async function submit(action:Record<string,unknown>){
   if(!value?.canWrite||lock.current)return false;
   lock.current=true;setBusy(true);setError('');setNotice('');
@@ -33,7 +37,7 @@ export function useOpening(event:CalendarEvent,enabled:boolean){
    if(!r.ok||!data.ok)throw Error(data.error||'Briefing save unconfirmed.');
    const latest=await read(data.revision);
    if(!latest||latest.revision!==data.revision)throw Error('Checks changed during confirmation. Review the saved state.');
-   setNotice('Saved · '+(action.team||action.value||checkLabels[action.key as keyof typeof checkLabels]));
+   setNotice('Saved · '+(action.kind==='extra'?'Event-specific check':action.team||action.value||checkLabels[action.key as keyof typeof checkLabels]));
    return true;
   }catch(e){setError(e instanceof Error?e.message:'Save unconfirmed. Refresh to check.');return false;}
   finally{lock.current=false;setBusy(false);}
@@ -43,40 +47,74 @@ export function useOpening(event:CalendarEvent,enabled:boolean){
 function stamp(s:Stamp){
  return s.by+' · '+new Date(s.at).toLocaleString('en-GB',{timeZone:'America/Mexico_City',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 }
+function TeamBriefing({team,opening,plan}:{team:Team;opening:ReturnType<typeof useOpening>;plan:EventPlan}){
+ const {value,busy,submit}=opening;
+ const [draft,setDraft]=useState<{text:string;base:string}>();
+ const saved=value?.record.teams?.[team],instructions=value?.record.instructions?.[team];
+ const done=team==='Front Desk'?value?.checks.brief:!!saved;
+ const tasks=(plan.departmentWork??[]).filter(a=>a.executionRequired!==false&&actionForTeam(a,team));
+ const shots=team===captureTeam?plan.contentCapture??[]:[];
+ const base=JSON.stringify([saved,instructions,done]);
+ const conflict=draft&&draft.base!==base;
+ const text=draft?.text??instructions?.note??'';
+ const required=team==='Front Desk'||tasks.length||shots.length||!!instructions;
+ async function save(confirm:boolean){
+  if(await submit(confirm?{kind:'team',team,done:!done,note:text}:{kind:'instructions',team,note:text}))setDraft(undefined);
+ }
+ return <details>
+  <summary>{team} <small>{!value?'Unconfirmed':done?'✓ Briefed'+(saved?' · '+stamp(saved):''):instructions?'Brief saved · pending':required?'Pending':'If applicable'}</small></summary>
+  <p>{briefTeams[team]}</p>
+  {team==='Event Lead'&&value&&<p><b>{resolveEventRole(value.schedule,'Event Lead')}</b></p>}
+  {!!shots.length&&<div className="capture-list"><b>Content capture</b>
+   <ul>{shots.map((shot,i)=><li key={i}>{shot}</li>)}</ul>
+  </div>}
+  {!!tasks.length&&<ul className="team-tasks">{tasks.map(a=><li key={a.id}>
+   {a.scheduledAt&&<small>{a.scheduledAt.slice(11)} · </small>}{a.task}
+   {a.owner&&<span> · {resolveEventRole(value?.schedule,a.owner,a.id)}</span>}
+  </li>)}</ul>}
+  {saved?.note&&<p className="team-note">{saved.note}</p>}
+  {instructions&&<><small>Brief saved · {stamp(instructions)}</small>
+   {(!value?.canWrite||done||conflict)&&<p className="team-note">{instructions.note}</p>}</>}
+  {value?.canWrite&&<>
+   {(!done||conflict)&&<textarea aria-label={team+' briefing note'} placeholder="Instructions, contacts and handoffs" maxLength={briefingLimit}
+    value={text} disabled={busy} onChange={e=>setDraft({text:e.target.value,base:draft?.base??base})}/>}
+   {conflict?<div role="alert">This briefing changed. Review the saved version before continuing.
+    <button className="btn" type="button" onClick={()=>setDraft(undefined)}>Use saved version</button>
+    {!done&&<button className="btn" type="button" onClick={()=>setDraft({text,base})}>Keep my edits</button>}
+   </div>:<div className="brief-buttons">
+    {!done&&<button type="button" className="btn" disabled={busy||text.trim()===(instructions?.note??'')} onClick={()=>void save(false)}>Save brief</button>}
+    <button type="button" className="btn" disabled={busy} onClick={()=>void save(true)}>{done?'Reopen':'Confirm '+team+' briefing'}</button>
+   </div>}
+  </>}
+ </details>;
+}
 export function EventOpening({opening,event,plan,today,missing}:{opening:ReturnType<typeof useOpening>;event:CalendarEvent;plan:EventPlan;today:string;missing:boolean}){
  const {value,submit,busy,notice,error}=opening;
  const [notes,setNotes]=useState<Record<string,string>>({});
  const decision=value?.record.decision,checks=value?.checks||{};
  const blocked=openingBlockers(event,plan);
- const reason=value?.hold|| (missing?'Review plan gaps':blocked.length?blocked.length+' opening tasks or blockers to resolve':!checks.details||!checks.brief||!checks.owner||!checks['guest-impact']?'Complete the four opening checks':today!==event.date?'Go is confirmed on the event day':'');
+ const pending=hasPendingExtraChecks(value?.record);
+ const reason=value?.hold|| (pending?'Complete the event-specific checks before Go':missing?'Review plan gaps':blocked.length?blocked.length+' opening tasks or blockers to resolve':!checks.details||!checks.brief||!checks.owner||!checks['guest-impact']?'Complete the four opening checks':today!==event.date?'Go is confirmed on the event day':'');
  const disabled=!value?.canWrite||busy;
  function note(key:string,placeholder:string){
-  return <input aria-label={key+' briefing note'} placeholder={placeholder} maxLength={400} value={notes[key]||''} onChange={e=>setNotes({...notes,[key]:e.target.value})}/>;
+  return <input aria-label={key+' briefing note'} placeholder={placeholder} maxLength={400} disabled={busy} value={notes[key]||''} onChange={e=>setNotes({...notes,[key]:e.target.value})}/>;
  }
  return <div className="opening-panel">
   <h4>Team briefings</h4>
-  <p>{event.start} · {event.location} · Lead {event.owner||'Unassigned'} · {plan.guestPromise||event.promise}</p>
-  <p>Cover the timing, what changed, who owns each handoff and who to contact if something goes wrong.</p>
+  <p>{event.start} · {event.location} · {resolveEventRole(value?.schedule,'Event Lead')} · {plan.guestPromise||event.promise}</p>
+  {value?.canWrite&&<p>Save instructions in advance. Confirm each briefing after you speak to the team.</p>}
   {!!plan.contingencies?.length&&<p><b>Backup plan</b> · {plan.contingencies.join(' · ')}</p>}
-  {value&&(Object.keys(briefTeams) as Team[]).map(team=>{
-   const saved=value.record.teams?.[team],done=team==='Front Desk'?checks.brief:!!saved;
-   const tasks=plan.departmentWork?.filter(a=>a.executionRequired!==false&&(a.department===team||a.supportingDepartments?.some(d=>d===team)));
-   return <details key={team}>
-    <summary>{team} <small>{done?'✓ Briefed'+(saved?' · '+stamp(saved):''):team==='Front Desk'||tasks?.length?'Pending':'If applicable'}</small></summary>
-    <p>{briefTeams[team]}</p>
-    {!!tasks?.length&&<p>{tasks.map(a=>[a.scheduledAt?.slice(11),a.task,a.owner].filter(Boolean).join(' · ')).join(' / ')}</p>}
-    {saved?.note&&<p>{saved.note}</p>}
-    {value.canWrite&&<div className="brief-buttons">{!done&&note(team,'Who was briefed and special instructions')}
-     <button className="btn" disabled={busy} onClick={()=>void submit({kind:'team',team,done:!done,note:notes[team]})}>{done?'Reopen':'Confirm '+team+' briefing'}</button>
-    </div>}
-   </details>;
-  })}
+  <div className="briefing-teams">
+   {(Object.keys(briefTeams) as Team[]).map(team=><TeamBriefing key={event.id+team} team={team} opening={opening} plan={plan}/>)}
+  </div>
   <h4>Go / No-Go</h4>
+  <p>These four checks are required for every event.</p>
   {value?(<>
    {(['details','owner','brief','guest-impact'] as const).map(key=><label key={key}>
     <input type="checkbox" checked={checks[key]} disabled={disabled||key==='brief'} onChange={()=>void submit({kind:'check',key,done:!checks[key]})}/>{checkLabels[key]}{key==='brief'&&!checks.brief?' · confirm above':''}
    </label>)}
-   <p><b>{decision?(decision.value==='GO'&&(!checks.readiness||blocked.length||missing)?'Review prior Go':decision.value)+' · '+stamp(decision):checks.readiness?'Readiness checked · no lead decision recorded':'No decision recorded'}</b> {decision?.note}</p>
+   <EventExtraChecks key={event.id} opening={opening}/>
+   <p><b>{decision?(decision.value==='GO'&&(!checks.readiness||pending||blocked.length||missing)?'Review prior Go':decision.value)+' · '+stamp(decision):checks.readiness?'Readiness checked · no lead decision recorded':'No decision recorded'}</b> {decision?.note}</p>
    {value.canWrite&&<>
     {reason&&<p>{reason}</p>}
     <div className="brief-buttons">{note('Decision','Reason required for No-Go')}
