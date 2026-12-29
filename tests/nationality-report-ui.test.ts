@@ -51,10 +51,11 @@ beforeEach(async()=>{
 });
 afterEach(async()=>{await act(async()=>renderer.unmount());vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers()});
 describe("Reports Nationality operator flow",()=>{
-  it("adds the new label while preserving all existing report options",()=>{
+  it("shows the consolidated Activity Performance option once alongside the other reports",()=>{
     const options=renderer.root.findAllByType("option");
     expect(options.find(option=>option.props.value==="NATIONALITY")?.children).toEqual(["Nationality Report"]);
-    for(const value of ["DAILY_HOUSE","WEEKLY_HOUSE","FINANCIAL","BAR","EVENT","STAFFING","GUEST_CARE","MONEY","STANDARDS","LEARNING"])expect(options.some(option=>option.props.value===value)).toBe(true);
+    expect(options.some(option=>option.props.value==="EVENT")).toBe(false);
+    for(const value of ["DAILY_HOUSE","WEEKLY_HOUSE","FINANCIAL","BAR","ACTIVITY_PERFORMANCE","STAFFING","GUEST_CARE","MONEY","STANDARDS","LEARNING"])expect(options.some(option=>option.props.value===value)).toBe(true);
   });
   it("requests only the current canonical snapshot and shows aggregate metrics with no date range",async()=>{
     await select("NATIONALITY");
@@ -149,10 +150,16 @@ describe("Reports Nationality operator flow",()=>{
     await act(async()=>button("Download CSV").props.onClick());expect(await downloads[0].text()).toContain('"Beer","Beer","6","600"');
     await act(async()=>button("Download JSON").props.onClick());const data=JSON.parse(await downloads[1].text());expect(data.metadata.reportType).toBe("BAR");expect(data.barDetail).toEqual(barPayload);expect(data.sourceData).toBeNull();
   });
+  it("keeps historical Event Report exports identifiable after consolidation",async()=>{
+    recordExport({reportType:"EVENT",generatedBy:"Owner",dataStatus:"Historical",period:nationalityDate,format:"JSON"});
+    await select("STAFFING");
+    expect(text()).toContain("Event Report (historical)");
+    expect(tools.exportHistory[0].reportType).toBe("EVENT");
+  });
   it("preserves other operational Reports and their existing exports",async()=>{
-    await select("EVENT");expect(text()).toContain("Event Report");expect(renderer.root.findAllByType("input")).toHaveLength(0);
+    await select("STAFFING");expect(text()).toContain("Staffing Report");expect(renderer.root.findAllByType("input")).toHaveLength(0);
     await act(async()=>button("Download JSON").props.onClick());const data=JSON.parse(await downloads[0].text());
-    expect(data.metadata.reportType).toBe("EVENT");expect(data.sourceData.guestCases).toEqual(house.guestCases);
+    expect(data.metadata.reportType).toBe("STAFFING");expect(data.sourceData.guestCases).toEqual(house.guestCases);
     expect(fetcher).not.toHaveBeenCalled();
   });
   it("renders valid-code flags and never fabricates flags for free text or invalid codes",()=>{
