@@ -32,6 +32,11 @@ export async function GET(request:Request){
   if(!await userHasPermissionResolved(user,"HANDOVER_VIEW",HANDOVER_PROPERTY))return permissionDenied("HANDOVER_VIEW");
  }
  try {
+ if(url.searchParams.get("summary")==="1"&&request.headers.get('x-handover-view')==='connected'){
+  const {workService}=await import('@/server/handover-board');
+  const {summary}=await workService(user,profile,null,undefined,context);
+  return Response.json({ok:true,summary},{headers:{'cache-control':'private, no-store',Vary:'Cookie, X-Handover-View'}});
+ }
  const currentPerson=await canonicalPersonForUser(user.id);
  if(context==='personal'&&(!currentPerson||!currentPerson.active||!currentPerson.operational||currentPerson.auth?.userId!==user.id||!currentPerson.auth.active))return Response.json({ok:false,error:'Personal coverage is unavailable until this account is explicitly linked to an active Person.'},{status:409,headers:{'cache-control':'no-store'}});
  const [population,people,mode]=await Promise.all([getCurrentRequirementPopulation(),context==='personal'?Promise.resolve([]):listCanonicalPeople(),context==='personal'?Promise.resolve(null):readOperatingMode()]);

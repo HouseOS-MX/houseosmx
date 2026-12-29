@@ -18,7 +18,7 @@ export function useHandoverRead<T>(context:HandoverContext,summary:boolean,valid
   const captured=++boundary.current.generation,abort=new AbortController();
   const current=()=>!abort.signal.aborted&&boundary.current.key===key&&boundary.current.generation===captured;
   void(async()=>{let failure='Handover coverage could not be established. Retry the saved view.';try{
-   const response=await fetch(`/api/handover?context=${context}${summary?'&summary=1':''}`,{cache:'no-store',signal:abort.signal}),body:unknown=await response.json();
+   const response=await fetch(`/api/handover?context=${context}${summary?'&summary=1':''}`,{cache:'no-store',signal:abort.signal,headers:summary?{'X-Handover-View':'connected'}:{}}),body:unknown=await response.json();
    if(!current())return;
    const envelope=body as {context?:unknown;summary?:{context?:unknown}}|null;
    if(!response.ok||!validate(body)||(envelope?.context??envelope?.summary?.context)!==context){failure=response.status===409?'Personal coverage is unavailable until this account is explicitly linked to an active Person.':response.status===401||response.status===403?'Handover access is unavailable under this account.':failure;throw Error('Unavailable');}

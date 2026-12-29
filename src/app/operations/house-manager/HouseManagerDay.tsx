@@ -1,5 +1,6 @@
 "use client";
 
+import HandoverWork from '@/components/HandoverWork';
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAccessSession } from "@/components/AccessGate";
@@ -148,5 +149,6 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
         </div>
       </section>
     </fieldset>
+    <HandoverWork day={date}/>
   </>;
 }
