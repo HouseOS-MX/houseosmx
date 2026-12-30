@@ -100,7 +100,8 @@ export function recurringPlanDates(series:ActivityRecurrenceSeries,standard:Stan
    if(!row.scheduledAt||row.executionRequired===false)return;
    if(anchors.length===1&&row.phase!=='AFTER'&&row.stage!=='after')return;
    const projected=weeklyCopyTime(row,anchors,date,definition.start,definition.end);
-   if(!projected&&anchors.length>1)throw conflict();
+   if(!projected&&anchors.length>1)throw new RecurringActionTimingError(
+    'Review “'+(row.task||row.department).slice(0,80)+'” ('+row.scheduledAt+'). Its date conflicts with the recurring service days. Nothing was saved.');
    return projected;
   });
   return {occurrenceDate:date,referenceDate,weeklyTimes};

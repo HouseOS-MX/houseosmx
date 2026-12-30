@@ -17,6 +17,11 @@ export function weeklyCopyTime(row:Work,anchors:readonly string[],date:string,st
  let offset=0;
  if(anchors.includes(d)){
   if(row.phase==='AFTER'&&start>='12:00'&&at<'07:00')offset=1;
+ }else if(row.phase==='AFTER'&&row.stage==='live'&&!row.daysBefore&&start>='12:00'&&
+    end>start&&at>=end&&anchors.includes(shift(d,1))){
+  // Older editors subtracted the midnight rollover a second time when a
+  // next-morning reset was changed to a live close on the service evening.
+  offset=0;
  }else if(row.stage==='after'||row.phase==='AFTER'||(row.phase==='DURING'&&end<=start&&at<=end)){
   if(!anchors.includes(shift(d,-1)))return;
   offset=1;

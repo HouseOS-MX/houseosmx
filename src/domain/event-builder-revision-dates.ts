@@ -15,14 +15,26 @@ export function revisionDates(event?:CalendarEvent,definition?:ActivityStandardD
  const delta=(to:string,from:string)=>(Date.parse(to)-Date.parse(from))/86400000;
  const fallback=delta(event.date,reference);
  const offsets=new Map<string,number>();
+ const rollovers=new Map<string,{original:string;shown:string;editDays:number}>();
  for(const row of rows){
   if(offsets.has(eventActionKey(row)))return;
   const at=row.scheduledAt;
   const view=anchors&&weeklyCopyTime(row,anchors,event.date,event.start,event.end);
-  offsets.set(eventActionKey(row),source||!at?fallback:view?delta(view.slice(0,10),at.slice(0,10)):0);
+  const key=eventActionKey(row);
+  offsets.set(key,source||!at?fallback:view?delta(view.slice(0,10),at.slice(0,10)):0);
+  // Legacy midnight rows are stored on the service date but shown tomorrow.
+  // An edited timestamp must use the service week's offset, without that extra day.
+  if(at&&view&&row.phase==='AFTER'&&anchors){
+   const day=at.slice(0,10);
+   const anchor=anchors.includes(day)?day:anchors.find(a=>a===shiftDay(day,1));
+   if(anchor&&(anchor!==day||view.slice(0,10)!==event.date))
+    rollovers.set(key,{original:at,shown:view,editDays:delta(event.date,anchor)});
+  }
  }
  const move=(plan:EventPlan,direction:number):EventPlan=>({...plan,departmentWork:plan.departmentWork?.map(row=>{
-  const days=offsets.get(eventActionKey(row))??fallback,at=row.scheduledAt;
+  const key=eventActionKey(row),at=row.scheduledAt,rollover=rollovers.get(key);
+  const changed=rollover&&at!==(direction===1?rollover.original:rollover.shown);
+  const days=changed?rollover.editDays:offsets.get(key)??fallback;
   if(!days||!at||!validDay(at.slice(0,10)))return row;
   return {...row,scheduledAt:shiftDay(at.slice(0,10),direction*days)+at.slice(10)};
  })});

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {appliedActivityPlan,generateRecurringActivities,mexicoCityClock,recurringPlanDates,saveRecurringSeries} from '@/domain/activity-recurrence';
+import {appliedActivityPlan,generateRecurringActivities,mexicoCityClock,recurringPlanDates,saveRecurringSeries,upgradeRecurringSeriesStandard} from '@/domain/activity-recurrence';
 import {sharedToolsDenial} from '@/server/shared-tools-authorization';
 import type {EventDepartmentWork as Work} from '@/domain/tools';
 import {recurrenceSeries,recurrenceState} from './fixtures/recurring-activity';
@@ -43,6 +43,36 @@ describe('weekly checklists built from multiple copies of a service night',()=>{
   expect(refreshed.created).toBe(0);
   expect(refreshed.state.eventPlans).toEqual(baseline.eventPlans);
  });
+ it('upgrades a legacy midnight reset edited to closing time without shifting the close back a night',()=>{
+  const {state,series,standard,definition}=fixture();
+  const reset=definition.departmentWork[5];
+  reset.scheduledAt='2026-11-18T00:00';
+  const next=saveRecurringSeries(state,series,clock).state;
+  const newer=structuredClone(standard);
+  newer.id='standard-v7';newer.version=7;
+  Object.assign(newer.activityDefinition!.departmentWork[5],{stage:'live',scheduledAt:'2026-11-17T23:00'});
+  next.standards.push(newer);
+  const prior=next.eventPlans[0];
+  prior.departmentWork![5].observation='Earlier result';
+  prior.departmentWork![5].status='DONE';
+  const original=structuredClone(next);
+  const upgraded=upgradeRecurringSeriesStandard(next,series.id,newer.id,'Owner',mexicoCityClock(new Date('2026-12-31T07:00Z'))).state;
+  expect(upgraded.eventPlans[0]).toEqual(original.eventPlans[0]);
+  expect(upgraded.eventPlans[1].departmentWork![5]).toMatchObject({scheduledAt:'2027-01-06T23:00',status:'OPEN',stage:'live'});
+  expect(upgraded.eventPlans[1].departmentWork![0].scheduledAt).toBe('2027-01-05T15:30');
+  expect(upgraded.eventPlans[1].departmentWork![7].scheduledAt).toBe('2027-01-07T12:00');
+  expect(next).toEqual(original);
+ });
+ it.each([
+  {stage:'after',scheduledAt:'2026-11-17T23:00'},
+  {stage:'live',scheduledAt:'2026-11-17T11:00'},
+  {stage:'live',scheduledAt:'2026-11-16T23:00'},
+  {stage:'live',scheduledAt:'2026-11-17T23:00',daysBefore:1},
+ ] as const)('refuses unanchored follow-up work %j',change=>{
+  const {state,series,definition}=fixture();
+  Object.assign(definition.departmentWork[5],change);
+  expect(()=>saveRecurringSeries(state,series,clock)).toThrow(/reset/);
+ });
  it('reapplies the pinned Standard with the same dated rows, keeping existing observations',()=>{
   const {state,series,standard}=fixture(),next=saveRecurringSeries(state,series,clock).state;
   const plan=next.eventPlans[0],event=next.calendarEvents[0];
@@ -74,7 +104,7 @@ describe('weekly checklists built from multiple copies of a service night',()=>{
   const {state,definition,series}=fixture();
   definition.departmentWork[index].scheduledAt=time;
   const before=structuredClone(state);
-  expect(()=>saveRecurringSeries(state,series,clock)).toThrow(/conflicting DURING/);
+  expect(()=>saveRecurringSeries(state,series,clock)).toThrow(index===3?/conflicting DURING/:/review/);
   expect(state).toEqual(before);
  });
 });
