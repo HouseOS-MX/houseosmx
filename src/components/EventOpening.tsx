@@ -5,7 +5,7 @@ import {EventExtraChecks} from './EventExtraChecks';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
 import {buildEventDaySheet,type DaySheetRow,type DaySheetModel} from '@/domain/event-day-sheet';
 import {resolveEventRole} from '@/domain/event-role-schedule';
-import {briefingLimit,briefTeams,captureTeam,actionForTeam,checkLabels,openingBlockers,type Team,type BriefView,type Stamp} from '@/domain/event-board';
+import {eventEnded,briefingLimit,briefTeams,captureTeam,actionForTeam,checkLabels,openingBlockers,type Team,type BriefView,type Stamp} from '@/domain/event-board';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 
 const endpoint='/api/events/board';
@@ -58,7 +58,7 @@ function briefingTime(at:string|undefined,date:string){
  const label=new Date(day+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
  return label+' · '+time;
 }
-function TeamBriefing({team,opening,plan,rows,date}:{team:Team;opening:ReturnType<typeof useOpening>;plan:EventPlan;rows:DaySheetRow[];date:string}){
+function TeamBriefing({team,opening,plan,rows,date,ended}:{team:Team;ended:boolean;opening:ReturnType<typeof useOpening>;plan:EventPlan;rows:DaySheetRow[];date:string}){
  const {value,busy,submit}=opening;
  const [draft,setDraft]=useState<{text:string;base:string}>();
  const saved=value?.record.teams?.[team],instructions=value?.record.instructions?.[team];
@@ -74,8 +74,9 @@ function TeamBriefing({team,opening,plan,rows,date}:{team:Team;opening:ReturnTyp
   if(await submit(confirm?{kind:'team',team,done:!done,note:text}:{kind:'instructions',team,note:text}))setDraft(undefined);
  }
  return <details>
-  <summary>{team} <small>{!value?'Unconfirmed':done?'✓ Briefed'+(saved?' · '+stamp(saved):''):instructions?'Brief saved · pending':required?'Pending':'If applicable'}</small></summary>
+  <summary>{team} <small>{!value?'Unconfirmed':done?'✓ Briefed'+(saved?' · '+stamp(saved):''):ended&&required?'No confirmation recorded':instructions?'Brief saved · pending':required?'Pending':'If applicable'}</small></summary>
   <p id={eventWorkAnchor('team',team)} tabIndex={-1}>{briefTeams[team]}</p>
+  {value&&!done&&required&&<p>{value.canWrite?'Speak to the team, then confirm the briefing. Notes are optional.':ended?'This event has ended. Briefings are read-only.':'Read only. Ask the authorized event lead or planner to confirm the briefing.'}</p>}
   {security&&<div className="capture-list"><b>Security plan</b><p className="team-note">{security}</p></div>}
   {team==='Event Lead'&&value&&<p><b>{resolveEventRole(value.schedule,'Event Lead')}</b></p>}
   {!!shots.length&&<div className="capture-list"><b>Content capture</b>
@@ -104,6 +105,7 @@ function TeamBriefing({team,opening,plan,rows,date}:{team:Team;opening:ReturnTyp
 export function EventOpening({opening,event,plan,today,missing,sheet=buildEventDaySheet(event,plan)}:{opening:ReturnType<typeof useOpening>;event:CalendarEvent;plan:EventPlan;today:string;missing:boolean;sheet?:DaySheetModel}){
  // Brief every department from the complete Day Sheet, independent of its active filters.
  const rows=[...sheet.rows,...sheet.unscheduled];
+ const ended=eventEnded(event,sheet.nowLocal);
  const {value,submit,busy,notice,error}=opening;
  const [notes,setNotes]=useState<Record<string,string>>({});
  const decision=value?.record.decision,checks=value?.checks||{};
@@ -117,10 +119,10 @@ export function EventOpening({opening,event,plan,today,missing,sheet=buildEventD
  return <div className="opening-panel">
   <h4>Team briefings</h4>
   <p>{event.start} · {event.location} · {resolveEventRole(value?.schedule,'Event Lead')} · {plan.guestPromise||event.promise}</p>
-  {value?.canWrite&&<p>Save instructions in advance. Confirm each briefing after you speak to the team.</p>}
+  {value?.canWrite&&<p>Save brief keeps instructions for later. The briefing stays pending until you confirm it.</p>}
   {!!plan.contingencies?.length&&<p><b>Backup plan</b> · {plan.contingencies.join(' · ')}</p>}
   <div className="briefing-teams">
-   {(Object.keys(briefTeams) as Team[]).map(team=><TeamBriefing key={event.id+team} team={team} opening={opening} plan={plan} rows={rows} date={event.date}/>)}
+   {(Object.keys(briefTeams) as Team[]).map(team=><TeamBriefing key={event.id+team} team={team} ended={ended} opening={opening} plan={plan} rows={rows} date={event.date}/>)}
   </div>
   <h4>Go / No-Go</h4>
   <p>These four checks are required for every event.</p>

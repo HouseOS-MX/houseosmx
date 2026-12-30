@@ -30,6 +30,21 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;teamExperience.reset();restoreTeamExperienceNavigation(false);vi.unstubAllGlobals()});
 
+it('opens an encoded handover occurrence once and keeps team briefings separate from the event reference',async()=>{
+ const saved='weekly:salsa / 25%';
+ session.eventId=encodeURIComponent(saved);
+ state.calendarEvents[0].id=saved;state.eventPlans[0].eventId=saved;
+ fetcher.mockImplementation(async(url:string)=>Response.json(view(url)==='brief-context'?{...context(),eventId:saved}:core()));
+ await mount();
+ expect(fetcher.mock.calls.map(([url])=>url)).toEqual([
+  '/api/events/'+session.eventId+'/command?view=brief',
+  '/api/events/'+session.eventId+'/command?view=brief-context&contextVersion='+version
+ ]);
+ expect(renderer!.root.findByProps({href:'#event-team-briefings'}).children).toContain('Team briefings');
+ expect(renderer!.root.findByProps({id:'event-team-briefings'}).type).toBe('details');
+ expect(renderer!.root.findByProps({href:'#event-brief'}).children).toContain('Event brief');
+});
+
 it('hard-gates first usable fields before a held supporting response, then retains early typing and zero history reads',async()=>{
  const held=deferred<Response>();fetcher.mockImplementation(async(url:string)=>view(url)==='brief-context'?held.promise:Response.json(core()));await mount();expect(field('What worked?').props.readOnly).not.toBe(true);expect(button('Save event results').props.disabled).toBe(false);expect(text()).toContain('Requirements, Bar and marketing context are still loading');expect(historyReads()).toHaveLength(0);expect(fetcher.mock.calls.map(([url])=>view(url))).toEqual(['brief','brief-context']);
  await edit('What worked?','Synthetic early entered learning');await act(async()=>held.resolve(Response.json(context())));expect(field('What worked?').props.value).toBe('Synthetic early entered learning');expect(text()).not.toContain('context are still loading');expect(historyReads()).toHaveLength(0);

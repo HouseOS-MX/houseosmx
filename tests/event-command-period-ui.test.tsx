@@ -23,6 +23,14 @@ beforeEach(()=>{startTestDraftSession();
 });
 afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
 describe('Event Command period controls',()=>{
+ it.each(['LOADING','OFFLINE','RESTRICTED'])('does not present an unconfirmed %s read as a missing event or an empty programme',async status=>{
+  model.runtime.sync={status,revision:0};model.runtime.state.calendarEvents=[];
+  await mount();
+  const output=JSON.stringify(tree!.toJSON());
+  expect(output).toContain(status==='LOADING'?'Loading events and briefs':'Could not confirm the event list');
+  expect(output).not.toContain('No event instance exists');
+  expect(output).not.toContain('No event results are recorded');
+ });
  it('defaults to current/upcoming and announces the view without a new source request',async()=>{await mount();expect(ids()).toEqual(['/operations/events/overnight','/operations/events/today','/operations/events/future']);expect(tree!.root.findByProps({role:'status'}).children.join('')).toContain('3 of 4');expect(fetcher).not.toHaveBeenCalled();});
  it('switches Past/All/current with unchanged event links and source history',async()=>{
   const before=JSON.stringify(model.runtime.state);await mount();await choose('Past');expect(ids()).toEqual(['/operations/events/past%2Fold%20one']);expect(JSON.stringify(tree!.toJSON())).toContain('12');await choose('All');expect(ids()).toHaveLength(4);expect(ids()).not.toContain('/operations/events/hidden-archive');await choose('Current / Upcoming');expect(ids()).toHaveLength(3);expect(JSON.stringify(model.runtime.state)).toBe(before);expect(model.runtime.addCalendarEvent).not.toHaveBeenCalled();expect(fetcher).not.toHaveBeenCalled();

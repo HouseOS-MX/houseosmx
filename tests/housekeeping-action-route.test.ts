@@ -281,7 +281,7 @@ describe("canonical Housekeeping action route and CAS",()=>{
 
 
 describe('training actual authorized action route',()=>{
- function training(clock='13:30'){
+ function training(clock='13:00'){
   vi.setSystemTime(new Date('2026-12-01T'+clock+':00-06:00'));
   const target:CloudbedsWorkItem={...item('training'),houseRoomId:'room-2',mappingConfidence:'EXACT_LABEL' as const,roomOccupied:false,roomBlocked:false,readinessReason:'DEPARTURE' as const,releaseState:'RELEASED' as const};
   mock.queue={...mock.queue,property:{id:'8335835769864192',name:'Synthetic Apapacho'},date:'2026-12-01',asOf:new Date().toISOString(),turnover:[target],turnoverTraining:{propertyId:'8335835769864192',enabled:true,available:true,revision:0}};
@@ -342,7 +342,7 @@ describe('training actual authorized action route',()=>{
   const writes=mock.physicalCommit.mock.calls[0][0];expect(writes.filter((w:any)=>w.assertOnly).map((w:any)=>[w.scope,w.expectedRevision])).toEqual([['house',10],['canonical:8335835769864192:pms-today',20],['tools',10],['requirement-lifecycle-v1',10],['turnover-training-apapacho-v1',0]]);
   expect(mock.save).not.toHaveBeenCalled();expect(mock.lifecycle).not.toHaveBeenCalled();expect(mock.events).toHaveBeenCalledTimes(1);expect(body.workState.evidence).toEqual([]);
  });
- it.each(['13:29','10:59'])('denies premature direct inspection at%s',async clock=>{const target=training(clock);expect((await act(target)).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled()});
+ it.each(['12:59','10:59'])('denies premature direct inspection at%s',async clock=>{const target=training(clock);expect((await act(target)).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled()});
  it.each(['occupied','late','hold','maintenance','permission','property','source','source-property','missing-property','disabled','missing-criteria'] as const)('preserves %s guard',async kind=>{
   const target=training();if(kind==='occupied')target.roomOccupied=true;if(kind==='late'){target.workReleased=false;target.releaseState='LATE_CHECKOUT_HOLD'}
   if(kind==='hold')mock.house.roomControls={'room-2':{status:'SPECIAL_HOLD'}};

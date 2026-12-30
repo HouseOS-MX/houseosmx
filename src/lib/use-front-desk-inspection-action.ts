@@ -11,8 +11,13 @@ type Phase = 'RECORDED' | 'SAVING' | 'CHECKING' | 'CONFIRMED' | 'FAILED' | 'UNCO
 export type InspectionFeedback = {
   id: string; title: string; phase: Phase; message: string;
   receipt?: CleaningSaveReceipt; requirementConfirmed?: boolean;
-  intent?: string;
+  intent?: string; alreadyInspected?: boolean;
 };
+
+function completeInspection(state:CloudbedsWorkState|null) {
+  return state?.status==='VERIFIED' && state.verifier && state.acceptance?.verifiedBy===state.verifier &&
+    Number.isFinite(Date.parse(state.acceptance.verifiedAt));
+}
 
 /** Local feedback and exact saved-only recovery. No automatic inspection replay. */
 export function useFrontDeskInspectionAction(date: string, authorityScope: string) {
@@ -52,11 +57,11 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
     busy.current = true; busyId.current = id;
     setFeedback({id, title, intent, phase: 'SAVING', message: 'Saving inspection…'});
     let receipt: CleaningSaveReceipt | undefined;
-    let requirementConfirmed = false, sent = false, rejected = false;
+    let requirementConfirmed = false, sent = false, rejected = false, alreadyInspected = false;
     const retainUncertainty=()=>{
       if(activeScope.current!==scope||epoch.current!==generation||getClientSecuritySnapshot().identity!==security.identity)return;
       unresolved.current.add(id);
-      setFeedback({id,title,intent,phase:'UNCONFIRMED',receipt,requirementConfirmed,message:'Access verification changed during this save. Check the saved inspection under your verified access; do not repeat it.'});
+      setFeedback({id,title,intent,phase:'UNCONFIRMED',receipt,requirementConfirmed,alreadyInspected,message:'Access verification changed during this save. Check the saved inspection under your verified access; do not repeat it.'});
     };
     try {
       sent = true;
@@ -74,6 +79,15 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       if(response.status===409 && body?.refreshInspection){
         refresh?.();
         if(body.alreadyInspected){
+          // The queue and the saved work feed are separate. Read this exact
+          // bed now, without taking credit for another inspector's save.
+          alreadyInspected=true;
+          setFeedback({id,title,intent,phase:'CHECKING',message:'Checking the existing inspection…'});
+          const result=await checkCleaningSave(date,id);
+          if(!current()){retainUncertainty();return false;}
+          if(!completeInspection(result.state))throw Error('The previous inspection could not be confirmed.');
+          setConfirmed(rows=>({...rows,[id]:result.state!}));
+          setRevisions(rows=>({...rows,[id]:result.revision}));
           setFeedback({id,title,intent,phase:'RECORDED',message:body.error});
           return false;
         }
@@ -104,7 +118,7 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       if (!current()) {retainUncertainty();return false;}
       const uncertain = sent && !rejected;
       if (uncertain) unresolved.current.add(id);
-      setFeedback({id, title, intent, phase: uncertain ? 'UNCONFIRMED' : 'FAILED', receipt, requirementConfirmed,
+      setFeedback({id, title, intent, alreadyInspected, phase: uncertain ? 'UNCONFIRMED' : 'FAILED', receipt, requirementConfirmed,
         message: uncertain ? `${receipt ? 'Inspection state was saved.' : 'Save outcome unconfirmed.'} Check saved inspection; do not repeat it. ${error instanceof Error ? error.message : ''}` : error instanceof Error ? error.message : 'Inspection was not saved.'});
       return false;
     } finally { if(operation.current===token&&activeScope.current===scope&&epoch.current===generation){busy.current=false;busyId.current=null;} }
@@ -126,6 +140,11 @@ export function useFrontDeskInspectionAction(date: string, authorityScope: strin
       if (result.state) {
         setConfirmed(rows => ({...rows, [original.id]: result.state!}));
         setRevisions(rows => ({...rows, [original.id]: result.revision}));
+      }
+      if(original.alreadyInspected&&completeInspection(result.state)){
+        unresolved.current.delete(original.id);
+        setFeedback({...original,phase:'RECORDED',message:'A complete inspection is already saved. No inspection was repeated.'});
+        return;
       }
       const proven = result.receiptMatches && original.requirementConfirmed;
       if (proven) {unresolved.current.delete(original.id);if(original.intent)completed.current.add(original.intent);}

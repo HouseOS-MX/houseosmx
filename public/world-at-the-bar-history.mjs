@@ -9,6 +9,14 @@ export function nightDateLabel(date){
  if(!Number.isFinite(at.getTime())||at.toISOString().slice(0,10)!==date)return 'Date unavailable';
  return new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(at);
 }
+// Today's confirmed CDMX entries cover all games, including games already archived.
+export function todayStanding(summary,now=new Date()){
+ const result=summary?.todayLeaders;
+ if(summary?.date!==dateOf(now)||!result||!Number.isSafeInteger(result.count)||result.count<0||!Array.isArray(result.countries))return null;
+ const winners=result.countries.map(country);
+ if((result.count>0)!==Boolean(winners.length)||winners.some(row=>!row)||new Set(winners).size!==winners.length)return null;
+ return {count:result.count,winners:winners.sort((a,b)=>a.name.localeCompare(b.name,'en'))};
+}
 const unavailable=label=>`${label} / HISTORY UNAVAILABLE`;
 function describe(label,fact,daily){
  if(fact?.status==='NO_ENTRIES'&&fact.count===0&&Array.isArray(fact.winners)&&fact.winners.length===0)return `${label} / NO CONFIRMED ENTRIES`;

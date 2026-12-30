@@ -1,3 +1,5 @@
+import {briefBirthdayData} from '@/domain/daily-brief-birthdays';
+import {readCanonicalData} from './canonical-data';
 import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 import {scheduleTouchesDate} from "@/domain/schedule-roster";
 import {getSharedDocument,saveSharedDocument,readSharedDocumentFields} from "@/server/house-store";
@@ -313,9 +315,38 @@ export async function publishPreviewDailyBrief(actor:string){
  return publishAtScope(config.operatingDate,actor,previewBriefScope(config.runTag,config.operatingDate));
 }
 
+/** Keep the morning edition intact. Only suppress a birthday if we have positive
+ * departure evidence for that reservation. This never calls Cloudbeds. */
+export async function currentBriefBirthdays(brief:PublishedDailyHouseBrief){
+ const {guests,guestMoments,today}=brief.data;
+ const next=addDays(brief.date,1);
+ if(!guests?.upcomingBirthdays?.some(g=>g.birthdayInDays===0||g.birthdayInDays===1)&&
+    !Object.values(guestMoments??{}).some(g=>g.birthdayDate&&[brief.date,next].includes(g.birthdayDate.slice(0,10))))return brief;
+ const property=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+ let latest:CloudbedsTodaySnapshot|undefined;
+ if(today?.property?.id===property){
+  const saved=await readCanonicalData<CloudbedsTodaySnapshot>('pms-today',property).catch(()=>null);
+  const pms=saved?.data;
+  if(pms?.ok&&pms.source==='cloudbeds'&&pms.date===brief.date&&pms.property?.id===property&&
+    pms.asOf===saved?.sync.syncedAt&&Date.parse(pms.asOf)>Date.parse(brief.generatedAt)&&Date.parse(pms.asOf)<=Date.now()&&
+    [pms.inHouse,pms.departures,pms.arrivals].every(list=>Array.isArray(list)&&list.every(row=>row&&typeof row.status==='string'&&(!row.checkOut||typeof row.checkOut==='string'))))latest=pms;
+ }
+ const data=briefBirthdayData(brief.data,brief.date,latest);
+ if(data===brief.data)return brief;
+ const projected={...brief,data};
+ const stored=brief.operationalView;
+ if(stored){
+  const view=composeDailyBrief(projected),moments='Guest moments.';
+  const sections=stored.sections.flatMap(s=>s.title===moments?view.sections.filter(v=>v.title===moments):[s]);
+  projected.operationalView={...stored,sections,commitments:view.commitments,successConditions:view.successConditions};
+ }
+ return projected;
+}
+
 // A dated read overlay. Never republish, overwrite the morning record or
 // refresh unrelated guest, financial or turnover sources during a calendar move.
 export async function currentBriefProgramming(brief:PublishedDailyHouseBrief){
+ brief=await currentBriefBirthdays(brief);
  try{
   const doc=await readSharedDocumentFields('tools',['calendarEvents','eventPlans','standards']);
   const tools=doc?.state as Partial<ToolsState>;

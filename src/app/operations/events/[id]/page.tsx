@@ -218,14 +218,17 @@ export default function EventCommandPage(){
  const [exportOpen,setExportOpen]=useState(false);
  const {profile,user}=useAccessSession(),identity=clientSecurityIdentity(user,profile);
  const params=useParams<{id:string}>();
- const {data,error,refreshing,reload,loadHistory,acceptSaved}=useEventBrief(params.id,identity);
+ // The App Router exposes the encoded path segment. The API client accepts
+ // the saved ID and encodes it once for each request.
+ const {data,error,refreshing,reload,loadHistory,acceptSaved}=useEventBrief(decodeURIComponent(params.id),identity);
  const event=data?.event,plan=data?.plan;
  useTeamExperienceScreen('BRIEF',Boolean(event&&plan&&!error&&!refreshing&&data?.contextState!=='DENIED'),Boolean(error)||Boolean(event&&!plan)||data?.contextState==='DENIED');
  return <div className="page"><PageHeader eyebrow="Operations · Event Command" title={event?.title||"Event Command"} right={event?<>{event.date} · {event.start}–{event.end}<br/>{event.location}</>:"READING PUBLISHED EVENT STATE"}/>{error&&<section className="card"><p className="policy">{error}</p></section>}{!event&&!error&&<section className='card' role='status'>Loading the saved dated brief… Supporting sources load separately.</section>}{event&&data&&<div className="grid">
   {data.contextState!=='AVAILABLE'&&<section className='card' style={{gridColumn:'1 / -1'}} aria-label='Supporting brief context'><p role={data.contextState==='DENIED'?'alert':'status'}>{data.contextState==='LOADING'?'Saved brief loaded. Requirements, Bar and marketing context are still loading. No readiness or new Bar total is inferred.':data.contextState==='DENIED'?'Current brief access could not be confirmed. The retained form is read-only until access is revalidated.':data.contextState==='STALE'?'Supporting context predates the latest saved brief. Reload it when needed; the saved form remains available.':(data.contextError||'Supporting context is unavailable. The saved brief remains available.')}</p>{data.contextState!=='LOADING'&&<button className='btn' disabled={refreshing} onClick={()=>void reload()}>{refreshing?'Reloading saved context…':'Reload saved context'}</button>}</section>}
   <nav aria-label="Event sections" className={eventStyles.jump}>
    {plan&&data.contextState!=="DENIED"&&<>
-    <a className="btn" href="#event-brief" onClick={()=>{const el=document.getElementById("event-brief");if(el instanceof HTMLDetailsElement)el.open=true}}>Brief</a>
+    <a className="btn" href="#event-brief" onClick={()=>{const el=document.getElementById("event-brief");if(el instanceof HTMLDetailsElement)el.open=true}}>Event brief</a>
+    {['ACTIVITY','EVENT'].includes(event.type)&&<a className="btn" href="#event-team-briefings" onClick={()=>{const el=document.getElementById("event-team-briefings");if(el instanceof HTMLDetailsElement)el.open=true}}>Team briefings</a>}
     <a className="btn" href="#event-execution">Execution</a>
     <a className="btn" href="#event-results">Results &amp; debrief</a>
    </>}

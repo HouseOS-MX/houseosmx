@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {useEffect, useState} from "react";
-import {permissionLabels, type AccessProfile} from "@/config/access/permissions";
+import {allPermissions, hasPermission, permissionLabels, type Permission, type AccessProfile} from "@/config/access/permissions";
 import {directorySearch} from "@/domain/directory-search";
 import {validAccessCode} from "@/domain/user-code-policy";
 import css from "./users.module.css";
@@ -11,6 +11,7 @@ type Account = {
   user: {id:string; displayName:string; userCode:string; role:string; active:boolean};
   person: {displayName:string} | null;
   profile: AccessProfile | null;
+  limited?: Permission[];
 };
 
 function isAccount(row:Account) {
@@ -23,7 +24,7 @@ function isAccount(row:Account) {
 }
 
 function Login({account}:{account:Account}) {
-  const {user,person,profile}=account;
+  const {user,person,profile,limited}=account;
   const full=profile?.permissions==="ALL";
   const code=validAccessCode(user.userCode)?user.userCode:"";
   return <details className={css.account}>
@@ -40,9 +41,17 @@ function Login({account}:{account:Account}) {
       <span>{person?"Staff profile · "+person.displayName:"No linked staff profile"}</span>
       {!profile?<span>Permissions unavailable</span>:<>
         <span>{profile.properties==="ALL"?"All properties":profile.properties.includes("8335835769864192")?"Apapacho":"No Apapacho access"}</span>
+        {profile.frontDeskOnly&&<>
+          <strong>Current Front Desk access</strong>
+          {profile.deskPersonalHandover&&<span>Personal handover · Front Desk → Your handover</span>}
+        </>}
         {profile.permissions==="ALL"?<span>Full access</span>:profile.permissions.length?
           <ul>{profile.permissions.map(p=><li key={p}>{permissionLabels[p]||p.replaceAll("_"," ")}</li>)}</ul>:
           <span>No permissions</span>}
+        {!!limited?.length&&<div role="note">
+          <strong>Saved but limited by the Front Desk role</strong>
+          <ul>{limited.map(p=><li key={p}>{permissionLabels[p]||p.replaceAll("_"," ")}</li>)}</ul>
+        </div>}
       </>}
       {person&&code&&<Link className="btn" href={"/tools/people#login="+code}>Open in Staff setup</Link>}
     </div>
@@ -71,9 +80,15 @@ export default function Users() {
       try {
         const response=await fetch("/api/auth/users",{cache:"no-store",signal});
         if(!response.ok)throw Error();
-        const {users}=await response.json();
+        const {users,assignments}=await response.json();
         if(!Array.isArray(users)||!users.every(isAccount))throw Error();
-        if(!signal.aborted)setAccounts(users);
+        if(!signal.aborted)setAccounts(users.map((row:Account)=>{
+          const profile=row.profile, saved=assignments?.[row.user.id]?.permissions;
+          const limited=profile?.frontDeskOnly&&Array.isArray(saved)
+            ?allPermissions.filter(p=>saved.includes(p)&&!hasPermission(profile,p)&&!(p==="STAFF_OVERVIEW_VIEW"&&profile.deskPersonalHandover))
+            :[];
+          return {...row,limited};
+        }));
       } catch {
         if(!signal.aborted)setError(true);
       }
