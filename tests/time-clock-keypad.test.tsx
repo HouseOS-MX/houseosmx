@@ -69,3 +69,47 @@ it('offers only an explicit next clock-in for back-to-back shifts after an immed
  expect(body(2)).toEqual({...body(1),direction:'in'});
  expect(read()).toContain('Clocked in at 14:00');
 });
+
+it.each(['request ID','timeout','both'])('can punch and retry when browser helpers are missing · %s',async missing=>{
+ if(missing!=='timeout')vi.stubGlobal('crypto',{getRandomValues:crypto.getRandomValues.bind(crypto)});
+ if(missing!=='request ID')vi.stubGlobal('AbortSignal',class extends AbortSignal{static timeout=undefined as never});
+ request.mockRejectedValueOnce(Error('lost receipt')).mockResolvedValueOnce(Response.json({action:'in',duplicate:true,arrival:'07:59'}));
+ await submit();
+ expect(request).toHaveBeenCalledTimes(2);
+ expect(body(0).requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+ expect(body(0)).toEqual(body(1));
+ expect(request.mock.calls[1][1].signal).not.toBe(request.mock.calls[0][1].signal);
+ expect(read()).toContain('Already clocked in at 07:59');
+ request.mockResolvedValueOnce(Response.json({action:'out',duplicate:false,departure:'16:02'}));
+ await submit();
+ expect(body(2).requestId).not.toBe(body(0).requestId);
+ expect(read()).toContain('Clocked out at 16:02');
+});
+
+it('never sends a punch without a secure request ID',async()=>{
+ vi.stubGlobal('crypto',{});
+ await submit();
+ expect(request).not.toHaveBeenCalled();
+ expect(read()).toContain('Punch not sent');
+ expect(read()).toContain('0 digits entered');
+});
+
+it('keeps each 12 second deadline through receipt parsing and never guesses success',async()=>{
+ vi.useFakeTimers();
+ try{
+  request.mockImplementation((_path:string,{signal}:{signal:AbortSignal})=>Promise.resolve({
+   json:()=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('timeout'))))
+  }));
+  await submit();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(11999)});
+  expect(request).toHaveBeenCalledTimes(1);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1)});
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(body(0)).toEqual(body(1));
+  expect(request.mock.calls[1][1].signal.aborted).toBe(false);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(12000)});
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(read()).toContain('Punch unconfirmed');
+  expect(read()).toContain('0 digits entered');
+ }finally{vi.useRealTimers();}
+});

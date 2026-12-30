@@ -1,7 +1,20 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {localClock} from '@/domain/time-clock';
+import {withRequestDeadline} from '@/lib/request-deadline';
 import s from './TimeClock.module.css';
+
+// The server requires a UUID v4. Some iPads expose Web Crypto without randomUUID.
+function punchId(){
+ const api=globalThis.crypto;
+ if(typeof api?.randomUUID==='function')return api.randomUUID();
+ if(typeof api?.getRandomValues!=='function')return;
+ const bytes=api.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&0x0f)|0x40;
+ bytes[8]=(bytes[8]&0x3f)|0x80;
+ const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
 
 export default function TimeClock({logout}:{logout:()=>Promise<void>}){
  const [now,setNow]=useState(()=>new Date());
@@ -26,12 +39,16 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
   let choosing=false;
   try{
    // Retry a lost receipt with the same ID. Never turn a retry into a new punch.
-   const requestId=choice?.requestId??crypto.randomUUID();
+   const requestId=choice?.requestId??punchId();
+   if(!requestId||typeof AbortController==='undefined'){
+    setError('Punch not sent. Please use an updated browser or ask a manager.');
+    return;
+   }
    const payload=JSON.stringify({code,requestId,mode:'punch',direction});
-   const send=async()=>{
-    const r=await fetch('/api/time-clock',{method:'POST',headers:{'Content-Type':'application/json'},body:payload,signal:AbortSignal.timeout(12000)});
+   const send=()=>withRequestDeadline(12_000,async signal=>{
+    const r=await fetch('/api/time-clock',{method:'POST',headers:{'Content-Type':'application/json'},body:payload,signal});
     return {r,body:await r.json()};
-   };
+   });
    const {r,body}=await send().catch(()=>send());
    const isTime=(v:unknown)=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
    if(r.status===409&&isTime(body.choice?.inStart)&&isTime(body.choice?.outEnd)){
