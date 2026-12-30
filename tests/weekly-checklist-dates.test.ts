@@ -1,5 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import {buildEventDaySheet} from '@/domain/event-day-sheet';
+import {briefReviewRules} from '@/domain/brief-review-rules';
+import {recurrenceStandard} from './fixtures/recurring-activity';
+import {revisionDates} from '@/domain/event-builder-revision-dates';
 import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {eventStage,openingBlockers} from '@/domain/event-board';
 import {deriveWave2Consequences} from '@/domain/wave2';
@@ -69,5 +72,66 @@ describe('existing recurring checklist dates',()=>{
   expect(rows[5].scheduledAt).toBe('2027-01-01T11:00');
   expect(occurrenceWork(moved.calendarEvents[0],rows)).toBe(rows);
   expect(w[5].scheduledAt).toBe('2026-11-26T11:00');
+ });
+});
+
+
+describe('dated recurring Standard revisions',()=>{
+ it('checks stage warnings on the dated view and round trips a legacy multi-week draft by action, not position',()=>{
+  const draft=fixture(),rows=draft.departmentWork!;
+  rows[2].stage='live';rows[5].stage='after';
+  const original=structuredClone(draft);
+  const source={...recurrenceStandard.activityDefinition!,departmentWork:rows.map(row=>({...row,id:row.sourceActionId!,sourceActionId:undefined}))};
+  const dates=revisionDates(e,source)!;
+  const warnings=(p:EventPlan)=>briefReviewRules(e,p).filter(item=>item.target==='stage');
+  expect(warnings(draft).length).toBeGreaterThan(0);
+  const view=dates.display(draft);
+  expect(view.departmentWork!.map(row=>row.scheduledAt)).toEqual(expected);
+  expect(dates.restore(view)).toEqual(original);
+  expect(warnings(view)).toEqual([]);
+  view.departmentWork!.reverse();
+  const host=view.departmentWork!.find(row=>row.task==='host')!;
+  host.stage='prep';
+  expect(warnings(view)).toMatchObject([{rowId:host.id,suggestedStage:'live'}]);
+  expect(dates.restore(view).departmentWork).toEqual([...rows].reverse().map(row=>row.id===host.id?{...row,stage:'prep'}:row));
+  expect(draft).toEqual(original);
+ });
+ it('keeps new, formerly untimed and removed actions aligned by identity across weeks',()=>{
+  const draft=fixture(),rows=draft.departmentWork!;
+  rows.push({...item('untimed',''),scheduledAt:undefined});
+  const standard={...recurrenceStandard.activityDefinition!,departmentWork:rows};
+  const date='2027-01-06',next={...e,date,recurrenceDate:date};
+  const dates=revisionDates(next,standard)!;
+  const edited=dates.display(draft),actions=edited.departmentWork!;
+  actions.splice(1,1);
+  actions.at(-1)!.scheduledAt=date+'T20:10';
+  actions.push({...item('new',date+'T20:45'),id:'new',sourceActionId:undefined});
+  const saved=dates.restore(edited);
+  expect(saved.departmentWork!.slice(-2).map(row=>row.scheduledAt)).toEqual(['2026-11-18T20:10','2026-11-18T20:45']);
+  expect(dates.display(saved)).toEqual(edited);
+  const other=revisionDates(e,{...standard,departmentWork:saved.departmentWork!})!;
+  expect(other.display(saved).departmentWork!.slice(-2).map(row=>row.scheduledAt)).toEqual(['2026-12-30T20:10','2026-12-30T20:45']);
+ });
+ it('does not infer a mapping from duplicate action or source identities',()=>{
+  const rows=fixture().departmentWork!;
+  const standard={...recurrenceStandard.activityDefinition!,departmentWork:rows};
+  rows[1].id=rows[0].id;
+  expect(revisionDates(e,standard)).toBeUndefined();
+  rows[1].id='unique';rows[1].sourceActionId=rows[0].sourceActionId;
+  expect(revisionDates(e,standard)).toBeUndefined();
+ });
+ it('honors a recorded source date and avoids projecting ambiguous or independent dates',()=>{
+  const plan=fixture(),rows=plan.departmentWork!;
+  rows[3].scheduledAt='2026-11-26T20:00';
+  const standard={...recurrenceStandard.activityDefinition!,departmentWork:rows};
+  expect(revisionDates(e,standard)).toBeUndefined();
+  const explicit={...standard,sourceEvent:{eventId:'source',eventPlanId:'source-plan',title:'Music night',date:'2026-11-18'}};
+  const dates=revisionDates(e,explicit)!;
+  expect(dates.display(plan).departmentWork![3].scheduledAt).toBe('2027-01-07T20:00');
+  expect(dates.restore(dates.display(plan))).toEqual(plan);
+  expect(revisionDates(undefined,explicit)).toBeUndefined();
+  expect(revisionDates({...e,recurrenceOverride:true},explicit)).toBeUndefined();
+  expect(revisionDates({...e,type:'EVENT'},explicit)).toBeUndefined();
+  expect(revisionDates({...e,recurrenceDate:'2027-01-06'},explicit)).toBeUndefined();
  });
 });
