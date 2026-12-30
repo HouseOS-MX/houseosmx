@@ -70,10 +70,24 @@ export default function PeopleTool(){
  const bindExisting=async(personId:string,userId:string)=>{setBusy("bind-existing");setAccessError("");try{const response=await fetch("/api/people",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({personId,userId})});const payload=await response.json() as {ok?:boolean;error?:string};if(!response.ok||!payload.ok)throw new Error(payload.error||"Binding was not saved.");reloadWithNotice("Explicit login binding saved. Find the attached login in the Person profile.");}catch(error){setAccessError(error instanceof Error?error.message:"Binding was not saved.");}finally{setBusy("");}};
  const reactivatePerson=async(person:RosterPerson)=>{setBusy(`reactivate-${person.id}`);setAccessError("");try{const response=await fetch("/api/people",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({personId:person.id,action:"REACTIVATE"})});const payload=await response.json() as {ok?:boolean;error?:string};if(!response.ok||!payload.ok)throw new Error(payload.error||"Person was not reactivated.");reloadWithNotice(`${person.name} is active again. Login access was not reactivated.`);}catch(error){setAccessError(error instanceof Error?error.message:"Person was not reactivated.");}finally{setBusy("");}};
  const [loginFilter,setLoginFilter]=useState("ALL");
+ const [targetCode,setTargetCode]=useState("");
  useEffect(()=>{
-   const code=window.location?.hash?.match(/^#login=([0-9]{2})$/)?.[1];
-   if(code&&validAccessCode(code))setQuery(code);
+   const openLogin=()=>{
+     const code=window.location?.hash?.match(/^#login=([0-9]{2})$/)?.[1];
+     if(validAccessCode(code)){setQuery(code);setLoginFilter("ALL");setTargetCode(code);}
+   };
+   openLogin();
+   window.addEventListener?.("hashchange",openLogin);
+   return ()=>window.removeEventListener?.("hashchange",openLogin);
  },[]);
+ useEffect(()=>{
+   if(!targetCode||!accessLoaded||sync.revision<=0||sync.status==="LOADING"||sync.status==="RESTRICTED")return;
+   if(typeof document!=="undefined"&&targetCode===query){
+     const result=document.getElementById("staff-directory");
+     if(result)result.scrollIntoView({block:"start"});
+   }
+   setTargetCode("");
+ },[targetCode,query,accessLoaded,sync.revision,sync.status]);
  // Only a saved auth ID joins a login to a profile. Hidden staff still own their logins.
  const byId=new Map(accessRows.map(row=>[row.user.id,row]));
  const assignedCodes=new Set(accessRows.map(row=>row.user.userCode));
@@ -150,7 +164,7 @@ export default function PeopleTool(){
   }catch(error){setAccessError(error instanceof Error?error.message:"Could not remove person from Staff Directory.");await loadAccess();}finally{setBusy("");}
  };
  if(sync.revision<=0||sync.status==='LOADING'||sync.status==='RESTRICTED')return <div className="page tools-page"><PageHeader eyebrow="Tools / People" title="People"/><ToolsNav/><section className="card"><h3>{sync.status==='LOADING'?'Loading saved People':'Saved People unavailable'}</h3><p className="policy" role="status">{sync.status==='LOADING'?'Waiting for the saved staff directory. Account details alone do not establish current People records.':'The saved staff directory could not be confirmed. Starter or retained records are not shown as current; directory and account changes are unavailable.'}</p></section></div>;
- return <div className="page tools-page directory-tools people-directory"><PageHeader eyebrow="People" title="People" right="Staff directory · Logins and permissions"/><ToolsNav/>{canManageVolunteers&&<div className="actions"><Link className="btn primary" href={volunteerPage+"?new=1"}>Add volunteer</Link><Link className="btn" href={volunteerPage}>Volunteer profiles</Link></div>}
+ return <div className="page tools-page directory-tools people-directory"><PageHeader eyebrow="People" title="People" right={<Link href="/tools/users" className="btn">Users + permissions</Link>}/><ToolsNav/>{canManageVolunteers&&<div className="actions"><Link className="btn primary" href={volunteerPage+"?new=1"}>Add volunteer</Link><Link className="btn" href={volunteerPage}>Volunteer profiles</Link></div>}
   {sync.status==='OFFLINE'&&<section className="card"><h3>Last confirmed saved People</h3><p className="policy" role="status">Current directory status is unavailable. Showing the last confirmed saved directory; changes are disabled until the connection recovers. Unsaved form entries remain in place.</p></section>}
   <TimeClockAdmin revision={sync.revision}>
   <fieldset disabled={sync.status==='OFFLINE'} style={{border:0,padding:0,margin:0,minWidth:0}}>
