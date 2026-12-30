@@ -1,5 +1,6 @@
 import {barChecklistItems, readBarChecklistDay} from '@/domain/bar-checklists';
 import {barCalendarDate, barDeliveryDate, type BarOrder, type BarOrderIndex} from '@/domain/bar-replenishment';
+import {barChecklistLink,barOrderLink} from '@/domain/handover-bar-links';
 import {HANDOVER_PROPERTY} from '@/domain/handover-context';
 import type {WorkItem} from '@/domain/handover-work';
 import {operatingDateFor} from '@/domain/operating-day';
@@ -20,7 +21,7 @@ export async function barChecklistWork():Promise<WorkItem[]> {
   const id='bar-checklist:'+date+':'+phase;
   return [{id,sourceRef:id,source:'Bar' as const,department:'Bar',ownerId:null,due:null,createdAt:null,
    title:'Bar '+phase.toLowerCase()+' · '+pending.length+' left · '+pending[0].title,
-   href:'/operations/bar',permission:'BAR_VIEW' as const}];
+   outcome:pending[0].instructions,href:barChecklistLink(date,phase),permission:'BAR_VIEW' as const}];
  });
 }
 
@@ -54,7 +55,9 @@ export async function barOrderWork():Promise<WorkItem[]> {
    const request=order.history.find(change=>change.type===(draft?'GENERATE':'ORDER'));
    items.push({id:'bar-order:'+date,sourceRef:'bar-order:'+date,source:'Purchasing',title:action+' · '+date,
     status:order.status,department:'Bar',ownerId:null,requesterId:request&&request.type!=='AUTO_GENERATE'?request.actor.actorPersonId??null:null,
-    due:date,createdAt:order.createdAt,href:'/operations/inventory',permission:'BAR_STOCK_VIEW'});
+    outcome:draft?'Check stock and open deliveries. Mark the order placed only after ordering from the supplier.':
+     'Check the remaining quantities against the delivery. Record only what arrived.',
+    due:date,createdAt:order.createdAt,href:barOrderLink(date),permission:'BAR_STOCK_VIEW'});
   }
  }
  return items;

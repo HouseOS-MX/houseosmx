@@ -35,6 +35,14 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
   await page.goto('/operations/handover');
   const card=dept=>page.locator('article').filter({hasText:dept+' test follow-up'});
   const fd=card('Front Desk'),mg=card('Management');
+  const showTransfer=async row=>{
+    const records=page.locator('#requirement-transfers');
+    if(await records.getAttribute('open')===null)await records.locator(':scope > summary').click();
+    const detail=row.locator('details');
+    if(await detail.getAttribute('open')===null)await detail.locator('summary').click();
+  };
+  await expect(page.locator('#requirement-transfers')).not.toHaveAttribute('open','');
+  await showTransfer(fd);
   await fd.getByText('Transfer ownership').click({timeout:8000});
   await expect(fd.locator('form')).toContainText(to.user.displayName);
   await expect(fd.locator('select')).toHaveCount(0);
@@ -50,16 +58,17 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
   await fd.getByText('Transfer ownership').click();
   await expect(fd.locator('textarea')).toHaveValue('Check the late arrival');
   await fd.getByText('Request handover').click();
-  await expect(page.getByText(/Handover requested/)).toBeVisible();
+  await expect(fd.getByText(/Handover requested/)).toBeInViewport();
   await page.reload();await expect(fd).toContainText('must explicitly accept');
   await page.setViewportSize({width:390,height:844});
+  await showTransfer(mg);
   await mg.getByText('Choose Operations cover').click();
   await expect(mg.locator('select')).toHaveValue('');
   await mg.locator('select').selectOption(to.person.id);
   await mg.locator('textarea').fill('Cover while away');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await mg.getByText('Request handover').click();
-  await expect(page.getByText(/Handover requested/)).toBeVisible();
+  await expect(mg.getByText(/Handover requested/)).toBeInViewport();
   await page.reload();await expect(mg).toContainText('Cover while away');
   const staff=await receiver.newPage();await login(staff,baseURL,to.user.userCode,'7755');
   await staff.goto('/operations/staff-overview/handover');
@@ -68,16 +77,20 @@ test('Published shift, Operations cover and explicit acceptance survive reload',
   await accept.first().click();await expect(staff.getByText(/Ownership accepted/)).toBeVisible();
   await staff.reload();await expect(accept).toHaveCount(1);await accept.click();
   await expect(staff.getByText(/Ownership accepted/)).toBeVisible();
-  await staff.reload();await expect(staff.getByText('Incoming to you',{exact:true})).toBeVisible();await expect(accept).toHaveCount(0);
+  await staff.reload();
+  await expect(staff.locator('#personal-transfers')).not.toHaveAttribute('open','');
+  await staff.locator('#personal-transfers > summary').click();
+  await expect(staff.getByText('Incoming to you',{exact:true})).toBeVisible();await expect(accept).toHaveCount(0);
   await page.reload();
   for(const row of [mg,fd]){await expect(row).toContainText(to.user.displayName);await expect(row).not.toContainText('must explicitly accept');}
   // On the same Front Desk item, dated House Manager coverage must enable
   // manual cover only for the published manager. The ordinary shift returns after.
   state.scheduleAssignments.push({...shifts[0],id:randomUUID(),function:'Management',position:'House responsible'});
-  save();await page.reload();await fd.getByText('Choose Operations cover').click();
+  save();await page.reload();await showTransfer(fd);await fd.getByText('Choose Operations cover').click();
   await expect(fd.locator('select')).toHaveValue('');
   await expect(fd.locator('select option[value="'+from.person.id+'"]')).toHaveCount(1);
   state.scheduleAssignments.at(-1).personId=from.person.id;save();await page.reload();
+  await showTransfer(fd);
   await expect(fd.getByText('Transfer ownership')).toBeVisible();
  }finally{
   await receiver.close();state.scheduleAssignments=prior;state.schedulePublications=publications;state.standingResponsibilityLinks=standing;save();
