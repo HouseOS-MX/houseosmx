@@ -103,12 +103,20 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   // A reminder may leave Current only when the original system identifies it
   // as historical and nobody has taken ownership or recorded a follow-up.
   const past=!t&&!ownerId&&!item.nextId&&!blocked&&item.priority!=='CRITICAL'&&item.pastReminder;
-  // Overnight event deadlines before 07:00 belong to the same operating day.
-  const dueDay=item.source==='Event'&&due&&item.due?.includes('T')?operatingDateFor(new Date(due)):item.due?.slice(0,10);
+  // Every source uses the same CDMX operating day. Date-only deadlines
+  // keep their original local day, even when the UTC instant is tomorrow.
+  const dueDay=due?(item.due?.length===10?item.due:operatingDateFor(new Date(due))):null;
   const dated=item.source==='Event'||(item.source==='Marketing'&&!!item.occurrenceDate);
-  const period=t?.closed?'History':past?'Past reminders':!dated||item.nextId||t?.review||t?.blocker?'Current':
-   eventDay&&eventDay<today&&(!dueDay||dueDay<today)?'Past events':
+  const review=!!t?.review||/^(needs|waiting|awaiting) verification$/i.test(status);
+  // A handoff or a submitted result needs a decision now, even when the
+  // underlying deadline is later. Historical reminders keep their own home.
+  const period=t?.closed?'History':past?'Past reminders':item.nextId||review||t?.blocker?'Current':
+   dated&&eventDay&&eventDay<today&&(!dueDay||dueDay<today)?'Past events':
+   item.priority==='CRITICAL'||blocked?'Current':
    dueDay&&dueDay>today?'Upcoming':'Current';
+  const group=period!=='Current'?undefined:
+   item.priority==='CRITICAL'?'Urgent':item.nextId?'Handoffs':review?'Waiting for verification':
+   due&&Date.parse(due)<clock?'Overdue':blocked?'Blocked':dueDay?'Today':'No deadline';
   const version=digest([item.id,item.due,item.title,item.outcome,item.ownerRole,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
   items.set(key,item);
   const section=t?.task?.sectionId&&sections.find(s=>s.gapId===t.task?.sectionId);
@@ -128,7 +136,7 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
    requester:detail?t?.requesterName||(item.requesterId?name(item.requesterId):null):null,
    suggestion:actor.manager&&item.suggestedId&&!ownerId?item.suggestedId:null,href,
    requirementId:item.requirementId&&(wide||incoming)&&hasPermission(profile,'SHIFT_EXECUTION')?item.requirementId:null,
-   incoming,actions:allowed,closed:!!t?.closed,linked:!!t?.day,linkedDay:t?.day||null,period,
+   incoming,actions:allowed,closed:!!t?.closed,linked:!!t?.day,linkedDay:t?.day||null,period,group,
    history:detail&&t?t.history.map(({at,actor,label,note})=>({at,actor,label,note})):[]
   });
  }

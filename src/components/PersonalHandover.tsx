@@ -1,5 +1,6 @@
 'use client';
 import HandoverWork from './HandoverWork';
+import styles from './HandoverWork.module.css';
 import {GuestScreeningLink} from '@/components/GuestScreeningSlots';
 import Link from 'next/link';
 import {useEffect,useRef,useState} from 'react';
@@ -15,7 +16,7 @@ const validResponse=(value:unknown):value is PersonalResponse=>{
 };
 const stamp=(value:string|null)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'—';
 
-export default function PersonalHandover(){
+export default function PersonalHandover({backToDesk=false}:{backToDesk?:boolean}){
  const {user,profile,verification}=useAccessSession(),{data,error,allowed,refresh}=useHandoverRead('personal',false,validResponse);
  const [action,setAction]=useState<{key:string;generation:number;busy:boolean;notice:string}|null>(null);
  const key=JSON.stringify([clientSecurityIdentity(user,profile),verification]),boundary=useRef({key,generation:0}),inFlight=useRef(false);
@@ -35,7 +36,9 @@ export default function PersonalHandover(){
  const currentAction=action?.key===key&&action.generation===boundary.current.generation?action:null;
  const confirmation=useRef<HTMLParagraphElement>(null);
  useEffect(()=>{if(currentAction?.notice)confirmation.current?.scrollIntoView({block:'center'});},[currentAction]);
- return <div className="page"><div className="pagehead"><div><div className="eyebrow">Shift continuity · personally assigned + incoming</div><h1>Your handover</h1></div><button className="btn" onClick={refresh}>Refresh saved view</button></div>
+ return <div className={`page ${styles.personal}`}>
+  {backToDesk&&<Link className={styles.back} href="/app">← Back to Front Desk</Link>}
+  {!allowed&&<h1>Your handover</h1>}
   <GuestScreeningLink place="handover"/>
   {allowed&&<HandoverWork personalTransfers onAccepted={refresh}/>}
   <details key={key} id="personal-transfers" className="card" open={Boolean(data?.summary.incoming||currentAction?.notice)}>

@@ -111,3 +111,31 @@ it('keeps past reminders out of the default list and makes their original record
  expect(renderer!.root.findByType('a').props.href).toBe(reminder.href);
  expect(period('Transfer details')).toBeUndefined();
 });
+
+it('resets stale filters on staff changes and counts the selected period across people and views',async()=>{
+ const base={department:'Front Desk',source:'Event',priority:'NORMAL',status:'OPEN',period:'Current',age:10,history:[],actions:[],views:['house','team']};
+ const rows=[{...base,key:'repair',title:'Replace the switch',owner:'Alice',reports:['a'],source:'Maintenance'},
+  {...base,key:'opening',title:'Confirm the briefing',owner:'Bob',reports:['b']},
+  {...base,key:'prep',title:'Prepare the bar',period:'Upcoming',owner:'Bob',reports:['b']},
+  {...base,key:'music',title:'Set up the speakers',period:'Upcoming',owner:'Bob',reports:['b']}];
+ const board={rows,views:['house','team'],issues:[],recipients:[],team:[{id:'a',name:'Alice'},{id:'b',name:'Bob'}],bound:true};
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,board})));
+ await mount(<HandoverWork initial="team"/>);
+ const btn=(name:string)=>renderer!.root.findAllByType('button').find(b=>b.children[0]===name)!;
+ const click=async(name:string)=>{await act(async()=>{btn(name).props.onClick()})};
+ const shown=()=>renderer!.root.findAllByType('details').map(row=>row.props['data-key']);
+ const filter=()=>renderer!.root.findByProps({'aria-label':'Filter work'});
+ await click('Alice');
+ await act(async()=>{filter().props.onChange({target:{value:'Maintenance'}})});
+ await click('Bob');
+ expect(filter().props.value).toBe('All');
+ expect(shown()).toEqual(['opening']);
+ await click('Upcoming');
+ expect(shown()).toEqual(['prep','music']);
+ expect(btn('Alice').children.join('')).toBe('Alice · 0');
+ expect(btn('Bob').children.join('')).toBe('Bob · 2');
+ expect(btn('My team').findByType('b').children).toEqual(['2']);
+ await click('House');
+ expect(btn('Upcoming').props['aria-pressed']).toBe(true);
+ expect(shown()).toEqual(['prep','music']);
+});
