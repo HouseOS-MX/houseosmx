@@ -31,6 +31,10 @@
 .task[open]>summary,.task>summary:hover{background:var(--soft)}
 .main,.when{display:grid;gap:3px;line-height:1.35}
 .main strong{font-size:16px;letter-spacing:-.2px}
+.task:not([open]) .main strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.board .task>summary:hover,.board .task>summary:focus,.board .task[open]>summary{text-decoration:none}
+.board .task>summary .main>span{font-size:13px}
+.board .task>summary{padding-block:10px}
 .main>span,.when span,.history,.empty{color:#5b5f55}
 .when{text-align:right}
 .when[data-late=true],.when[data-late=true] span,.when small{color:var(--rust)}

@@ -7,9 +7,22 @@ import {pollVisibleSource} from '@/lib/poll-visible-source';
 import {actionLabels,viewLabels,type WorkAction,type WorkBoard,type WorkRow,type WorkView} from '@/domain/handover-work';
 import styles from './HandoverWork.module.css';
 
-type Props={personalTransfers?:boolean;day?:string;initial?:WorkView;onAccepted?:()=>void};
+type Props={personalTransfers?:boolean;day?:string;initial?:WorkView;onAccepted?:()=>void;transferTargets?:ReadonlySet<string>};
 type Period=WorkRow['period'];
-const periods:Period[]=['Current','Upcoming','Past events','History'];
+const periods:Period[]=['Current','Upcoming','Past events','Past reminders','History'];
+function revealTransfer(id:string){
+ const details=document.getElementById('requirement-transfers') as HTMLDetailsElement|null;
+ const item=document.getElementById('transfer-'+id) as HTMLDetailsElement|null;
+ if(!details||!item)return;
+ details.open=true;
+ item.open=true;
+ item.querySelector('summary')?.focus({preventScroll:true});
+ item.scrollIntoView({block:'start'});
+}
+function openPersonalTransfers(){
+ const section=document.getElementById('personal-transfers') as HTMLDetailsElement|null;
+ if(section)section.open=true;
+}
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const stamp=(s:string)=>s.length===10?s:clock.format(new Date(s));
 const age=(minutes:number)=>minutes<60?minutes+'m':minutes<1440?Math.floor(minutes/60)+'h':Math.floor(minutes/1440)+'d';
@@ -19,6 +32,14 @@ const feedback:Record<WorkAction|'create'|'requirement',string>={
  block:'Blocker saved.',resume:'Blocker cleared.',note:'Update saved.',submit:'Result submitted for review.',verify:'Verified and closed. Find this in History.',
  return:'Sent back to the owner.',link:'Linked to this day. The original record controls completion.',follow:'Added to Following.',requirement:'Ownership accepted.'
 };
+const nextStep:Partial<Record<WorkRow['source'],string>>={
+ Maintenance:'Record the fix and evidence on the ticket. Verify the repair there before closing.',
+ 'Guest Care':'Open the original record to check the instructions and record the guest outcome.',
+ Requirement:'Check the required evidence and record progress on the original requirement.',
+ Marketing:'Review the assigned deliverable and save the result in Marketing.',
+ Bar:'Complete each remaining check on the Bar checklist.',
+ Training:'Open your assigned module and record progress in My Training.',
+};
 const prompts:Partial<Record<WorkAction,string>>={block:'What is blocking the work? Who can help?',handoff:'What does the next person need to do?',return:'What still needs to be done?',decline:'Why can’t you take this over?',submit:'What was done and how did you check?',note:'What changed?'};
 
 export default function HandoverWork(props:Props){
@@ -26,7 +47,7 @@ export default function HandoverWork(props:Props){
  if(verification!=='AUTHENTICATED'||!profile||!user)return null;
  return <Board {...props} key={JSON.stringify([clientSecurityIdentity(user,profile),props.day,props.initial])}/>;
 }
-function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
+function Board({day,initial='mine',onAccepted,personalTransfers,transferTargets}:Props){
  const url='/api/handover/work'+(day?'?day='+day:'');
  const [data,setData]=useState<WorkBoard|null>(null);
  const [view,setView]=useState<WorkView>(initial),[period,setPeriod]=useState<Period>('Current');
@@ -95,13 +116,15 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
   }catch{if(mounted.current)setError('Save unconfirmed. Refresh before trying again.');}
   finally{working.current=false;if(mounted.current){setBusy(false);setLoading(false)}}
  }
+ const confirmation=useRef<HTMLParagraphElement>(null);
+ useEffect(()=>{if(notice&&!busy)confirmation.current?.scrollIntoView({block:'center'});},[notice,busy]);
  const pool=data?.rows||[];
  const active=pool.filter(r=>day?linking?r.actions.includes('link'):r.linkedDay===day:r.views.includes(selected));
  const reports=selected==='team'&&!day?data?.team||[]:[];
  const scope=active.filter(r=>!person||r.reports.includes(person));
  const matching=scope.filter(r=>r.period===period&&(filter==='All'||filter==='Overdue'&&r.overdue||filter==='Blocked'&&r.blocked||
    filter==='Incoming'&&r.incoming||filter==='Needs owner'&&r.owner==='Unassigned'||filter===r.source)
-  &&[r.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  &&[r.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate,r.outcome,r.ownerRole,r.briefingTeam].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  const featured=matching.find(r=>r.key===focus);
  const visible=(featured?[featured,...matching.filter(r=>r!==featured)]:matching).slice(0,limit);
  const allFilters=['All','Incoming','Overdue','Blocked','Needs owner',...Array.from(new Set(scope.map(r=>r.source))).sort()];
@@ -128,7 +151,7 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
    <div className={styles.actions}><button className="btn primary" type="submit" disabled={busy}>Assign follow-up</button><button type="button" disabled={busy} className="btn" onClick={()=>{draft.clear();setCreating(false)}}>Cancel</button></div>
    {draft.error&&<p role="alert">{draft.error}</p>}
   </form>}
-  {notice&&<p role="status" className={styles.success}>{notice}</p>}
+  {notice&&<p ref={confirmation} role="status" className={styles.success}>{notice}</p>}
   {error&&<p role="alert" className={styles.alert}>{error}</p>}
   {data&&<>
    {!day&&<div className={styles.tabs} role="group" aria-label="View work">
@@ -140,13 +163,18 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
    {!!reports.length&&<div className={styles.people}>{[...reports].map(p=><button key={p.id} type="button" aria-pressed={person===p.id} onClick={()=>{setPerson(person===p.id?'':p.id);setLimit(24)}}>{p.name} · {active.filter(r=>r.reports.includes(p.id)&&r.period==='Current').length}</button>)}</div>}
    {!day&&selected==='team'&&!reports.length&&<p>Direct reports come from People › Reports to.</p>}
    <div className={styles.subbar}>
-    <div className={styles.periods}>{periods.map(p=><button key={p} type="button" aria-pressed={period===p} onClick={()=>{setPeriod(p);setFilter('All');setLimit(24);setFocus('')}}>{p} · {scope.filter(r=>r.period===p).length}</button>)}</div>
+    <div className={styles.periods}>{periods.map(p=>{
+     const count=scope.filter(r=>r.period===p).length;
+     if(!count&&period!==p&&p!=='Current'&&p!=='History')return null;
+     return <button key={p} type="button" aria-pressed={period===p} onClick={()=>{setPeriod(p);setFilter('All');setLimit(24);setFocus('')}}>{p} · {count}</button>
+    })}</div>
     <div className={styles.search}>
      <input aria-label="Search tasks" type="search" placeholder="Search work" value={search} onChange={e=>{setSearch(e.target.value);setLimit(24)}}/>
      <select aria-label="Filter work" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(24)}}>{allFilters.map(f=><option key={f} value={f}>{f==='All'?'All work':f==='Event'?'Events & activities':f}</option>)}</select>
     </div>
    </div>
-   {period==='Past events'&&<small>These items remain open in older briefs. Confirm the result in Event Command.</small>}
+   {period==='Past events'&&<small>These items remain open from earlier events. Check the original record for the result.</small>}
+   {period==='Past reminders'&&<small>Earlier bar targets and Guest Moments. Review the original record before taking action.</small>}
    {period==='History'&&<small>Verified follow-ups appear here. Other completed work stays in its original history.</small>}
    {!visible.length&&<p className={styles.empty}>{partial?'No matching items in the available records.':day&&!linking?'No follow-ups in this view for '+day+'.':'No matching items in this view.'}</p>}
    {visible.map(r=>{
@@ -158,26 +186,31 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
     const desk=r.source==='Event'&&r.href?.startsWith('/app');
     const requirement=r.source==='Event'&&r.href?.startsWith('/operations/requirements/');
     const sourceLabel=r.source!=='Event'?r.source:requirement?'requirement':desk?'Front Desk':r.briefingTeam?'team briefing':'Event Command';
+    const role=r.ownerRole||(r.source==='Marketing'?r.briefingTeam:undefined);
+    const origin=r.source==='Event'?(desk?'Front Desk':requirement?'Requirement':r.href?'Event Command':'Event'):r.source;
+    const context=[...new Set([origin==='Requirement'?null:origin,r.occurrenceDate,r.department,role].filter(Boolean))].join(' · ');
     return <details key={r.key} className={styles.task} data-highlight={focus===r.key} data-key={r.key}>
      <summary>
       <span className={styles.main}>
-       <small>{r.source==='Event'?(desk?'Front Desk':requirement?'Requirement':r.href?'Event Command':'Event'):r.source}{r.occurrenceDate&&' · '+r.occurrenceDate} · {r.department}{r.priority==='CRITICAL'||r.priority==='HIGH'?' · '+r.priority:''}</small>
+       <small>{context}{r.priority==='CRITICAL'||r.priority==='HIGH'?' · '+r.priority:''}</small>
        <strong>{personalGuest?'Guest Care · assigned follow-up':r.title}</strong>
-       <span>{r.owner}{r.next?' → '+r.next:''}{r.age!==null&&!r.closed?' · Open '+age(r.age):''}</span>
+       <span>{r.owner}{r.next?' → '+r.next:''}{period!=='Past reminders'&&r.age!==null&&!r.closed?' · Open '+age(r.age):''}</span>
       </span>
-      <span className={styles.when} data-late={r.overdue||!!r.blocked||r.priority==='CRITICAL'}>
+      <span className={styles.when} data-late={(r.overdue&&period!=='Past reminders')||!!r.blocked||r.priority==='CRITICAL'}>
        <b>{r.incoming?'Accept handoff':r.status}</b>
-       <span>{r.due?(r.overdue?'Overdue · ':'Due ')+stamp(r.due):'Time unconfirmed'}</span>
-       {r.gap&&<small>{r.gap}</small>}
+       {period!=='Past reminders'&&<span>{r.due?(r.overdue?'Overdue · ':'Due ')+stamp(r.due):'Time unconfirmed'}</span>}
+       {r.gap&&!(r.gap==='Needs owner'&&r.owner==='Unassigned')&&<small>{r.gap}</small>}
       </span>
      </summary>
      <div className={styles.body}>
+      {r.outcome&&r.outcome!==r.title&&<div><b>Expected result</b> · {r.outcome}</div>}
       {r.blocked&&<div className={styles.alert}>Blocked · {r.blocked}</div>}
       {r.requester&&<div>Requested by {r.requester}</div>}
       {r.next&&<div>{r.owner} stays responsible until {r.next} accepts.</div>}
       {r.suggestion&&<div>Suggested from Schedule · {data.recipients.find(p=>p.id===r.suggestion)?.name}</div>}
-      {r.history.length>0&&<ol className={styles.history}>{r.history.map((h,i)=><li key={i}><time>{stamp(h.at)}</time> <b>{h.actor}</b> · {h.label}{h.note&&' · '+h.note}</li>)}</ol>}
-      {r.source==='Maintenance'&&<small>Repair and verification stay on the original ticket.</small>}
+      {r.history.length>0&&<details><summary>Updates · {r.history.length}</summary><ol className={styles.history}>{r.history.map((h,i)=><li key={i}><time>{stamp(h.at)}</time> <b>{h.actor}</b> · {h.label}{h.note&&' · '+h.note}</li>)}</ol></details>}
+      {r.source==='House Manager'&&!r.closed&&<div>{r.actions.includes('submit')?'Submit what you did and how you checked it. A second person verifies the result.':r.status==='Awaiting verification'?'Check the submitted evidence under Updates before closing or sending back.':null}</div>}
+      {r.href&&nextStep[r.source]&&period!=='Past reminders'&&<div>{nextStep[r.source]}</div>}
       {r.source==='Event'&&<div>
        {desk?(r.briefingTeam?'After speaking to the team, tick the briefing check in Front Desk.':'Complete this check in Front Desk.'):
         requirement?'Review the linked requirement. Front Desk checks belong to the event’s operating day.':
@@ -186,10 +219,11 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
         'Complete this task on the Day Sheet in Event Command.'}
        {r.actions.includes('submit')&&' Submit result only sends an update for review.'}
       </div>}
-      {r.source!=='Event'&&!r.href&&!r.actions.length&&<small>Ask the duty lead to confirm the next step. Source access is restricted.</small>}
+      {r.source!=='Event'&&r.source!=='House Manager'&&!r.href&&!r.closed&&<small>Ask the duty lead to confirm the record or arrange access.</small>}
       <div className={styles.actions}>
-       {r.href&&!(day&&r.source==='House Manager')&&<a className="btn" href={personalGuest?'#personal-transfers':r.href}>Open {sourceLabel}</a>}
-       {r.incoming&&r.requirementId&&personalTransfers&&<a className="btn" href="#personal-transfers">Review transfer</a>}
+       {r.href&&!(day&&r.source==='House Manager')&&<a className={'btn '+(r.source!=='House Manager'&&!r.incoming?'primary':'')} href={personalGuest?'#personal-transfers':r.href} onClick={personalGuest?openPersonalTransfers:undefined}>Open {sourceLabel}</a>}
+       {r.requirementId&&transferTargets?.has(r.requirementId)&&<button type="button" className="btn" onClick={()=>revealTransfer(r.requirementId!)}>Transfer details</button>}
+       {r.incoming&&r.requirementId&&personalTransfers&&!personalGuest&&<a className="btn" href="#personal-transfers" onClick={openPersonalTransfers}>Review transfer</a>}
        {!personalTransfers&&r.incoming&&r.requirementId&&!r.actions.includes('accept')&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void save('requirement',r)}>Accept ownership</button>}
        {r.actions.filter(a=>!day||!linking||a==='link').map(a=><button key={a} type="button" className={'btn '+(['assign','accept','submit','verify','link'].includes(a)?'primary':'')} disabled={busy} onClick={()=>act(a)}>{actionLabels[a]}</button>)}
       </div>
