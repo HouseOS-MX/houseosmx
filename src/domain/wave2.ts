@@ -1,3 +1,4 @@
+import {marketingArchived,marketingComplete} from "./marketing-work";
 import type {CalendarEvent,EventDepartment,EventPlan,MarketingItem,StandardTemplateDefinition} from "@/domain/tools";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 
@@ -75,7 +76,8 @@ export function deriveWave2Consequences(input:{
   }
 
   for(const item of input.marketingItems.filter(row=>row.eventId===event.id)){
-   const dueDate=parseMarketingDue(event,item),complete=["PUBLISHED","CAPTURED","RESULTS"].includes(item.stage);
+   if(marketingArchived(item,event))continue;
+   const dueDate=parseMarketingDue(event,item),complete=marketingComplete(item);
    rows.push({id:`${event.id}:marketing:${item.id}`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate,daysBefore:Math.max(0,wave2DaysBetween(dueDate,event.date)),kind:"MARKETING",department:"Marketing",label:item.title,detail:`${item.deliverable} · ${item.channel}`,status:statusFor(dueDate,complete,item.promiseStatus==="REJECTED",today),source:"Marketing Workspace"});
   }
 
