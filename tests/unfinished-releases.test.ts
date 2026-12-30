@@ -6,7 +6,8 @@ import {mergeCloudbedsTodaySnapshots} from '@/server/cloudbeds-departures';
 import {it,expect,vi} from 'vitest';
 import {unfinishedReleases} from '@/server/unfinished-releases';
 import {buildCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
-import {useTag} from '@/server/map-unit-use';
+import {completedUnitUses,useTag} from '@/server/map-unit-use';
+import {cloudbedsActivity} from '@/domain/cloudbeds-activity';
 import {priorInspectionCoversUse} from '@/server/map-prior-inspections';
 import {buildHouseInventoryMap, type MapInspectionProof} from '@/domain/house-inventory-map';
 import {createTurnoverAcceptanceRecord, TURNOVER_ACCEPTANCE_CRITERIA} from '@/domain/turnover-acceptance';
@@ -152,6 +153,85 @@ it('routes an ended block on one pending bed of a checked-in group past only an 
   expect(roomMoveHandledByTurnover(row,{...context,asOf:'2026-12-13T19:00:00Z'})).toBe(false);
  }finally{vi.useRealTimers();}
 });
+function blockedSplitStay(){
+ const today=recheckFixture('A','6 - bed 5');
+ const rooms=[
+  {roomID:'A',reservationRoomID:'old',roomCheckIn:'2026-12-09',roomCheckOut:'2026-12-11',roomStatus:'checked_out',adults:1,children:0},
+  {roomID:'B',reservationRoomID:'active',roomCheckIn:'2026-12-11',roomCheckOut:'2026-12-16',roomStatus:'in_house',adults:1,children:0}
+ ];
+ const group={reservationID:'split',status:'checked_in',rooms};
+ today.inHouse=[{...today.arrivals[0],reservationID:group.reservationID,status:group.status,checkIn:rooms[0].roomCheckIn,
+  checkOut:rooms[1].roomCheckOut,assignedRooms:[...today.arrivals[0].assignedRooms,{roomID:'B',roomName:'6 - bed 6'}]}];
+ today.arrivals=[];today.counts.arrivals=0;
+ today.activity=cloudbedsActivity(date,[],[],[group],[]);
+ today.completedMapUses=completedUnitUses([group],'2026-12-01',date);
+ today.mapUseHistory!.units=completedUnitUses([group],'2026-12-01','2026-12-12');
+ today.lastOccupiedAt={A:'2026-12-11T13:40:00Z'};
+ today.housekeeping[0].blockKnown=true;
+ delete today.housekeeping[0].occupancyState;
+ today.housekeeping.push({...today.housekeeping[0],roomID:'B',roomName:'6 - bed 6',roomOccupied:true});
+ today.unfinishedReleases=unfinishedReleases(today,[],[]);
+ const blocked=structuredClone(today);
+ blocked.date='2026-12-12';blocked.asOf='2026-12-13T05:55:00Z';
+ blocked.housekeeping[0].roomBlocked=true;
+ return {blocked,today};
+}
+it('requires one fresh inspection after an overnight block on the old bed of a still checked-in split stay',()=>{
+ const {blocked,today}=blockedSplitStay();
+ const midnight=mergeCloudbedsTodaySnapshots(blocked,{...today,asOf:date+'T06:00:00Z'});
+ expect(midnight.turnoverDay?.unblocked).toEqual(['A']);
+ const next=mergeCloudbedsTodaySnapshots(midnight,{...today,unfinishedReleases:midnight.unfinishedReleases});
+ expect(next.turnoverDay?.unblocked).toEqual(['A']);
+ const {items,unit,queue}=inspectionView(next);
+ expect(items).toHaveLength(1);
+ expect(items[0]).toMatchObject({roomID:'A',conditionCheck:'BLOCK_ENDED',workReleased:true,roomOccupied:false,
+  readinessReason:'PRIOR_RELEASE',priorReleaseDate:'2026-12-11'});
+ expect(queue.counts.departures).toBe(0);
+ expect(unit).toMatchObject({state:'INSPECTION',bedNumber:5,inspectedToday:false});
+ expect(next.housekeeping[1]).toMatchObject({roomID:'B',roomOccupied:true});
+ const [item]=items,verifiedAt='2026-12-12T21:00:00Z';
+ const before={...pass,workId:item.id,sourceRef:item.id,reservationId:item.reservationID,verifiedAt};
+ const work={[item.id]:{status:'VERIFIED' as const,evidence:[],
+  acceptance:createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id),'Independent',verifiedAt)}};
+ const reread=structuredClone(today);
+ reread.housekeeping[0].sourceRoomOccupied=false;
+ const refreshed=mergeCloudbedsTodaySnapshots(next,{...reread,unfinishedReleases:next.unfinishedReleases,asOf:date+'T20:12:00Z'});
+ const old=inspectionView(refreshed,work,[before]);
+ expect(old.unit.state).toBe('INSPECTION');
+ expect(old.items.map(row=>row.id)).toEqual([item.id]);
+ expect(verificationBedList(queue,{},new Set(['A']),new Date(asOf),true)).toHaveLength(0);
+});
+it('holds the old bed on a split stay when vacancy, checkout linkage or permission to enter is uncertain',()=>{
+ const {blocked,today}=blockedSplitStay();
+ expect(inspectionView(mergeCloudbedsTodaySnapshots(null,today)).items).toHaveLength(0);
+ const changes:Record<string,(input:CloudbedsTodaySnapshot)=>void>={
+  occupied:t=>Object.assign(t.activity!,{inHouseUnits:2,inHouseUnitIds:['A','B']}),
+  partial:t=>{t.activity!.diagnostics.inHouse.state='INCOMPLETE'},
+  missing:t=>{t.activity!.inHouseUnitIds=null},
+  activeSiblingMissing:t=>Object.assign(t.activity!,{inHouseUnitIds:[],inHouseUnits:0}),
+  differentStay:t=>{t.mapUseHistory!.units.A.stay=useTag('other')},
+  providerOccupied:t=>{t.housekeeping[0].roomOccupied=true},
+  ambiguous:t=>{t.completedMapUses!.A.segment=null},
+  mismatch:t=>{t.mapUseHistory!.units.A.segment=useTag('different')},
+  unrelated:t=>{t.inHouse[0].reservationID='unrelated'},
+  duplicate:t=>{t.housekeeping.push({...t.housekeeping[0]})},
+  reblocked:t=>{t.housekeeping[0].roomBlocked=true},
+  unknown:t=>{t.housekeeping[0].blockKnown=false},
+  refusal:t=>{t.housekeeping[0].refusedService=true},
+  conflicting:t=>{t.housekeeping[0].sourceRoomOccupied=true},
+  lateArrival:t=>{t.activity!.lateArrivalUnitIds=['A']},
+  newerUse:t=>{t.lastOccupiedAt!.A='2026-12-12T17:00:00Z'},
+  staleHistory:t=>{t.mapUseHistory!.through='2026-12-11'},
+  differentProperty:t=>{t.property.id='other'},
+  checkoutToday:t=>{t.activity!.checkoutUnitIds=['A']}
+ };
+ for(const [reason,change] of Object.entries(changes)){
+  const input=structuredClone(today);
+  change(input);
+  expect(inspectionView(mergeCloudbedsTodaySnapshots({...blocked,lastOccupiedAt:input.lastOccupiedAt},input)).items,reason).toHaveLength(0);
+ }
+});
+
 it('keeps an unused assigned bed out of the queue, but requires fresh proof after observed occupancy ends',()=>{
  const today=recheckFixture('A','19 - bed 4'),previous=structuredClone(today);
  expect(inspectionView(mergeCloudbedsTodaySnapshots(previous,today)).items).toHaveLength(0);
