@@ -80,7 +80,7 @@
 @media print{
   /* Keep the app's fixed controls and overlays out of every printed page. */
   :global(body):has(.report) :not(.report, .report *, :has(.report)){display:none!important}
-  :global(body):has(.report),:global(body) :has(.report),.report .details dl>div{background:white!important}
+  :global(html):has(.report),:global(body):has(.report),:global(body) :has(.report),.report .details dl>div{background:white!important}
   .report .subhead{margin:8pt 0 4pt}
   .report .header{margin-bottom:6pt}
   :global(.card):has(.report){break-inside:auto!important;border:none!important;padding:0!important}

@@ -157,6 +157,14 @@ describe('Owner EOM operating evidence',()=>{
     expect(JSON.stringify(ops)).not.toContain('secret');
   });
 
+  it('distinguishes a single open priority ticket from a larger queue',async()=>{
+    saved.fields.mockImplementation(async(key:string)=>({scope:key,state:{guestCases:[],maintenanceTickets:[
+      {reportedAt:from,severity:'URGENT',status:'OPEN',id:'repair'}
+    ]}}));
+    const [,ops]=await ownerOperations(ctx);
+    expect(ops.recommendations?.[0].evidence).toContain('only open ticket');
+  });
+
   it('keeps missing shifts out of the lateness denominator and avoids exposing personal data',async()=>{
     saved.attendance.mockResolvedValue({enabled:true,rows:[
       {name:'staff-secret',day:to,status:'Missing'},{day:from,status:'Not tracked'},

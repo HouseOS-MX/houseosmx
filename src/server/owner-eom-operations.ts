@@ -124,11 +124,12 @@ async function care(c:EomContext):Promise<Part>{
       action:'Compare the '+label+' cases by shift and location. Check for a shared cause before revising the procedure.'});
   }
   if(due&&due.met<due.total)recommendations.push({
-    finding:'Follow-up deadlines lacked confirmation',evidence:(due.total-due.met)+' of '+due.total+' follow-ups lacked an on-time receipt.',
+    finding:'Follow-up deadlines lacked confirmation',evidence:(due.total-due.met)+' of '+due.total+(due.total===1?' follow-up':' follow-ups')+' lacked an on-time receipt.',
     impact:'The team could not verify timely follow-up on these complaints.',
     action:'Give each promised update a named contact and check its deadline at handover.'});
   else if(!uncertain&&open)recommendations.push({
-    finding:'Complaints remained open',evidence:open+' of '+opened.length+' complaints opened this month remained open at close.',
+    finding:open===1?'One complaint remained open.':'Complaints remained open.',
+    evidence:open+' of '+opened.length+(opened.length===1?' complaint':' complaints')+' opened this month remained open at close.',
     impact:'Guest recovery was still unresolved in the closing record.',
     action:'Review the unresolved cases and check the handoff and recovery notes.'});
   return {metrics,recommendations};
@@ -175,7 +176,7 @@ async function scores(c:EomContext):Promise<Part>{
   metrics.push(handovers.length?{label:'Manager handover',value:fraction(handovers.filter(h=>h.state==='MET').length,handovers.length),
     partial:handovers.length<c.dates.length,note:'Days fully met / assessed'}:missingMetric('Manager handover'));
   if(missed)return {metrics,recommendations:[{
-    finding:'Inspection deadlines were missed',evidence:missed+' missed across '+inspections.length+' assessed days.',
+    finding:'Inspection deadlines were missed',evidence:missed+' missed across '+inspections.length+(inspections.length===1?' assessed day.':' assessed days.'),
     impact:'Readiness by the required time was unconfirmed for these turnovers.',
     action:'Check release times and inspection coverage against the 2 pm or earlier occupancy deadline.'}]};
   return {metrics};
@@ -219,8 +220,10 @@ async function repairs(c:EomContext):Promise<Part>{
       {label:'All repairs open at close',value:String(open.length),note:(open.length-receivedOpen)+' carried in · '+urgent+' urgent or critical'}
   ];
   if(!partial&&urgent)return {metrics,recommendations:[{
-    finding:'Priority repairs remained open',evidence:urgent+' urgent or critical among '+open.length+' tickets open at close.',
-    impact:'The month ended without recorded closure for these priority repairs.',
+    finding:urgent===1?'One priority repair remained open.':'Priority repairs remained open.',
+    evidence:open.length===1?'The only open ticket was marked '+open[0].ticket.severity.toLowerCase()+'.':
+      urgent+' of '+open.length+' open tickets '+(urgent===1?'was':'were')+' marked urgent or critical.',
+    impact:'The month ended without verified completion of the priority work.',
     action:'Check the assignment, safety precautions and verification evidence for each priority repair.'}]};
   return {metrics};
 }
@@ -259,7 +262,7 @@ async function interventions(c:EomContext):Promise<Part>{
   const metrics=[{label:'Owner interventions',value:entries.length?String(entries.length):'None logged',
     note:avoidable+' avoidable · '+(entries.length-avoidable-pending)+' required · '+pending+' pending review'}];
   if(avoidable)return {metrics,recommendations:[{
-    finding:'Avoidable owner interventions',evidence:avoidable+' of '+entries.length+' interventions classified as avoidable.',
+    finding:'Avoidable owner interventions',evidence:avoidable+' of '+entries.length+(entries.length===1?' intervention':' interventions')+' classified as avoidable.',
     impact:'The team relied on the owner for decisions within its remit.',
     action:'Review the escalation notes and clarify who had authority to act.'}]};
   return {metrics};
