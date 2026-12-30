@@ -5,13 +5,13 @@ import {EventDaySheet} from '@/components/EventDaySheet';
 import {useToolsRuntime} from '@/components/ToolsRuntime';
 import {hasPermission} from '@/config/access/permissions';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from '@/domain/tools';
-import {eventExecutionReadiness,eventReadinessRepairAllowed,occurrenceActionFromApproved,type EventActionAssessment} from '@/domain/event-action-readiness';
+import {eventExecutionReadiness,eventReadinessRepairAllowed,type EventActionAssessment} from '@/domain/event-action-readiness';
 import {EventExecutionReadinessSummary} from '@/components/EventExecutionReadiness';
 import {readEventCommandPlan} from '@/lib/event-command-readback';
 import {sameEventResults} from '@/domain/event-results-draft';
 
 export function EventCommandExecution({board=false,event,plan,revision,approvedActions,canExecuteAssignedActions=false,onSaved}:{board?:boolean;event:CalendarEvent;plan:EventPlan;revision?:number;approvedActions:EventDepartmentWork[];canExecuteAssignedActions?:boolean;onSaved?:(plan:EventPlan,revision:number)=>void}){
- const {saveEventPlanConfirmed,refreshToolsConfirmed}=useToolsRuntime(),{profile}=useAccessSession();
+ const {saveEventPlanConfirmed,refreshToolsConfirmed,readToolsConfirmed}=useToolsRuntime(),{profile}=useAccessSession();
  const [savedExecution,setSavedExecution]=useState<{plan:EventPlan;revision:number}|null>(null);
  // The occurrence read is authoritative; a broader Tools cache can be older.
  const canonical=savedExecution&&savedExecution.plan.eventId===event.id&&savedExecution.revision>=(revision??0)?savedExecution.plan:plan;
@@ -56,8 +56,15 @@ export function EventCommandExecution({board=false,event,plan,revision,approvedA
  };
  const restoreAction=async(assessment:EventActionAssessment)=>{
   if(!canRepair||inFlight.current||actionSaves.current.size)return;inFlight.current=true;const source=assessment.source,setId=`restore:${source.id}`;setBusyId(setId);setNotice('');setError('');
-  try{await refreshToolsConfirmed()}catch(reason){setError(reason instanceof Error?reason.message:'Canonical Tools refresh is unavailable.');inFlight.current=false;setBusyId(null);return;}
-  try{const restored=occurrenceActionFromApproved(event.id,source),next={...canonical,departmentWork:[...(canonical.departmentWork||[]),restored]};await saveEventPlanConfirmed(next,canonical);const confirmed=await readEventCommandPlan(event.id,plan.id);if(!confirmed.plan.departmentWork?.some(row=>row.id===restored.id))throw Error('Restored action confirmation is unavailable. Review before retrying.');setSavedExecution(confirmed);onSaved?.(confirmed.plan,confirmed.revision);setNotice(`Approved action restored to live execution: ${source.task}. Canonical readback confirmed.`)}catch(reason){setError(reason instanceof Error?reason.message:'The approved action could not be confirmed.')}finally{inFlight.current=false;setBusyId(null)}
+  try{
+   const {restoreApprovedAction}=await import('@/domain/event-action-restore');
+   const restored=await restoreApprovedAction(event,canonical,source,readToolsConfirmed,refreshToolsConfirmed);
+   const next={...canonical,departmentWork:[...(canonical.departmentWork||[]),restored]};
+   await saveEventPlanConfirmed(next,canonical,false,undefined,event.date);
+   const confirmed=await readEventCommandPlan(event.id,plan.id);
+   if(!confirmed.plan.departmentWork?.some(row=>row.id===restored.id&&row.scheduledAt===restored.scheduledAt))throw Error('Restored action confirmation is unavailable. Review before retrying.');
+   setSavedExecution(confirmed);onSaved?.(confirmed.plan,confirmed.revision);setNotice(`Approved action restored to live execution: ${source.task}. Canonical readback confirmed.`);
+  }catch(reason){setError(reason instanceof Error?reason.message:'The approved action could not be confirmed.')}finally{inFlight.current=false;setBusyId(null)}
  };
  return <>
   <div style={{gridColumn:'1 / -1'}}><EventDaySheet board={board} missing={!!(readiness.missing.length||readiness.unassigned.length||readiness.incompleteReasons.length)} event={event} plan={canonical} canUpdate={canUpdate||canExecuteAssignedActions} canAssignOwner={canRepair} onActionSave={(id,patch)=>void updateAction(id,patch)} onOwnerSave={(id,owner)=>void repairOwner(id,owner)} busyId={busyId} busyActions={busyActions} actionFeedback={actionFeedback}/><details className="event-details"><summary>Plan checks · {readiness.missing.length} missing · {readiness.unassigned.length} unassigned · {readiness.blocked.length} blocked</summary><EventExecutionReadinessSummary readiness={readiness} canRepair={canRepair} onRestore={item=>void restoreAction(item)}/>{!canRepair&&readiness.state==='NOT_READY'&&<p className="policy">Readiness inputs can be repaired by an authorized Event planner before execution starts. Historical, started and completed occurrences remain unchanged.</p>}</details>{!canUpdate&&!canExecuteAssignedActions&&<p className="policy">Execution requires this event’s explicit lead assignment and Event checklist permission, or existing Event planning authority.</p>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>

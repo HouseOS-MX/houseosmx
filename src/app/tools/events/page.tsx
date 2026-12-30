@@ -1,4 +1,5 @@
 "use client";
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {isParty,partyTerminals} from '@/domain/party-terminals';
 import {mexicoCityClock} from '@/domain/activity-clock';
 import {currentOwnerLabel} from '@/domain/current-event-owner';
@@ -16,6 +17,7 @@ import {EventExecutionPlan,EventPlanningTargets} from '@/components/EventExecuti
 import {Wave2EventControlsBridge} from '@/components/Wave2EventControlsBridge';
 import {executionPlanError,participationPlanningError} from '@/domain/event-execution-plan';
 import {builderRecovery,builderOriginalCommand,builderSavedRecord,sameBuilderRecord,type BuilderPendingSave,type BuilderRecovery,type BuilderBasics} from '@/domain/event-builder-save-recovery';
+import type {reviewBuilderPlan} from '@/domain/event-builder-review';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {RejectedSharedWrite,type PreparedSharedWrite} from '@/lib/use-shared-state';
 import {AVERAGE_GUEST_SPEND_CHANGE_NOTE,averageGuestSpendDefinition} from '@/domain/event-average-guest-spend';
@@ -85,7 +87,9 @@ export default function EventBuilder(){
  const contextRef=useRef(context);contextRef.current=context;
  useEffect(()=>setFocusIssue(undefined),[context]);
  const recoveryKey=identity?`houseos:builder-draft:v1:${identity}:${context}`:'';
- const saveBlocked=saving||Boolean(pendingSave)||recoveryInvalid;
+ const [readingPlan,setReadingPlan]=useState(false);
+ const [review,setReview]=useState<{key:string;original:EventPlan;latest:EventPlan;diff:ReturnType<typeof reviewBuilderPlan>;Panel:typeof import('@/components/BuilderPlanChoices').BuilderPlanChoices}>();
+ const saveBlocked=saving||Boolean(pendingSave)||recoveryInvalid||readingPlan||!!review;
  const [archiveReason,setArchiveReason]=useState<EventBriefArchiveReason|"">(""),[otherArchiveReason,setOtherArchiveReason]=useState("");
  const [basePlan,setBasePlan]=useState<EventPlan|undefined>(existing);
  const [draft,setDraft]=useState<EventPlan>(existing||empty(standalone?"":eventId));
@@ -112,9 +116,13 @@ export default function EventBuilder(){
  useEffect(()=>{
   if(!event&&!effectiveStandard)return;
   if(pendingRef.current?.kind==='STANDARD'&&recoveryReady===recoveryKey)return;
+  // A later Tools hydration can supply a plan ID after we restored the tab.
+  // Never replace a dirty recovery or an unresolved save with that incoming row.
+  if(!isActivity&&recoveryReady===recoveryKey&&draftIdentity.current===identity&&currentDraft.current.eventId===eventId&&
+     (pendingRef.current||basePlan&&!sameBuilderRecord(basePlan,currentDraft.current)))return;
   const occurrence=standalone?undefined:state.eventPlans.find(plan=>plan.eventId===event?.id);
   if(!standalone&&loadedDraft.current.eventId===eventId&&!basePlan&&occurrence&&JSON.stringify(currentDraft.current)!==JSON.stringify(loadedDraft.current.draft)){
-   if(!saving)setSaveError('A saved Event Plan is now available. Your unsaved fields are retained. Reopen this occurrence to review the saved plan before saving.');return;
+   if(!saving)setSaveError('A saved Event Plan is now available. Your unsaved fields are retained. Review the latest plan before saving.');return;
   }
   const loadDraft=(next:EventPlan)=>{loadedDraft.current={eventId,planId:occurrence?.id,draft:next};setDraft(next)};
   const firstConfirmedSave=loadedDraft.current.eventId===eventId&&!loadedDraft.current.planId&&Boolean(occurrence&&basePlan?.id===occurrence.id);
@@ -136,14 +144,19 @@ export default function EventBuilder(){
  },[eventId,existing?.id,effectiveStandard?.id,standalone,identity]);
 
  useEffect(()=>{
-  timingToken.current=null;timingKind.current='SAVE';restoredForTiming.current=false;setRecoveryReady('');pendingRef.current=null;setPendingSave(null);setCanReviewOriginal(false);setRecoveryWarning('');setRecoveryInvalid(false);
+  setReview(undefined);timingToken.current=null;timingKind.current='SAVE';restoredForTiming.current=false;setRecoveryReady('');pendingRef.current=null;setPendingSave(null);setCanReviewOriginal(false);setRecoveryWarning('');setRecoveryInvalid(false);
   if(draftIdentity.current!==identity){draftIdentity.current=identity;setSaveError('');setSaveNotice('');setDraft(existing||empty(standalone?'':eventId));setBasePlan(existing);setBaseStandard(effectiveStandard??undefined);setBasics({title:event?.title||'',start:event?.start||'',end:event?.end||'',location:event?.location||'',owner:event?.owner||'',expectedAttendance:event?.expectedAttendance,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice});setSourceBaseline(undefined);setLoadedSourceId('');preserveStandardForm.current=null;}
   let stored:string|null=null;if(recoveryKey)try{stored=window.sessionStorage.getItem(recoveryKey)}catch{setRecoveryWarning('Browser recovery storage is unavailable. Keep this tab open until your save is confirmed.');}
-  if(stored)try{const recovered=builderRecovery(JSON.parse(stored),identity,context);if(!recovered)throw Error('invalid recovery');setDraft(recovered.draft);setBasics(recovered.basics);setBasePlan(recovered.basePlan);setBaseStandard(recovered.baseStandard);if(recovered.sourceBaseline)setSourceBaseline(recovered.sourceBaseline);pendingRef.current=recovered.pending??null;setPendingSave(recovered.pending??null);restoredForTiming.current=Boolean(recovered.pending);setRecoveryWarning(recovered.pending?'Recovered your original unconfirmed save and fields. Check the saved record before another save.':'Recovered your Builder fields and original baseline. Review before saving.');}catch{setRecoveryInvalid(true);setRecoveryWarning('The retained Builder reference is malformed. A replacement save is blocked; this is not evidence that the original saved.');}
+  if(stored)try{const recovered=builderRecovery(JSON.parse(stored),identity,context);if(!recovered||!standalone&&recovered.draft.eventId!==eventId)throw Error('invalid recovery');
+   // Older versions cached even untouched forms. Reopen those from shared state.
+   if(!standalone&&!recovered.baseStandard&&!recovered.pending&&recovered.basePlan&&sameBuilderRecord(recovered.draft,recovered.basePlan)){
+    setRecoveryReady(recoveryKey);return;
+   }
+   setDraft(recovered.draft);setBasics(recovered.basics);setBasePlan(recovered.basePlan);setBaseStandard(recovered.baseStandard);if(recovered.sourceBaseline)setSourceBaseline(recovered.sourceBaseline);pendingRef.current=recovered.pending??null;setPendingSave(recovered.pending??null);restoredForTiming.current=Boolean(recovered.pending);setRecoveryWarning(recovered.pending?'Recovered your original unconfirmed save and fields. Check the saved record before another save.':'Recovered your Builder fields and original baseline. Review before saving.');}catch{setRecoveryInvalid(true);setRecoveryWarning('The retained Builder reference is malformed. A replacement save is blocked; this is not evidence that the original saved.');}
   setRecoveryReady(recoveryKey);
  },[recoveryKey]);
  useEffect(()=>{
-  if(!recoveryKey||recoveryReady!==recoveryKey||recoveryInvalid)return;
+  if(!recoveryKey||recoveryReady!==recoveryKey||recoveryInvalid||!standalone&&(!event||draft.eventId!==eventId))return;
   try{const recovery:BuilderRecovery={version:1,identity,context,draft,basics,basePlan,baseStandard,sourceBaseline,...(pendingSave?{pending:pendingSave}:{})};window.sessionStorage.setItem(recoveryKey,JSON.stringify(recovery));}catch{setRecoveryWarning('This tab retains your fields, but browser recovery storage is unavailable. Keep it open until confirmed.');}
  },[recoveryReady,recoveryKey,recoveryInvalid,draft,basics,basePlan,baseStandard,sourceBaseline,pendingSave]);
  const retainOriginal=(pending:BuilderPendingSave|null)=>{
@@ -201,17 +214,56 @@ export default function EventBuilder(){
   const now=mexicoCityClock();
   return event?.type==='EVENT'&&!event.briefArchive&&event.status!=='ARCHIVED'&&event.date+'T'+event.start>now.date+'T'+now.time;
  };
+ const applyReview=(original:EventPlan,latest:EventPlan,merged:EventPlan)=>{
+  setReview(undefined);
+  if(currentDraft.current!==original){setSaveError('Your draft changed during review. Review the latest plan again.');return;}
+  setBasePlan(latest);setDraft(merged);setSaveError('');
+  setRecoveryWarning(message=>message.startsWith('Recovered')?'':message);
+  setSaveNotice(sameBuilderRecord(merged,latest)?'Your draft matches the latest saved plan.':'Saved changes combined with your draft. Review the fields, then save. Your edits are still unsaved.');
+ };
+ const reviewLatest=async()=>{
+  if(!event||saveFlight.current||pendingRef.current||saveBlocked)return;
+  saveFlight.current=true;setReadingPlan(true);setSaveNotice('');setSaveError('');
+  try{
+   const [result,logic,ui]=await Promise.all([readToolsConfirmed(),import('@/domain/event-builder-review'),import('@/components/BuilderPlanChoices')]);
+   if(identityRef.current!==identity||contextRef.current!==context)return;
+   const latest=logic.latestBuilderPlan(result.state,event,canPublishEvent),original=currentDraft.current;
+   const diff=logic.reviewBuilderPlan(basePlan??empty(event.id),original,latest);
+   if(!diff.conflicts.length)applyReview(original,latest,diff.apply([]));
+   else setReview({key:recoveryKey,original,latest,diff,Panel:ui.BuilderPlanChoices});
+  }catch(error){
+   if(identityRef.current===identity&&contextRef.current===context)setSaveError(error instanceof Error?error.message:'Review unavailable. Your draft is still here.');
+  }finally{saveFlight.current=false;setReadingPlan(false)}
+ };
  const saveOccurrence=async(next=draft,publishOccurrence=false)=>{
-  if(saveFlight.current||pendingRef.current||recoveryInvalid||standalone)return false;timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;setSaving(true);setSaveError('');setSaveNotice('');
+  if(saveFlight.current||pendingRef.current||saveBlocked||standalone||!event||event.id!==next.eventId)return false;timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;setSaving(true);setSaveError('');setSaveNotice('');
   try{
    if(event&&canPlanParty())next=partyTerminals(event,next,basePlan);
    const error=guestAccessError(next,next.status==='PUBLISHED',publishOccurrence||basePlan?.status!=='PUBLISHED'?undefined:basePlan)|| (publishOccurrence?participationPlanningError(next.successMeasures,basePlan?.successMeasures,true):null)||executionPlanError(next,basePlan);if(error)throw Error(error);
    const original:BuilderPendingSave={kind:'PLAN',record:structuredClone(next),event:structuredClone(event),publish:publishOccurrence,formDraft:structuredClone(draft),formBasics:structuredClone(basics)};retainOriginal(original);
-   const saved=await saveEventPlanConfirmed(next,basePlan,publishOccurrence,preparedFor(original));
+   const saved=await saveEventPlanConfirmed(next,basePlan,publishOccurrence,preparedFor(original),event.date);
    if(identityRef.current!==identity||contextRef.current!==context)return false;
    if(!sameBuilderRecord(next,saved))throw Error('Canonical response did not confirm these Event plan fields.');
    finishOriginal(original,saved);return true;
-  }catch(error){if(identityRef.current===identity&&contextRef.current===context){const rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;if(rejected)retainOriginal(null);setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original command and fields remain; do not create a replacement.'} ${error instanceof Error?error.message:'Save confirmation is unavailable.'}`);reportTiming(rejected?'FAILED':'UNCONFIRMED');}return false;}
+  }catch(error){
+   if(identityRef.current!==identity||contextRef.current!==context)return false;
+   let rejected=!originalWasPrepared()||error instanceof RejectedSharedWrite&&!error.uncertain;
+   const pending=pendingRef.current as BuilderPendingSave|null;
+   // A concurrent Tools write can advance the document revision before PUT.
+   // Release that command only once a fresh read proves it cannot land later.
+   if(error instanceof RejectedSharedWrite&&error.uncertain&&pending?.command){
+    const fresh=await readToolsConfirmed().catch(()=>null);
+    if(identityRef.current!==identity||contextRef.current!==context)return false;
+    if(fresh&&fresh.revision>pending.command.expectedRevision){
+     const matched=builderSavedRecord(pending,fresh.state);
+     if(matched){finishOriginal(pending,matched);return true;}
+     rejected=true;
+    }
+   }
+   if(rejected)retainOriginal(null);
+   setSaveError(`${rejected?'Not saved.':'Checking whether it saved. Your original command and fields remain. Do not create a replacement.'} ${error instanceof Error?error.message:'Save confirmation is unavailable.'}`);
+   reportTiming(rejected?'FAILED':'UNCONFIRMED');return false;
+  }
   finally{saveFlight.current=false;setSaving(false)}
  };
  const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next,true))generateMarketingForEvent(next.eventId)};
@@ -262,9 +314,12 @@ export default function EventBuilder(){
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
  const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
- const reviewPlan=event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard?existing:draft;
+ const reviewPlan=useMemo(()=>event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard
+  ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:draft,
+  [event,structuralLocked,existing,publishedStandard,draft]);
  const roleSchedule=useMemo(()=>event&&reviewPlan.eventId===event.id&&propertySchedule&&planConfirmed
   ?readEventRoleSchedule(event,reviewPlan,state):undefined,[event,reviewPlan,state,propertySchedule,planConfirmed]);
+ const stale=useMemo(()=>!isActivity&&!!existing&&!sameBuilderRecord(basePlan,existing),[isActivity,basePlan,existing]);
  const planSourceStatus=sync?.status||'UNAVAILABLE';
  const planStatus=standalone?effectiveStandard?.status:existing?`${draft.status}${planConfirmed?'':` · RETAINED · ${planSourceStatus}`}`:planLoading?'LOADING PLAN':planConfirmed?'UNSAVED PLAN':'PLAN UNAVAILABLE';
  const consequencePlanLabel=existing?`Plan ${existing.status.replaceAll('_',' ').toLowerCase()}${planConfirmed?'':` · retained, ${planSourceStatus.toLowerCase()}`}`:planLoading?'Loading plan':planConfirmed?'No saved plan':`Plan unavailable · ${planSourceStatus.toLowerCase()}`;
@@ -284,6 +339,13 @@ export default function EventBuilder(){
   {saving&&<p role="status" aria-live="polite">{checkingBuilder?'Checking whether it saved…':'Saving…'} Your fields remain here.</p>}
   {pendingSave&&(!saving||checkingBuilder)&&<section className="rule" aria-label="Builder save recovery"><p>Checking whether it saved. The original {pendingSave.kind==='STANDARD'?'Activity Standard ID':'Event plan'} and fields are retained. No replacement is created automatically.</p><div className="actions"><button className="btn" disabled={saving} onClick={()=>void recoverOriginal()}>Check saved brief</button>{pendingSave.command&&<button className="btn" disabled={saving||canReviewOriginal} onClick={()=>void recoverOriginal(true)}>Retry original Builder save</button>}{canReviewOriginal&&<button className="btn" disabled={saving} onClick={()=>void endOriginalCheck()}>Keep draft; end original check</button>}</div></section>}
   {saveError&&<p id="brief-feedback" role="alert">{saveError}</p>}{saveNotice&&<p id={saveError?undefined:"brief-feedback"} role="status">{saveNotice}</p>}
+  {!requestedSeries&&!isActivity&&event&&canEditOccurrence&&!pendingSave&&!recoveryInvalid&&<>
+   {review?.key===recoveryKey?<review.Panel review={review.diff} apply={merged=>applyReview(review.original,review.latest,merged)} cancel={()=>setReview(undefined)}/>:
+    (stale||saveError||readingPlan)&&<div className="rule" style={{marginBottom:12}}>
+     {stale&&<p>The saved plan changed. Review it alongside your draft before saving.</p>}
+     <button className="btn dark" disabled={saving||readingPlan} onClick={reviewLatest}>{readingPlan?'Reading saved plan…':'Review latest plan'}</button>
+    </div>}
+  </>}
   {requestedSeries?(selectedSeries?<RecurringActivityBuilder entry={selectedSeries}/>:<p role="alert">Recurring Activity is unavailable. Choose another Activity or Event; no replacement was created.</p>):<div className="tool-grid">
    <section id="brief-controls" tabIndex={-1} className="card tool-main"><div className="tool-toolbar"><div className="tool-toolbar-left">{(event||effectiveStandard)&&planStatus&&<span className={`tool-status ${statusClass(standalone?effectiveStandard!.status:draft.status)}`}>{planStatus.replaceAll("_"," ")}</span>}</div><div className="tool-toolbar-right">
     {event?.type==="EVENT"&&canEditOccurrence&&<><button className="btn" disabled={saveBlocked} onClick={()=>void saveOccurrence()}>Save draft</button><button className="btn" disabled={saveBlocked} onClick={()=>void saveOccurrence({...draft,status:"IN_REVIEW"})}>Send to review</button>{canPublishEvent&&<button className="btn primary" disabled={saveBlocked} onClick={()=>void publishEventPlan()}>Publish event plan</button>}</>}

@@ -1,3 +1,4 @@
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {canMove,shiftDay,validDay,briefingKey,type Move} from '@/domain/event-board';
 import type {ToolsState} from '@/domain/tools';
 import type {HumanActorAttribution} from '@/domain/human-attribution';
@@ -29,7 +30,7 @@ export function calendarMoves(state:ToolsState,moves:Move[],actor:HumanActorAttr
  });
  const eventPlans=state.eventPlans.map(p=>{
   const m=byId.get(p.eventId);if(!m||!p.departmentWork)return p;
-  return {...p,humanAttribution:{...p.humanAttribution,updated:actor},departmentWork:p.departmentWork.map(a=>a.scheduledAt?{...a,scheduledAt:shift(a.scheduledAt,m)}:a)};
+  return {...p,humanAttribution:{...p.humanAttribution,updated:actor},departmentWork:occurrenceWork(state.calendarEvents.find(e=>e.id===m.id)!,p.departmentWork).map(a=>a.scheduledAt?{...a,scheduledAt:shift(a.scheduledAt,m)}:a)};
  });
  const marketingItems=state.marketingItems?.map(item=>{
   const m=item.eventId&&byId.get(item.eventId);
