@@ -17,18 +17,19 @@ const validDate=(date:string)=>/^20\d{2}-\d{2}-\d{2}$/.test(date)&&Number.isFini
 function initialSelection(today:string){
  const query=new URLSearchParams(typeof window==='undefined'?'':new URL(window.location.href).search);
  const kind:Kind=query.get('report')==='EVENT'||query.get('activityKind')==='EVENT'?'EVENT':'ACTIVITY';
- const range:Range=query.get('activityPeriod')==='month'?'month':'week';
+ const period=query.get('activityPeriod');
  const selected=query.get('activityDate')??'';
  const date=validDate(selected)&&selected<=today?selected:null;
  const lastWeek=shiftServiceDate(activityWindow('week',today).start,-7);
- return {range,kind,week:range==='week'&&date?date:lastWeek,month:range==='month'&&date?date:today};
+ const range:Range=period==='month'?'month':period==='weekEnding'&&date?'weekEnding':'week';
+ return {range,kind,week:range!=='month'&&date?date:lastWeek,weekEnding:date??today,month:range==='month'&&date?date:today};
 }
 
 const value=(n:number|null)=>n===null?'Unrecorded':money(n);
 const timing=(before:boolean|null)=>before===null?'':before?'Before start':'At or after start';
 const localTime=(iso:string)=>new Date(iso).toLocaleString('en-GB',{timeZone:'America/Mexico_City',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 
-function EventResult({result,sales,reason,restore}:{result:ActivityResult;sales?:number;reason?:string;restore:string}){
+function EventResult({result,night,reason,restore}:{result:ActivityResult;night?:Ranking['events'][number];reason?:string;restore:string}){
  const {eventId,date,title,start,end,outcomes:o,money:m,desk}=result;
  const {execution,debrief}=o;
  const record=(open:boolean)=>{
@@ -42,8 +43,11 @@ function EventResult({result,sales,reason,restore}:{result:ActivityResult;sales?
   onToggle={e=>record(e.currentTarget.open)}>
   <summary aria-label={'View results for '+title+' on '+date}>
    <b>{stamp(date,{weekday:'short',month:'short',day:'numeric'})}</b>
-   <span>{sales===undefined&&<strong>{title}</strong>}{start&&end&&<small>{start}–{end}</small>}</span>
-   {sales!==undefined?<b>{money(sales)}</b>:reason?<small>{reason}</small>:<small>Results</small>}
+   <span>{!night&&<strong>{title}</strong>}{start&&end&&<small>{start}–{end}</small>}
+    {night&&night.serviceDate!==date&&<small>Night of {shortDate(night.serviceDate)}</small>}
+    {night?.shared&&<small>Shared night</small>}
+   </span>
+   {night?<b>{money(night.sales)}</b>:reason?<small>{reason}</small>:<small>Results</small>}
    <i aria-hidden="true"/>
   </summary>
   <div className={s.sheet}>
@@ -53,7 +57,7 @@ function EventResult({result,sales,reason,restore}:{result:ActivityResult;sales?
      {m&&m.spotsSold!==null&&<small>{m.spotsSold} sold{m.ticketPrice!==null?' at '+money(m.ticketPrice):''}</small>}
     </div>
     {m&&<>
-     <div><dt>Revenue</dt><dd>{value(m.totalRevenue??m.eventRevenue)}</dd>
+     <div><dt>Event revenue</dt><dd>{value(m.totalRevenue??m.eventRevenue)}</dd>
       {m.totalRevenue!==null?<small>Event total</small>:m.eventRevenue!==null&&<small>Reported event revenue</small>}
       {m.eventBarRevenue!==null&&<small>Attributed Bar {money(m.eventBarRevenue)}{m.barSalesBasis==='GROSS_BEFORE_DISCOUNTS'?' gross':m.barSalesBasis?' net':''}</small>}
      </div>
@@ -82,7 +86,7 @@ function EventResult({result,sales,reason,restore}:{result:ActivityResult;sales?
    </section>
    {m&&m.profit===null&&<details className={s.help}>
     <summary>How to confirm profit</summary>
-    Use verified MXN actuals for “Total event revenue” and “Total event costs” including commission once, or “Event profit”. Use manual observation for this occurrence. Scheduled Bar sales stay separate.
+    Use verified MXN actuals for “Total event revenue” and “Total event costs” including commission once, or “Event profit”. Use manual observation for this occurrence. Full-night bar sales stay separate.
    </details>}
    <a href={result.href}>Open Event Command <span aria-hidden="true">→</span></a>
   </div>
@@ -96,8 +100,8 @@ function ActivityRow({row,rank,label,peak,records,restore}:{row:Ranking;rank:num
    <summary className={s.rowGrid}>
     <span className={s.rank}>{rank}</span>
     <span className={s.name}><strong>{row.name}</strong>{label&&<span className={s.flag}>{label}</span>}</span>
-    <span className={s.count}>{row.count}<span>{row.count===1?' event':' events'}</span></span>
-    <span className={s.hour}>{money(row.perHour)}<span> / hr</span></span>
+    <span className={s.count}>{row.count}<span>{row.count===1?' night':' nights'}</span></span>
+    <span className={s.revenue}><span>Total </span>{money(row.total)}</span>
     <span className={s.price}>{money(row.average)}</span>
     <span className={s.track} aria-hidden="true"><span style={{width:peak>0?100*Math.max(0,row.average)/peak+'%':'0%'}}/></span>
     <span className={s.arrow} aria-hidden="true"/>
@@ -106,23 +110,22 @@ function ActivityRow({row,rank,label,peak,records,restore}:{row:Ranking;rank:num
     {row.weekdays.length>1&&<div>
      <h4>Average by weekday</h4>
      <ul aria-label="Weekday averages">
-      {row.weekdays.map(w=><li key={w.day}><b>{w.day}</b><span>{w.count} {w.count===1?'event':'events'}</span><b>{money(w.average)}</b></li>)}
+      {row.weekdays.map(w=><li key={w.day}><b>{w.day}</b><span>{w.count} {w.count===1?'night':'nights'}</span><b>{money(w.average)}</b></li>)}
      </ul>
     </div>}
     <div>
-     <h4>{detailed?'Select a date for results':'Event sales'}</h4>
+     <h4>Full-night bar revenue</h4>
      {detailed?row.events.map(e=>{
       const result=records.get(e.eventId!);
-      return result&&<EventResult key={result.eventId} result={result} sales={e.sales} restore={restore}/>;
+      return result&&<EventResult key={result.eventId} result={result} night={e} restore={restore}/>;
      }):<>
-     <ul aria-label="Event sales">
+     <ul aria-label="Full-night bar revenue">
       {row.events.map((event,i)=><li key={i}>
        <b>{stamp(event.date,{weekday:'short',month:'short',day:'numeric'})}</b>
-       <span>{event.start}–{event.end}</span><b>{money(event.sales)}</b>
+       <span>{event.start}–{event.end}{event.serviceDate!==event.date&&' · Night of '+shortDate(event.serviceDate)}{event.shared&&' · Shared night'}</span><b>{money(event.sales)}</b>
       </li>)}
      </ul>
      </>}
-     {row.count>1&&<div className={s.total}>Total <b>{money(row.total)}</b></div>}
     </div>
    </div>
   </details>
@@ -139,6 +142,7 @@ function Results({report,kind,select}:{report:ActivityReport;kind:Kind;select:(k
  const rankings=byKind(kind);
  const excluded=report.excluded.filter(row=>(row.kind??'ACTIVITY')===kind);
  const peak=rankings[0]?.average,low=rankings.at(-1)?.average;
+ const shared=rankings.some(row=>row.events.some(e=>e.shared));
  const period=range==='month'?stamp(start,{month:'long',year:'numeric'}):shortDate(start)+' – '+stamp(end,{month:'short',day:'numeric',year:'numeric'});
  return <>
   <div className={s.period} aria-live="polite">
@@ -152,8 +156,9 @@ function Results({report,kind,select}:{report:ActivityReport;kind:Kind;select:(k
   </div>
   {report.barUnavailable&&<p role="status">Bar sales unavailable. You can still review individual results.</p>}
   {operational&&dated(kind).length?dated(kind).map(result=><EventResult key={result.eventId} result={result} restore={restore}/>):rankings.length?<>
+   {shared&&<p className={s.shared}>Shared nights count once per activity or event.</p>}
    <div className={s.rowGrid+' '+s.heading}>
-    <span>#</span><span>{kind==='ACTIVITY'?'Activity':'Event'}</span><span>Events</span><span>Per hour</span><span>Avg / event</span>
+    <span>#</span><span>{kind==='ACTIVITY'?'Activity':'Event'}</span><span>Nights</span><span>Total bar revenue</span><span>Avg / night</span>
    </div>
    <ol key={kind} className={s.list} aria-label="Activity rankings">
     {rankings.map(row=>{
@@ -179,8 +184,8 @@ export function ActivityPerformance({today}:{today:string}){
  const {range,kind}=selection,date=selection[range],key=[range,date,revision].join('/');
  const {start,end}=activityWindow(range,date);
  const priorDay=shiftServiceDate(start,-1);
- const previous=validDate(priorDay)?activityWindow(range,priorDay).start:null;
- const next=shiftServiceDate(end,1);
+ const previous=validDate(priorDay)?(range==='weekEnding'?priorDay:activityWindow(range,priorDay).start):null;
+ const next=shiftServiceDate(end,range==='weekEnding'?7:1);
  const change=(value:string)=>{if(validDate(value)&&value<=today)setSelection({...selection,[range]:value})};
  const current=result?.key===key?result:undefined;
  useEffect(()=>{
@@ -216,19 +221,19 @@ export function ActivityPerformance({today}:{today:string}){
 
  return <section className={s.report} aria-label="Activity Performance">
   <header className={s.header}>
-   <div><h2>Activity Performance</h2><p>{current?.report?.financial===false?'Select a date for event results':'Net Bar sales during scheduled hours'}</p></div>
+   <div><h2>Activity Performance</h2><p>{current?.report?.financial===false?'Select a date for event results':'Ranked by average net bar revenue per night · 7 am to 7 am, Mexico City'}</p></div>
    <button type="button" className="btn" onClick={()=>refresh(v=>v+1)} disabled={!current}>Refresh</button>
   </header>
   <div className={s.controls}>
    <div className={s.toggle} role="group" aria-label="Report period">
-    {(['week','month'] as const).map(value=><button type="button" key={value} aria-pressed={range===value} onClick={()=>setSelection({...selection,range:value})}>{value==='week'?'Week':'Month'}</button>)}
+    {(['week','month'] as const).map(value=><button type="button" key={value} aria-pressed={(range==='weekEnding'?'week':range)===value} onClick={()=>setSelection({...selection,range:value})}>{value==='week'?'Week':'Month'}</button>)}
    </div>
    <div className={s.navigate}>
     <button type="button" className="btn" onClick={()=>previous&&change(previous)} disabled={!previous}>Previous</button>
-    <input type="date" aria-label="Activity date" min="2000-01-01" value={date} max={today} onChange={e=>change(e.target.value)}/>
+    <input type="date" aria-label={range==='weekEnding'?'Week ending':'Activity date'} min="2000-01-01" value={date} max={today} onChange={e=>change(e.target.value)}/>
     <button type="button" className="btn" onClick={()=>change(next)} disabled={next>today}>Next</button>
    </div>
-   <button type="button" className={'btn '+s.now} onClick={()=>change(today)}>This {range}</button>
+   <button type="button" className={'btn '+s.now} onClick={()=>range==='weekEnding'?setSelection({...selection,range:'week',week:today}):change(today)}>This {range==='weekEnding'?'week':range}</button>
   </div>
   {!current?<p role="status">Loading activities…</p>:current.report?<Results key={key+kind} report={current.report} kind={kind} select={value=>setSelection({...selection,kind:value})}/>:<p role="alert">{current.error}</p>}
  </section>;
