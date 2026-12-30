@@ -76,7 +76,7 @@ export function useCalendarParking(events:CalendarEvent[],revision:number,enable
   {active&&<>
    <button className="btn" disabled={busy||!history.length} onClick={()=>{if(history.length===1)baseline.current=null;setHistory(h=>h.slice(0,-1));setSelected('');setIssue('')}}>Undo</button>
    <button className="btn primary" disabled={!enabled||busy||!!parked||!moves.length||!!stale} onClick={()=>void save()}>{busy?'Confirming…':'Save moves ('+moves.length+')'}</button>
-   <div className="parking-help">{selected?'Moving '+find(selected)?.title+' · Choose a day or park it.':parked?'Place the parked event before saving.':'Drag or tap an upcoming event, then choose a day. Only these dates change.'}
+   <div className="parking-help">{selected?'Moving '+find(selected)?.title+' · Choose a day or park it.':parked?'Parking is temporary. Place the event before saving. To cancel a date, exit Move events and select Cancel or replace.':'Drag or tap an upcoming event, then choose a day. Only these dates change.'}
     {moves.map(m=><div key={m.id}>{find(m.id)?.title} · {dateLabel(m.from)} → {dateLabel(m.to)}</div>)}
     {stale&&<strong role="alert">Schedule changed. Cancel and review the current dates.</strong>}
    </div>

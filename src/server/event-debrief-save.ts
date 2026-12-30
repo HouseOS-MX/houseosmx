@@ -30,6 +30,7 @@ export async function saveEventDebrief(eventId:string,input:unknown,user:StoredU
   const events=(state?.calendarEvents||[]).filter(event=>event.id===eventId),plans=(state?.eventPlans||[]).filter(plan=>plan.eventId===eventId);
   if(events.length!==1||plans.length!==1||state!.eventPlans!.filter(plan=>plan.id===plans[0].id).length!==1)return response(404,'A unique canonical event and Event Plan are required. Nothing was saved.');
   const event=events[0],plan=plans[0],people=state?.people||[];
+  if(event.status==='ARCHIVED'&&event.cancellation)return response(409,'This date was cancelled. Open its replacement in House Calendar.');
   if(body.occurrenceDate!==undefined&&body.occurrenceDate!==event.date)return response(409,'The occurrence date changed. Reopen and review before saving.');
   if(!canEditEventDebrief(profile,user,event,plan,people,propertyId))return response(403,'Only the assigned Event Lead or an authorized Event editor may save this debrief.');
   if(requestId){const replay=await replayEventSave(eventSaveBinding(user,eventId,plan,doc!,requestId,input));if(replay)return replay;}

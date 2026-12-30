@@ -101,6 +101,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==="calendarEvents"){
    if(prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Event and Activity briefs may only be deleted through the governed Delete Draft command.";
    for(const row of rows){const previous=prior.find(item=>item.id===row.id);
+    if(!equal(previous?.cancellation,row.cancellation)||!equal(previous?.replacesId,row.replacesId))return 'Calendar cancellation and replacement history is server-owned.';
+    if(previous?.cancellation&&object(previous.cancellation).replacementId&&row.status!=='ARCHIVED')return 'This date has a replacement. Review it in House Calendar.';
     if(!equal(previous?.eventLeadPersonId,row.eventLeadPersonId)&&row.eventLeadPersonId!==undefined){
      const people=(Array.isArray(old.people)?old.people:[]) as RosterPerson[],person=people.find(person=>person.id===row.eventLeadPersonId);
      if(!['EVENT','ACTIVITY'].includes(String(row.type))||!person?.authUserId||explicitPersonForAuthUser(people,person.authUserId)?.id!==person.id)return 'Event Lead requires one active Person with an explicit login binding.';
@@ -222,7 +224,7 @@ function canonicalRecurringPlan(old:Record<string,unknown>,next:Record<string,un
  const standard=before.standards?.find(row=>row.id===event.activityStandardId&&row.version===event.activityStandardVersion&&row.status==='PUBLISHED'&&row.activityDefinition?.activityKey===series.activityKey);
  if(!standard||plan.activityStandardId!==standard.id||plan.activityStandardVersion!==standard.version)return;
  const oldEvent=before.calendarEvents?.find(row=>row.id===event.id);
- const expectedEvent={...recurringEventFromStandard(series,event.date,standard,oldEvent),recurrenceArchived:event.recurrenceArchived};
+ const expectedEvent={...recurringEventFromStandard(series,event.date,standard,oldEvent,before.people),recurrenceArchived:event.recurrenceArchived};
  if(!equal(event,oldEvent)&&(!equal(event,expectedEvent)||series.activityStandardId!==standard.id||series.activityStandardVersion!==standard.version))return;
  let dates:ReturnType<typeof recurringPlanDates>;
  try{dates=recurringPlanDates(series,standard,event.date,{calendarEvents:before.calendarEvents||[]});}

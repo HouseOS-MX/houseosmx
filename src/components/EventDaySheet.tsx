@@ -2,7 +2,7 @@
 import {eventWorkAnchor} from '@/domain/handover-event-link';
 import {eventOwnerRole,eventRoleLabels,resolveEventRole,type EventRoleSchedule} from '@/domain/event-role-schedule';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
-import {actionTeam,eventTeamLabel,actionForTeam,eventEnded,eventStage,stages,type Stage} from '@/domain/event-board';
+import {actionTeam,eventTeamLabel,actionForTeam,openingBlockers,eventEnded,eventStage,stages,type Stage} from '@/domain/event-board';
 import {EventOpening,useOpening} from './EventOpening';
 import './event-board.css';
 import {useStaffDraft} from '@/lib/use-staff-draft';
@@ -14,7 +14,7 @@ const stateLabel={COMPLETED:'Completed',BLOCKED:'Blocked',OVERDUE:'Overdue · un
 const timeLabel=(value?:string)=>value?value.slice(11).replace(/^0/,''):'Timing required';
 type ActionUpdate=Pick<EventDepartmentWork,'status'|'observation'|'blockedReason'|'owner'>;
 export type EventActionFeedback={message:string;error?:boolean};
-function DaySheetAction({eventId,row,schedule,canUpdate,canAssignOwner,onActionSave,onOwnerSave,busy,feedback}:{eventId:string;row:DaySheetRow;schedule?:EventRoleSchedule;canUpdate:boolean;canAssignOwner:boolean;onActionSave?:(id:string,patch:ActionUpdate)=>void;onOwnerSave?:(id:string,owner:string)=>void;busy?:boolean;feedback?:EventActionFeedback}){
+function DaySheetAction({eventId,row,after,schedule,canUpdate,canAssignOwner,onActionSave,onOwnerSave,busy,feedback}:{eventId:string;row:DaySheetRow;after:boolean;schedule?:EventRoleSchedule;canUpdate:boolean;canAssignOwner:boolean;onActionSave?:(id:string,patch:ActionUpdate)=>void;onOwnerSave?:(id:string,owner:string)=>void;busy?:boolean;feedback?:EventActionFeedback}){
  const action=row.action;
  const recovery=useStaffDraft('event-action:'+eventId+':'+action.id);
  const original={status:action.status,observation:action.observation||'',blockedReason:action.blockedReason||'',owner:action.owner||''};
@@ -34,7 +34,7 @@ function DaySheetAction({eventId,row,schedule,canUpdate,canAssignOwner,onActionS
  return <article id={eventWorkAnchor('action',action.id)} tabIndex={-1} className={`event-day-row state-${row.presentationState.toLowerCase()}`} aria-label={`Day Sheet action ${action.task}`}>
   {canUpdate&&<input type="checkbox" aria-label={'Complete '+action.task} checked={action.status==='DONE'} disabled={busy||!!conflicted.length||draft.status!==original.status||draft.observation!==original.observation||draft.blockedReason!==original.blockedReason} onChange={()=>onActionSave?.(action.id,{status:action.status==='DONE'?'OPEN':'DONE',blockedReason:''})}/>}
   <div className="event-day-time"><b>{timeLabel(row.scheduledAt)}</b><span>{row.scheduledAt?.slice(0,10)||'Unscheduled'}</span></div>
-  <div className="event-day-action"><strong>{action.task}</strong>{action.workstream&&<small>{action.workstream}</small>}{action.phase==='AFTER'&&<small>Close / reset</small>}{action.note&&<small>{action.note}</small>}</div>
+  <div className="event-day-action"><strong>{action.task}</strong>{action.workstream&&<small>{action.workstream}</small>}{!after&&action.phase==='AFTER'&&<small>Close / reset</small>}{action.note&&<small>{action.note}</small>}</div>
   <div className="event-day-owner"><span>{actionTeam(action)}</span>
    <b>{resolveEventRole(schedule,action.owner,action.id)}</b>
    {action.owner&&eventOwnerRole(action.owner)&&action.owner.toLowerCase()!==eventOwnerRole(action.owner)?.toLowerCase()&&<small>Saved role · {action.owner}</small>}
@@ -53,26 +53,40 @@ export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=fa
  // Targets arrive asynchronously with the dated brief or its opening receipts.
  // Follow the link once. A polling refresh must never interrupt later edits.
  const landed=React.useRef('');
+ const [target,setTarget]=useState('');
+ useEffect(()=>{
+  if(!board||typeof window==='undefined'||typeof window.addEventListener!=='function')return;
+  const focus=(event:Event)=>{
+   const anchor=(event as CustomEvent<string>).detail;
+   if(!anchor?.startsWith('event-work-'))return;
+   landed.current='';
+   setStage('all');setDepartment('All');setOpenOnly(false);
+   setTarget(anchor);
+  };
+  window.addEventListener('event-work-focus',focus);
+  return ()=>window.removeEventListener('event-work-focus',focus);
+ },[board]);
  useEffect(()=>{
   if(!board||typeof document==='undefined'||typeof window==='undefined')return;
-  const anchor=window.location?.hash?.slice(1);
+  const anchor=target||window.location?.hash?.slice(1);
   if(!anchor?.startsWith('event-work-')||landed.current===anchor)return;
   const node=document.getElementById(anchor);
   if(!node)return;
   landed.current=anchor;
+  if(target){window.history.replaceState(window.history.state,'','#'+anchor);setTarget('');}
   for(let parent=node.closest('details');parent;parent=parent.parentElement?.closest('details')??null)parent.open=true;
   node.scrollIntoView({block:'center'});
   node.focus({preventScroll:true});
- },[board,opening.value,plan]);
+ },[board,opening.value,plan,target]);
  const schedule=opening.value?.schedule;
  const rows=[...model.rows,...model.unscheduled];
  const choices=Array.from(new Set(rows.flatMap(r=>[actionTeam(r.action),...(r.action.supportingDepartments||[]).map(eventTeamLabel)]))).filter(d=>d!=='All');
  const match=(row:DaySheetRow)=>department==='All'||actionForTeam(row.action,department);
  const visible=(row:DaySheetRow)=>match(row)&&(!openOnly||row.action.status!=='DONE')&&(stage==='all'||eventStage(event,row.action)===stage);
- const action=(row:DaySheetRow)=><DaySheetAction eventId={event.id} key={row.action.id} row={row} schedule={schedule} canUpdate={canUpdate} canAssignOwner={canAssignOwner} onActionSave={onActionSave} onOwnerSave={onOwnerSave} busy={busyId===row.action.id||busyActions.includes(row.action.id)} feedback={actionFeedback[row.action.id]}/>;
+ const action=(row:DaySheetRow)=><DaySheetAction eventId={event.id} key={row.action.id} row={row} after={eventStage(event,row.action)==='after'} schedule={schedule} canUpdate={canUpdate} canAssignOwner={canAssignOwner} onActionSave={onActionSave} onOwnerSave={onOwnerSave} busy={busyId===row.action.id||busyActions.includes(row.action.id)} feedback={actionFeedback[row.action.id]}/>;
  const focus=(label:string,items:DaySheetRow[])=> <div><small>{label}</small>{items.length?items.map(r=><p key={r.action.id}><b>{timeLabel(r.scheduledAt)} · {r.action.task}</b> · {r.action.owner?resolveEventRole(schedule,r.action.owner,r.action.id):actionTeam(r.action)}</p>):<p>—</p>}</div>;
  const recorded=opening.value?.record.decision;
- const decision=recorded?.value==='GO'&&(!opening.value?.checks.readiness||hasPendingExtraChecks(opening.value?.record)||missing||opening.value.hold||rows.some(r=>r.action.status==='BLOCKED'||(eventStage(event,r.action)!=='live'&&r.action.status!=='DONE')))?undefined:recorded;
+ const decision=recorded?.value==='GO'&&(!opening.value?.checks.readiness||hasPendingExtraChecks(opening.value?.record)||missing||opening.value.hold||openingBlockers(event,plan).length)?undefined:recorded;
  const historical=eventEnded(event,model.nowLocal);
  const extraChecks=opening.value?.record.extraChecks??[];
  const flightChecks=opening.value?[...Object.values(opening.value.checks),...extraChecks.map(c=>!!c.done)]:[];
@@ -92,7 +106,7 @@ export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=fa
     const tone=risk?'risk':!total||flight&&!opening.value?'muted':done===total?'good':tasks.some(r=>r.presentationState==='NOW')||done?'watch':'muted';
     return <button key={key} type="button" aria-pressed={stage===key} onClick={()=>{setStage(stage===key?'all':key);setDepartment('All');setOpenOnly(false)}}>
      <span className={'stage-ring '+tone} style={{'--progress':(total?done/total*100:0)+'%'} as React.CSSProperties}><b>{total?done+'/'+total:'—'}</b></span>
-     <span>{stages[key]}<small>{risk?'Needs attention':flight&&!opening.value?'Unconfirmed':flight&&decision?decision.value:!total?'No checks':done===total?'Complete':key==='live'?(historical?'Recorded tasks':model.nowLocal>=event.date+'T'+event.start?'In progress':'Starts '+event.start):key==='prep'?(event.type==='ACTIVITY'?'Activity setup':'Before event day'):'Before opening'}</small></span>
+     <span>{stages[key]}<small>{risk?'Needs attention':flight&&!opening.value?'Unconfirmed':flight&&decision?decision.value:!total?'No checks':done===total?'Complete':key==='after'?'Follow-up':key==='live'?(historical?'Recorded tasks':model.nowLocal>=event.date+'T'+event.start?'In progress':'Starts '+event.start):key==='prep'?(event.type==='ACTIVITY'?'Activity setup':'Before event day'):'Before opening'}</small></span>
     </button>;
    })}</div>
    <div className="board-focus">{focus('Now',model.now)}{focus('Next',model.next)}</div>
@@ -107,6 +121,7 @@ export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=fa
   {board&&<details id="event-team-briefings" className="sheet-opening" open={stage==='flight'}><summary>Team briefings &amp; Go / No-Go <b>{opening.error?'Unconfirmed':decision?.value||'Review'}</b></summary>
    <EventOpening opening={opening} sheet={model} event={event} plan={plan} today={model.nowLocal.slice(0,10)} missing={missing}/>
   </details>}
+  {board&&stage==='after'&&<a className="btn" href="#event-results">Results &amp; debrief</a>}
   {groups.filter(key=>stage==='all'||stage===key).map(key=>{
    const items=rows.filter(r=>visible(r)&&eventStage(event,r.action)===key);
    if(!items.length&&stage==='all')return null;

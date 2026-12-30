@@ -1,0 +1,13 @@
+.calendar-change{margin:auto;padding:20px;max-width:min(520px,96vw);width:100%;max-height:90dvh;overflow:auto;color:var(--ink);background:var(--paper,#faf9f5);border:1px solid var(--line);border-radius:16px}
+.calendar-change::backdrop{background:#161411aa}
+.calendar-change fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;border:none;padding:0;min-width:0;font-size:14px;line-height:1.45}
+.calendar-change label{display:grid;gap:4px;font-weight:600;min-width:0}
+.calendar-change input:not([type=checkbox]),.calendar-change select{min-width:0;width:100%;padding:10px;font:inherit;font-weight:400;border-radius:8px;border:1px solid var(--line);background:#fff;color:#252525}
+.calendar-change .change-time{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.calendar-change .change-check{grid-template-columns:18px 1fr;align-items:start;gap:7px}
+.calendar-change .change-check input{width:17px;height:17px}
+.calendar-change [role=alert]{color:var(--red)}
+.calendar-change summary{cursor:pointer;font-weight:600}
+.calendar-change ol{padding:10px 0 0 20px}
+.calendar-change li{margin:5px 0}
+.calendar-change-history{margin:9px 0;font-size:13px;overflow-wrap:anywhere;line-height:1.5}

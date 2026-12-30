@@ -3,7 +3,7 @@
 .sheet-heading,.sheet-opening summary,.opening-panel summary{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .sheet-heading h3,.sheet-stage h4,.opening-panel h4{margin:0;font-size:17px}
 .sheet-heading span,.board-focus small,.sheet-rings small,.sheet-stage h5,.opening-panel small{font:11px var(--mono);letter-spacing:.04em;text-transform:uppercase}
-.sheet-rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:14px 0}
+.sheet-rings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:14px 0}
 .sheet-rings button{min-width:0;display:flex;align-items:center;gap:12px;color:inherit;text-align:left;background:#ffffff06;padding:10px;border:1px solid #ffffff27;border-radius:9px;cursor:pointer;font:600 15px var(--sans,Arial)}
 .sheet-rings button[aria-pressed=true],.sheet-rings button:hover{background:#ffffff18;border-color:#faf7ed}
 .sheet-rings small{display:block;color:#ceccc5;margin-top:4px;line-height:1.35}
@@ -54,6 +54,7 @@
 .event-board .event-day-dependency,.event-board .sheet-feedback{grid-column:2/-1}
 }
 @container(max-width:450px){
+.sheet-rings{grid-template-columns:repeat(2,minmax(0,1fr))}
 .sheet-rings small,.sheet-heading span{font-size:9px}
 .sheet-rings button{font-size:11px}
 .sheet-heading span{max-width:60%;text-align:right}

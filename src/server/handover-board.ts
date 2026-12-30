@@ -97,10 +97,12 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   // A reminder may leave Current only when the original system identifies it
   // as historical and nobody has taken ownership or recorded a follow-up.
   const past=!t&&!ownerId&&!item.nextId&&!blocked&&item.priority!=='CRITICAL'&&item.pastReminder;
+  // Overnight event deadlines before 07:00 belong to the same operating day.
+  const dueDay=item.source==='Event'&&due&&item.due?.includes('T')?operatingDateFor(new Date(due)):item.due?.slice(0,10);
   const dated=item.source==='Event'||(item.source==='Marketing'&&!!item.occurrenceDate);
   const period=t?.closed?'History':past?'Past reminders':!dated||item.nextId||t?.review||t?.blocker?'Current':
-   eventDay&&eventDay<today&&(!item.due||item.due.slice(0,10)<today)?'Past events':
-   item.due&&item.due.slice(0,10)>today?'Upcoming':'Current';
+   eventDay&&eventDay<today&&(!dueDay||dueDay<today)?'Past events':
+   dueDay&&dueDay>today?'Upcoming':'Current';
   const version=digest([item.id,item.due,item.title,item.outcome,item.ownerRole,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
   items.set(key,item);
   rows.push({

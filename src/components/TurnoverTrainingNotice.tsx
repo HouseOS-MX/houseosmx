@@ -48,7 +48,7 @@ export function TurnoverTrainingNotice({ policy, onConfirmedChange }: {
     };
     return <div className="policy" data-turnover-training={policy.available ? policy.enabled ? 'enabled' : 'regular' : 'unavailable'}>
     <p>{!policy.available ? 'Training handoff setting is unavailable. Direct training inspection is disabled; the regular workflow remains available.' : policy.enabled ?
-            'Released beds go straight to Awaiting inspection. Front Desk can sign off from 13:00 (Mexico City) after the physical checks. Failed checks need rework.' :
+            'Released beds go straight to Awaiting inspection. Inspect submitted beds immediately. For other eligible releases, sign-off opens at 13:00 Mexico City time. Failed checks need rework.' :
             'Regular workflow · Housekeeping Start and Submit are required before independent inspection.'}</p>
     {canEdit && <details><summary>Change temporary handoff</summary><label>Reason<input value={reason} onChange={event => setReason(event.target.value)} disabled={pending} maxLength={500}/></label>
       <button type="button" className="btn" disabled={pending || !policy.available || !reason.trim()} onClick={change}>{pending ? 'Saving…' : policy.enabled ? 'Use regular workflow' : 'Use training handoff'}</button>

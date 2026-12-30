@@ -9,7 +9,7 @@ import {briefingKey,shiftDay} from '@/domain/event-board';
 import {deskCheckAnchor,frontDeskEventHref} from '@/domain/handover-event-link';
 import {programmingCheckKeys,programmingScope} from '@/domain/frontdesk-programming';
 import type {CalendarEvent,EventDepartmentWork,EventPlan,ScheduleAssignment,ToolsState} from '@/domain/tools';
-import {readHandoverEvents} from '@/server/handover-events';
+import {readHandoverEvents,watchEventLead} from '@/server/handover-events';
 
 const storage=vi.hoisted(()=>({getSharedDocumentsRaw:vi.fn(),readSharedDocumentFields:vi.fn()}));
 vi.mock('@/server/house-store',()=>storage);
@@ -110,7 +110,7 @@ describe('Handover reads the live, dated Event Command checklist',()=>{
   expect(Object.keys(first)).toEqual(['delay','live','later']);
   expect(first.delay.blocked).toBeTruthy();
   expect(first.live).toMatchObject({status:'Live execution',blocked:'Waiting on a prerequisite'});
-  expect(first.later.status).toBe('After event');
+  expect(first.later.status).toBe('Day After');
   expect(JSON.stringify(first)).not.toContain('Private reason');
   data.calendarEvents[0].date=after;
   tasks[2].status='DONE';
@@ -246,5 +246,46 @@ describe('Published coverage suggestions are distinct from ownership',()=>{
   expect((await actions()).host).toMatchObject({ownerId:'lead',leadId:'lead'});
   data.calendarEvents[0].eventLeadPersonId='disabled';
   expect((await actions()).host).toMatchObject({ownerId:null,leadId:null,gap:'Check event lead'});
+ });
+});
+
+describe('Lead reminders',()=>{
+ const actor={id:'login',userCode:'41'};
+ const lead={id:'lead',authUserId:actor.id,userCode:actor.userCode,active:true};
+ beforeEach(()=>{
+  Object.assign(data,{people:[lead]});
+  data.calendarEvents[0].eventLeadPersonId=lead.id;
+  const checklist=[
+   task('earlier',{scheduledAt:prep+'T12:50'}),
+   task('now',{scheduledAt:prep+'T13:00'}),
+   task('soon',{scheduledAt:prep+'T13:10'}),
+   task('future',{scheduledAt:prep+'T13:11'}),
+   task('stale',{scheduledAt:prep+'T06:59'}),
+   task('complete',{scheduledAt:prep+'T13:01',status:'DONE'}),
+  ];
+  data.eventPlans=[plan(data.calendarEvents[0],...checklist)];
+ });
+ it('links due and overdue work across departments to the exact occurrence and action',async()=>{
+  const read=await watchEventLead(actor);
+  expect(read.incomplete).toBe(false);
+  expect(read.cues.map(c=>[c.status,c.href.split('-').at(-1)])).toEqual([['Overdue','earlier'],['Due now','now'],['Due soon','soon']]);
+  expect(read.cues[0].href).toBe('/operations/events/nye#event-work-action-earlier');
+  data.eventPlans[0].departmentWork![0].status='DONE';
+  expect((await watchEventLead(actor)).cues).toHaveLength(2);
+  expect((await watchEventLead({...actor,id:'other'})).cues).toEqual([]);
+  Object.assign(data,{people:[{...lead,active:false}]});
+  expect((await watchEventLead(actor)).cues).toEqual([]);
+ });
+ it('excludes cancelled and No-Go work, validates receipt availability and follows reassignments',async()=>{
+  storage.getSharedDocumentsRaw.mockRejectedValueOnce(Error('Unavailable'));
+  expect(await watchEventLead(actor)).toEqual({cues:[],incomplete:true});
+  opening.set(programmingScope(day),{[briefingKey]:{nye:{decision:{value:'NO GO'}}}});
+  expect((await watchEventLead(actor)).cues).toEqual([]);
+  opening.clear();
+  data.calendarEvents[0].status='ARCHIVED';
+  expect((await watchEventLead(actor)).cues).toEqual([]);
+  data.calendarEvents[0].status='PUBLISHED';
+  data.calendarEvents[0].eventLeadPersonId='other';
+  expect((await watchEventLead(actor)).cues).toEqual([]);
  });
 });

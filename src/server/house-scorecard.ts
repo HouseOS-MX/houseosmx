@@ -1,3 +1,4 @@
+import {eventStage} from '@/domain/event-board';
 import {BAR_REPORT_PROPERTY as property,emptyBarDay,type BarReportDay} from '@/domain/bar-performance-report';
 import {accommodationPerformanceValues,type AccommodationPerformance} from '@/domain/accommodation-performance';
 import {stayAdr,type StayCharges} from '@/domain/private-stay-rate';
@@ -106,10 +107,10 @@ export function activitiesOn(date:string,tools:unknown):Pick<ScoreDay,'activitie
   const activities=published.map(e=>{
     const p=t.eventPlans.find(item=>item.eventId===e.id);
     // Same promotion vocabulary as the dated Bar Performance report. Exclusions are not obligations.
-    const all=p?.departmentWork?.filter(w=>w.executionRequired!==false&&/invit|promot|check.?in|announce/i.test(w.task));
+    const all=p?.departmentWork?.filter(w=>w.executionRequired!==false&&eventStage(e,w)!=='after'&&/invit|promot|check.?in|announce/i.test(w.task));
     const invites=all&&new Set(all.map(w=>w.id)).size===all.length&&all.every(w=>w.id&&['DONE','OPEN','BLOCKED'].includes(w.status))?all:null;
     const [outcome]=eventPerformanceRows([e],p?[p]:[]);
-    const work=p?.departmentWork?.filter(w=>w.executionRequired!==false);
+    const work=p?.departmentWork?.filter(w=>w.executionRequired!==false&&eventStage(e,w)!=='after');
     return {title:e.title,tasks:work?{done:work.filter(w=>w.status==='DONE').length,total:work.length}:undefined,required:invites?.length??null,done:invites?.filter(w=>w.status==='DONE').length??null,
       filed:!!p?.debrief&&[p.debrief.worked,p.debrief.improve,p.debrief.surprised,p.debrief.nextChange,p.debrief.notes].some(s=>s?.trim()),
       participants:finite(outcome.participants),revenue:finite(outcome.eventBarRevenue)};
