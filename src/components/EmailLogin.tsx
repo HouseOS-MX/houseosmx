@@ -2,13 +2,6 @@
 import {useState,type FormEvent} from 'react';
 
 type Mode='login'|'link'|'set';
-export function LoginMethodSwitch({management,busy,onSwitch}:{management:boolean;busy:boolean;onSwitch:()=>void}){
- return <div className="login-methods" role="group" aria-label="Sign-in method">
-  <button type="button" aria-pressed={management} disabled={busy} onClick={management?undefined:onSwitch}>Management</button>
-  <button type="button" aria-pressed={!management} disabled={busy} onClick={management?onSwitch:undefined}>Staff</button>
- </div>;
-}
-
 export function EmailLogin({token,recovery,onExit,onLogin,onConsumed,busy}:{
  token:string;recovery:boolean;onExit:()=>void;onLogin:(email:string,password:string)=>Promise<void>;onConsumed:()=>void;busy:boolean;
 }){
@@ -40,7 +33,6 @@ export function EmailLogin({token,recovery,onExit,onLogin,onConsumed,busy}:{
   finally{setSaving(false);}
  }
  return <form className="owner-email-login" onSubmit={submit}>
-  <LoginMethodSwitch management busy={pending} onSwitch={onExit}/>
   <h2>{mode==='set'?'Choose your password':mode==='link'?'Request a link':'Sign in with email'}</h2>
   {mode==='set'?<p>Use at least 15 characters. Choose a password you do not use elsewhere.</p>:
    <div className="access-field"><label htmlFor="owner-email">Email</label><input id="owner-email" type="email" autoComplete="username" required maxLength={254} value={email} onChange={event=>setEmail(event.target.value)}/></div>}
@@ -51,5 +43,6 @@ export function EmailLogin({token,recovery,onExit,onLogin,onConsumed,busy}:{
   <button type="submit" className="btn primary" disabled={pending}>{pending?'Please wait…':mode==='set'?'Save password':mode==='link'?'Send link':'Sign in'}</button>
   {recovery&&mode!=='link'&&<button type="button" className="btn" disabled={pending} onClick={()=>change('link')}>{mode==='set'?'Request a new link':'Forgot password?'}</button>}
   {mode==='link'&&<button type="button" className="btn" disabled={pending} onClick={()=>change('login')}>Back to email sign-in</button>}
+  <button type="button" className="btn" disabled={pending} onClick={onExit}>Use code and PIN</button>
  </form>;
 }

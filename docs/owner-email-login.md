@@ -2,14 +2,6 @@
 
 This optional login is disabled when the server settings are absent. Deployment alone does not provision anyone. Leave all settings unset until the recipient and activation are approved. Do not copy production settings into tests, preview environments, pull requests or logs.
 
-## Choose a sign-in method
-
-When email access is configured, a fresh visit opens **Management**. Use **Staff** for a two-digit user code and four-digit PIN. Tap **Management** to switch back. Switching clears the form and does not change anyone's permissions. Only the designated Owner account can sign in by email. Anyone able to read its inbox could use the password reset link.
-
-After two hours of inactivity the sign-out reload opens the method used by the expired session. A manager signing in by code returns to Staff. Only the method is remembered for that reload. The dedicated Time Clock remains exempt. A password setup link takes precedence over the return to Staff.
-
-Without email settings the keypad remains available. First-owner bootstrap is unchanged.
-
 ## Prepare one invitation
 
 Use the managed House OS deployment and configure the following private server settings once authorized.
