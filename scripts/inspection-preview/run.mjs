@@ -66,7 +66,8 @@ async function control(action,phase,source){
 }
 async function login(ctx,code,pin){
   const page=await ctx.newPage();await page.goto('/app');
-  await page.getByRole('textbox',{name:'00'}).fill(code);
+  // The earlier keypad was named by its placeholder. The new one has a label.
+  await page.getByRole('textbox',{name:/^(?:User code|00)$/}).fill(code);
   for(const digit of pin)await page.getByRole('button',{name:digit,exact:true}).click();
   await page.getByRole('button',{name:'ENTER',exact:true}).click();
   await page.getByRole('button',{name:'Logout',exact:true}).waitFor({timeout:45000});
