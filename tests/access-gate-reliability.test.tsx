@@ -106,3 +106,12 @@ describe('AccessGate verification reliability',()=>{
   failLogout=false;await act(async()=>view!.root.findAllByType('button').find(row=>row.children.includes('Retry sign out'))!.props.onClick());expect(text()).not.toContain('Sign-out could not be confirmed');expect(text()).toContain('Enter the house.');expect(text()).not.toContain('Operational draft');
  });
 });
+
+it('can sign out on a device without AbortSignal.timeout',async()=>{
+ await edit();
+ vi.stubGlobal('AbortSignal',class extends AbortSignal{static timeout=undefined as never});
+ const logout=view!.root.findAllByType('button').find(row=>row.children.includes('Logout'))!;
+ await act(async()=>logout.props.onClick());
+ expect(text()).toContain('Enter the house.');
+ expect(text()).not.toContain('Sign-out could not be confirmed');
+});
