@@ -83,10 +83,10 @@ describe('learning read access and scope',()=>{
  });
 });
 
-it('counts sales in the actual event window once, marks overlaps, respects no go and separates missing coverage',async()=>{
+it('matches bar service nights, flags shared nights, respects no go and separates missing coverage',async()=>{
  db.profile.mockResolvedValue({...profile,permissions:[...profile.permissions,'REPORT_FINANCE_VIEW','REPORT_OPERATIONS_VIEW','REPORT_GUEST_VIEW']});
  const second='2026-12-23';
- const order={uuid:'id',total:90,storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',createdAt:date+'T20:45:00-06:00',status:'FINISHED'};
+ const order={uuid:'id',total:90,storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',createdAt:date+'T15:45:00-06:00',status:'FINISHED'};
  const item={itemStatus:'ACTIVE',orderUuid:'id',currencyCode:'MXN',quantity:1,total:90};
  const archive=new Map<string,unknown>([[date,{date,revenue:90,orders:1,itemDetail:{orders:[order],items:[item]}}],
    [second,{date:second,revenue:0,orders:0,itemDetail:{orders:[],items:[]}}]]);
@@ -98,8 +98,10 @@ it('counts sales in the actual event window once, marks overlaps, respects no go
  const duplicate={...event,id:'b',title:'Also here'};
  db.read.mockResolvedValue({scope:'tools',state:{...state,calendarEvents:[event,duplicate]}});
  const overlap=await (await read()).json();
- expect(overlap.parts.commercial[1].value).toBe('No comparable sales');
- expect(overlap.parts.commercial[1].detail).toContain('2 excluded');
+ expect(overlap.parts.commercial[1].value).toBe('Also here / Karaoke · MX$90');
+ expect(overlap.parts.commercial[1].detail).toContain('1 distinct night · 0 excluded');
+ expect(overlap.parts.commercial[1].evidence.filter((line:string)=>line.includes('· Shared night'))).toHaveLength(2);
+ expect(overlap.parts.commercial[0].value).toBe('MX$90 · 1/7 nights');
  db.many.mockResolvedValue(new Map([[programmingScope(date),{state:{[briefingKey]:{b:{decision:{value:'NO GO'}}}}}]]));
  const one=await (await read()).json();
  expect(one.parts.commercial[1].value).toBe('Karaoke · MX$90');
@@ -108,4 +110,31 @@ it('counts sales in the actual event window once, marks overlaps, respects no go
  expect(partial.parts.commercial[0].value).toBe('Unavailable');
  expect(partial.parts.improvements[0].value).toContain('1/2');
  expect(JSON.stringify(partial)).not.toContain('secret');
+});
+
+it('ranks the selected week by mean full-night sales and counts only covered nights in the divisor',async()=>{
+ db.profile.mockResolvedValue({...profile,permissions:[...profile.permissions,'REPORT_FINANCE_VIEW','REPORT_OPERATIONS_VIEW','REPORT_GUEST_VIEW']});
+ const dates=['2026-12-22','2026-12-23','2026-12-24','2026-12-25'];
+ const calendarEvents=[
+  {...event,id:'first',date:dates[0]}, {...event,id:'second',date:dates[1]},
+  {...event,id:'winner',date:dates[2],title:'Trivia'}, {...event,id:'missing',date:dates[3],title:'Trivia'},
+  {...event,id:'outside',date:'2026-12-14',title:'Previous week'}
+ ];
+ db.read.mockResolvedValue({scope:'tools',state:{...state,calendarEvents}});
+ const archive=new Map(dates.map((date,i)=>{
+  const net=[600,700,1000,9000][i];
+  const order={uuid:date,total:net,storeUuid:'fff7b098-dea1-435b-9e98-0fbe4ca677df',createdAt:date+'T18:00:00-06:00',status:'FINISHED'};
+  const item={itemStatus:'ACTIVE',orderUuid:date,currencyCode:'MXN',quantity:1,total:net};
+  return [date,{date,revenue:net,orders:1,itemDetail:{orders:[order],items:[item]}}];
+ }));
+ db.archive.mockResolvedValue(archive);
+ const report=await (await read()).json() as LearningReport;
+ const [bar,ranking]=report.parts.commercial;
+ expect(bar.value).toBe('MX$2,300 · 3/7 nights');
+ expect(ranking.value).toBe('Trivia · MX$1,000');
+ expect(ranking.detail).toContain('Lowest average · Karaoke · MX$650.');
+ expect(ranking.detail).toContain('3 distinct nights · 1 excluded');
+ expect(ranking.evidence).toContain('2026-12-25 · Trivia · Excluded · Missing Bar sales');
+ expect(ranking.links?.map(l=>l.label)).not.toContain('Previous week · 2026-12-14');
+ expect(db.archive).toHaveBeenCalledTimes(1);
 });

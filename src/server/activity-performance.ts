@@ -1,4 +1,4 @@
-import {activityCandidates,activityDates,activityWindow,buildActivityReport,type ActivitySales,type ActivityReport,type ActivityResult} from '@/domain/activity-performance';
+import {activityCandidates,activityNight,activityDates,activityWindow,buildActivityReport,type ActivitySales,type ActivityReport,type ActivityResult} from '@/domain/activity-performance';
 import {BAR_REPORT_PROPERTY} from '@/domain/bar-performance-access';
 import {briefingKey,type BriefRecord} from '@/domain/event-board';
 import {activityOutcomes} from '@/domain/activity-outcomes';
@@ -9,30 +9,9 @@ import {shiftServiceDate} from '@/domain/reporting-period';
 import {programmingCheckKeys,programmingScope} from '@/domain/frontdesk-programming';
 import type {CalendarEvent,EventPlan} from '@/domain/tools';
 import {getSharedDocumentsRaw,readSharedDocumentFields,readSharedDocumentFieldsMany} from './house-store';
-import {finishedOrdersByCreation} from './bar-overnight-sales';
+import {closedNightSales} from './activity-night-sales';
+import {operatingDateFor} from '@/domain/operating-day';
 import {getArchivedParrotDays,type ArchivedParrotDay} from './parrot-history-read';
-
-const minute=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',minute:'2-digit'});
-// Use Bar Performance's validated finished checks. Its hourly totals cannot
-// distinguish a 19:30 start from a 19:00 start, so retain the minute here.
-export function closedSales(archives:Map<string,ArchivedParrotDay>,dates:string[]){
- const days:ActivitySales=new Map();
- for(const date of dates){
-  const day=archives.get(date);
-  if(!day?.itemDetail||day.date!==date)continue;
-  const checks=finishedOrdersByCreation(date,day.itemDetail);
-  if(!checks||checks.length!==day.orders)continue;
-  const opened=new Map(day.itemDetail.orders.map(o=>[o.uuid,o.createdAt]));
-  const orders=checks.map(check=>({
-   minute:check.hour*60+Number(minute.format(new Date(String(opened.get(check.id))))),
-   net:check.net
-  }));
-  if(orders.some(o=>!Number.isInteger(o.minute)))continue;
-  if(orders.reduce((sum,o)=>sum+Math.round(o.net*100),0)!==Math.round(day.revenue*100))continue;
-  days.set(date,orders);
- }
- return days;
-}
 
 function deskChecks(e:CalendarEvent,state:Record<string,unknown>):ActivityResult['desk']{
  const values=programmingCheckKeys.map(key=>state[e.id+':'+key]);
@@ -50,6 +29,7 @@ export async function readActivityPerformance(range:'week'|'month',date:string,t
  const events=tools?.calendarEvents;
  if(doc?.scope!=='tools'||!Array.isArray(events))throw new Error('Calendar unavailable');
  const bounds=activityWindow(range,date);
+ const openNight=operatingDateFor();
  const selected=activityCandidates(events,bounds.start,bounds.end);
  const scopes=[...new Set(selected.map(e=>programmingScope(e.date)))];
  const briefs=details?await getSharedDocumentsRaw(scopes):await readSharedDocumentFieldsMany(scopes,[briefingKey]);
@@ -60,7 +40,7 @@ export async function readActivityPerformance(range:'week'|'month',date:string,t
   const state=(briefs.get(programmingScope(e.date))?.state??{}) as Record<string,unknown>;
   const brief=(state[briefingKey] as Record<string,BriefRecord>|undefined)?.[e.id];
   if(brief?.decision?.value==='NO GO')noGo.add(e.id);
-  if(!details||e.date<bounds.start||e.date>bounds.end||e.date>=today)continue;
+  if(!details||activityNight(e)>=today)continue;
   const matches=plans.filter(p=>p.eventId===e.id);
   const plan=matches.length===1&&matches[0].id&&plans.filter(p=>p.id===matches[0].id).length===1?matches[0]:undefined;
   results.push({
@@ -72,19 +52,19 @@ export async function readActivityPerformance(range:'week'|'month',date:string,t
  }
  // A user viewing operational results alone never queries the Bar archive.
  if(details&&!details.financial){
-  const through=bounds.start>=today?null:bounds.end<today?bounds.end:shiftServiceDate(today,-1);
+  const through=bounds.start>=openNight?null:bounds.end<openNight?bounds.end:shiftServiceDate(openNight,-1);
   return {ok:true,range,...bounds,today,through,financial:false,rankings:[],excluded:[],results};
  }
- const needed=activityDates(range,date,today,events,noGo);
+ const needed=activityDates(range,date,openNight,events,noGo);
  let sales:ActivitySales,barUnavailable=false;
  try{
-  const archives=needed.length?await getArchivedParrotDays(needed[0],needed[needed.length-1],true):new Map<string,ArchivedParrotDay>();
-  sales=closedSales(archives,needed);
+  const archives=needed.length?await getArchivedParrotDays(needed[0],shiftServiceDate(needed[needed.length-1],1),true):new Map<string,ArchivedParrotDay>();
+  sales=await closedNightSales(archives,needed,openNight);
  }catch(error){
   if(!details)throw error;
   sales=new Map();
   barUnavailable=true;
  }
- const report=buildActivityReport(range,date,today,events,sales,noGo,bounds,Boolean(details));
+ const report=buildActivityReport(range,date,today,events,sales,noGo,bounds,Boolean(details),openNight);
  return details?{...report,financial:true,barUnavailable,results}:report;
 }

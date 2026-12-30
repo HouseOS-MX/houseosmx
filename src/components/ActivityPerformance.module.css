@@ -5,15 +5,16 @@
  color:var(--ink);
  font-variant-numeric:tabular-nums;
 }
-.header,.controls,.navigate,.period,.tabs,.total {
+.header,.controls,.navigate,.period,.tabs {
  display:flex;
  gap:8px;
  align-items:center;
 }
-.header,.total {justify-content:space-between}
+.header {justify-content:space-between}
 .header h2 {margin:0;font:700 26px/1.1 var(--sans);letter-spacing:-.045em}
 .report p {color:var(--muted);font:14px/1.4 var(--sans);margin:18px 0}
 .header p {margin:5px 0 0}
+.report p.shared {margin:8px 0;font-size:13px}
 .report p[role=alert] {color:var(--red)}
 .controls {margin:18px 0;flex-wrap:wrap}
 .report button,.navigate input {min-height:40px}
@@ -61,7 +62,7 @@
 .list,.drill ul {list-style:none;padding:0;margin:0}
 .rowGrid {
  display:grid;
- grid-template-columns:30px minmax(0,1fr) 74px 115px 148px 18px;
+ grid-template-columns:30px minmax(0,1fr) 68px 154px 144px 18px;
  gap:4px 16px;
  align-items:center;
  text-align:right;
@@ -104,8 +105,8 @@
 .row[data-label=Lowest] .flag {color:var(--red)}
 .row[data-label=Highest] .track>span {background:var(--green)}
 .row[data-label=Lowest] .track>span {background:var(--red)}
-.count,.hour {color:var(--muted);overflow-wrap:anywhere}
-.count span,.hour span {display:none}
+.count,.revenue {color:var(--muted);overflow-wrap:anywhere}
+.count span,.revenue span {display:none}
 .arrow {
  grid-row:1;
  grid-column:-2;
@@ -137,7 +138,6 @@
 .drill li span {color:var(--muted)}
 .drill li b {font-weight:550}
 .drill li b:last-child {text-align:right}
-.total {margin-top:10px}
 .excluded {border-top:1px solid var(--line)}
 .excluded>summary {padding-block:16px;cursor:pointer;font-weight:600;color:var(--amber)}
 .excluded>div {grid-template-columns:60px 1fr 1fr}
@@ -153,10 +153,10 @@
  .name {grid-column:2/-2;grid-row:1}
  .price {grid-column:3;grid-row:2/4;font-size:18px}
  .track {grid-column:2/-2}
- .count,.hour {grid-column:2;font-size:13px;line-height:1.15;text-align:left}
- .count span,.hour span {display:inline}
+ .count,.revenue {grid-column:2;font-size:13px;line-height:1.15;text-align:left}
+ .count span,.revenue span {display:inline}
  .count {grid-row:2}
- .hour {grid-row:3}
+ .revenue {grid-row:3}
  .arrow {grid-row:2/4}
  .drill {padding:8px 2px 16px}
 }
