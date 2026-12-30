@@ -21,6 +21,8 @@ export type WorkView = 'mine'|'team'|'following'|'duty'|'house'|'front-desk';
 
 export type WorkAction='assign'|'handoff'|'accept'|'decline'|'withdraw'|'block'|'resume'|'submit'|'verify'|'return'|'note'|'link'|'follow';
 export type WorkRow={
+ scheduledOwner?:boolean;
+ returnOwner?:string;
  managerSection?:{id:string;title:string};
  outcome?:string; ownerRole?:string;
  occurrenceDate?:string; briefingTeam?:string;
@@ -32,6 +34,7 @@ export type WorkRow={
  closed:boolean; linked:boolean; linkedDay:string|null; period:'Current'|'Upcoming'|'Past events'|'Past reminders'|'History';
 };
 export type WorkBoard={
+ missingManagers?:number;
  rows:WorkRow[]; views:WorkView[]; issues:string[]; team:WorkPerson[]; recipients:WorkPerson[];
  day:string; canCreate:boolean; bound:boolean; now:string;
 };

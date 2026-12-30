@@ -24,6 +24,7 @@ import type {GuestCase,RuntimeState} from '@/domain/types';
 import {getRetainedControlQueue} from './control-engine';
 import {getCurrentRequirementPopulation} from './current-requirement-demand';
 import {barChecklistWork,barOrderWork} from './handover-bar-sources';
+import {activeReturns,withReturn} from './guest-returns';
 import {handoverGuestHistory} from './handover-guest-reminders';
 import {pastHandoverReminders} from './handover-past-reminders';
 import {currentDemandHouseFields,currentDemandToolsFields,readCurrentHouseFields,readToolsFields,type CurrentDemandDocuments} from './operational-read-projections';
@@ -268,8 +269,11 @@ function combine(native:WorkItem[],{rows,reminders}:Awaited<ReturnType<typeof re
   const ticket=item.source==='Maintenance';
   // A roster guess is never proof of a named repair assignment. An explicit
   // transfer controls the Requirement, not the original repair ticket.
-  const ownerId=ticket?item.ownerId:control?.transfer?requirement.ownerId:item.ownerId??requirement.ownerId;
+  const shifted=item.source==='Event'&&!!item.suggestedId;
+  const override=shifted&&(control?.deadlineOverride||control?.transfer||requirement.ownerId);
+  const ownerId=ticket?item.ownerId:control?.transfer||override?requirement.ownerId:item.ownerId??requirement.ownerId;
   items.set(item.id,{...item,requirementId:row.id,nextId:requirement.nextId,
+   ...(override?{suggestedId:null,gap:ownerId?null:'Confirm cover'}:{}),
    ownerId,outcome:item.outcome||requirement.outcome,leadId:ticket&&control?.transfer?requirement.ownerId:item.leadId,
    requesterId:item.requesterId??requirement.requesterId,
    createdAt:item.createdAt??requirement.createdAt,
@@ -316,5 +320,16 @@ export async function readHandoverSources(events:WorkItem[]):Promise<WorkRead>{
  ]);
  const native=[events,maintenance,guests,shifts,marketing,training,inspections,bar,orders].flatMap(group=>group??[]);
  const items=population&&rows?await read('Linked Requirements',()=>combine(native,rows,population,maintenance?tools:undefined)):undefined;
- return {items:items??Array.from(new Map(native.map(item=>[item.id,item])).values()),issues};
+ const work=items??Array.from(new Map(native.map(item=>[item.id,item])).values());
+ if(guests?.length&&house){
+  const now=new Date();
+  const returns=await read('Guest return reminders',()=>activeReturns(house.guestCases,now));
+  if(returns?.sourceIssue)issues.push('Guest returns need a manual check. Arrival data unavailable.');
+  if(returns?.watches.size)for(const [i,item] of work.entries()){
+   if(item.source!=='Guest Care'||!item.sourceRef||item.id!==guestKey(item.sourceRef))continue;
+   const watch=returns.watches.get(item.sourceRef);
+   if(watch)work[i]=withReturn(item,watch,now);
+  }
+ }
+ return {items:work,issues};
 }

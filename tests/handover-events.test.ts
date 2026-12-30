@@ -289,3 +289,60 @@ describe('Lead reminders',()=>{
   expect((await watchEventLead(actor)).cues).toEqual([]);
  });
 });
+
+describe('Handover automatic ownership from the published schedule',()=>{
+ const week='2026-12-28';
+ const staff=(id:string)=>({id,active:true,authUserId:'login-'+id,staffType:'STAFF'});
+ const logins=()=>new Map([...eligible].map(id=>[id,{userId:'login-'+id,deskOnly:false}]));
+ const assigned=async(recipients=logins())=>(await readHandoverEvents(eligible,recipients)).items.filter(i=>i.id.includes(':action:'));
+ beforeEach(()=>{
+  data.schedulePublications={[week]:{weekStart:week,status:'PUBLISHED'}};
+  Object.assign(data,{people:[staff('a'),staff('b'),{...staff('c'),staffType:undefined},{...staff('vol'),staffType:'VOLUNTEER'}]});
+ });
+ it('routes prep at the deadline, excludes volunteer posts and tracks a shift change without copying actions',async()=>{
+  data.eventPlans=[plan(event(),task('announce',{scheduledAt:prep+'T13:00'}),task('email',{scheduledAt:prep+'T16:00'}))];
+  data.scheduleAssignments=[shift('a',{position:'FD Staff AM'}),shift('b',{position:'FD Staff PM',start:'14:00',end:'21:00'}),
+   shift('vol',{position:'Reception'}),shift('extra',{position:'FD Volunteer AM',start:'11:00',end:'16:00'}),
+   shift('c',{position:'Desk',templateSlotId:'FD-VOLUNTEER-PM',start:'16:00',end:'21:00'})];
+  const recipients=logins();
+  recipients.get('a')!.deskOnly=true;
+  const before=structuredClone(data);
+  const items=await assigned(recipients);
+  expect(items.map(i=>[i.ownerId,i.suggestedId,i.gap])).toEqual([['a','a',null],['b','b',null]]);
+  expect(data).toEqual(before);
+  data.scheduleAssignments[0]=shift('c');
+  expect((await assigned()).map(i=>[i.id,i.ownerId])).toEqual([[items[0].id,'c'],[items[1].id,'b']]);
+  data.eventPlans[0].departmentWork![0].status='DONE';
+  expect((await assigned()).map(i=>i.ownerId)).toEqual(['b']);
+ });
+ it('never guesses the owner of an overlapping, unauthorized, unlinked, draft, or mismatched task',async()=>{
+  const read=async(r=logins())=>(await assigned(r))[0];
+  data.scheduleAssignments.push(shift('b'));
+  expect(await read()).toMatchObject({ownerId:null,gap:'Overlapping shifts'});
+  data.scheduleAssignments.pop();
+  expect(await read(new Map())).toMatchObject({ownerId:null,gap:'Check staff account'});
+  expect(await read(new Map([['a',{userId:'relinked',deskOnly:false}]]))).toMatchObject({ownerId:null,gap:'Check staff account'});
+  data.schedulePublications![week].status='DRAFT';
+  expect(await read()).toMatchObject({ownerId:null,gap:'No published cover'});
+  data.schedulePublications![week].status='PUBLISHED';
+  data.eventPlans=[plan(event(),task('conflict',{owner:'Front Desk',department:'Bar'}))];
+  expect((await read()).ownerId).toBeNull();
+  data.scheduleAssignments=[shift('a',{function:'Bar'})];
+  data.eventPlans=[plan(event(),task('bar',{department:'Bar'}))];
+  expect((await read()).ownerId).toBe('a');
+  expect((await read(new Map([['a',{userId:'login-a',deskOnly:true}]]))).ownerId).toBeNull();
+  Object.assign(data,{people:[staff('a'),{...staff('b'),authUserId:'login-a'}]});
+  expect((await read()).ownerId).toBeNull();
+ });
+ it('respects overnight reception and keeps past actions and unlinked leads out of automatic assignments',async()=>{
+  data.scheduleAssignments=[shift('c',{date:'2027-01-03',function:'Night',position:'Night Reception',start:'21:00',end:'06:00'}),
+    shift('a',{date:'2027-01-03',function:'Night',position:'Night guard',start:'21:00',end:'07:00'}),
+    shift('b',{date:day,function:'Activities',position:'Event Lead',activityId:'nye',start:'19:00',end:'23:00'})];
+  data.eventPlans=[plan(event(),task('night',{scheduledAt:'2027-01-04T05:59'}),task('lead',{department:'Activities',scheduledAt:day+'T20:00'}))];
+  const r=await assigned();
+  expect(r.find(i=>i.id.endsWith(':night'))!.ownerId).toBe('c');
+  expect(r.find(i=>i.id.endsWith(':lead'))!.ownerId).toBeNull();
+  vi.setSystemTime(new Date('2027-01-05T19:00:00Z'));
+  expect((await assigned()).every(i=>!i.ownerId)).toBe(true);
+ });
+});

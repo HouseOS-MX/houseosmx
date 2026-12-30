@@ -197,3 +197,13 @@ describe('read-only work from canonical sources',()=>{
   expect(result.items).toContainEqual(event);
  });
 });
+
+it('respects linked assignments and never infers an event owner using a superseded deadline',async()=>{
+ const scheduled={...event,ownerId:'staff',suggestedId:'staff'};
+ state.population.current=[req({source:'EVENT',sourceRef:event.id,assignedPersonId:'confirmed'})];
+ expect((await readHandoverSources([scheduled])).items.filter(item=>item.source==='Event')).toMatchObject([{ownerId:'confirmed',suggestedId:null}]);
+ state.population.current=[req({source:'EVENT',sourceRef:event.id})];
+ const deadline='2026-12-12T10:00:00Z';
+ state.population.controls={r1:{deadlineOverride:{deadline}}};
+ expect((await readHandoverSources([scheduled])).items.filter(item=>item.source==='Event')).toMatchObject([{ownerId:null,suggestedId:null,due:deadline,gap:'Confirm cover'}]);
+});

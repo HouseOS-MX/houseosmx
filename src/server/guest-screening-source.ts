@@ -42,7 +42,7 @@ const strings = (value: unknown) => new Set<string>(Array.isArray(value) ? value
 
 /** Saved PMS documents only. The horizon slice contains all observed members, not just birthdays.
  * Never use DOB enrichment, a cache write or the wall clock as evidence of current membership. */
-export async function screeningSource(now: Date): Promise<ScreeningSource> {
+export async function screeningSource(now: Date, mode?: 'solo-return'): Promise<ScreeningSource> {
   const today = birthdayCalendarDate(now.toISOString());
   const end = new Date(Date.parse(today) + 6 * 86400000).toISOString().slice(0, 10);
   const documents = await readSharedDocumentFieldsMany(
@@ -97,6 +97,7 @@ export async function screeningSource(now: Date): Promise<ScreeningSource> {
 
   // Only reservation-level terminal evidence can release a whole stay.
   // Never do so for a departed companion or a disappearance from an incomplete feed.
+  const contradictoryStays = mode === 'solo-return' ? new Set(closed) : undefined;
   const closedBookings = [...closed].filter(rid => !stays.has(rid)).sort();
   for (const rid of stays.keys()) {
     if (closed.delete(rid)) complete = false;
@@ -184,7 +185,12 @@ export async function screeningSource(now: Date): Promise<ScreeningSource> {
     people.set(JSON.stringify([rid, null, name]), { reservationID: rid, guestID: null, name, birthDate: null,
       checkIn, checkOut, inHouse: current(stay.status) && stay.guestCount === 1 && stay.guestCountEstimated === false });
   }
-  const result = [...people.values()].filter(g => g.guestID || !counts.has(g.reservationID));
+  const result = [...people.values()].filter(g => {
+    if (mode !== 'solo-return') return g.guestID || !counts.has(g.reservationID);
+    const stay = stays.get(g.reservationID);
+    return !!g.guestID && g.inHouse && !contradictoryStays?.has(g.reservationID) && current(stay?.status) && stay?.guestCount === 1 && stay.guestCountEstimated === false
+      && counts.get(g.reservationID) === 1 && !conflict.has(keyFor(g.reservationID, g.guestID));
+  });
   if (result.filter(g => g.inHouse).length !== pms?.['data.counts.inHouseGuests']) complete = false;
   result.sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.reservationID.localeCompare(b.reservationID)
     || (a.guestID ?? '').localeCompare(b.guestID ?? '') || a.name.localeCompare(b.name));
