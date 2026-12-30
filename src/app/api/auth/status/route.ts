@@ -17,7 +17,10 @@ export async function GET(){
       const needsBootstrap=user?false:(await measureActionPhase('auth_bootstrap',()=>countUsers()))===0;
       const headers=new Headers({"cache-control":"no-store"});
       if(user&&user.role!=="Time Clock"&&token)headers.set("X-HouseOS-Idle-Scope",sessionScope(token));
-      return Response.json({...(ownerSettings()?{emailLogin:true,emailRecovery:mailReady()}:{}),authenticated:Boolean(user),user,profile,needsBootstrap},{headers});
+      const owner=ownerSettings();
+      // Only this identity signs in by email. Other Owners can use the staff keypad.
+      const emailAccess=owner?{emailLogin:true,emailRecovery:mailReady(),...(user?.id===owner.id?{loginMethod:'email'}:{})}:{};
+      return Response.json({...emailAccess,authenticated:Boolean(user),user,profile,needsBootstrap},{headers});
     }catch(error){return providerUnavailableResponse(error,"AUTH_PROVIDER_UNAVAILABLE");}
   });
 }

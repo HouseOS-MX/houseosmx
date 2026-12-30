@@ -28,7 +28,7 @@ test('Owner and Reception see uniform denials, temporary protection and normal r
 
 // The synthetic API tests exercise the real credential and session handlers.
 // This browser test keeps mail, storage and all operator data isolated.
-test('invitation is opt-in and returns to email sign-in on phone and desktop',async({page})=>{
+test('Management is the default, Staff is reversible and setup links work on phone and desktop',async({page})=>{
  await page.route('**/api/auth/status',route=>route.fulfill({json:{authenticated:false,user:null,profile:null,needsBootstrap:false,emailLogin:true,emailRecovery:true}}));
  const attempts=[];
  await page.route('**/api/auth/login',route=>{
@@ -40,8 +40,18 @@ test('invitation is opt-in and returns to email sign-in on phone and desktop',as
  for(const width of [390,1280]){
   await page.setViewportSize({width,height:844});
   await page.goto('/app');
-  await expect(page.getByRole('heading',{name:'Enter the house.'})).toBeVisible();
-  await page.getByRole('button',{name:'Sign in with email'}).click();
+  const management=page.getByRole('button',{name:'Management',exact:true});
+  const staff=page.getByRole('button',{name:'Staff',exact:true});
+  await expect(management).toHaveAttribute('aria-pressed','true');
+  await page.getByLabel('Email',{exact:true}).fill('sample@example.invalid');
+  await staff.click();
+  await expect(staff).toHaveAttribute('aria-pressed','true');
+  await page.getByLabel('User code').fill('03');
+  await page.getByRole('button',{name:'7',exact:true}).click();
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(staff).toHaveAttribute('aria-pressed','true');
+  await management.click();
+  await expect(page.getByLabel('Email',{exact:true})).toHaveValue('');
   await page.getByRole('button',{name:'Forgot password?'}).click();
   await page.getByLabel('Email',{exact:true}).fill('owner@example.invalid');
   await page.getByRole('button',{name:'Send link'}).click();
@@ -63,9 +73,13 @@ test('invitation is opt-in and returns to email sign-in on phone and desktop',as
   await page.getByLabel('Password',{exact:true}).fill('Incorrect synthetic');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(page.locator('form').getByRole('alert')).toContainText('Check your email');
-  await page.getByRole('button',{name:'Use code and PIN'}).click();
+  await staff.click();
   await expect(page.getByRole('heading',{name:'Enter the house.'})).toBeVisible();
+  await expect(page.getByLabel('User code')).toHaveValue('');
+  await expect(page.getByLabel('0 of 4 PIN digits entered')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await page.reload();
-  await expect(page.getByRole('heading',{name:'Enter the house.'})).toBeVisible();
+  await expect(management).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('heading',{name:'Sign in with email'})).toBeVisible();
  }
 });
