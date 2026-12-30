@@ -227,7 +227,7 @@ function canonicalRecurringPlan(old:Record<string,unknown>,next:Record<string,un
  const expectedEvent={...recurringEventFromStandard(series,event.date,standard,oldEvent,before.people),recurrenceArchived:event.recurrenceArchived};
  if(!equal(event,oldEvent)&&(!equal(event,expectedEvent)||series.activityStandardId!==standard.id||series.activityStandardVersion!==standard.version))return;
  let dates:ReturnType<typeof recurringPlanDates>;
- try{dates=recurringPlanDates(series,standard,event.date,{calendarEvents:before.calendarEvents||[]});}
+ try{dates=recurringPlanDates(series,standard,event.date,{calendarEvents:before.calendarEvents||[],standards:before.standards});}
  catch(error){
   // A stored plan still validates against its stored baseline. Ambiguous source
   // timing prevents new inheritance, not an otherwise authorized ordinary edit.
