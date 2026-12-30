@@ -44,7 +44,7 @@ export async function displayAllowed(token:string){
 // Never send a staff snapshot, actor, receipt, game ID, user info or order data.
 export async function scoreboard(){
  const {game,revision,closing,asOf,summary}=await readWorldBar(worldBarProperty(),{id:'',name:''});
- return {counts:game?.counts??{},revision,deadline:closing.deadline,asOf,pace:summary.pace,date:summary.date};
+ return {counts:game?.counts??{},revision,deadline:closing.deadline,asOf,pace:summary.pace,date:summary.date,todayLeaders:summary.todayLeaders};
 }
 export async function pastWinners(){
  const data=await readWorldBarHistory(worldBarProperty());

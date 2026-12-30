@@ -53,7 +53,7 @@ function SharedChecks({checks,check,disabled}:{checks:string[];check:(id:string)
 }
 function Result({review}:{review:DormReview}){
  return <strong style={{color:review.failure?"#8B4639":"#39815E"}}>
-  {review.failure?"Dorm failed · "+review.failure:"✓ Dorm passed"} · {review.by} · {new Date(review.at).toLocaleTimeString("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"})} CDMX
+  {review.failure?"Dorm failed · "+review.failure.replace(/^Dorm failed · /,""):"✓ Dorm passed"} · {review.by} · {new Date(review.at).toLocaleTimeString("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"})} CDMX
  </strong>;
 }
 export function DormSection({bed,disabled,onFail}:{bed:Bed;disabled:boolean;onFail?:()=>void}){
@@ -66,7 +66,7 @@ export function DormSection({bed,disabled,onFail}:{bed:Bed;disabled:boolean;onFa
   {onFail&&<button type="button" className="btn" onClick={onFail}>Fail dorm inspection</button>}
  </section>;
 }
-export function DormResults({rooms,refresh,canPass,canFail}:{rooms:DormReviews|undefined;refresh:()=>Promise<DormReviews|undefined>;canPass:boolean;canFail:boolean}){
+export function DormResults({rooms,refresh,canPass,canFail,inline=false}:{inline?:boolean;rooms:DormReviews|undefined;refresh:()=>Promise<DormReviews|undefined>;canPass:boolean;canFail:boolean}){
  const [edit,setEdit]=useState<{room:string;version:number;checks:string[];reason:string}>();
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState("");
  const lock=useRef(false);
@@ -87,8 +87,7 @@ export function DormResults({rooms,refresh,canPass,canFail}:{rooms:DormReviews|u
  }
  if(!rooms||!Object.keys(rooms).length)return notice?<p role="status">{notice}</p>:null;
  const rows=Object.values(rooms).sort((a,b)=>a.room.localeCompare(b.room,undefined,{numeric:true}));
- return <details>
-  <summary>Dorm inspections · {rows.length} today · {rows.filter(r=>r.failure).length} failed</summary>
+ const results=<>
   {notice&&<p role="status">{notice}</p>}
   {rows.map(r=><section key={r.room}>
    <b>Dorm {r.room.slice(5)} · </b><Result review={r}/>
@@ -101,5 +100,9 @@ export function DormResults({rooms,refresh,canPass,canFail}:{rooms:DormReviews|u
     <button className="btn" disabled={busy} onClick={()=>setEdit(undefined)}>Cancel</button>
    </div>:(canPass||canFail)&&<button className="btn" disabled={busy} onClick={()=>{setNotice("");setEdit({room:r.room,version:r.version,checks:[],reason:""});}}>Reinspect dorm {r.room.slice(5)}</button>}
   </section>)}
+ </>;
+ return inline?results:<details>
+  <summary>Dorm inspections · {rows.length} today · {rows.filter(r=>r.failure).length} failed</summary>
+  {results}
  </details>;
 }

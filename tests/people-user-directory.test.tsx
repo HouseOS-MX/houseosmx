@@ -34,6 +34,19 @@ afterEach(async()=>{
 });
 
 describe('Users + permissions directory',()=>{
+ it('distinguishes personal handover from saved rights outside Front Desk access',async()=>{
+  const profile={...ownerProfile,frontDeskOnly:true,deskPersonalHandover:true,permissions:['FRONT_DESK_VIEW']};
+  const assignments={staff:{permissions:['FRONT_DESK_VIEW','STAFF_OVERVIEW_VIEW','HANDOVER_VIEW','HOUSE_OVERVIEW_VIEW']}};
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({users:[{...users[0],profile}],assignments})));
+  await act(async()=>{tree=create(<UsersDirectory/>);});
+  const row=rows()[0],limited=row.findByProps({role:'note'});
+  expect(text(row)).toContain('Personal handover · Front Desk → Your handover');
+  expect(text(row)).toContain('View Front Desk');
+  expect(text(limited)).toContain('Saved but limited by the Front Desk role');
+  expect(limited.findAllByType('li')).toHaveLength(2);
+  expect(text(limited)).toMatch(/handover/i);
+  expect(text(limited)).not.toMatch(/view front desk|staff overview/i);
+ });
  it('lists every login once, with active standalone accounts first and a route to People',async()=>{
   await mount();
   const all=summaries();

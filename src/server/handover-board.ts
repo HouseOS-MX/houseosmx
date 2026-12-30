@@ -23,7 +23,7 @@ function dateValue(value:string|null,deadline=false){
  catch{return null}
 }
 function permittedLink(profile:AccessProfile,item:WorkItem,day:string,mine:boolean){
- if(hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'EVENTS_VIEW')&&hasPermission(profile,'SHIFT_EXECUTION')&&!hasPermission(profile,'EVENT_EDIT')){
+ if(hasPermission(profile,'FRONT_DESK_VIEW')&&hasPermission(profile,'EVENTS_VIEW')&&hasPermission(profile,'SHIFT_EXECUTION')&&(!item.href?.startsWith('/operations/events/')||!hasPermission(profile,'EVENT_EDIT'))){
   const link=frontDeskEventHref(item,day);
   if(link)return link;
  }
@@ -96,6 +96,7 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   items.set(key,item);
   rows.push({
    key,version,source:item.source,department:item.department,views:links,reports,
+   ...(visibleDetail&&item.source==='Event'?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
    title:visibleDetail||item.sensitive&&readSource&&item.source!=='Training'?item.title:item.source==='Training'&&assigned?item.title:'Assigned '+item.source.toLowerCase()+' work',
    status,priority:item.priority||'NORMAL',owner:name(ownerId),next:item.nextId?name(item.nextId):null,
    due:item.due?.length===10?item.due:due,overdue:!!due&&!t?.closed&&Date.parse(due)<clock,

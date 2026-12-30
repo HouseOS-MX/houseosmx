@@ -8,7 +8,7 @@ vi.mock('@/server/house-store',()=>({
   store.revision++;store.state=state;return {ok:true};
  }
 }));
-vi.mock('@/server/world-at-bar',()=>({worldBarProperty:()=> 'synthetic',readWorldBar:async()=>({game:{counts:{MX:1},id:'private'},revision:1,asOf:'time',viewer:{name:'Operator'},closing:{deadline:'closing'},summary:{date:'today',pace:1}})}));
+vi.mock('@/server/world-at-bar',()=>({worldBarProperty:()=> 'synthetic',readWorldBar:async()=>({game:{counts:{MX:1},id:'private'},revision:1,asOf:'time',viewer:{name:'Operator'},closing:{deadline:'closing'},summary:{date:'today',pace:1,todayLeaders:{count:5,countries:['CA']}}})}));
 afterEach(()=>vi.useRealTimers());
 it('allows just one exchange, replaces and revokes tokens, and never saves plaintext',async()=>{
  const {code}=await manageDisplay('issue','Staff');
@@ -29,5 +29,5 @@ it('expires temporary codes after five minutes',async()=>{
  vi.advanceTimersByTime(300001);await expect(exchangeDisplay(code!)).rejects.toThrow();
 });
 it('sends scores without staff details or game IDs',async()=>{
- expect(await scoreboard()).toEqual({counts:{MX:1},revision:1,deadline:'closing',asOf:'time',pace:1,date:'today'});
+ expect(await scoreboard()).toEqual({counts:{MX:1},revision:1,deadline:'closing',asOf:'time',pace:1,date:'today',todayLeaders:{count:5,countries:['CA']}});
 });

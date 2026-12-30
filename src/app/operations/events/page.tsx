@@ -17,7 +17,7 @@ const pesos=new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"});
 const money=(value:number|null)=>value===null?"—":pesos.format(value);
 export default function EventsPage(){
  const draft=useStaffDraft("events-create");
- const {state,addCalendarEvent}=useToolsRuntime();
+ const {state,addCalendarEvent,sync}=useToolsRuntime();
  const {profile}=useAccessSession();
  const canCreate=!!profile&&hasPermission(profile,'EVENT_CREATE');
  const canBuilder=canAccessProductionPath(profile,'/tools/events'),canCalendar=canAccessProductionPath(profile,'/tools/calendar');
@@ -38,19 +38,25 @@ export default function EventsPage(){
  const [revenue,setRevenue]=useState<RevenueOverview|null>(null);
  useEffect(()=>{if(!canRevenue){setRevenue(null);return;}let active=true;const load=()=>fetch("/api/revenue/opportunities",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("revenue");return body as RevenueOverview}).then(data=>{if(active)setRevenue(data)}).catch(()=>{if(active)setRevenue(null)});load();const timer=window.setInterval(load,300000);return()=>{active=false;window.clearInterval(timer)}},[canRevenue]);
  const allEvents=[...state.calendarEvents].filter(event=>event.status!=="ARCHIVED").sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start));
+ const loading=sync?.status==='LOADING';
+ const unavailable=!!sync&&!['SYNCED','SAVING','LOADING'].includes(sync.status);
+ const listConfirmed=!loading&&!unavailable;
  const events=filterEventCommandPeriod(allEvents,period,at);
  const performanceRows=eventPerformanceRows(events,state.eventPlans),recordedRows=performanceRows.filter(row=>row.recorded),summary=eventPerformanceSummary(performanceRows);
  const checkpoints=revenue?.eventCheckpoints??[],primaryCheckpoint=checkpoints[0]||null;
  const term=query.trim().toLowerCase();
  const matches=term?events.filter(e=>[e.title,e.owner,e.location,e.date].some(s=>s?.toLowerCase().includes(term))):events;
  const programme=<section id="programme" className={ui.panel}>
-   <div className="cardhead"><h3>Event instances</h3><span>{matches.length} listed</span></div>
+   <div className="cardhead"><h3>Event instances</h3>{listConfirmed&&<span>{matches.length} listed</span>}</div>
+   {loading&&<p role="status">Loading events and briefs…</p>}
+   {unavailable&&<p role="alert">Could not confirm the event list. Refresh before relying on these results.</p>}
    {events.length?<><label className={ui.filter}>Find an event
      <input type="search" placeholder="Event, owner, location or date" value={query} onChange={e=>setQuery(e.target.value)}/>
      {term&&<button className="btn" onClick={()=>setQuery("")}>Clear search</button>}
    </label>
+   {!term&&<p className={ui.hint}>For a team briefing, find the event by its date and choose Command → Team briefings.</p>}
    {term&&<p className={ui.hint}>Search filters this list only. Performance covers the whole selected period.</p>}
-   {!matches.length&&<p>No events match this search.</p>}
+   {!matches.length&&listConfirmed&&<p>No events match this search.</p>}
    {matches.map((event,index)=>{
      const plan=state.eventPlans.find(row=>row.eventId===event.id);
      return <div key={event.id}>
@@ -63,8 +69,8 @@ export default function EventsPage(){
          <Link className="btn primary" href={`/operations/events/${encodeURIComponent(event.id)}`}>Command</Link>
        </div>
      </div>;
-   })}</>:<div className="row"><div><b>{allEvents.length?`No ${period==='PAST'?'past':'current or upcoming'} event instances in this view.`:'No event instance exists.'}</b><p>{allEvents.length?'Choose another period to find saved events and briefs.':'Create an event in House Calendar, then publish its Event Plan.'}</p></div>{canCalendar&&<Link className="btn" href="/tools/calendar">House Calendar</Link>}</div>}</section>;
- const results=<section id="results" className={ui.panel} aria-label="Event performance">
+   })}</>:listConfirmed&&<div className="row"><div><b>{allEvents.length?`No ${period==='PAST'?'past':'current or upcoming'} event instances in this view.`:'No event instance exists.'}</b><p>{allEvents.length?'Choose another period to find saved events and briefs.':'Create an event in House Calendar, then publish its Event Plan.'}</p></div>{canCalendar&&<Link className="btn" href="/tools/calendar">House Calendar</Link>}</div>}</section>;
+ const results=listConfirmed&&<section id="results" className={ui.panel} aria-label="Event performance">
    <div className="cardhead"><h3>Event performance</h3><span>{summary.eventsWithResults} of {summary.eventsTracked} with results · {summary.coveragePct.toFixed(0)}% coverage</span></div>
    <div className={ui.summary}>
     <div><b>{summary.eventsWithResults}</b><span>events with results</span></div>
@@ -97,10 +103,10 @@ export default function EventsPage(){
      </div>
    </header>
    <section aria-label="Event date filter" className={`${ui.panel} ${styles.period}`}>
-     <div className="cardhead"><h3>Event period</h3><span role="status">{events.length} of {allEvents.length} events</span></div>
+     <div className="cardhead"><h3>Event period</h3>{listConfirmed&&<span role="status">{events.length} of {allEvents.length} events</span>}</div>
      <div className={ui.toolbar}>
        <div className={`${ui.toggle} ${styles.options}`} role="group" aria-label="Event period">{(['CURRENT','PAST','ALL'] as const).map(value=><button type="button" key={value} aria-pressed={period===value} onClick={()=>{setPeriod(value);setQuery("")}}>{eventCommandPeriodLabels[value]}</button>)}</div>
-       <div className={ui.toolbar}><a className="btn" href="#programme">Event list ↓</a><a className="btn" href="#results">Performance ↓</a></div>
+       <div className={ui.toolbar}><a className="btn" href="#programme">Event list ↓</a>{listConfirmed&&<a className="btn" href="#results">Performance ↓</a>}</div>
      </div>
      <p className={ui.hint}>Operating day · {operatingDateFor(at)} from 07:00. Includes ongoing overnight events.</p>
    </section>

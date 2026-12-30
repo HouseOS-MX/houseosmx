@@ -40,7 +40,7 @@ describe('shared World at the Bar governed persistence',()=>{
   const first=prepareWorldBar(open,command(actorA,'ADD',open.game.id,{country:'MX'}),actorA,'2026-11-01T05:59:59.000Z',randomUUID(),'h',2).state;
   const next=prepareWorldBar(first,command(actorB,'ADD',first.game.id,{country:'GB'}),actorB,'2026-11-01T06:00:01.000Z',randomUUID(),'h',3).state;
   expect(projectWorldBar(first,2,actorA,'2026-11-01T05:59:59Z').summary).toMatchObject({date:'2026-10-31',today:1,monthTotal:1});
-  expect(projectWorldBar(next,3,actorA,'2026-11-01T06:00:02Z')).toMatchObject({game:{id:first.game.id,counts:{MX:1,GB:1}},summary:{date:'2026-11-01',today:1,monthTotal:1}});
+  expect(projectWorldBar(next,3,actorA,'2026-11-01T06:00:02Z')).toMatchObject({game:{id:first.game.id,counts:{MX:1,GB:1}},summary:{date:'2026-11-01',today:1,todayLeaders:{countries:['GB'],count:1},monthTotal:1}});
  });
  it('uses actual Mexico City overnight intervals rather than UTC/calendar-day guessing',()=>{expect(worldBarWindow('2026-10-23','18:00','07:00')).toMatchObject({from:'2026-10-24T00:00:00.000Z',to:'2026-10-24T13:00:00.000Z',endDate:'2026-10-24'});expect(worldBarParts('2026-10-24T05:59:59Z').date).toBe('2026-10-23');expect(worldBarParts('2026-10-24T06:00:00Z').date).toBe('2026-10-24');expect(()=>worldBarWindow('2026-02-31')).toThrow();expect(()=>worldBarWindow('2026-10-23','24:00')).toThrow();});
  it('persists one canonical opening and attributes distinct accounts server-side',async()=>{
@@ -61,11 +61,11 @@ describe('shared World at the Bar governed persistence',()=>{
   const view=await readWorldBar(property,actorA),target=view.undoEntryId!;
   await expect(changeWorldBar(property,command(actorB,'UNDO',view.game!.id,{entryId:target}),async()=>actorB)).rejects.toThrow('only your own');
   const undo=command(actorA,'UNDO',view.game!.id,{entryId:target});await changeWorldBar(property,undo,async()=>actorA);await changeWorldBar(property,undo,async()=>actorA);
-  expect((await readWorldBar(property,actorB)).game?.counts).toEqual({MX:1,GB:1});await expect(changeWorldBar(property,command(actorA,'UNDO',view.game!.id,{entryId:target}),async()=>actorA)).rejects.toThrow('already reversed');
+  expect((await readWorldBar(property,actorB)).game?.counts).toEqual({MX:1,GB:1});expect((await readWorldBar(property,actorB)).summary.todayLeaders).toEqual({count:1,countries:['GB','MX']});await expect(changeWorldBar(property,command(actorA,'UNDO',view.game!.id,{entryId:target}),async()=>actorA)).rejects.toThrow('already reversed');
  });
  it('New Game preserves dated/history facts and refuses an obsolete device game',async()=>{
   const before=await readWorldBar(property,actorA),newGame=command(actorA,'NEW_GAME',before.game!.id),after=await changeWorldBar(property,newGame,async()=>actorA);
-  expect(after.game?.counts).toEqual({});expect(after.summary.today).toBe(before.summary.today);expect(after.archivedGames).toBe(1);
+  expect(after.game?.counts).toEqual({});expect(after.summary.today).toBe(before.summary.today);expect(after.summary.todayLeaders).toEqual(before.summary.todayLeaders);expect(after.archivedGames).toBe(1);
   await expect(changeWorldBar(property,command(actorB,'ADD',before.game!.id,{country:'FR'}),async()=>actorB)).rejects.toThrow('Another device');
   const report=await worldBarActivity(property,worldBarWindow(worldBarParts(new Date().toISOString()).date));expect(report).toMatchObject({total:2,recorded:3,reversed:1,contributingOperators:2});expect(report.countries).toEqual({MX:1,GB:1});expect(report.operators.find(o=>o.id===actorA.id)).toMatchObject({recorded:2,drinks:1});
  });

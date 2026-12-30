@@ -6,7 +6,9 @@ export const deskCheckAnchor=(eventId:string,key:string)=>'desk-programme-'+enco
 /** Use only after the caller has checked Front Desk, event and shift access.
  * The existing screen edits today's five programming flags, never plan actions. */
 export function frontDeskEventHref(item:WorkItem,operatingDate:string){
- if(item.source!=='Event'||item.due?.slice(0,10)!==operatingDate)return null;
+ // An independently overridden handover deadline must never move a
+ // Front Desk check away from the calendar occurrence it belongs to.
+ if(item.source!=='Event'||(item.occurrenceDate??item.due?.slice(0,10))!==operatingDate)return null;
  const match=/^event:([^:]+):check:([^:]+)$/.exec(item.id);
  if(!match||!programmingCheckKeys.some(key=>key===match[2]))return null;
  try{return '/app#'+deskCheckAnchor(decodeURIComponent(match[1]),match[2]);}

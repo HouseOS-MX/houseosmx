@@ -19,7 +19,7 @@ function fixture(){const today={ok:true,source:'SYNTHETIC_PREVIEW',property:{id:
 it('shows cleaning for an overnight checkout and requires exact inspection proof before an arrival is ready',()=>{
  const f=fixture();
  f.today.asOf=f.confirmedAt=date+'T09:10:00Z';f.now=Date.parse(f.today.asOf);
- f.today.activity={...f.today.activity,pendingArrivalUnitIds:[],pendingArrivalUnits:0,lateArrivalUnitIds:[unitId],inHouseUnits:0,inHouseUnitIds:[]};
+ f.today.activity={...f.today.activity!,pendingArrivalUnitIds:[],pendingArrivalUnits:0,lateArrivalUnitIds:[unitId],inHouseUnits:0,inHouseUnitIds:[]};
  f.work[workId]={status:'OPEN',evidence:[]};
  expect(first(f).state).toBe('CLEANING');
  const acceptance=createTurnoverAcceptanceRecord(TURNOVER_ACCEPTANCE_CRITERIA.map(x=>x.id),'Synthetic inspector',date+'T09:00:00Z');
@@ -217,7 +217,7 @@ it('Room 01 goes directly to inspection with the same released-bed handoff as Re
  Object.assign(f.today.housekeeping[0],{roomID:id,roomName:'1 PR el aqua melon f1'});
  Object.assign(f.turnover[0],{id:workId,roomID:id,houseRoomId:'room-1',ownerFunction:'Cleaning',mappingConfidence:'EXACT_ID',releaseState:'RELEASED'});
  f.work={};f.proofs=[];f.today.arrivals=[stay('incoming','confirmed',id)];f.today.activity!.pendingArrivalUnits=1;
- f.today.asOf=f.confirmedAt=date+'T19:29:00Z';f.now=Date.parse(f.today.asOf);
+ f.today.asOf=f.confirmedAt=date+'T18:59:00Z';f.now=Date.parse(f.today.asOf);
  const queue={property:f.today.property,date,asOf:f.today.asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:f.turnover,turnoverTraining:{propertyId:f.today.property.id,enabled:true,available:true,revision:1}} as CloudbedsWorkQueue;
  const project=()=>buildHouseInventoryMap({...f,training:trainingContextForQueue(queue)}).rooms.find(r=>r.roomId==='room-1')!.units[0];
  expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
@@ -228,8 +228,10 @@ it('Room 01 goes directly to inspection with the same released-bed handoff as Re
  queue.turnoverTraining!.enabled=true;
  f.work[workId]={status:'REJECTED',evidence:[]};
  expect(project().reason).toMatch(/rework/);
- f.work={};
+ expect(project().inspectionChange).toEqual({at:f.now+60000,state:'INSPECTION'});
  f.now+=60000;
+ expect(project()).toMatchObject({state:'INSPECTION',reason:'Reinspect after rework'});
+ f.work={};
  expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(1);
  expect(project()).toMatchObject({state:'INSPECTION',inspectedToday:false});
  f.holds.add(id);expect(project().state).toBe('BLOCKED');expect(awaitingBedInspections(queue,f.work,f.holds,date,f.now)).toBe(0);

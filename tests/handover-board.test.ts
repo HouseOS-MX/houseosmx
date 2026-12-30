@@ -110,6 +110,15 @@ describe('Handover board scope and redaction',()=>{
   expect(project('outsider',staff).rows).toEqual([]);
   expect(project('manager',manager).rows[0].href).toBeNull();
  });
+ it('shows the event date independently from the work deadline and routes unplanned checks only to the correct operating day',()=>{
+  const tomorrow='2026-12-02';
+  const items=[deskEvent({occurrenceDate:tomorrow}),deskEvent({id:'event:b:check:brief',occurrenceDate:day,href:null,briefingTeam:'Front Desk'}),
+   deskEvent({id:'event:c:check:brief',due:tomorrow+'T13:00',occurrenceDate:tomorrow,href:null,briefingTeam:'Front Desk'})];
+  const {board}=projectBoard(access('manager'),manager,actor('manager'),{}, {items,issues:[]},null,now);
+  expect(board.rows.find(r=>r.href==='/operations/events/a')).toMatchObject({period:'Current',occurrenceDate:tomorrow});
+  expect(board.rows.find(r=>r.href?.startsWith('/app'))).toMatchObject({href:'/app#desk-programme-b-brief',briefingTeam:'Front Desk',occurrenceDate:day});
+  expect(board.rows.find(r=>r.period==='Upcoming')).toMatchObject({href:null,occurrenceDate:tomorrow});
+ });
  it('counts current records once and keeps future and earlier event work visible separately',()=>{
   const items=[deskEvent(),deskEvent({id:'future',due:'2026-12-03T10:00'}),deskEvent({id:'past',due:'2026-11-30T12:00'}),
    deskEvent({id:'date',source:'Bar',department:'Bar',due:day,permission:'BAR_VIEW',href:'/operations/bar'})];

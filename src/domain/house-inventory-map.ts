@@ -115,7 +115,7 @@ export function buildHouseInventoryMap(input:{today:CloudbedsTodaySnapshot|null;
     const saved=w??{status:'OPEN',evidence:[]};
     const awaiting=(time:number)=>bedAwaitsInspection(item,saved,input.training,new Date(time),false,saved.status!=='REJECTED');
     const inspection=awaiting(input.now);
-    const row=inspection?result('INSPECTION','Awaiting physical inspection'):result('CLEANING',saved.status==='REJECTED'?'Inspection failed; rework required':'Turnover pending or underway');
+    const row=inspection?result('INSPECTION',saved.status==='REJECTED'?'Reinspect after rework':'Awaiting physical inspection'):result('CLEANING',saved.status==='REJECTED'?'Inspection failed; rework required':'Turnover pending or underway');
     // Keep an open panel in step with Reception through a handoff while the same source is current.
     const boundary=input.training&&nextTurnoverTrainingBoundary(new Date(input.now));
     if (boundary && inventoryMapCurrent(base,boundary) && boundary-Date.parse(input.training!.asOf)<=300000 && awaiting(boundary)!==inspection) {

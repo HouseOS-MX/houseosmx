@@ -5,7 +5,7 @@ import { HOUSE_TIME_ZONE, operatingDateFor } from './operating-day';
 export const TURNOVER_TRAINING_PROPERTY = '8335835769864192';
 export const TURNOVER_TRAINING_START_DATE = '2026-12-01';
 export const TURNOVER_TRAINING_START_MINUTE = 11 * 60;
-export const TURNOVER_TRAINING_INSPECTION_MINUTE = 13 * 60 + 30;
+export const TURNOVER_TRAINING_INSPECTION_MINUTE = 13 * 60;
 export const TURNOVER_TRAINING_SOURCE_MAX_MS = 5 * 60000;
 export type TurnoverTrainingPolicy = {
     propertyId: string;
