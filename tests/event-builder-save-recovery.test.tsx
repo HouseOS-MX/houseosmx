@@ -241,33 +241,3 @@ it.each(['attribution','conflict','duplicate','different revision'])('protects a
   expect(text()).toContain('Activity Standard changed');
  }
 });
-
-it('opens a newer weekly revision over an untouched tab, retaining genuinely unsaved local work',async()=>{
- canonical=recurrenceState();mocks.runtime.state=canonical;
- const published=canonical.standards[0],series=recurrenceSeries();
- const event=recurringEventFromStandard(series,series.startDate,published);
- canonical.calendarEvents=[event];canonical.activityRecurrenceSeries=[series];
- canonical.eventPlans=[recurringPlanFromStandard(event.id,published)];
- mocks.query=new URLSearchParams('event='+event.id);
- await render();await unmount();
- const draft:StandardTemplateDefinition={...structuredClone(published),id:'later',status:'DRAFT',version:published.version+1};
- draft.activityDefinition!.intention='Newer shared draft';
- canonical.standards.push(draft);
- await render();
- expect(intention().props.value).toBe('Newer shared draft');
- expect(text()).not.toContain('Recovered your Builder fields');
- await unmount();
- const later=structuredClone(draft);
- later.activityDefinition!.intention='Another shared edit';
- canonical.standards[1]=later;
- await render();
- expect(intention().props.value).toBe('Another shared edit');
- await edit('Unsubmitted local change');await unmount();
- const latest=structuredClone(later);
- latest.activityDefinition!.intention='Shared edit after mine';
- canonical.standards[1]=latest;
- await render();
- expect(intention().props.value).toBe('Unsubmitted local change');
- expect(text()).toContain('Recovered your Builder fields');
- expect(commands).toHaveLength(0);
-});

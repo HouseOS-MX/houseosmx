@@ -157,21 +157,3 @@ describe('dated recurring Standard revisions',()=>{
   expect(revisionDates({...e,recurrenceDate:'2027-01-06'},explicit)).toBeUndefined();
  });
 });
-
-it('uses the single template offset even when an outlying prep task becomes live on the chosen night',()=>{
- const plan=fixture(),work=plan.departmentWork=[
-  item('desk','2026-10-02T14:00'),item('round','2026-10-09T20:00','BEFORE'),
-  item('early','2026-09-18T18:00','BEFORE')
- ];
- const definition={...recurrenceStandard.activityDefinition!,departmentWork:work};
- const monday={...e,date:'2027-01-04',recurrenceDate:'2027-01-04'};
- const dates=revisionDates(monday,definition)!;
- const shown=dates.display(plan);
- expect(shown.departmentWork!.map(r=>r.scheduledAt)).toEqual(['2027-01-04T14:00','2027-01-11T20:00','2026-12-21T18:00']);
- expect(dates.restore(shown)).toEqual(plan);
- Object.assign(shown.departmentWork![1],{scheduledAt:'2027-01-04T20:00',phase:'DURING',stage:'live'});
- const saved=dates.restore(shown);
- expect(saved.departmentWork![1].scheduledAt).toBe('2026-10-02T20:00');
- const reloaded=revisionDates(monday,{...definition,departmentWork:saved.departmentWork!})!;
- expect(reloaded.display(saved)).toEqual(shown);
-});

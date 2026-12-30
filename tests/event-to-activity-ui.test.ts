@@ -17,10 +17,8 @@ vi.mock('@/components/Primitives',()=>({PageHeader:()=>null}));
 vi.mock('@/components/Wave2EventControlsBridge',()=>({Wave2EventControlsBridge:()=>null}));
 const owner:AccessProfile={id:'owner',label:'Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'};
 let renderer:ReactTestRenderer|undefined;
-// The recreation panel loads separately from the dated Event Builder form.
-const waitForPanels=()=>act(async()=>{await vi.dynamicImportSettled();});
-const render=async(Component=EventBuilder)=>{await act(async()=>{renderer=create(React.createElement(Component));});await waitForPanels();};
-const refresh=async()=>{await act(async()=>renderer!.update(React.createElement(EventBuilder)));await waitForPanels();};
+const render=async(Component=EventBuilder)=>{await act(async()=>{renderer=create(React.createElement(Component));});};
+const refresh=async()=>{await act(async()=>renderer!.update(React.createElement(EventBuilder)));};
 const button=(label:string)=>renderer!.root.findAllByType('button').find(row=>row.children.join('')===label)!;
 const link=(label:string)=>renderer!.root.findAllByType('a').find(row=>row.children.join('')===label)!;
 const visibleText=()=>JSON.stringify(renderer!.toJSON());

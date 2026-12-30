@@ -28,15 +28,13 @@ import {EVENT_BRIEF_ARCHIVE_REASONS,eventBriefDeleteAssessment} from "@/domain/e
 import {planningDefinitionFromBrief,activityDraftFromDefinition} from '@/domain/event-to-activity';
 import {eventBuilderNavigation,seriesNavigationId} from '@/domain/event-builder-navigation';
 import {EventLeadIdentityAssignment} from '@/components/EventLeadIdentityAssignment';
+import {RecreateBriefPanel} from '@/components/RecreateBriefPanel';
 import {RecurringActivityBuilder} from '@/components/RecurringActivityBuilder';
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import type {ActivityStandardDefinition,CalendarEvent,EventBriefArchiveReason,EventPlan,StandardTemplateDefinition,ToolStatus} from "@/domain/tools";
 
-const RecreateBriefPanel=dynamic(()=>import('@/components/RecreateBriefPanel').then(m=>m.RecreateBriefPanel),{
- loading:({error,retry})=>error?<button className="btn" onClick={retry}>Retry loading brief recreation</button>:null
-});
 const BriefReadinessReview=dynamic(()=>import('@/components/BriefReadinessReview'),{
  ssr:false,loading:({error})=><p role="status">{error?'Review unavailable. Reload to check the brief.':'Checking brief readiness…'}</p>
 });
@@ -49,17 +47,6 @@ const cloneWork=(rows:ActivityStandardDefinition["departmentWork"])=>(rows||[]).
 import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
 import {useTeamExperienceScreen} from '@/lib/use-team-experience-screen';
 import type {ExperienceToken} from '@/lib/team-experience';
-
-// Rebuild the original form from its saved inputs when checking tab recovery.
-// Comparing directly to the dated plan misses template dates and task identities.
-function standardForm(effectiveStandard:StandardTemplateDefinition,occurrence?:EventPlan,event?:CalendarEvent){
- const standard=effectiveStandard.activityDefinition!;
- const priorWork=occurrence?.departmentWork||[];
- const departmentWork=cloneWork(standard.departmentWork).map(row=>{const previous=priorWork.find(item=>eventActionKey(item)===eventActionKey(row))||priorWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return previous?{...row,id:event?.recurrenceSeriesId?row.id:previous.id,status:previous.status}:row;});
- const draft:EventPlan={id:occurrence?.id||`plan-${event?.id||"new"}`,eventId:event?.id||"",status:occurrence?.status||"DRAFT",intention:standard.intention,guestPromise:standard.guestPromise,...planBriefFields(standard),dependencies:[...standard.dependencies],contingencies:[...standard.contingencies],contentCapture:[...standard.contentCapture],closeConditions:[...standard.closeConditions],notes:standard.notes,departmentWork,successMeasures:occurrenceMeasures(standard,occurrence),performance:{capacity:standard.capacity,ticketPrice:standard.ticketPrice,...(occurrence?.performance||{})},activityStandardId:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.id:occurrence?.activityStandardId,activityStandardVersion:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.version:occurrence?.activityStandardVersion};
- const basics:BuilderBasics={title:standard.title,start:standard.start,end:standard.end,location:standard.location,owner:standard.owner,expectedAttendance:standard.expectedAttendance,capacity:standard.capacity,ticketPrice:standard.ticketPrice};
- return {draft,basics};
-}
 
 export default function EventBuilder(){
  const timing=useTeamExperienceAction('BRIEF'),timingToken=useRef<ExperienceToken|null>(null),timingKind=useRef<'SAVE'|'REOPEN'>('SAVE'),restoredForTiming=useRef(false),visibleTiming=useRef({notice:'',error:'',pending:false});
@@ -145,9 +132,10 @@ export default function EventBuilder(){
   if(isActivity&&standard){
    const retained=preserveStandardForm.current;if(retained?.id===effectiveStandard?.id){setDraft(retained.draft);setBasics(retained.basics);preserveStandardForm.current=null;return;}
    setBaseStandard(effectiveStandard??undefined);
-   const form=standardForm(effectiveStandard,occurrence,event);
-   loadDraft(form.draft);
-   setBasics(form.basics);
+   const priorWork=occurrence?.departmentWork||[];
+   const departmentWork=cloneWork(standard.departmentWork).map(row=>{const previous=priorWork.find(item=>eventActionKey(item)===eventActionKey(row))||priorWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return previous?{...row,id:event?.recurrenceSeriesId?row.id:previous.id,status:previous.status}:row;});
+   loadDraft({id:occurrence?.id||`plan-${event?.id||"new"}`,eventId:event?.id||"",status:occurrence?.status||"DRAFT",intention:standard.intention,guestPromise:standard.guestPromise,...planBriefFields(standard),dependencies:[...standard.dependencies],contingencies:[...standard.contingencies],contentCapture:[...standard.contentCapture],closeConditions:[...standard.closeConditions],notes:standard.notes,departmentWork,successMeasures:occurrenceMeasures(standard,occurrence),performance:{capacity:standard.capacity,ticketPrice:standard.ticketPrice,...(occurrence?.performance||{})},activityStandardId:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.id:occurrence?.activityStandardId,activityStandardVersion:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.version:occurrence?.activityStandardVersion});
+   setBasics({title:standard.title,start:standard.start,end:standard.end,location:standard.location,owner:standard.owner,expectedAttendance:standard.expectedAttendance,capacity:standard.capacity,ticketPrice:standard.ticketPrice});
   }else if(event){
    loadDraft(occurrence||empty(event.id));
    setBasics({title:event.title,start:event.start,end:event.end,location:event.location,owner:event.owner,expectedAttendance:event.expectedAttendance,capacity:occurrence?.performance?.capacity,ticketPrice:occurrence?.performance?.ticketPrice});
@@ -161,13 +149,6 @@ export default function EventBuilder(){
   if(draftIdentity.current!==identity){draftIdentity.current=identity;setSaveError('');setSaveNotice('');setDraft(existing||empty(standalone?'':eventId));setBasePlan(existing);setBaseStandard(effectiveStandard??undefined);setBasics({title:event?.title||'',start:event?.start||'',end:event?.end||'',location:event?.location||'',owner:event?.owner||'',expectedAttendance:event?.expectedAttendance,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice});setSourceBaseline(undefined);setLoadedSourceId('');preserveStandardForm.current=null;}
   let stored:string|null=null;if(recoveryKey)try{stored=window.sessionStorage.getItem(recoveryKey)}catch{setRecoveryWarning('Browser recovery storage is unavailable. Keep this tab open until your save is confirmed.');}
   if(stored)try{const recovered=builderRecovery(JSON.parse(stored),identity,context);if(!recovered||!standalone&&recovered.draft.eventId!==eventId)throw Error('invalid recovery');
-   if(!standalone&&event?.recurrenceSeriesId&&effectiveStandard?.activityDefinition&&
-      recovered.baseStandard?.activityDefinition&&!recovered.pending){
-    const initial=standardForm(recovered.baseStandard,recovered.basePlan,event);
-    if(sameBuilderRecord(initial.draft,recovered.draft)&&sameBuilderRecord(initial.basics,recovered.basics)){
-     setRecoveryReady(recoveryKey);return;
-    }
-   }
    // Older versions cached even untouched forms. Reopen those from shared state.
    if(!standalone&&!recovered.baseStandard&&!recovered.pending&&recovered.basePlan&&sameBuilderRecord(recovered.draft,recovered.basePlan)){
     setRecoveryReady(recoveryKey);return;
@@ -341,7 +322,7 @@ export default function EventBuilder(){
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
  const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
- const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition,state,baseStandard),[event,baseStandard,state]);
+ const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition),[event,baseStandard]);
  const reviewPlan=useMemo(()=>event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard
   ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:dates?.display(draft)??draft,
   [event,structuralLocked,existing,publishedStandard,draft,dates]);
