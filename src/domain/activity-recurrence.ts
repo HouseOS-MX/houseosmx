@@ -6,7 +6,8 @@ export {mexicoCityClock,type RecurrenceClock} from './activity-clock';
 import type {ActivityRecurrenceSeries,CalendarEvent,EventDepartmentWork,EventPlan,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 import {occurrenceMeasures} from "@/domain/event-brief";
 import {eventActionKey} from "@/domain/event-action-readiness";
-import {datedRevision,serviceDates,weeklyCopyTime,type RevisionHistory} from './weekly-action-dates';
+import {serviceDates,sameWeekday,weeklyCopyTime} from './weekly-action-dates';
+import {datedRevision,type RevisionHistory} from './weekly-revision-history';
 
 export const ACTIVITY_RECURRENCE_HORIZON_DAYS=84;
 
@@ -88,9 +89,9 @@ export function recurringPlanDates(series:ActivityRecurrenceSeries,standard:Stan
  if(anchors.length){
   // Some Standards were assembled from more than one weekly copy. Require
   // one weekday and an unambiguous offset for every dated execution row.
-  const referenceDate=anchors[0],weekday=dateAtNoon(referenceDate).getUTCDay();
+  const referenceDate=anchors[0];
   const conflict=()=>new RecurringActionTimingError('Recurring action dates have conflicting DURING days. Review the pinned Standard timing; nothing was saved.');
-  if(anchors.some(day=>dateAtNoon(day).getUTCDay()!==weekday)&&
+  if(!sameWeekday(anchors)&&
      !datedRevision(anchors,definition.departmentWork,series.id,state,standard))throw conflict();
   const weeklyTimes=definition.departmentWork.map(row=>{
    if(!row.scheduledAt||row.executionRequired===false)return;

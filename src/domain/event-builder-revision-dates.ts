@@ -1,14 +1,16 @@
 import type {ActivityStandardDefinition,CalendarEvent,EventPlan,StandardTemplateDefinition} from './tools';
 import {eventActionKey} from './event-action-readiness';
 import {shiftDay,validDay} from './event-board';
-import {isWeeklyOccurrence,weeklyAnchors,weeklyCopyTime,type RevisionHistory} from './weekly-action-dates';
+import {isWeeklyOccurrence,serviceDates,sameWeekday,weeklyCopyTime} from './weekly-action-dates';
+import {datedRevision,type RevisionHistory} from './weekly-revision-history';
 
 // Freeze each action's offset against the saved revision, never an edited phase.
 // Display the selected night, but keep draft, recovery and writes in template time.
 export function revisionDates(event?:CalendarEvent,definition?:ActivityStandardDefinition,history?:RevisionHistory,standard?:StandardTemplateDefinition){
  if(!event||!isWeeklyOccurrence(event)||!definition)return;
  const source=definition.sourceEvent?.date,rows=definition.departmentWork||[];
- const anchors=source?undefined:weeklyAnchors(event,rows.filter(row=>row.executionRequired!==false),history,standard);
+ const anchors=source?undefined:serviceDates(event,rows);
+ if(anchors&&!sameWeekday(anchors)&&!datedRevision(anchors,rows,event.recurrenceSeriesId,history,standard))return;
  // New and previously untimed actions use the same reference as recurringPlanDates.
  const reference=source||anchors?.[0];
  if(!reference||!validDay(reference)||new Set(rows.map(r=>r.id)).size!==rows.length)return;
