@@ -53,3 +53,19 @@ it('never shows success from an unconfirmed or stale receipt',async()=>{
  expect(read()).toContain('Punch unconfirmed');
  expect(read()).not.toContain('Clocked in at');
 });
+
+it('offers only an explicit next clock-in for back-to-back shifts after an immediate repeat',async()=>{
+ const prompt=()=>Response.json({choice:{inStart:'14:00',outEnd:'14:00',alreadyOut:'14:00'}},{status:409});
+ request.mockResolvedValueOnce(prompt());
+ await submit();
+ expect(read()).toContain('Already clocked out at 14:00');
+ expect(read()).not.toContain('Clock out · shift ending');
+ await tap('Cancel');
+ expect(request).toHaveBeenCalledTimes(1);
+ expect(read()).toContain('0 digits entered');
+ request.mockResolvedValueOnce(prompt()).mockResolvedValueOnce(Response.json({action:'in',duplicate:false,arrival:'14:00'}));
+ await submit();
+ await tap('Clock in · shift starting 14:00');
+ expect(body(2)).toEqual({...body(1),direction:'in'});
+ expect(read()).toContain('Clocked in at 14:00');
+});

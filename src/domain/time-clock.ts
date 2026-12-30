@@ -69,7 +69,7 @@ type Decision=
  | {duplicate:Direction;punch:Punch;waitSeconds?:number}
  | {action:'in';shift:Shift}
  | {action:'out';punch:Punch}
- | {error:string;choice?:{inStart:string;outEnd:string}};
+ | {error:string;choice?:{inStart:string;outEnd:string;alreadyOut?:string}};
 
 // A late departure records the actual time only. It never changes the scheduled shift or approves pay.
 const lateOutMinutes=4*60;
@@ -80,17 +80,22 @@ export function resolvePunch(shifts:Shift[],punches:Punch[],personId:string,now:
   if(p.out?.requestId===requestId)return {duplicate:'out',punch:p};
  }
  const last=mine.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
- if(last){
-  const elapsed=now.getTime()-Date.parse(last.out?.at??last.at);
-  if(elapsed<60_000)return {duplicate:last.out?'out':'in',punch:last,waitSeconds:Math.ceil((60_000-elapsed)/1000)};
- }
  const {minute}=localClock(now);
  const shift=findShift(shifts,personId,now);
+ const adjacent=last&&shift&&shift.start===last.end&&shift.start<=minute;
+ if(last){
+  const elapsed=now.getTime()-Date.parse(last.out?.at??last.at);
+  // The duplicate guard must not force a late arrival at an immediate handoff.
+  if(elapsed>=0&&elapsed<60_000&&last.out&&adjacent&&!mine.some(p=>matchingPunch(p,shift))){
+   if(direction==='in')return {action:'in',shift};
+   if(!direction)return {error:'Confirm the next clock-in.',choice:{inStart:shift.from,outEnd:last.to,alreadyOut:localClock(new Date(last.out.at)).time}};
+  }
+  if(elapsed<60_000)return {duplicate:last.out?'out':'in',punch:last,waitSeconds:Math.ceil((60_000-elapsed)/1000)};
+ }
  const current=shifts.filter(s=>s.personId===personId&&s.start<=minute&&minute<s.end);
  if(!shift&&current.length)return {error:'Published shifts overlap. Ask a manager to check the schedule.'};
 
  // A later shift supersedes a missed departure, except at a shared handoff between adjacent shifts.
- const adjacent=last&&shift&&shift.start===last.end&&shift.start<=minute;
  const open=last&&!last.out&&(minute<last.end||(last.out===null&&minute<=last.end+lateOutMinutes))
   &&(adjacent||!shifts.some(s=>s.personId===personId&&s.start>=last.end&&s.start<=minute&&!matchingPunch(last,s)));
  if(open&&!adjacent&&current.some(s=>!matchingPunch(last,s)))return {error:'Shift times overlap. Ask a manager to check the schedule.'};

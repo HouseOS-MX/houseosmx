@@ -132,6 +132,25 @@ it('resolves the ambiguous Monday morning code once and keeps both punches in th
  expect(data.rows[1]).toMatchObject({day:period.from,outStatus:'Missing'});
  expect(data.rows[2]).toMatchObject({day:period.to,status:'Upcoming'});
  expect(data.rows[3]).toMatchObject({day:period.to,arrival:'05:20',outStatus:'Open'});
+
+ // Staff B can leave at 08:00 and intentionally start the adjacent shift before 08:01.
+ const adjacent={id:'b-next',personId:'b',status:'PUBLISHED',date:period.to,start:'08:00',end:'14:00'};
+ await store.saveSharedDocument('tools',{people,scheduleAssignments:[...shifts,adjacent]},1,'SYSTEM');
+ at('2026-12-28T08:00');
+ const end={...input(codes[1]),direction:'out'};
+ expect(await (await POST(request(end))).json()).toMatchObject({action:'out',departure:'08:00',duplicate:false});
+ const next=input(codes[1]);
+ const check=await POST(request(next));
+ expect(check.status).toBe(409);
+ expect(await check.json()).toMatchObject({choice:{inStart:'08:00',outEnd:'08:00',alreadyOut:'08:00'}});
+ expect((await report(period)).rows[4].arrival).toBeUndefined();
+ const confirm={...next,direction:'in'};
+ expect(await (await POST(request(confirm))).json()).toMatchObject({action:'in',arrival:'08:00',duplicate:false});
+ expect(await (await POST(request(confirm))).json()).toMatchObject({action:'in',duplicate:true});
+ expect(await (await POST(request(end))).json()).toMatchObject({action:'out',duplicate:true});
+ const result=await report(period);
+ expect(result.rows).toHaveLength(5);
+ expect(result.rows[4]).toMatchObject({arrival:'08:00',outStatus:'Open',late:0});
 },15000);
 
 it('loads consecutive weeks once, includes archived punches by shift date and restricts range access',async()=>{

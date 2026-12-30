@@ -9,7 +9,7 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
  const [saving,setSaving]=useState(false);
  const [message,setMessage]=useState(''),[error,setError]=useState('');
  const busy=useRef(false);
- const [choice,setChoice]=useState<{inStart:string;outEnd:string;requestId:string}>();
+ const [choice,setChoice]=useState<{inStart:string;outEnd:string;alreadyOut?:string;requestId:string}>();
  useEffect(()=>{
   const id=setInterval(()=>setNow(new Date()),10000);
   return ()=>clearInterval(id);
@@ -35,8 +35,9 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
    const {r,body}=await send().catch(()=>send());
    const isTime=(v:unknown)=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
    if(r.status===409&&isTime(body.choice?.inStart)&&isTime(body.choice?.outEnd)){
+    if(body.choice.alreadyOut!==undefined&&!isTime(body.choice.alreadyOut))throw Error();
     choosing=true;
-    setChoice({requestId,inStart:body.choice.inStart,outEnd:body.choice.outEnd});
+    setChoice({requestId,inStart:body.choice.inStart,outEnd:body.choice.outEnd,alreadyOut:body.choice.alreadyOut});
    }else if(!r.ok)setError(r.status>=500?'Punch unconfirmed. Ask a manager to check Attendance.':body.error||'Punch unconfirmed. Ask a manager to check Attendance.');
    else{
     const out=body.action==='out',time=out?body.departure:body.arrival;
@@ -74,9 +75,9 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
     <p>{date} · Mexico City</p>
    </section>
    <section className={s.pad} aria-label="Staff time clock">
-    <h2>{choice?'Which shift?':'Clock in or out'}</h2>
+    <h2>{choice?.alreadyOut?'Already clocked out at '+choice.alreadyOut:choice?'Which shift?':'Clock in or out'}</h2>
     {choice?<div className={s.choice}>
-     <button disabled={saving} onClick={()=>void enter('out')}>Clock out · shift ending {choice.outEnd}</button>
+     {!choice.alreadyOut&&<button disabled={saving} onClick={()=>void enter('out')}>Clock out · shift ending {choice.outEnd}</button>}
      <button disabled={saving} onClick={()=>void enter('in')}>Clock in · shift starting {choice.inStart}</button>
      <button disabled={saving} onClick={clear}>Cancel</button>
     </div>:<>
@@ -85,7 +86,7 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
      {['1','2','3','4','5','6','7','8','9','Clear','0','Enter'].map(k=><button type="button" key={k} disabled={saving||(k==='Enter'&&code.length!==2)} onClick={()=>key(k)}>{k}</button>)}
     </div>
     </>}
-    <div className={s.feedback} role="status">{saving?'Saving…':error?<span>{error}</span>:message||(choice?'Select the shift you’re leaving or starting.':'Use the same code when you arrive and when you leave.')}</div>
+    <div className={s.feedback} role="status">{saving?'Saving…':error?<span>{error}</span>:message||(choice?.alreadyOut?'Starting your next shift?':choice?'Select the shift you’re leaving or starting.':'Use the same code when you arrive and when you leave.')}</div>
    </section>
   </div>
  </main>;

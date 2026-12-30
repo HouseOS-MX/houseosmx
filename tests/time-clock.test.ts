@@ -108,7 +108,15 @@ describe('Time Clock',()=>{
   }
   const closed={...morning,out:{at:time('14:00').toISOString(),device:'device',requestId:'end'}};
   const again=new Date(time('14:00').getTime()+12_000);
-  expect(resolvePunch(shifts,[closed],person.id,again,'repeat')).toMatchObject({duplicate:'out',waitSeconds:48});
+  expect(resolvePunch(shifts,[closed],person.id,again,'repeat')).toMatchObject({choice:{inStart:'14:00',outEnd:'14:00',alreadyOut:'14:00'}});
+  expect(resolvePunch(shifts,[closed],person.id,again,'repeat','in')).toMatchObject({action:'in',shift:shifts[1]});
+  expect(resolvePunch(shifts,[closed],person.id,again,'end','in')).toMatchObject({duplicate:'out'});
+  expect(resolvePunch(shifts,[closed],person.id,again,'repeat','out')).toMatchObject({duplicate:'out',waitSeconds:48});
+  expect(resolvePunch([shifts[0]],[closed],person.id,again,'repeat','in')).toMatchObject({duplicate:'out',waitSeconds:48});
+  const pm=newPunch(shifts[1],'device',again,'repeat');
+  expect(pm.late).toBe(0);
+  expect(resolvePunch(shifts,[closed,pm],person.id,again,'another')).toMatchObject({duplicate:'in'});
+  expect(resolvePunch(shifts,[closed,pm],person.id,again,'end')).toMatchObject({duplicate:'out'});
   expect(resolvePunch(shifts,[closed],person.id,time('14:01'),'new')).toMatchObject({action:'in',shift:shifts[1]});
  });
  it('distinguishes missing from upcoming and excludes shifts before activation',()=>{
