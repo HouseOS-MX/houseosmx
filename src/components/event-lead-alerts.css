@@ -5,3 +5,24 @@
 .lead-watch p,.lead-watch>a{display:block;color:inherit;padding:10px 12px;border-top:1px solid #ffffff44;margin:0}
 .lead-watch a:hover,.lead-watch a:focus-visible{background:#ffffff1a;text-decoration:underline}
 .lead-watch b{display:block;margin-bottom:3px;font-size:12px}
+/* A new or escalating deadline pulses twice, then settles until opened or snoozed.
+   This visual layer never intercepts touches or competes with the safety dialogs. */
+.lead-watch-signal {
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:139;
+  background:rgb(200 25 20 / 6%);
+  box-shadow:inset 0 0 0 4px #c92723,inset 0 0 48px rgb(224 28 24 / 25%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .lead-watch-signal {animation:lead-deadline 2.4s ease-in-out 2}
+  @keyframes lead-deadline {
+    50% {background:rgb(200 25 20 / 18%);box-shadow:inset 0 0 0 6px #dc221b,inset 0 0 90px rgb(224 28 24 / 50%)}
+  }
+}
+body:has(dialog[role="alertdialog"][open]) :is(.lead-watch-signal,.lead-watch),
+.session-work-paused :is(.lead-watch-signal,.lead-watch) {display:none}
+@media print {
+  .lead-watch-signal,.lead-watch {display:none}
+}

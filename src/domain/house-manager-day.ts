@@ -6,7 +6,7 @@ export type DayView = { fields: DayFields; updatedAt: string | null; updatedBy: 
 export const checkIds = sections.flatMap(section => section.checks.map(check => check.id));
 // Keep saved entries and edits from already-open tabs valid. Only active IDs count toward progress.
 const storedChecks = new Set([...checkIds, "bar-activity-1"]);
-const notes = new Set(observations.map(note => note.id));
+const notes = new Set([...observations.map(note => note.id), ...sections.map(section => section.gapId)]);
 
 export function isOperatingDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

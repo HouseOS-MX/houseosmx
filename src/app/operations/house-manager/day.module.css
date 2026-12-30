@@ -40,3 +40,6 @@
   .page .controls [role="group"] {display:grid;grid-template-columns:1fr 1.4fr;width:100%}
   .page .controls button {min-height:44px;padding-inline:8px}
 }
+.gap {border-top:1px solid var(--line);padding:12px 0;grid-template-columns:minmax(0,1fr)}
+.gap button {justify-self:start;max-width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;min-height:44px}
+.noteFlag {display:block;font-size:13px;font-weight:600;color:#9b390b}

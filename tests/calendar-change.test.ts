@@ -36,7 +36,7 @@ describe('one date only',()=>{
   expect(state.calendarEvents[1]).toEqual(snapshot.calendarEvents[1]);
   const plan=state.eventPlans[1];
   expect(plan.guestAccess).toBe('HOUSE');expect(plan.departmentWork?.every(t=>t.status==='OPEN')).toBe(true);
-  expect(openingBlockers(replacement!,plan)).toHaveLength(7);
+  expect(openingBlockers(replacement!,plan)).toHaveLength(9);
   expect(eventStage(replacement!,plan.departmentWork!.at(-1)!)).toBe('after');
   expect(plan.departmentWork?.at(-2)?.scheduledAt).toBe('2026-12-30T02:00');
   expect(marketingArchived(state.marketingItems[0],state.calendarEvents[0])).toBe(true);

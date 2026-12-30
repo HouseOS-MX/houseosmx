@@ -234,7 +234,7 @@ function canonicalRecurringPlan(old:Record<string,unknown>,next:Record<string,un
   if(previous&&error instanceof RecurringActionTimingError)return;
   throw error;
  }
- const inherited=recurringPlanFromStandard(event.id,standard,previous,dates);
+ const inherited=recurringPlanFromStandard(event.id,standard,previous,dates,event);
  return equal(plan,inherited)?inherited:undefined;
 }
 
@@ -260,7 +260,7 @@ function canonicalAppliedStandardPlan(old:Record<string,unknown>,next:Record<str
  }
  const expectedEvent={...oldEvent,title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,expectedAttendance:definition.expectedAttendance,promise:definition.guestPromise,guestFacing:true,status:'PUBLISHED',activityStandardId:standard.id,activityStandardVersion:standard.version};
  if(!equal(event,expectedEvent))return;
- const inherited=recurringPlanFromStandard(event.id,standard,previous);
+ const inherited=recurringPlanFromStandard(event.id,standard,previous,undefined,event);
  return equal(plan,inherited)?inherited:undefined;
 }
 

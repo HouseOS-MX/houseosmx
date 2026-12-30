@@ -56,7 +56,9 @@ export function EventLeadAlerts(){
  function later(){
   setMute({userId:watch!.userId,keys:new Set([...watch!.cues.map(keyOf),'unconfirmed']),until:Date.now()+300000});
  }
- return <aside aria-label="Event Lead reminders" className={'lead-watch'+(urgent?' urgent':'')}>
+ return <>
+  {cues.length>0&&<div aria-hidden="true" className="lead-watch-signal" key={JSON.stringify(cues.map(keyOf))}/>}
+  <aside aria-label="Event Lead reminders" className={'lead-watch'+(urgent?' urgent':'')}>
   <header><strong role="status">Event Lead · {cues.length?cues.length+' pending':'Check tasks'}</strong>
    <button type="button" onClick={later}>Snooze 5 min</button></header>
   {unavailable&&<p>Some reminders are unavailable. <a href="/operations/events">Check Event Command</a></p>}
@@ -68,5 +70,6 @@ export function EventLeadAlerts(){
      window.dispatchEvent(new CustomEvent('event-work-focus',{detail:c.href.split('#')[1]}));
     }
    }}><b>{c.status} · {c.due.slice(11)} CDMX{c.blocked?' · Blocked':''}</b>{c.title}</a>)}
- </aside>;
+  </aside>
+ </>;
 }

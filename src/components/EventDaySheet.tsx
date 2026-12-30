@@ -2,7 +2,7 @@
 import {eventWorkAnchor} from '@/domain/handover-event-link';
 import {eventOwnerRole,eventRoleLabels,resolveEventRole,type EventRoleSchedule} from '@/domain/event-role-schedule';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
-import {actionTeam,eventTeamLabel,actionForTeam,openingBlockers,eventEnded,eventStage,stages,type Stage} from '@/domain/event-board';
+import {partnerWorkstream,actionTeam,eventTeamLabel,actionForTeam,openingBlockers,eventEnded,eventStage,stages,type Stage} from '@/domain/event-board';
 import {EventOpening,useOpening} from './EventOpening';
 import './event-board.css';
 import {useStaffDraft} from '@/lib/use-staff-draft';
@@ -80,7 +80,7 @@ export function EventDaySheet({event,plan,board=false,missing=false,canUpdate=fa
  },[board,opening.value,plan,target]);
  const schedule=opening.value?.schedule;
  const rows=[...model.rows,...model.unscheduled];
- const choices=Array.from(new Set(rows.flatMap(r=>[actionTeam(r.action),...(r.action.supportingDepartments||[]).map(eventTeamLabel)]))).filter(d=>d!=='All');
+ const choices=Array.from(new Set(rows.flatMap(r=>{const partner=partnerWorkstream(r.action);return [actionTeam(r.action),...(partner?[partner]:[]),...(r.action.supportingDepartments||[]).map(eventTeamLabel)]}))).filter(d=>d!=='All');
  const match=(row:DaySheetRow)=>department==='All'||actionForTeam(row.action,department);
  const visible=(row:DaySheetRow)=>match(row)&&(!openOnly||row.action.status!=='DONE')&&(stage==='all'||eventStage(event,row.action)===stage);
  const action=(row:DaySheetRow)=><DaySheetAction eventId={event.id} key={row.action.id} row={row} after={eventStage(event,row.action)==='after'} schedule={schedule} canUpdate={canUpdate} canAssignOwner={canAssignOwner} onActionSave={onActionSave} onOwnerSave={onOwnerSave} busy={busyId===row.action.id||busyActions.includes(row.action.id)} feedback={actionFeedback[row.action.id]}/>;
