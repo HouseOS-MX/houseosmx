@@ -2,6 +2,7 @@ import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/acces
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {HANDOVER_PROPERTY,existingHandoverAccess,personalHandoverAccess,type HandoverContext,type HandoverSummary} from '@/domain/handover-context';
 import {frontDeskEventHref} from '@/domain/handover-event-link';
+import {sections} from '@/domain/house-manager-checklist';
 import {isOperatingDate} from '@/domain/house-manager-day';
 import {operatingDateFor} from '@/domain/operating-day';
 import {requirementTimestamp} from '@/domain/requirement-timestamp';
@@ -11,7 +12,7 @@ import {canAccessAssignedTask} from './assigned-task-access';
 import {readHandoverAccess} from './handover-access';
 import {readHandoverEvents} from './handover-events';
 import {readHandoverSources} from './handover-sources';
-import {availableActions,digest,newTask,ownTask,readLedger,saveTrack,transition,WorkError,type Actor,type Track} from './handover-followups';
+import {availableActions,checkSectionOrigin,digest,newTask,ownTask,readLedger,saveTrack,transition,WorkError,type Actor,type Track} from './handover-followups';
 
 const desk=/^(front desk( lead)?|reception( manager)?|night( staff| guard)?)$/i;
 type Directory=Awaited<ReturnType<typeof readHandoverAccess>>;
@@ -105,7 +106,9 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
    dueDay&&dueDay>today?'Upcoming':'Current';
   const version=digest([item.id,item.due,item.title,item.outcome,item.ownerRole,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
   items.set(key,item);
+  const section=t?.task?.sectionId&&sections.find(s=>s.gapId===t.task?.sectionId);
   rows.push({
+   ...(section?{managerSection:{id:section.gapId,title:section.title}}:{}),
    key,version,source:item.source,department:item.department,views:links,reports,
    ...(visibleDetail&&dated?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
    ...(visibleDetail&&item.ownerRole?{ownerRole:item.ownerRole}:{}),
@@ -164,10 +167,11 @@ export async function workService(user:StoredUser,profile:AccessProfile,day:stri
   const track=newTask(body,actor,day,now);
   const existing=book.records[track.key];
   if(existing){
-   if(existing.day===track.day&&existing.history[0].note===track.history[0].note&&existing.task?.title===track.task?.title&&existing.assigned===track.assigned&&existing.task?.due===track.task?.due)
+   if(existing.day===track.day&&existing.task?.sectionId===track.task?.sectionId&&existing.history[0].note===track.history[0].note&&existing.task?.title===track.task?.title&&existing.assigned===track.assigned&&existing.task?.due===track.task?.due)
     return {ok:true,key:track.key};
    throw new WorkError('This form was already saved. Check Follow-ups.');
   }
+  if(track.task?.sectionId)await checkSectionOrigin(day,track.task.sectionId);
   if(Object.values(book.records).some(t=>t.task&&!t.closed&&t.assigned===track.assigned&&t.task.due===track.task?.due&&
     t.task.title.toLowerCase()===track.task.title.toLowerCase()))throw new WorkError('That follow-up already exists. Review the saved assignment.');
   track.history[0].label+=' · '+access.people.find(p=>p.id===track.assigned)?.name;

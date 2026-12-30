@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import {useAccessSession} from './AccessGate';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useStaffDraft} from '@/lib/use-staff-draft';
@@ -7,7 +7,9 @@ import {pollVisibleSource} from '@/lib/poll-visible-source';
 import {actionLabels,viewLabels,type WorkAction,type WorkBoard,type WorkRow,type WorkView} from '@/domain/handover-work';
 import styles from './HandoverWork.module.css';
 
-type Props={personalTransfers?:boolean;day?:string;initial?:WorkView;onAccepted?:()=>void;transferTargets?:ReadonlySet<string>};
+export type SectionActions={start:(sectionId:string)=>void;show:(row:WorkRow)=>void};
+type DayEditor={actions:Ref<SectionActions>;titles:Map<string,string>;onBoard:(data:WorkBoard|null)=>void};
+type Props={dayEditor?:DayEditor;personalTransfers?:boolean;day?:string;initial?:WorkView;onAccepted?:()=>void;transferTargets?:ReadonlySet<string>};
 type Period=WorkRow['period'];
 const periods:Period[]=['Current','Upcoming','Past events','Past reminders','History'];
 function revealTransfer(id:string){
@@ -47,7 +49,7 @@ export default function HandoverWork(props:Props){
  if(verification!=='AUTHENTICATED'||!profile||!user)return null;
  return <Board {...props} key={JSON.stringify([clientSecurityIdentity(user,profile),props.day,props.initial])}/>;
 }
-function Board({day,initial='mine',onAccepted,personalTransfers,transferTargets}:Props){
+function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transferTargets}:Props){
  const url='/api/handover/work'+(day?'?day='+day:'');
  const [data,setData]=useState<WorkBoard|null>(null);
  const [view,setView]=useState<WorkView>(initial),[period,setPeriod]=useState<Period>('Current');
@@ -81,6 +83,28 @@ function Board({day,initial='mine',onAccepted,personalTransfers,transferTargets}
  function resetFilters(){
   setPerson('');setSearch('');setLimit(24);setFilter('All');setEdit(null);setFocus('');
  }
+ const report=dayEditor?.onBoard;
+ useEffect(()=>{report?.(data)},[report,data]);
+ const sectionName=dayEditor?.titles.get(draft.fields.sectionId);
+ useImperativeHandle(dayEditor?.actions??null,()=>({
+  start(sectionId){
+   if(!data?.canCreate||working.current)return;
+   const prior=draft.read();
+   setNotice('');setCreating(true);setLinking(false);
+   if(Object.keys(prior).length&&prior.sectionId!==sectionId)
+    setError('Another follow-up is in progress. Finish or cancel it first.');
+   else{draft.change('sectionId',sectionId);setError('')}
+   requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('#follow-ups form input')?.focus());
+  },
+  show(row){
+   if(working.current)return;
+   resetFilters();setLinking(false);setPeriod(row.period);setFocus(row.key);
+   requestAnimationFrame(()=>{
+    const item=document.querySelector<HTMLDetailsElement>('#follow-ups details[data-highlight=true]');
+    if(item&&item.dataset.key===row.key){item.open=true;item.scrollIntoView({block:'center'});item.querySelector('summary')?.focus({preventScroll:true})}
+   });
+  }
+ }));
  const selected=data?.views.includes(view)?view:data?.views[0]||'mine';
  async function save(action:WorkAction|'create'|'requirement',row?:WorkRow,fields?:FormData){
   if(working.current)return;
@@ -124,7 +148,7 @@ function Board({day,initial='mine',onAccepted,personalTransfers,transferTargets}
  const scope=active.filter(r=>!person||r.reports.includes(person));
  const matching=scope.filter(r=>r.period===period&&(filter==='All'||filter==='Overdue'&&r.overdue||filter==='Blocked'&&r.blocked||
    filter==='Incoming'&&r.incoming||filter==='Needs owner'&&r.owner==='Unassigned'||filter===r.source)
-  &&[r.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate,r.outcome,r.ownerRole,r.briefingTeam].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  &&[r.title,r.managerSection?.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate,r.outcome,r.ownerRole,r.briefingTeam].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  const featured=matching.find(r=>r.key===focus);
  const visible=(featured?[featured,...matching.filter(r=>r!==featured)]:matching).slice(0,limit);
  const allFilters=['All','Incoming','Overdue','Blocked','Needs owner',...Array.from(new Set(scope.map(r=>r.source))).sort()];
@@ -143,6 +167,7 @@ function Board({day,initial='mine',onAccepted,personalTransfers,transferTargets}
    </div>
   </header>
   {day&&creating&&data?.canCreate&&<form className={styles.form} onSubmit={e=>{e.preventDefault();void save('create')}}>
+   {sectionName&&<div className={styles.wide}><strong>{sectionName} · {day}</strong><br/><small>Describe the next action for staff. The section note stays in House Manager.</small></div>}
    <label className={styles.wide}>Required outcome<input required autoFocus maxLength={180} placeholder="What needs to be done?" value={draft.fields.title||''} onChange={e=>draft.change('title',e.target.value)}/></label>
    <label>Assign to<select required value={draft.fields.recipient||''} onChange={e=>draft.change('recipient',e.target.value)}><option value="">Choose staff</option>{options}</select></label>
    <label>Due · Mexico City<input type="datetime-local" required value={draft.fields.due||''} onChange={e=>draft.change('due',e.target.value)}/></label>
@@ -188,7 +213,7 @@ function Board({day,initial='mine',onAccepted,personalTransfers,transferTargets}
     const sourceLabel=r.source!=='Event'?r.source:requirement?'requirement':desk?'Front Desk':r.briefingTeam?'team briefing':'Event Command';
     const role=r.ownerRole||(r.source==='Marketing'?r.briefingTeam:undefined);
     const origin=r.source==='Event'?(desk?'Front Desk':requirement?'Requirement':r.href?'Event Command':'Event'):r.source;
-    const context=[...new Set([origin==='Requirement'?null:origin,r.occurrenceDate,r.department,role].filter(Boolean))].join(' · ');
+    const context=[...new Set([origin==='Requirement'?null:origin,r.occurrenceDate,r.department,role,r.managerSection?.title,r.managerSection&&r.linkedDay].filter(Boolean))].join(' · ');
     return <details key={r.key} className={styles.task} data-highlight={focus===r.key} data-key={r.key}>
      <summary>
       <span className={styles.main}>

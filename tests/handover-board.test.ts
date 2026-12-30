@@ -325,3 +325,33 @@ it('keeps overnight close in Current and schedules the following daytime check i
  expect(display('2026-12-02T08:00:00Z').rows.map(r=>r.period)).toEqual(['Current','Upcoming']);
  expect(display('2026-12-02T13:00:00Z').rows.map(r=>r.period)).toEqual(['Past events','Current']);
 });
+
+describe('House Manager section follow-ups',()=>{
+ it('attaches the day and section to the staff-safe assignment without passing along the private note',async()=>{
+  const sectionId='gap-readiness',secret='Manager-only reason';
+  const scope='house-manager-day:'+HANDOVER_PROPERTY+':'+day;
+  const entry={scope,state:{[sectionId]:secret}};
+  db.read.mockImplementation(async(id:string)=>id===scope?entry:ledger?{state:structuredClone(ledger),revision}:null);
+  const request={...create,sectionId};
+  await call('manager',request,day);
+  await call('manager',request,day);
+  expect(revision).toBe(1);
+  expect(JSON.stringify(ledger)).not.toContain(secret);
+  const task=await mine('one');
+  expect(task).toMatchObject({title:create.title,linkedDay:day,managerSection:{id:sectionId,title:'Room Readiness & Maintenance'},blocked:null});
+  expect(JSON.stringify(task)).not.toContain(secret);
+  expect((await board('manager',day)).rows[0].managerSection).toEqual(task.managerSection);
+  await expect(call('manager',{...request,sectionId:'gap-walkthrough'},day)).rejects.toMatchObject({code:409});
+  await call('one',command(task,'submit',{note:'Ready now'}));
+  const pending=(await board('manager',day)).rows[0];
+  await call('manager',command(pending,'verify'),day);
+  expect((await board('manager',day)).rows[0]).toMatchObject({period:'History',managerSection:task.managerSection});
+ });
+ it('rejects unknown sections, missing saved notes and reasons from other days',async()=>{
+  await expect(call('manager',{...create,sectionId:'invented'},day)).rejects.toMatchObject({code:400});
+  await expect(call('manager',{...create,sectionId:'gap-readiness'},day)).rejects.toMatchObject({code:409});
+  db.read.mockImplementation(async(id:string)=>id.startsWith('house-manager-day:')?{scope:id+'other',state:{'gap-readiness':'X'}}:null);
+  await expect(call('manager',{...create,sectionId:'gap-readiness'},day)).rejects.toMatchObject({code:503});
+  expect(db.save).not.toHaveBeenCalled();
+ });
+});

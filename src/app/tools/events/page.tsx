@@ -1,4 +1,6 @@
 "use client";
+import {isParty,partyTerminals} from '@/domain/party-terminals';
+import {mexicoCityClock} from '@/domain/activity-clock';
 import {currentOwnerLabel} from '@/domain/current-event-owner';
 import dynamic from 'next/dynamic';
 import type {ReviewIssue} from '@/domain/brief-review-types';
@@ -195,9 +197,14 @@ export default function EventBuilder(){
   if(id.startsWith("series:")){router.replace("/tools/events?series="+encodeURIComponent(id.slice(7)),{scroll:false});return;}
   setEventId(id);router.replace("/tools/events?event="+encodeURIComponent(id),{scroll:false});
  };
+ const canPlanParty=()=>{
+  const now=mexicoCityClock();
+  return event?.type==='EVENT'&&!event.briefArchive&&event.status!=='ARCHIVED'&&event.date+'T'+event.start>now.date+'T'+now.time;
+ };
  const saveOccurrence=async(next=draft,publishOccurrence=false)=>{
   if(saveFlight.current||pendingRef.current||recoveryInvalid||standalone)return false;timingToken.current=timing.begin();timingKind.current='SAVE';restoredForTiming.current=false;saveFlight.current=true;setSaving(true);setSaveError('');setSaveNotice('');
   try{
+   if(event&&canPlanParty())next=partyTerminals(event,next,basePlan);
    const error=guestAccessError(next,next.status==='PUBLISHED',publishOccurrence||basePlan?.status!=='PUBLISHED'?undefined:basePlan)|| (publishOccurrence?participationPlanningError(next.successMeasures,basePlan?.successMeasures,true):null)||executionPlanError(next,basePlan);if(error)throw Error(error);
    const original:BuilderPendingSave={kind:'PLAN',record:structuredClone(next),event:structuredClone(event),publish:publishOccurrence,formDraft:structuredClone(draft),formBasics:structuredClone(basics)};retainOriginal(original);
    const saved=await saveEventPlanConfirmed(next,basePlan,publishOccurrence,preparedFor(original));
@@ -254,6 +261,7 @@ export default function EventBuilder(){
  // department-filtered roster as the entire shift.
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
+ const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
  const reviewPlan=event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard?existing:draft;
  const roleSchedule=useMemo(()=>event&&reviewPlan.eventId===event.id&&propertySchedule&&planConfirmed
   ?readEventRoleSchedule(event,reviewPlan,state):undefined,[event,reviewPlan,state,propertySchedule,planConfirmed]);
@@ -317,6 +325,7 @@ export default function EventBuilder(){
       <div className="builder-section"><h4>Contingencies · one per line</h4><textarea readOnly={structuralLocked} aria-label="Contingencies" value={draft.contingencies.join("\n")} onChange={e=>setDraft({...draft,contingencies:e.target.value.split("\n")})} onBlur={e=>{if(!structuralLocked)setDraft({...draft,contingencies:lines(e.target.value)})}}/></div>
       <div className="builder-section"><h4>Content creators / photographers · one shot per line</h4><p className="policy">These shots appear in the photography briefing in Event Command.</p><textarea aria-label="Content capture" readOnly={structuralLocked} value={draft.contentCapture.join("\n")} onChange={e=>setDraft({...draft,contentCapture:e.target.value.split("\n")})} onBlur={e=>{if(!structuralLocked)setDraft({...draft,contentCapture:lines(e.target.value)})}}/></div>
       <div className="builder-section"><h4>Return to baseline / close conditions</h4><textarea readOnly={structuralLocked} value={draft.closeConditions.join("\n")} onChange={e=>setDraft({...draft,closeConditions:lines(e.target.value)})}/></div>
+      {event&&withTerminals!==draft&&<div className="builder-section"><button type="button" className="btn" onClick={()=>setDraft(withTerminals)}>Add party terminal checks</button>{isParty(event.title)&&<p className="policy">Charging and payment tests are added automatically on save.</p>}</div>}
       <EventExecutionPlan event={event} plan={reviewPlan} jump={focusIssue} schedule={roleSchedule} onChange={structuralLocked?undefined:setDraft}/>
       <div className="builder-section"><h4>Planning notes / hypothesis</h4><p className="policy">Planning assumptions belong here. Post-event explanations and learning are recorded in Event Command.</p><textarea readOnly={structuralLocked} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></div>
      </section>
