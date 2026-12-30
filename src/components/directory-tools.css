@@ -79,16 +79,3 @@
   .property-directory .priority-row {grid-template-columns:32px minmax(0,1fr)}
   .property-directory .priority-row > span {grid-column:2}
 }
-.people-directory .standalone-logins {margin:0 0 14px}
-.people-directory .standalone-logins ul {list-style:none;padding:0;margin:0}
-.people-directory .standalone-logins h4 {margin:0 0 6px;font-size:11px}
-.people-directory .standalone-login {
-  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
-  padding:12px;border:1px solid var(--line);border-radius:8px;font-size:14px;
-}
-.people-directory .standalone-login + .standalone-login {margin-top:6px}
-.people-directory .standalone-login strong {min-width:0;flex:1 1 125px;overflow-wrap:anywhere}
-.people-directory .standalone-login > span:not(.tool-status) {font-size:13px}
-@media(max-width:650px){
-  .people-directory .standalone-login > span:not(.tool-status) {order:1;flex-basis:100%}
-}
