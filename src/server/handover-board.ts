@@ -89,19 +89,25 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
    blocked?'Blocked':(item.status||'Open').replaceAll('_',' ');
   const href=scopedRepair||item.source==='Training'&&!assigned?null:permittedLink(profile,item,today,assigned||incoming);
   const eventDay=item.occurrenceDate||item.due?.slice(0,10);
-  const period=t?.closed?'History':item.source!=='Event'||item.nextId||t?.review||t?.blocker?'Current':
+  // A reminder may leave Current only when the original system identifies it
+  // as historical and nobody has taken ownership or recorded a follow-up.
+  const past=!t&&!ownerId&&!item.nextId&&!blocked&&item.priority!=='CRITICAL'&&item.pastReminder;
+  const dated=item.source==='Event'||(item.source==='Marketing'&&!!item.occurrenceDate);
+  const period=t?.closed?'History':past?'Past reminders':!dated||item.nextId||t?.review||t?.blocker?'Current':
    eventDay&&eventDay<today&&(!item.due||item.due.slice(0,10)<today)?'Past events':
    item.due&&item.due.slice(0,10)>today?'Upcoming':'Current';
-  const version=digest([item.id,item.due,item.title,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
+  const version=digest([item.id,item.due,item.title,item.outcome,item.ownerRole,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
   items.set(key,item);
   rows.push({
    key,version,source:item.source,department:item.department,views:links,reports,
-   ...(visibleDetail&&item.source==='Event'?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
-   title:visibleDetail||item.sensitive&&readSource&&item.source!=='Training'?item.title:item.source==='Training'&&assigned?item.title:'Assigned '+item.source.toLowerCase()+' work',
+   ...(visibleDetail&&dated?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
+   ...(visibleDetail&&item.ownerRole?{ownerRole:item.ownerRole}:{}),
+   ...(!past&&item.outcome&&(visibleDetail||item.source==='Training'&&assigned&&readSource)?{outcome:item.outcome}:{}),
+   title:visibleDetail||item.sensitive&&readSource&&item.source!=='Training'?past||item.title:item.source==='Training'&&assigned?item.title:'Assigned '+item.source.toLowerCase()+' work',
    status,priority:item.priority||'NORMAL',owner:name(ownerId),next:item.nextId?name(item.nextId):null,
-   due:item.due?.length===10?item.due:due,overdue:!!due&&!t?.closed&&Date.parse(due)<clock,
+   due:item.due?.length===10?item.due:due,overdue:!!due&&!past&&!t?.closed&&Date.parse(due)<clock,
    age:created?Math.max(0,Math.floor((clock-Date.parse(created))/60000)):null,createdAt:created,
-   gap,blocked:blocked?detail?blocked:'Blocked at source':null,
+   gap:past?null:gap,blocked:blocked?detail?blocked:'Blocked at source':null,
    requester:detail?t?.requesterName||(item.requesterId?name(item.requesterId):null):null,
    suggestion:actor.manager&&item.suggestedId&&!ownerId?item.suggestedId:null,href,
    requirementId:item.requirementId&&(wide||incoming)&&hasPermission(profile,'SHIFT_EXECUTION')?item.requirementId:null,
