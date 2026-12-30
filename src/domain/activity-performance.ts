@@ -4,7 +4,7 @@ import type {ActivityOutcomes} from './activity-outcomes';
 import type {ActivityMoney} from './activity-money';
 import type {CalendarEvent} from './tools';
 
-type Range='week'|'month';
+type Range='week'|'month'|'weekEnding';
 type Kind='ACTIVITY'|'EVENT';
 export type ActivityResult={
  eventId:string;title:string;kind:Kind;date:string;start:string;end:string;
@@ -30,6 +30,8 @@ const validDate=(date:string)=>/^20\d\d-\d\d-\d\d$/.test(date)&&Number.isFinite(
 
 export function activityWindow(range:Range,date:string){
  if(!validDate(date))throw new Error('Choose a valid date.');
+ // A Learning Report can end on any weekday. Keep its exact seven service dates.
+ if(range==='weekEnding')return {start:shiftServiceDate(date,-6),end:date};
  if(range==='week'){
   const start=shiftServiceDate(date,-weekday(date));
   return {start,end:shiftServiceDate(start,6)};

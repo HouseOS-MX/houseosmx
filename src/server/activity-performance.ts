@@ -22,7 +22,7 @@ function deskChecks(e:CalendarEvent,state:Record<string,unknown>):ActivityResult
   beforeStart:Number.isFinite(receipt)&&Number.isFinite(start)?receipt<start:null};
 }
 
-export async function readActivityPerformance(range:'week'|'month',date:string,today:string,details?:{financial:boolean}):Promise<ActivityReport>{
+export async function readActivityPerformance(range:ActivityReport['range'],date:string,today:string,details?:{financial:boolean}):Promise<ActivityReport>{
  if((process.env.CLOUDBEDS_PROPERTY_ID||BAR_REPORT_PROPERTY)!==BAR_REPORT_PROPERTY)throw new Error('Property unavailable');
  const doc=await readSharedDocumentFields('tools',details?['calendarEvents','eventPlans']:['calendarEvents']);
  const tools=doc?.state as {calendarEvents?:CalendarEvent[];eventPlans?:EventPlan[]}|undefined;

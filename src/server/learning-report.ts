@@ -56,7 +56,7 @@ export async function readLearningReport(profile:AccessProfile,role:string,perio
     })
   };
   const [events,ops,commercial,training]=await Promise.all([
-    readLearningEvents(ctx),readLearningOperations(ctx,role),readLearningCommercial(ctx),currentTraining(ctx)
+    readLearningEvents(ctx),readLearningOperations(ctx,role),readLearningCommercial(ctx,period),currentTraining(ctx)
   ]);
   return {ok:true,asOf:now.toISOString(),period,current,previous,canExport:hasPermission(profile,'REPORT_EXPORT'),
     parts:{recurring:[...ops.recurring,...events.recurring],commercial:[...commercial,...events.commercial],

@@ -1,12 +1,12 @@
 import {canReadActivityPerformance} from '@/domain/activity-performance-access';
-import {buildActivityReport,type ActivityReport,type ActivitySales} from '@/domain/activity-performance';
+import {activityWindow,buildActivityReport,type ActivityReport,type ActivitySales} from '@/domain/activity-performance';
 import {canReadBarPerformance} from '@/domain/bar-performance-access';
 import {canReadHouseScorecard} from '@/domain/house-scorecard-access';
 import {barDailyGoal,barPeriodGoal} from '@/domain/bar-goals';
 import {HOUSE_OCCUPANCY_TARGET} from '@/domain/house-day-score';
 import {briefingKey,type BriefRecord} from '@/domain/event-board';
 import {programmingScope} from '@/domain/frontdesk-programming';
-import type {LearningContext,LearningItem,LearningRange} from '@/domain/learning-report';
+import type {LearningContext,LearningItem,LearningPeriod,LearningRange} from '@/domain/learning-report';
 import {reportingDates,shiftServiceDate} from '@/domain/reporting-period';
 import {readSharedDocumentFieldsMany} from './house-store';
 import {roomRecords,roomValues} from './house-scorecard';
@@ -58,24 +58,26 @@ export function rankingItem(current:ActivityReport,previous:ActivityReport):Lear
   const evidence=rankings.flatMap(r=>[...new Map(r.events.map(e=>[e.serviceDate,e])).values()].map(e=>
     e.serviceDate+' · '+r.name+' · '+mxn(e.sales)+(e.shared?' · Shared night':'')));
   const nights=new Set(rankings.flatMap(r=>r.events.map(e=>e.serviceDate))).size;
+  const target=(date:string)=>'&activityPeriod='+current.range+'&activityDate='+(current.range==='weekEnding'?current.end:date);
   const links=rankings.flatMap(r=>[...new Set(r.events.map(e=>e.serviceDate))].map(date=>({
-    label:r.name+' · '+date,href:'/tools/reports?report=ACTIVITY_PERFORMANCE&activityKind='+r.kind+'&activityPeriod=week&activityDate='+date
+    label:r.name+' · '+date,href:'/tools/reports?report=ACTIVITY_PERFORMANCE&activityKind='+r.kind+target(date)
   })));
-  const matched=leader&&previous.rankings.find(r=>r.name===leader.name&&r.kind===leader.kind);
+  const soleLeader=leader&&rankings[1]?.average!==leader.average;
+  const matched=soleLeader&&previous.rankings.find(r=>r.name===leader.name&&r.kind===leader.kind);
   const top=(rows:ActivityReport['rankings'])=>rows.length?
     rows.filter(r=>r.average===rows[0].average).map(r=>r.name).join(' / ')+' · '+mxn(rows[0].average):'No comparable sales';
   return {title:'Highest average nightly bar revenue',
     value:top(rankings),prior:top(previous.rankings),
-    detail:[leader&&('Based on '+leader.count+(leader.count===1?' night.':' nights.')),
-      lowest&&leader.average>lowest.average&&('Lowest average · '+lowest.name+' · '+mxn(lowest.average)+'.'),
+    detail:[soleLeader&&('Based on '+leader.count+(leader.count===1?' night.':' nights.')),
+      lowest&&leader.average>lowest.average&&('Lowest average · '+rankings.filter(r=>r.average===lowest.average).map(r=>r.name).join(' / ')+' · '+mxn(lowest.average)+'.'),
       nights+(nights===1?' distinct night':' distinct nights')+' · '+excluded.length+' excluded.'].filter(Boolean).join(' '),
     evidence:['Net bar sales from 7 am to 7 am in Mexico City. Shared nights count once per activity or event.',
       ...(matched?['Previous average for '+matched.name+' · '+mxn(matched.average)]:[]),
       ...evidence,...excluded.map(x=>x.date+' · '+x.name+' · Excluded · '+x.reason)],
-    links:links.length?links:[{label:'Activity Performance',href:'/tools/reports?report=ACTIVITY_PERFORMANCE&activityDate='+current.end}]};
+    links:links.length?links:[{label:'Activity Performance',href:'/tools/reports?report=ACTIVITY_PERFORMANCE'+target(current.end)}]};
 }
 
-async function eventSales(ctx:LearningContext,sales:ActivitySales){
+async function eventSales(ctx:LearningContext,sales:ActivitySales,period:LearningPeriod){
   const {calendarEvents}=await ctx.programme();
   const dates=reportingDates(shiftServiceDate(ctx.previous.from,-1),shiftServiceDate(ctx.current.to,1));
   const briefs=await readSharedDocumentFieldsMany(dates.map(programmingScope),[briefingKey]);
@@ -85,11 +87,14 @@ async function eventSales(ctx:LearningContext,sales:ActivitySales){
     if(state?.[briefingKey]?.[event.id]?.decision?.value==='NO GO')noGo.add(event.id);
   }
   const openNight=operatingDateFor(ctx.now);
-  const build=(r:LearningRange)=>buildActivityReport(days(r).length===7?'week':'month',r.from,ctx.today,calendarEvents,sales,noGo,{start:r.from,end:r.to},false,openNight);
+  const build=(r:LearningRange)=>{
+    const range=period==='week'&&activityWindow('week',r.to).start!==r.from?'weekEnding':period;
+    return buildActivityReport(range,r.to,ctx.today,calendarEvents,sales,noGo,{start:r.from,end:r.to},false,openNight);
+  };
   return rankingItem(build(ctx.current),build(ctx.previous));
 }
 
-export async function readLearningCommercial(ctx:LearningContext):Promise<LearningItem[]>{
+export async function readLearningCommercial(ctx:LearningContext,period:LearningPeriod):Promise<LearningItem[]>{
   const tasks:Promise<LearningItem>[]=[];
   if(canReadHouseScorecard(ctx.profile))tasks.push(occupancy(ctx).catch(()=>unavailable('Average daily occupancy')));
   const barAccess=canReadBarPerformance(ctx.profile),events=canReadActivityPerformance(ctx.profile);
@@ -98,7 +103,7 @@ export async function readLearningCommercial(ctx:LearningContext):Promise<Learni
     const sales=getArchivedParrotDays(ctx.previous.from,shiftServiceDate(ctx.current.to,1),true)
       .then(data=>closedNightSales(data,[...days(ctx.previous),...days(ctx.current)],operatingDateFor(ctx.now)));
     if(barAccess)tasks.unshift(sales.then(data=>bar(ctx,data)).catch(()=>unavailable('Bar sales')));
-    if(events)tasks.push(sales.then(data=>eventSales(ctx,data)).catch(()=>unavailable('Event sales')));
+    if(events)tasks.push(sales.then(data=>eventSales(ctx,data,period)).catch(()=>unavailable('Event sales')));
   }
   return Promise.all(tasks);
 }

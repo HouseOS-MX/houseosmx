@@ -18,7 +18,8 @@ const timed=(e:Listing)=>clock(e.start)&&clock(e.end)&&e.start!==e.end&&
 
 function listings(events:CalendarEvent[],ctx:EomContext){
   const next=shiftServiceDate(ctx.to,1);
-  const selected=events.filter((e):e is Listing=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&!e.cancellation&&
+  // Restoring a date without a replacement preserves its cancellation history.
+  const selected=events.filter((e):e is Listing=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&!e.cancellation?.replacementId&&
     (e.type==='ACTIVITY'||e.type==='EVENT')&&e.date>=ctx.from&&e.date<=next)
     .filter(e=>e.date<=ctx.to||nightOf(e)===ctx.to);
   for(const e of selected){

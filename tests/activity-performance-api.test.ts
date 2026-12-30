@@ -296,3 +296,14 @@ describe('Activity Performance opt-in event details',()=>{
   expectNoReads();
  });
 });
+
+it('preserves the exact seven service dates selected from Learning without changing the calendar week',async()=>{
+ const boundary={...activity,id:'outside',date:'2026-11-30',title:'Previous Monday'};
+ deps.tools.mockResolvedValue({scope:'tools',state:{calendarEvents:[activity,boundary]}});
+ const rolling=await (await get('range=weekEnding&date=2026-12-07')).json();
+ expect(rolling).toMatchObject({start:'2026-12-01',end:'2026-12-07',rankings:[{name:'Karaoke',average:1050}],excluded:[]});
+ expect(deps.archive).toHaveBeenCalledWith(date,next,true);
+ const normal=await (await get('range=week&date=2026-12-07')).json();
+ expect(normal).toMatchObject({start:'2026-12-07',end:'2026-12-13',rankings:[]});
+ expect((await get('range=weekEnding&date=2027-01-04')).status).toBe(400);
+});

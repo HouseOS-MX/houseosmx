@@ -17,11 +17,12 @@ const validDate=(date:string)=>/^20\d{2}-\d{2}-\d{2}$/.test(date)&&Number.isFini
 function initialSelection(today:string){
  const query=new URLSearchParams(typeof window==='undefined'?'':new URL(window.location.href).search);
  const kind:Kind=query.get('report')==='EVENT'||query.get('activityKind')==='EVENT'?'EVENT':'ACTIVITY';
- const range:Range=query.get('activityPeriod')==='month'?'month':'week';
+ const period=query.get('activityPeriod');
  const selected=query.get('activityDate')??'';
  const date=validDate(selected)&&selected<=today?selected:null;
  const lastWeek=shiftServiceDate(activityWindow('week',today).start,-7);
- return {range,kind,week:range==='week'&&date?date:lastWeek,month:range==='month'&&date?date:today};
+ const range:Range=period==='month'?'month':period==='weekEnding'&&date?'weekEnding':'week';
+ return {range,kind,week:range!=='month'&&date?date:lastWeek,weekEnding:date??today,month:range==='month'&&date?date:today};
 }
 
 const value=(n:number|null)=>n===null?'Unrecorded':money(n);
@@ -183,8 +184,8 @@ export function ActivityPerformance({today}:{today:string}){
  const {range,kind}=selection,date=selection[range],key=[range,date,revision].join('/');
  const {start,end}=activityWindow(range,date);
  const priorDay=shiftServiceDate(start,-1);
- const previous=validDate(priorDay)?activityWindow(range,priorDay).start:null;
- const next=shiftServiceDate(end,1);
+ const previous=validDate(priorDay)?(range==='weekEnding'?priorDay:activityWindow(range,priorDay).start):null;
+ const next=shiftServiceDate(end,range==='weekEnding'?7:1);
  const change=(value:string)=>{if(validDate(value)&&value<=today)setSelection({...selection,[range]:value})};
  const current=result?.key===key?result:undefined;
  useEffect(()=>{
@@ -225,14 +226,14 @@ export function ActivityPerformance({today}:{today:string}){
   </header>
   <div className={s.controls}>
    <div className={s.toggle} role="group" aria-label="Report period">
-    {(['week','month'] as const).map(value=><button type="button" key={value} aria-pressed={range===value} onClick={()=>setSelection({...selection,range:value})}>{value==='week'?'Week':'Month'}</button>)}
+    {(['week','month'] as const).map(value=><button type="button" key={value} aria-pressed={(range==='weekEnding'?'week':range)===value} onClick={()=>setSelection({...selection,range:value})}>{value==='week'?'Week':'Month'}</button>)}
    </div>
    <div className={s.navigate}>
     <button type="button" className="btn" onClick={()=>previous&&change(previous)} disabled={!previous}>Previous</button>
-    <input type="date" aria-label="Activity date" min="2000-01-01" value={date} max={today} onChange={e=>change(e.target.value)}/>
+    <input type="date" aria-label={range==='weekEnding'?'Week ending':'Activity date'} min="2000-01-01" value={date} max={today} onChange={e=>change(e.target.value)}/>
     <button type="button" className="btn" onClick={()=>change(next)} disabled={next>today}>Next</button>
    </div>
-   <button type="button" className={'btn '+s.now} onClick={()=>change(today)}>This {range}</button>
+   <button type="button" className={'btn '+s.now} onClick={()=>range==='weekEnding'?setSelection({...selection,range:'week',week:today}):change(today)}>This {range==='weekEnding'?'week':range}</button>
   </div>
   {!current?<p role="status">Loading activities…</p>:current.report?<Results key={key+kind} report={current.report} kind={kind} select={value=>setSelection({...selection,kind:value})}/>:<p role="alert">{current.error}</p>}
  </section>;

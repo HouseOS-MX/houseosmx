@@ -100,6 +100,12 @@ it('matches bar service nights, flags shared nights, respects no go and separate
  const overlap=await (await read()).json();
  expect(overlap.parts.commercial[1].value).toBe('Also here / Karaoke · MX$90');
  expect(overlap.parts.commercial[1].detail).toContain('1 distinct night · 0 excluded');
+ expect(overlap.parts.commercial[1].detail).not.toContain('Based on');
+ expect(overlap.parts.commercial[1].links[0].href).toContain('activityPeriod=weekEnding&activityDate=2026-12-28');
+ const monthly=await (await read('range=month&date=2026-12-22')).json();
+ expect(monthly.parts.commercial[1].links[0].href).toContain('activityPeriod=month&activityDate=2026-12-22');
+ const sunday=await (await read('range=week&date=2026-12-27')).json();
+ expect(sunday.parts.commercial[1].links[0].href).toContain('activityPeriod=week&activityDate=2026-12-22');
  expect(overlap.parts.commercial[1].evidence.filter((line:string)=>line.includes('· Shared night'))).toHaveLength(2);
  expect(overlap.parts.commercial[0].value).toBe('MX$90 · 1/7 nights');
  db.many.mockResolvedValue(new Map([[programmingScope(date),{state:{[briefingKey]:{b:{decision:{value:'NO GO'}}}}}]]));
@@ -137,4 +143,12 @@ it('ranks the selected week by mean full-night sales and counts only covered nig
  expect(ranking.evidence).toContain('2026-12-25 · Trivia · Excluded · Missing Bar sales');
  expect(ranking.links?.map(l=>l.label)).not.toContain('Previous week · 2026-12-14');
  expect(db.archive).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an empty monthly ranking linked to Month even after exactly seven completed days',async()=>{
+ vi.setSystemTime(new Date('2026-12-08T18:00:00Z'));
+ db.profile.mockResolvedValue({...profile,permissions:[...profile.permissions,'REPORT_FINANCE_VIEW','REPORT_OPERATIONS_VIEW','REPORT_GUEST_VIEW']});
+ db.archive.mockResolvedValue(new Map());
+ const report=await (await read('range=month&date=2026-12-01')).json();
+ expect(report.parts.commercial[1].links[0].href).toContain('activityPeriod=month&activityDate=2026-12-07');
 });
