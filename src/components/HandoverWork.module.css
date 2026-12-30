@@ -98,3 +98,11 @@
  .board .tabs:has(>button:nth-child(5)) b{display:block;margin-left:0}
  .board .periods button{padding-inline:3px}
 }
+/* Give the fixed sync and account controls an opaque tray on long lists.
+   Keep the sidebar and sticky top bar above it, and leave the phone nav alone. */
+@media screen and (min-width:781px){
+ :global(.app-shell):has(.board:global(#work-list))::after{
+  content:"";position:fixed;inset:auto 0 0;z-index:35;height:50px;
+  background:var(--paper);border-top:1px solid var(--line)
+ }
+}

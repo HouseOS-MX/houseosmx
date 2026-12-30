@@ -39,3 +39,10 @@
  .handover>header,.handover>header>div{gap:6px}
  .handover>header a:global(.btn){padding:6px 9px;min-height:44px;letter-spacing:0;font-size:12px}
 }
+@media(max-width:620px){
+ :global(.main):has(.handover) :global(.topactions){gap:4px}
+ :global(.main):has(.handover) :global(.topactions .btn){padding-inline:6px;letter-spacing:0}
+ .handover>header :global(.eyebrow){max-width:108px;line-height:1.25;letter-spacing:.05em}
+ .handover>header h1{font-size:23px}
+ .handover>header a:global(.btn){font-family:inherit;font-weight:600;text-transform:none;padding-inline:6px}
+}
