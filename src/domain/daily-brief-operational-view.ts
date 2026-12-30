@@ -1,3 +1,4 @@
+import {briefBirthdayData} from './daily-brief-birthdays';
 import type {PublishedDailyHouseBrief} from '@/server/published-daily-house-brief';
 import type {GuestCase} from '@/domain/types';
 import {guestMomentKey} from '@/domain/guest-moments';
@@ -62,7 +63,7 @@ function retainedSources(brief:PublishedDailyHouseBrief):BriefOperationalSources
 /** One bounded, deterministic composition layer over the existing publication.
  * It owns attention and language only; it cannot write operational truth. */
 export function composeDailyBrief(brief:PublishedDailyHouseBrief):DailyBriefOperationalView{
- const {today,turnover,guests,programming,coverage,guestMoments}=brief.data;
+ const {today,turnover,guests,programming,coverage,guestMoments}=briefBirthdayData(brief.data,brief.date);
  const sources=brief.data.operationalSources??retainedSources(brief);
  const sections:DailyBriefOperationalView['sections']=[],successConditions:string[]=[],commitments:BriefCommitment[]=[];
  const section=(title:string,paragraphs:string[])=>sections.push({title,paragraphs});

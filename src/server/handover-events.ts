@@ -1,7 +1,7 @@
 import {eventWorkAnchor} from '@/domain/handover-event-link';
 import {HANDOVER_PROPERTY} from '@/domain/handover-context';
 import type {WorkItem,WorkRead} from '@/domain/handover-work';
-import {actionForTeam,actionTeam,briefingKey,briefTeams,captureTeam,checkLabels,currentBrief,eventEnded,eventStage,stages,validDay,type BriefRecord,type Team} from '@/domain/event-board';
+import {actionForTeam,actionTeam,briefingTeam as resolveBriefingTeam,briefingKey,briefTeams,captureTeam,checkLabels,currentBrief,eventEnded,eventStage,stages,validDay,type BriefRecord,type Team} from '@/domain/event-board';
 import {buildEventDaySheet,mexicoCityMinute} from '@/domain/event-day-sheet';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
 import {eventCommandHref} from '@/domain/event-builder-navigation';
@@ -111,8 +111,10 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
   due:string|null,status:string,blocked:string|null=null,createdAt:string|null=null){
   const id=prefix+kind+':'+encodeURIComponent(key);
   const routing=route(e,job,due);
-  items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,leadId,department,due,createdAt,status,blocked,
-   title:e.title+' · '+title,permission:'EVENTS_VIEW',href:plan?eventCommandHref(e)+'#'+eventWorkAnchor(kind,key):null,
+  const briefingTeam=kind==='team'?resolveBriefingTeam(key):kind==='check'&&key==='brief'?'Front Desk':undefined;
+  items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,leadId,department,due,createdAt,blocked,briefingTeam,
+   status:briefingTeam?(record.instructions?.[briefingTeam]?'Brief saved · pending':'Briefing pending'):status,
+   title:e.title+' · '+(briefingTeam?'Confirm '+briefingTeam+' briefing':title),permission:'EVENTS_VIEW',href:plan?eventCommandHref(e)+'#'+eventWorkAnchor(kind,key):null,
    ...routing,gap:routing.gap||(!due||!instant(due)?'Confirm time':null)});
  }
  const sheet=buildEventDaySheet(e,plan??{},now);

@@ -241,3 +241,91 @@ it('applies one dorm checklist to the inspected beds only and keeps separate ver
  expect(output()).toContain('Verified ready · 1, 3');
  expect(physicalChecks().filter(c=>c.props.checked)).toHaveLength(0);
 });
+
+it.each([12,23])('allows a failed dorm %s to be rechecked even when every bed needs rework, with no inherited bed checks',async room=>{
+ const source=inspectionFixture(),day='2026-12-29',stamp=day+'T19:00:00Z',roomId='room-'+room;
+ m.state.operatingDate=day;vi.setSystemTime(new Date(stamp));
+ Object.assign(source,{date:day,asOf:stamp,turnoverTraining:{propertyId:source.property.id,enabled:true,available:true,revision:0}});
+ source.turnover.forEach((unit,index)=>{
+  Object.assign(unit,{houseRoomId:roomId,bedNumber:index+1,houseRoomNumber:room,roomName:'Room '+room+' Bed '+(index+1),mappingConfidence:'EXACT_ID',releaseState:'RELEASED',readinessReason:'DEPARTURE'});
+  m.work[unit.id]={status:'REJECTED',evidence:[],updatedAt:stamp,rejectionReason:index?'BED NOT CLEAN':'Dorm failed · floor'};
+ });
+ const ordinary=vi.mocked(fetch).getMockImplementation()!;
+ let review={room:roomId,day,workId:'stage-0',by:'Synthetic inspector',at:stamp,version:1,checks:[] as string[],failure:'Floor'};
+ const posts:string[]=[];
+ vi.mocked(fetch).mockImplementation(async(url,init)=>{
+  if(url==='/api/housekeeping/dorm'){
+   if(init?.method==='POST'){
+    const body=JSON.parse(String(init.body));posts.push(body.action);
+    expect(body).toMatchObject({room:roomId,version:1,action:'RECHECK',day});
+    review={...review,version:2,checks:body.checks,failure:''};
+    return Response.json({review});
+   }
+   return Response.json({day,rooms:{[roomId]:review},revision:review.version});
+  }
+  if(url==='/api/housekeeping/work'&&init?.method==='POST'){
+   const body=JSON.parse(String(init.body));posts.push(body.workId);
+   expect(body).toMatchObject({workId:'stage-1',action:'VERIFY',dorm:{version:2,room:roomId}});
+   m.work[body.workId]={status:'VERIFIED',evidence:[],verifier:'Synthetic inspector',updatedBy:'Synthetic inspector',updatedAt:stamp,acceptance:createTurnoverAcceptanceRecord(body.acceptanceCriteria,'Synthetic inspector',stamp,DORM_STANDARD)};
+   return Response.json({ok:true,committed:true,workRevision:2,workState:m.work[body.workId]});
+  }
+  if(String(url).startsWith('/api/housekeeping/work?'))return Response.json({scope:'housekeeping-'+day,revision:2,state:m.work,removedIds:[]});
+  return ordinary(url,init);
+ });
+ await act(async()=>{view=create(<FrontDeskCommand311/>)});
+ const round=()=>inspectionRows()[0];
+ const button=(label:string)=>round().findAllByType('button').find(n=>n.children.join('')===label)!;
+ expect(output()).toContain('Dorm recheck required');
+ expect(physicalChecks()).toHaveLength(0);
+ await act(async()=>button('Reinspect dorm '+room).props.onClick());
+ expect(button('Save dorm pass').props.disabled).toBe(true);
+ const shared=round().findAllByType('input').filter(n=>n.props.type==='checkbox');
+ expect(shared).toHaveLength(12);
+ for(let i=0;i<12;i++)await act(async()=>round().findAllByType('input')[i].props.onChange());
+ expect(button('Save dorm pass').props.disabled).toBe(false);
+ await act(async()=>button('Save dorm pass').props.onClick());
+ expect(posts).toEqual(['RECHECK']);
+ expect(review.checks).toEqual(sharedChecks.map(c=>c.id));
+ expect(output()).toContain('Dorm passed');
+ expect(physicalChecks()).toHaveLength(0);
+ await act(async()=>button('Reinspect bed 2 after correction').props.onClick());
+ expect(physicalChecks()).toHaveLength(28);expect(physicalChecks().every(n=>!n.props.checked)).toBe(true);
+ await act(async()=>{for(const box of physicalChecks())box.props.onChange()});
+ const verify=button('Verify 1 bed');
+ expect(verify.props.disabled).toBe(false);
+ await act(async()=>verify.props.onClick());
+ expect(posts).toEqual(['RECHECK','stage-1']);
+ expect(output()).toContain('Verified ready · 2');
+ expect(output()).not.toContain('dorm-bed-stage-1');
+ expect(m.work['stage-0'].status).toBe('REJECTED');
+});
+
+it('keeps other checked beds when one is rejected and retains the remaining checklist on a failed individual save',async()=>{
+ const source=inspectionFixture(),ordinary=vi.mocked(fetch).getMockImplementation()!;
+ const day='2026-12-29',stamp=day+'T19:00:00Z';
+ m.state.operatingDate=day;vi.setSystemTime(new Date(stamp));
+ Object.assign(source,{date:day,asOf:stamp,turnoverTraining:{propertyId:source.property.id,enabled:true,available:true,revision:0}});
+ source.turnover.forEach((unit,index)=>Object.assign(unit,{bedNumber:index+1,houseRoomNumber:8,roomName:'Room 8 Bed '+(index+1),mappingConfidence:'EXACT_ID',releaseState:'RELEASED',readinessReason:'DEPARTURE'}));
+ const posts:string[]=[];
+ const state={status:'REJECTED',evidence:[],updatedBy:'Synthetic inspector',updatedAt:stamp,rejectionReason:'BED NOT CLEAN · cleaning / turnover acceptance failed'};
+ vi.mocked(fetch).mockImplementation(async(url,init)=>{
+  if(url==='/api/housekeeping/work'&&init?.method==='POST'){
+   const body=JSON.parse(String(init.body));posts.push(body.workId);
+   expect(body.action).toBe('REJECT');expect(body.dorm).toBeUndefined();
+   return body.workId==='stage-1'?Response.json({error:'Physical source changed.'},{status:409}):Response.json({ok:true,committed:true,workRevision:2,workState:state});
+  }
+  if(String(url).startsWith('/api/housekeeping/work?'))return Response.json({scope:'housekeeping-'+day,revision:2,state:{'stage-0':state},removedIds:[]});
+  return ordinary(url,init);
+ });
+ await act(async()=>{view=create(<FrontDeskCommand311/>)});
+ await act(async()=>{for(const box of physicalChecks().slice(0,5))box.props.onChange()});
+ for(const index of [0,1]){
+  await act(async()=>view!.root.findByProps({'data-testid':'dorm-bed-stage-'+index}).props.onClick());
+  const reject=view!.root.findAllByType('button').find(n=>n.children.includes('Bed not clean'))!;
+  expect(reject.props.disabled).toBe(false);
+  await act(async()=>reject.props.onClick());
+  expect(physicalChecks().filter(n=>n.props.checked)).toHaveLength(5);
+ }
+ expect(posts).toEqual(['stage-0','stage-1']);expect(output()).toContain('Physical source changed.');
+ expect(output()).toContain('BED NOT CLEAN');
+});

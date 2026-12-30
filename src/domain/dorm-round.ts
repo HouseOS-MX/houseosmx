@@ -22,7 +22,7 @@ export function dormRounds(queue:CloudbedsWorkItem[]) {
   return byId;
 }
 
-export type RoundBed={item:CloudbedsWorkItem; binding:string; hold:string; rework?:string};
+export type RoundBed={item:CloudbedsWorkItem; binding:string; hold:string; rework?:string; checking?:boolean; canReport?:boolean};
 export type RoundResult={confirmed:number[]; pending:number[]; reason:string};
 
 // Each request still has its own live authorization, source checks, atomic

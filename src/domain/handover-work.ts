@@ -10,7 +10,7 @@ export type WorkItem = {
  requesterId?:string|null; nextId?:string|null; leadId?:string|null;
  gap?:string|null; blocked?:string|null; requirementId?:string;
  // Link a source-specific row to a generic requirement without creating a second task.
- occurrenceDate?:string; sourceRef?:string; sensitive?:boolean; suggestedId?:string|null;
+ occurrenceDate?:string; briefingTeam?:string; sourceRef?:string; sensitive?:boolean; suggestedId?:string|null;
 };
 export type WorkRead = {items:WorkItem[]; issues:string[]};
 export type WorkPerson = {id:string;name:string};
@@ -19,6 +19,7 @@ export type WorkView = 'mine'|'team'|'following'|'duty'|'house'|'front-desk';
 
 export type WorkAction='assign'|'handoff'|'accept'|'decline'|'withdraw'|'block'|'resume'|'submit'|'verify'|'return'|'note'|'link'|'follow';
 export type WorkRow={
+ occurrenceDate?:string; briefingTeam?:string;
  key:string; version:string; source:WorkSource; title:string; department:string;
  owner:string; next:string|null; due:string|null; overdue:boolean; age:number|null; createdAt:string|null;
  views:WorkView[]; reports:string[]; status:string; priority:string; gap:string|null; blocked:string|null;

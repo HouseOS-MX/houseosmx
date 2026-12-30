@@ -1,6 +1,7 @@
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,expect,it} from 'vitest';
+import {buildEventDaySheet} from '@/domain/event-day-sheet';
 import {EventDaySheet} from '@/components/EventDaySheet';
 import {EventOpening,type useOpening} from '@/components/EventOpening';
 import {actionForTeam,actionTeam,briefTeams,captureTeam,currentBrief,type BriefRecord} from '@/domain/event-board';
@@ -13,7 +14,7 @@ const plan:EventPlan={id:'p',eventId:event.id,status:'PUBLISHED',intention:'Conc
 const stamp={by:'Host',at:'2026-12-31T12:00Z',note:'Walk the stage'};
 function markup(record:BriefRecord={},allow=true){
  const opening:ReturnType<typeof useOpening>={value:{eventId:event.id,date:event.date,revision:1,record,checks:{details:true,owner:true,brief:true,'guest-impact':true,readiness:false},canWrite:allow,schedule:{matches:[{role:'Event Lead',state:'assigned',name:'Jo'}]}},submit:async()=>false,busy:false,error:'',notice:'',reload:()=>{}};
- return renderToStaticMarkup(<EventOpening event={event} plan={plan} today={event.date} missing={false} opening={opening}/>);
+ return renderToStaticMarkup(<EventOpening event={event} plan={plan} today={event.date} missing={false} opening={opening} sheet={buildEventDaySheet(event,plan,new Date(event.date+'T12:00Z'))}/>);
 }
 describe('Team briefings',()=>{
  it('runs each team list in Day Sheet order from prep through midnight, with undated work last',()=>{
@@ -48,6 +49,15 @@ describe('Team briefings',()=>{
   expect(JSON.stringify(existing)).toBe(before);
  });
 
+ it('explains who can confirm a spoken briefing and distinguishes saved notes from confirmation',()=>{
+  const writable=markup({instructions:{'Event Lead':stamp}});
+  expect(writable).toContain('Brief saved · pending');
+  expect(writable).toContain('Speak to the team, then confirm the briefing. Notes are optional.');
+  expect(writable).toContain('Confirm Event Lead briefing');
+  const readOnly=markup({},false);
+  expect(readOnly).toContain('Read only. Ask the authorized event lead or planner to confirm the briefing.');
+  expect(readOnly).not.toContain('Confirm Event Lead briefing');
+ });
  it('shows a dedicated lead, reroutes earlier lead tasks and keeps separate Operations coverage',()=>{
   const html=markup();
   expect(actionTeam(lead)).toBe('Event Lead');

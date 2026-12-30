@@ -149,9 +149,26 @@ describe('Handover reads the live, dated Event Command checklist',()=>{
   const brief=items.find(w=>w.id.endsWith(':check:brief'))!;
   expect(frontDeskEventHref(brief,day)).toBe('/app#'+deskCheckAnchor('nye','brief'));
   expect(frontDeskEventHref(brief,prep)).toBeNull();
+  const overridden={...brief,due:prep+'T12:00'};
+  expect(frontDeskEventHref(overridden,prep)).toBeNull();
+  expect(frontDeskEventHref(overridden,day)).toBe('/app#'+deskCheckAnchor('nye','brief'));
   expect(frontDeskEventHref(items.find(w=>w.id.includes(':action:'))!,day)).toBeNull();
   vi.setSystemTime(new Date('2027-01-01T08:00:00Z'));
   expect((await readHandoverEvents(eligible)).items.map(w=>w.id)).toEqual(['event:nye:action:invite']);
+ });
+ it('identifies a spoken briefing even when optional instructions have already been saved',async()=>{
+  data.eventPlans[0].departmentWork!.push(task('prep',{department:'Bar'}));
+  const pending=async()=> (await readHandoverEvents(eligible)).items.filter(w=>w.briefingTeam);
+  const front={title:'New Year · Confirm Front Desk briefing',briefingTeam:'Front Desk',href:'/operations/events/nye#event-work-team-Front%20Desk'};
+  const bar={title:'New Year · Confirm Bar briefing',briefingTeam:'Bar',href:'/operations/events/nye#event-work-team-Bar'};
+  expect(await pending()).toMatchObject([{...front,status:'Briefing pending'},{...bar,status:'Briefing pending'}]);
+  const receipt={at:'2026-12-30T10:00:00Z',by:'Staff',note:'Staff only'};
+  opening.set(programmingScope(day),{[briefingKey]:{nye:{instructions:{Bar:receipt}}}});
+  expect(await pending()).toMatchObject([front,{...bar,status:'Brief saved · pending'}]);
+  expect(JSON.stringify(await pending())).not.toContain(receipt.note);
+  opening.set(programmingScope(day),{[briefingKey]:{nye:{teams:{Bar:receipt}}},'nye:brief':true});
+  expect(await pending()).toEqual([]);
+  expect((await actions()).prep).toMatchObject({occurrenceDate:day,due:prep+'T13:59'});
  });
  it('shows valid published checks without a plan only through the existing Front Desk surface',async()=>{
   data.eventPlans=[];

@@ -1,8 +1,20 @@
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
-const {previousNightResults,nightDateLabel}=await import(new URL('../public/world-at-the-bar-history.mjs',import.meta.url).href);
+const {todayStanding,previousNightResults,nightDateLabel}=await import(new URL('../public/world-at-the-bar-history.mjs',import.meta.url).href);
 const now='2026-11-02T18:00:00.000Z';
 const history=()=>({version:1,zone:'America/Mexico_City',basis:'CONFIRMED_MANUAL_ADD_MINUS_UNDO',asOf:now,expiresAt:'2026-11-02T18:01:00.000Z',previousNights:[{date:'2026-11-01',status:'AVAILABLE',count:2,winners:[{country:'GB',count:2},{country:'IE',count:2},{country:'MX',count:2}]},{date:'2026-10-31',status:'NO_ENTRIES',count:0,winners:[]},{date:'2026-10-30',status:'UNAVAILABLE',count:null,winners:[]}]});
+describe('today on the counter and paired TV',()=>{
+ it('shows all confirmed co-leaders and clears the result at CDMX midnight',()=>{
+  const summary={date:'2026-11-02',todayLeaders:{count:5,countries:['MX','GB','FR']}};
+  expect(todayStanding(summary,now)).toMatchObject({count:5,winners:[{name:'France'},{name:'Mexico'},{name:'United Kingdom'}]});
+  expect(todayStanding(summary,'2026-11-03T06:00:00Z')).toBeNull();
+ });
+ it('keeps no drinks distinct from missing or invalid daily results',()=>{
+  const date='2026-11-02';
+  expect(todayStanding({date,todayLeaders:{count:0,countries:[]}},now)).toEqual({count:0,winners:[]});
+  for(const todayLeaders of [null,{count:3,countries:[]},{count:1,countries:['ZZ']},{count:1,countries:['GB','GB']}])expect(todayStanding({date,todayLeaders},now)).toBeNull();
+ });
+});
 describe('previous three confirmed nights',()=>{
  it('uses readable date-only labels while preserving canonical keys and ordering',()=>{const nights=previousNightResults(history(),now);expect(nights.map((n:any)=>n.date)).toEqual(['2026-11-01','2026-10-31','2026-10-30']);expect(nights.map((n:any)=>nightDateLabel(n.date))).toEqual(['1 Nov 2026','31 Oct 2026','30 Oct 2026']);expect(nightDateLabel('2026-11-16')).toBe('16 Nov 2026');expect(nightDateLabel('2024-02-29')).toBe('29 Feb 2024');expect(nightDateLabel('2026-01-01')).toBe('1 Jan 2026')});
  it('does not shift a calendar label with the device time zone',()=>{const prior=process.env.TZ;try{for(const zone of ['Pacific/Honolulu','Pacific/Auckland']){process.env.TZ=zone;expect(nightDateLabel('2026-11-16')).toBe('16 Nov 2026');expect(nightDateLabel('2026-01-01')).toBe('1 Jan 2026')}}finally{if(prior===undefined)delete process.env.TZ;else process.env.TZ=prior}});

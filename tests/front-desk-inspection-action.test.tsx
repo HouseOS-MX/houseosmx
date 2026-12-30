@@ -77,3 +77,23 @@ it('permits local staging on a different bed while retaining the global one-requ
  await act(async()=>{expect(await result.save('B','Bed B','VERIFY',undefined,criteria)).toBe(false)});expect(fetch).toHaveBeenCalledTimes(1);
  await act(async()=>{finish(Response.json({ok:true,committed:true,workRevision:4,workState:saved}));await done});expect(result.blocked('A')).toBe(false);expect(result.confirmed.A).toEqual(saved);expect(fetch).toHaveBeenCalledTimes(2);
 });
+it('loads an existing verified bed immediately after another inspector saved it, without attributing a second verification',async()=>{
+ const refresh=vi.fn();
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json({alreadyInspected:true,refreshInspection:true,error:'Already saved'},{status:409}))
+   .mockResolvedValueOnce(Response.json({scope:'housekeeping-'+date,revision:4})).mockResolvedValueOnce(read());
+ await act(async()=>{expect(await result.save('A','Bed A','VERIFY',undefined,criteria,undefined,'A',refresh)).toBe(false);});
+ expect(refresh).toHaveBeenCalledOnce();
+ expect(result.confirmed.A).toEqual(saved);expect(result.revisions.A).toBe(4);
+ expect(result.feedback?.phase).toBe('RECORDED');
+ expect(vi.mocked(fetch).mock.calls.filter(x=>x[1]?.method==='POST')).toHaveLength(1);
+});
+it('keeps an unavailable existing inspection blocked until a saved-only check succeeds',async()=>{
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json({alreadyInspected:true,refreshInspection:true,error:'Already saved'},{status:409}))
+   .mockRejectedValueOnce(Error('Read unavailable'));
+ await act(async()=>{await result.save('A','Bed A','VERIFY',undefined,criteria)});
+ expect(result.feedback?.phase).toBe('UNCONFIRMED');expect(result.blocked('A')).toBe(true);
+ vi.mocked(fetch).mockResolvedValueOnce(Response.json({scope:'housekeeping-'+date,revision:4})).mockResolvedValueOnce(read());
+ await act(async()=>{await result.check('A')});
+ expect(result.feedback?.phase).toBe('RECORDED');expect(result.confirmed.A).toEqual(saved);
+ expect(vi.mocked(fetch).mock.calls.filter(x=>x[1]?.method==='POST')).toHaveLength(1);
+});

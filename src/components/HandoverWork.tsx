@@ -101,7 +101,7 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
  const scope=active.filter(r=>!person||r.reports.includes(person));
  const matching=scope.filter(r=>r.period===period&&(filter==='All'||filter==='Overdue'&&r.overdue||filter==='Blocked'&&r.blocked||
    filter==='Incoming'&&r.incoming||filter==='Needs owner'&&r.owner==='Unassigned'||filter===r.source)
-  &&[r.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  &&[r.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  const featured=matching.find(r=>r.key===focus);
  const visible=(featured?[featured,...matching.filter(r=>r!==featured)]:matching).slice(0,limit);
  const allFilters=['All','Incoming','Overdue','Blocked','Needs owner',...Array.from(new Set(scope.map(r=>r.source))).sort()];
@@ -155,11 +155,13 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
     const prompt=editing&&prompts[editing.action];
     const act=(action:WorkAction)=>setEdit({key:r.key,action,version:r.version});
     const personalGuest=personalTransfers&&r.source==='Guest Care'&&r.href?.startsWith('/operations/staff-overview/handoff/');
-    const needsNative=r.source==='Event'||r.source==='Maintenance';
+    const desk=r.source==='Event'&&r.href?.startsWith('/app');
+    const requirement=r.source==='Event'&&r.href?.startsWith('/operations/requirements/');
+    const sourceLabel=r.source!=='Event'?r.source:requirement?'requirement':desk?'Front Desk':r.briefingTeam?'team briefing':'Event Command';
     return <details key={r.key} className={styles.task} data-highlight={focus===r.key} data-key={r.key}>
      <summary>
       <span className={styles.main}>
-       <small>{r.source==='Event'?'Event Command':r.source} · {r.department}{r.priority==='CRITICAL'||r.priority==='HIGH'?' · '+r.priority:''}</small>
+       <small>{r.source==='Event'?(desk?'Front Desk':requirement?'Requirement':r.href?'Event Command':'Event'):r.source}{r.occurrenceDate&&' · '+r.occurrenceDate} · {r.department}{r.priority==='CRITICAL'||r.priority==='HIGH'?' · '+r.priority:''}</small>
        <strong>{personalGuest?'Guest Care · assigned follow-up':r.title}</strong>
        <span>{r.owner}{r.next?' → '+r.next:''}{r.age!==null&&!r.closed?' · Open '+age(r.age):''}</span>
       </span>
@@ -175,10 +177,18 @@ function Board({day,initial='mine',onAccepted,personalTransfers}:Props){
       {r.next&&<div>{r.owner} stays responsible until {r.next} accepts.</div>}
       {r.suggestion&&<div>Suggested from Schedule · {data.recipients.find(p=>p.id===r.suggestion)?.name}</div>}
       {r.history.length>0&&<ol className={styles.history}>{r.history.map((h,i)=><li key={i}><time>{stamp(h.at)}</time> <b>{h.actor}</b> · {h.label}{h.note&&' · '+h.note}</li>)}</ol>}
-      {needsNative&&<small>{r.source==='Event'?'Event Command controls completion. Submit a result here for the lead to check.':'Repair and verification stay on the original ticket.'}</small>}
-      {!r.href&&!r.actions.length&&<small>Ask the duty lead to confirm the next step. Source access is restricted.</small>}
+      {r.source==='Maintenance'&&<small>Repair and verification stay on the original ticket.</small>}
+      {r.source==='Event'&&<div>
+       {desk?(r.briefingTeam?'After speaking to the team, tick the briefing check in Front Desk.':'Complete this check in Front Desk.'):
+        requirement?'Review the linked requirement. Front Desk checks belong to the event’s operating day.':
+        !r.href?(r.department==='Front Desk'&&r.briefingTeam?'Ask Front Desk to confirm the briefing on the operating day.':'Ask the duty lead to check the event and your access.'):
+        r.briefingTeam?'After speaking to the team, the event lead or planner confirms the briefing in Event Command → Team briefings. Notes are optional.':
+        'Complete this task on the Day Sheet in Event Command.'}
+       {r.actions.includes('submit')&&' Submit result only sends an update for review.'}
+      </div>}
+      {r.source!=='Event'&&!r.href&&!r.actions.length&&<small>Ask the duty lead to confirm the next step. Source access is restricted.</small>}
       <div className={styles.actions}>
-       {r.href&&!(day&&r.source==='House Manager')&&<a className="btn" href={personalGuest?'#personal-transfers':r.href}>Open {r.source==='Event'?(r.href.startsWith('/app')?'Front Desk':'Event Command'):r.source}</a>}
+       {r.href&&!(day&&r.source==='House Manager')&&<a className="btn" href={personalGuest?'#personal-transfers':r.href}>Open {sourceLabel}</a>}
        {r.incoming&&r.requirementId&&personalTransfers&&<a className="btn" href="#personal-transfers">Review transfer</a>}
        {!personalTransfers&&r.incoming&&r.requirementId&&!r.actions.includes('accept')&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void save('requirement',r)}>Accept ownership</button>}
        {r.actions.filter(a=>!day||!linking||a==='link').map(a=><button key={a} type="button" className={'btn '+(['assign','accept','submit','verify','link'].includes(a)?'primary':'')} disabled={busy} onClick={()=>act(a)}>{actionLabels[a]}</button>)}

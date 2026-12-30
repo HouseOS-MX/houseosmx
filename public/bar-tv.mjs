@@ -1,4 +1,5 @@
 import {country,continentStandings} from './world-at-the-bar-game.mjs';
+import {todayStanding} from './world-at-the-bar-history.mjs';
 import {closingCountdown} from './world-at-the-bar-shared.mjs';
 const $=id=>document.getElementById(id);
 const main=document.querySelector('main'),form=document.querySelector('form');
@@ -55,9 +56,9 @@ function score(view){
  anchor={view,server:Date.parse(view.asOf),local:performance.now()};countdown();
  rows=Object.entries(view.counts).map(([code,count])=>({code,count})).filter(r=>r.count>0&&country(r.code)).sort((a,b)=>b.count-a.count||name(a.code).localeCompare(name(b.code)));
  if(page*12>=rows.length)page=0;
- const first=rows[0],ties=rows.filter(r=>r.count===first.count).length;
- $('leader').textContent=!first?'—':ties>1?ties+' countries tied':name(first.code);
- $('gap').textContent=!first?'Game open':first.count+' entries'+(ties>1?' each':rows.length>1?' · '+(first.count-rows[1].count)+' ahead':'');
+ const today=todayStanding(view,new Date(view.asOf)),leaders=today?.winners||[];
+ $('leader').textContent=!today?'Unavailable':!leaders.length?'—':leaders.length>2?leaders.length+' countries tied':leaders.map(r=>r.name).join(' + ');
+ $('gap').textContent=!today?'Daily standings unavailable':!leaders.length?'No entries today':today.count+(today.count===1?' drink':' drinks')+(leaders.length>1?' each · tied':'');
  $('sum').textContent=String(rows.reduce((n,r)=>n+r.count,0));
  $('active').textContent=rows.length+(rows.length===1?' country':' countries');
  $('pace').textContent=view.pace==null?'—':view.pace.toFixed(1);
