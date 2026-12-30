@@ -10,11 +10,12 @@ export function useHandoverDestination<T>(
  const [anchor,setAnchor]=useState('');
  const [missing,setMissing]=useState(false);
  const [selected,setSelected]=useState('');
+ const [revealed,setRevealed]=useState('');
  const landed=useRef(false);
  useEffect(()=>{
   if(typeof window==='undefined')return;
   const read=()=>{
-   landed.current=false;setMissing(false);setSelected('');
+   landed.current=false;setMissing(false);setSelected('');setRevealed('');
    const hash=window.location?.hash||'';
    setAnchor(hash.startsWith('#handover-'+kind+'-')?hash:'');
   };
@@ -46,7 +47,9 @@ export function useHandoverDestination<T>(
   const index=keys.indexOf(selected);
   if(index<0||index!==keys.lastIndexOf(selected))return;
   const target=rows[index];
-  reveal(target);
+  // Wait for React to commit the tab or room disclosure before looking up
+  // its children. A paint may run before a deferred state change commits.
+  if(revealed!==selected){reveal(target);setRevealed(selected);return}
   const frame=requestAnimationFrame(()=>{
    const node=element(target);
    if(!node){setMissing(true);return}

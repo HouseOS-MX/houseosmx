@@ -51,3 +51,16 @@ it('rejects missing and ambiguous matches without selecting a substitute',async(
  }
  expect(reveal).not.toHaveBeenCalled();
 });
+
+it('waits for the room to render even if the next frame arrives before React commits it',async()=>{
+ vi.stubGlobal('requestAnimationFrame',(fn:FrameRequestCallback)=>{fn(1);return 1});
+ function Room(){
+  const [open,expand]=React.useState('');
+  const message=useHandoverDestination('inspection',true,[bed],
+   id=>[date,id],expand,id=>open===id?{focus,scrollIntoView} as unknown as HTMLElement:null);
+  return <div>{message}</div>;
+ }
+ await render(<Room/>);
+ await vi.waitFor(()=>expect(focus).toHaveBeenCalledOnce());
+ expect(JSON.stringify(renderer!.toJSON())).not.toContain('Refresh Handover');
+});
