@@ -53,8 +53,14 @@ export function actionTeam(action:EventDepartmentWork){
  if(action.department==='Operations'&&eventOwnerRole(action.owner)==='Event Lead')return 'Event Lead';
  return eventTeamLabel(action.department);
 }
+// Partner workstreams route the same checklist item to an external briefing.
+// Keep the responsible department internal so a planner can edit and save it.
+export function partnerWorkstream(action:EventDepartmentWork):Team|undefined{
+ const label=action.workstream?.trim();
+ return label==='DJs'||label==='External cleaning staff'||label==='External bartenders'?label:undefined;
+}
 export function actionForTeam(action:EventDepartmentWork,team:string){
- return actionTeam(action)===team||action.supportingDepartments?.some(d=>eventTeamLabel(d)===team)||
+ return actionTeam(action)===team||partnerWorkstream(action)===team||action.supportingDepartments?.some(d=>eventTeamLabel(d)===team)||
   (team===captureTeam&&/^(content capture|photography|content creator|photographer)$/i.test(action.workstream?.trim()||''));
 }
 export const briefingKey='__eventBriefsV1';

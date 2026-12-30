@@ -21,6 +21,7 @@ export type WorkView = 'mine'|'team'|'following'|'duty'|'house'|'front-desk';
 
 export type WorkAction='assign'|'handoff'|'accept'|'decline'|'withdraw'|'block'|'resume'|'submit'|'verify'|'return'|'note'|'link'|'follow';
 export type WorkRow={
+ managerSection?:{id:string;title:string};
  outcome?:string; ownerRole?:string;
  occurrenceDate?:string; briefingTeam?:string;
  key:string; version:string; source:WorkSource; title:string; department:string;

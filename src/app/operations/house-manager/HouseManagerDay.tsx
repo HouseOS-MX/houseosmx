@@ -1,6 +1,7 @@
 "use client";
 
-import HandoverWork from '@/components/HandoverWork';
+import type {WorkBoard} from '@/domain/handover-work';
+import HandoverWork, {type SectionActions} from '@/components/HandoverWork';
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAccessSession } from "@/components/AccessGate";
@@ -10,6 +11,8 @@ import { checkIds, isOperatingDate, type DayView, type FieldChange } from "@/dom
 import { useStaffDraft } from "@/lib/use-staff-draft";
 import ui from "../operations-review.module.css";
 import styles from "./day.module.css";
+
+const sectionTitles = new Map(sections.map(s => [s.gapId, s.title]));
 
 export default function HouseManagerDay({ today }: { today: string }) {
   const { profile } = useAccessSession();
@@ -46,6 +49,8 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
   const [busy, setBusy] = useState(false);
   const [remaining, setRemaining] = useState(false);
   const saving = useRef(false);
+  const actions = useRef<SectionActions>(null);
+  const [work, setWork] = useState<WorkBoard | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -118,7 +123,7 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
     <div aria-live="polite">{notice}</div>
     {(error || draft.error) && <p role="alert">{error || draft.error}</p>}
     {conflicts.map(({ id }) => <section key={id} className="card">
-      <strong>{sections.flatMap(s => s.checks).find(c => c.id === id)?.label ?? observations.find(o => o.id === id)?.label}</strong>
+      <strong>{sectionTitles.get(id) ?? sections.flatMap(s => s.checks).find(c => c.id === id)?.label ?? observations.find(o => o.id === id)?.label}</strong>
       <p>Saved by another editor: {saved.fields[id] || "(empty)"}</p>
       <button className="btn" onClick={() => { draft.forget([id, "base:" + id]); setError(""); }}>Use saved value</button>
       <button className="btn" onClick={() => { draft.change("base:" + id, saved.fields[id] ?? ""); setError(""); }}>Keep my edit</button>
@@ -127,14 +132,29 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
       {remaining && completed === checkIds.length && <p role="status">All checks are marked. Choose All checks to review them.</p>}
       {ordered.map((section, index) => {
         const done = section.checks.filter(c => value(c.id) === "yes").length;
-        if (remaining && done === section.checks.length) return null;
+        const id = section.gapId;
+        const hasNote = !!value(id).trim();
+        const modified = draft.fields[id] !== undefined;
+        const assignments = work?.rows.filter(row => row.linkedDay === date && row.managerSection?.id === id) || [];
+        if (remaining && done === section.checks.length && !hasNote && !modified && !assignments.some(row => !row.closed)) return null;
         return <details className={styles.group} key={section.title} open={remaining || index === 0 || undefined}>
-          <summary><strong>{section.title}</strong><span data-complete={done === section.checks.length}>{done} / {section.checks.length}</span></summary>
+          <summary><strong>{section.title}{(hasNote || modified) && <small className={styles.noteFlag}>{modified ? "Unsaved note" : "Section note"}</small>}</strong><span data-complete={done === section.checks.length}>{done} / {section.checks.length}</span></summary>
           {section.team && <p className={ui.hint}>{section.team}</p>}
           {section.checks.map(({ id, label }) => remaining && value(id) === "yes" ? null : <label key={id} className={styles.check}>
             <input type="checkbox" checked={value(id) === "yes"} onChange={event => edit(id, event.target.checked ? "yes" : "")} />
             <span>{label}{draft.fields[id] !== undefined && <small aria-hidden="true">Unsaved</small>}</span>
           </label>)}
+          <div className={styles.note + " " + styles.gap}>
+            <label htmlFor={id}><strong>What wasn’t done and why?</strong></label>
+            <textarea id={id} rows={2} maxLength={12000} value={value(id)} placeholder="Leave blank if nothing was missed."
+              onChange={event => edit(id, event.target.value)} />
+            {modified ? <small className={styles.pending}>Unsaved · Use Save daily entry above.</small> :
+              hasNote && work?.canCreate && <button type="button" className="btn" onClick={() => actions.current?.start(id)}>Create follow-up</button>}
+            {(hasNote || modified) && !work && <small>See Follow-ups below for availability.</small>}
+            {assignments.map(row => <button type="button" className="btn" key={row.key} onClick={() => actions.current?.show(row)}>
+              {row.title} · {row.owner} · {row.status} →
+            </button>)}
+          </div>
         </details>;
       })}
       <section id="daily-notes" className={ui.panel}><h2>Daily observations</h2>
@@ -149,6 +169,6 @@ function DayEditor({ date, onSaving }: { date: string; onSaving: (value: boolean
         </div>
       </section>
     </fieldset>
-    <HandoverWork day={date}/>
+    <HandoverWork day={date} dayEditor={{actions, titles:sectionTitles, onBoard:setWork}}/>
   </>;
 }

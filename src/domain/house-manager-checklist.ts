@@ -1,6 +1,7 @@
 // Stable IDs are persisted with each daily entry.
 export const sections = [
   {
+    gapId: "gap-walkthrough",
     title: "Property Inspection (10:00 AM)",
     checks: [
       { id: "walkthrough-1", label: "Completed full property walkthrough" },
@@ -14,6 +15,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-daily-info",
     title: "House OS & Daily Information",
     checks: [
       { id: "daily-info-1", label: "Reviewed previous shift handover" },
@@ -28,6 +30,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-morning-huddle",
     title: "Morning Huddle (10:30 AM)",
     team: "Reception, Cleaning & Maintenance",
     checks: [
@@ -41,6 +44,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-reception",
     title: "Reception & Guest Experience",
     checks: [
       { id: "reception-1", label: "Conducted unannounced reception observations" },
@@ -56,6 +60,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-readiness",
     title: "Room Readiness & Maintenance",
     checks: [
       { id: "readiness-1", label: "Confirmed Housekeeping received accurate checkout information" },
@@ -67,6 +72,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-check-in",
     title: "Check-in Support (1:50 PM – 2:30 PM)",
     checks: [
       { id: "check-in-1", label: "Present at reception during check-in rush" },
@@ -77,6 +83,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-afternoon-huddle",
     title: "Afternoon Huddle (4:00 PM)",
     team: "Reception, Cleaning, Maintenance & Bar",
     checks: [
@@ -93,6 +100,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-bar-activity",
     title: "Bar & Activity Readiness",
     checks: [
       { id: "bar-activity-2", label: "Verified activity setup and materials are ready" },
@@ -105,6 +113,7 @@ export const sections = [
     ],
   },
   {
+    gapId: "gap-handover",
     title: "End-of-Shift Handover (Before 6:00 PM)",
     checks: [
       { id: "handover-1", label: "Reviewed outstanding guest complaints and operational issues" },

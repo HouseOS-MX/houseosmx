@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {sections} from '@/domain/house-manager-checklist';
+import {validFields} from '@/domain/house-manager-day';
 import {HANDOVER_PROPERTY} from '@/domain/handover-context';
 import type {WorkAction,WorkItem} from '@/domain/handover-work';
 import {requirementTimestamp} from '@/domain/requirement-timestamp';
@@ -7,7 +9,7 @@ import {getSharedDocumentRaw,saveSharedDocument} from './house-store';
 type Entry={at:string;actor:string;by:string;label:string;note:string};
 export type Track={
  key:string; day:string|null; requester:string; requesterName:string;
- task?:{title:string;due:string;createdAt:string};
+ task?:{title:string;due:string;createdAt:string;sectionId?:string};
  assigned?:string; offered?:string; blocker?:string; review?:boolean; closed?:boolean;
  history:Entry[];
 };
@@ -50,6 +52,17 @@ function audit(a:Actor,label:string,note:string,at:string):Entry{
 function tracked(key:string,a:Actor,day:string|null):Track{
  return {key,requester:a.id,requesterName:a.name,day,history:[]};
 }
+// Only the stable section ID goes into the staff ledger. The reason is
+// part of the House Manager entry and may contain manager-only information.
+export async function checkSectionOrigin(day:string,id:string){
+ const scope='house-manager-day:'+HANDOVER_PROPERTY+':'+day;
+ const entry=await getSharedDocumentRaw(scope);
+ if(entry){
+  if(entry.scope!==scope||!validFields(entry.state))throw new WorkError('Cannot confirm the saved section. Refresh House Manager.',503);
+  if(entry.state[id]?.trim())return;
+ }
+ throw new WorkError('Save the section note on this day before assigning a follow-up.');
+}
 export function newTask(body:Record<string,unknown>,a:Actor,day:string,now:string):Track{
  if(!a.manager)throw new WorkError('House Manager assignment access required.',403);
  const title=input(body.title,180),assigned=person(body.recipient,a);
@@ -61,7 +74,10 @@ export function newTask(body:Record<string,unknown>,a:Actor,day:string,now:strin
  if(!/^[a-zA-Z0-9-]{12,80}$/.test(String(body.operationId)))throw new WorkError('Start a new follow-up.',400);
  const key=digest([HANDOVER_PROPERTY,a.id,body.operationId]);
  const blocker=body.note?input(body.note):undefined;
- return {...tracked(key,a,day),assigned,task:{title,due,createdAt:now},blocker,
+ const sectionId=body.sectionId;
+ if(sectionId!==undefined&&(typeof sectionId!=='string'||!sections.some(s=>s.gapId===sectionId)))
+   throw new WorkError('Choose a House Manager section.',400);
+ return {...tracked(key,a,day),assigned,task:{title,due,createdAt:now,...(sectionId?{sectionId}:{})},blocker,
   history:[audit(a,'Assigned',blocker||'',now)]};
 }
 export function ownTask(t:Track):WorkItem{

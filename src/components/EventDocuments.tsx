@@ -48,7 +48,7 @@ export default function Documents({eventId,date,team}:Props){
   setBusy(true);
   const target=template?'file':kind;
   try{
-   const response=await fetch(url({team:filter,kind:target,op:template?'attach':'upload',file:template?.id??''}),{
+   const response=await fetch(url({team:template?.team??filter,kind:target,op:template?'attach':'upload',file:template?.id??''}),{
     method:'POST',headers:{'x-brief-action':'save','x-brief-name':encodeURIComponent(upload?.name??''),'content-type':'application/octet-stream'},body:upload
    });
    const result=await response.json();
@@ -130,7 +130,11 @@ export default function Documents({eventId,date,team}:Props){
     <button type="button" className="btn" onClick={reset}>Cancel</button>
    </div>
   </div>}
-  {list&&eventId&&<><b>Event files</b>{renderRows(list.files.filter(f=>!team||f.team===team),'file')}</>}
+  {list&&eventId&&<><b>Event files</b>{renderRows(list.files.filter(f=>!team||f.team===team||(f.team==='External partners'&&f.fromTemplate)),'file')}</>}
   {list&&!folder&&<><b>Provider templates</b>{renderRows(list.templates.filter(f=>f.team===filter),'template')}</>}
+  {list&&!folder&&filter!=='External partners'&&list.templates.some(row=>row.team==='External partners')&&
+    <details><summary>Shared provider templates</summary>
+     {renderRows(list.templates.filter(row=>row.team==='External partners'),'template')}
+    </details>}
  </section>;
 }
