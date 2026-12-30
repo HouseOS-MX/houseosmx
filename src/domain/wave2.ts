@@ -1,3 +1,4 @@
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {marketingArchived,marketingComplete} from "./marketing-work";
 import type {CalendarEvent,EventDepartment,EventPlan,MarketingItem,StandardTemplateDefinition} from "@/domain/tools";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
@@ -81,7 +82,7 @@ export function deriveWave2Consequences(input:{
    rows.push({id:`${event.id}:marketing:${item.id}`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate,daysBefore:Math.max(0,wave2DaysBetween(dueDate,event.date)),kind:"MARKETING",department:"Marketing",label:item.title,detail:`${item.deliverable} · ${item.channel}`,status:statusFor(dueDate,complete,item.promiseStatus==="REJECTED",today),source:"Marketing Workspace"});
   }
 
-  for(const work of plan?.departmentWork||[]){
+  for(const work of occurrenceWork(event,plan?.departmentWork||[])){
    const dueDate=work.scheduledAt?.slice(0,10)||shiftWave2Date(event.date,-Math.max(0,work.daysBefore||0));
    rows.push({id:`${event.id}:work:${work.id}`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate,daysBefore:Math.max(0,work.daysBefore||0),kind:"DEPARTMENT_WORK",department:work.department,label:work.task,detail:`${work.owner?`Owner ${work.owner}. `:""}${work.note||"Department deliverable from the Event Plan."}`,status:work.status==="DONE"?"COMPLETE":statusFor(dueDate,false,work.status==="BLOCKED",today),source:"Event Builder · department work"});
   }
