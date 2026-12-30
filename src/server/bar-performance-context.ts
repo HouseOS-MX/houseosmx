@@ -1,3 +1,4 @@
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {readSharedDocumentFields,readSharedDocumentFieldsMany,type SharedDocument} from '@/server/house-store';
 import {buildNationalityHistoryDay,NATIONALITY_HISTORY_FIELDS} from '@/server/nationality-history';
 import {BAR_REPORT_PROPERTY,type BarReportDay,type BarRosterRow,type BarReportEvent} from '@/domain/bar-performance-report';
@@ -32,7 +33,7 @@ export function withSavedToolsContext(day:BarReportDay,document:SharedDocument|n
   return end>start&&start<to&&end>from;
  });
  const plans=state.eventPlans as EventPlan[],events:BarReportEvent[]=(state.calendarEvents as CalendarEvent[]).filter(e=>e.date===day.date&&e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)).map(e=>{
-  const p=plans.find(p=>p.eventId===e.id),facts=p?.performance?.facts??{},invites=(p?.departmentWork??[]).filter(w=>/invit|promot|check.?in|announce/i.test(w.task));
+  const p=plans.find(p=>p.eventId===e.id),facts=p?.performance?.facts??{},invites=occurrenceWork(e,p?.departmentWork??[]).filter(w=>/invit|promot|check.?in|announce/i.test(w.task));
   const leads=assignments.filter(r=>r.date===e.date&&r.activityId===e.id&&r.person).map(r=>r.person);
   const [outcome]=eventPerformanceRows([e],p?[p]:[]);
   const result={participants:outcome.participants,barRevenue:outcome.eventBarRevenue,basis:facts.EVENT_ATTRIBUTED_BAR_REVENUE?.revenueSalesBasis};

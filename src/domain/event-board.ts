@@ -1,3 +1,4 @@
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {eventOwnerRole,type EventRoleSchedule} from './event-role-schedule';
 import type {ExtraCheck} from './event-extra-checks';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from './tools';
@@ -88,7 +89,7 @@ export function eventStage(event:CalendarEvent,action:EventDepartmentWork):Stage
  return action.scheduledAt&&action.scheduledAt<event.date+'T'+event.start?'flight':'live';
 }
 export function openingBlockers(event:CalendarEvent,plan:EventPlan){
- const required=(plan.departmentWork??[]).filter(a=>a.executionRequired!==false);
+ const required=occurrenceWork(event,plan.departmentWork??[]).filter(a=>a.executionRequired!==false);
  return required.filter(a=>{
   const stage=eventStage(event,a);
   return stage!=='after'&&(a.status==='BLOCKED'||(stage!=='live'&&a.status!=='DONE'));

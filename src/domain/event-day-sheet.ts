@@ -1,3 +1,4 @@
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from './tools';
 
 export const EVENT_TIME_ZONE='America/Mexico_City';
@@ -45,7 +46,7 @@ function commandTime(row:EventDepartmentWork,event:DaySheetEvent){
  return announcement||barCall?{...row,scheduledAt:date+'T23:40'}:row;
 }
 export function buildEventDaySheet(event:DaySheetEvent,plan:Pick<EventPlan,'departmentWork'>,clock=new Date()):DaySheetModel{
- const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false).map(row=>commandTime(row,event)),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
+ const actions=occurrenceWork(event,plan.departmentWork||[]).filter(row=>row.executionRequired!==false).map(row=>commandTime(row,event)),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
  const scheduled=actions.filter(row=>Boolean(row.scheduledAt&&scheduledPattern.test(row.scheduledAt))).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!)||a.id.localeCompare(b.id));
  const unfinishedDue=scheduled.filter(row=>row.status==='OPEN'&&!(row.dependencyIds||[]).some(id=>byId.get(id)?.status!=='DONE')&&row.scheduledAt!<=nowLocal);
  const activeTime=unfinishedDue.length&&(!bounds||nowLocal<=bounds.end||unfinishedDue.at(-1)?.scheduledAt===nowLocal)?unfinishedDue[unfinishedDue.length-1].scheduledAt:undefined;
