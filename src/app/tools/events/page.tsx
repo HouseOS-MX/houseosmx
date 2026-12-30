@@ -1,4 +1,5 @@
 "use client";
+import {revisionDates} from '@/domain/event-builder-revision-dates';
 import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {isParty,partyTerminals} from '@/domain/party-terminals';
 import {mexicoCityClock} from '@/domain/activity-clock';
@@ -132,7 +133,7 @@ export default function EventBuilder(){
    const retained=preserveStandardForm.current;if(retained?.id===effectiveStandard?.id){setDraft(retained.draft);setBasics(retained.basics);preserveStandardForm.current=null;return;}
    setBaseStandard(effectiveStandard??undefined);
    const priorWork=occurrence?.departmentWork||[];
-   const departmentWork=cloneWork(standard.departmentWork).map(row=>{const previous=priorWork.find(item=>eventActionKey(item)===eventActionKey(row))||priorWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return previous?{...row,id:previous.id,status:previous.status}:row;});
+   const departmentWork=cloneWork(standard.departmentWork).map(row=>{const previous=priorWork.find(item=>eventActionKey(item)===eventActionKey(row))||priorWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return previous?{...row,id:event?.recurrenceSeriesId?row.id:previous.id,status:previous.status}:row;});
    loadDraft({id:occurrence?.id||`plan-${event?.id||"new"}`,eventId:event?.id||"",status:occurrence?.status||"DRAFT",intention:standard.intention,guestPromise:standard.guestPromise,...planBriefFields(standard),dependencies:[...standard.dependencies],contingencies:[...standard.contingencies],contentCapture:[...standard.contentCapture],closeConditions:[...standard.closeConditions],notes:standard.notes,departmentWork,successMeasures:occurrenceMeasures(standard,occurrence),performance:{capacity:standard.capacity,ticketPrice:standard.ticketPrice,...(occurrence?.performance||{})},activityStandardId:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.id:occurrence?.activityStandardId,activityStandardVersion:effectiveStandard?.status==="PUBLISHED"?effectiveStandard.version:occurrence?.activityStandardVersion});
    setBasics({title:standard.title,start:standard.start,end:standard.end,location:standard.location,owner:standard.owner,expectedAttendance:standard.expectedAttendance,capacity:standard.capacity,ticketPrice:standard.ticketPrice});
   }else if(event){
@@ -277,6 +278,13 @@ export default function EventBuilder(){
    if(standalone&&!basics.title.trim())throw new Error("Enter an Activity title before saving the Standard.");
    if(sourceEventId&&!effectiveStandard&&(!sourceSeed?.definition||loadedSourceId!==sourceEventId))throw new Error(sourceSeed?.error||'Source brief has not loaded. No Activity Standard was created.');
    if(standalone&&authoredStandardId&&!effectiveStandard)throw new Error("Saved Activity Standard is unavailable. Reload before saving; no new Standard was created.");
+   // A recovered optimistic clone can predate server attribution. Use the
+   // canonical baseline only for that same, otherwise unchanged revision.
+   if(expected){
+    const id=expected.id,current=state.standards.filter(row=>row.id===id);
+    if(current.length!==1||workingStandard?.id!==id||!sameBuilderRecord(current[0],expected))throw Error('Activity Standard changed. Reload and review before saving; nothing was overwritten.');
+    expected=current[0];
+   }
    const standard:StandardTemplateDefinition=expected?{...expected,status,title:(basics.title||event?.title)+" Activity Standard",owner:basics.owner||expected.owner,intent:draft.intention,activityDefinition:makeDefinition()}:{id:"std-activity-"+activityKey(event?.title||basics.title)+"-"+crypto.randomUUID(),title:(basics.title||event?.title)+" Activity Standard",area:"Activities",version:Math.max(0,...standardsForActivity.map(row=>row.version))+1,status,owner:basics.owner||event?.owner||"Activities",intent:draft.intention,criteria:[],evidence:"Occurrence execution + verification + activity results",verifier:"Management",frequency:"Every occurrence",failureResponse:"Do not vary the occurrence silently. Revise and publish a new Activity Standard before changing the operating definition.",changeNote:standardsForActivity.length?"Revised standardized activity definition":"Initial standardized activity definition",activityDefinition:makeDefinition()};
    if(standard.activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend'&&averageGuestSpendDefinition(measure)!==averageGuestSpendDefinition(expected?.activityDefinition?.successMeasures?.find(row=>row.id===measure.id)||{id:'',name:'',unit:'',explanation:''})))standard.changeNote=`${standard.changeNote} ${AVERAGE_GUEST_SPEND_CHANGE_NOTE}`;
    const original:BuilderPendingSave={kind:'STANDARD',record:structuredClone(standard),formDraft:structuredClone(draft),formBasics:structuredClone(basics)};retainOriginal(original);
@@ -314,9 +322,10 @@ export default function EventBuilder(){
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
  const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
+ const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition),[event,baseStandard]);
  const reviewPlan=useMemo(()=>event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard
-  ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:draft,
-  [event,structuralLocked,existing,publishedStandard,draft]);
+  ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:dates?.display(draft)??draft,
+  [event,structuralLocked,existing,publishedStandard,draft,dates]);
  const roleSchedule=useMemo(()=>event&&reviewPlan.eventId===event.id&&propertySchedule&&planConfirmed
   ?readEventRoleSchedule(event,reviewPlan,state):undefined,[event,reviewPlan,state,propertySchedule,planConfirmed]);
  const stale=useMemo(()=>!isActivity&&!!existing&&!sameBuilderRecord(basePlan,existing),[isActivity,basePlan,existing]);
@@ -388,7 +397,7 @@ export default function EventBuilder(){
       <div className="builder-section"><h4>Content creators / photographers · one shot per line</h4><p className="policy">These shots appear in the photography briefing in Event Command.</p><textarea aria-label="Content capture" readOnly={structuralLocked} value={draft.contentCapture.join("\n")} onChange={e=>setDraft({...draft,contentCapture:e.target.value.split("\n")})} onBlur={e=>{if(!structuralLocked)setDraft({...draft,contentCapture:lines(e.target.value)})}}/></div>
       <div className="builder-section"><h4>Return to baseline / close conditions</h4><textarea readOnly={structuralLocked} value={draft.closeConditions.join("\n")} onChange={e=>setDraft({...draft,closeConditions:lines(e.target.value)})}/></div>
       {event&&withTerminals!==draft&&<div className="builder-section"><button type="button" className="btn" onClick={()=>setDraft(withTerminals)}>Add party terminal checks</button>{isParty(event.title)&&<p className="policy">Charging and payment tests are added automatically on save.</p>}</div>}
-      <EventExecutionPlan event={event} plan={reviewPlan} jump={focusIssue} schedule={roleSchedule} onChange={structuralLocked?undefined:setDraft}/>
+      <EventExecutionPlan event={event} plan={reviewPlan} jump={focusIssue} schedule={roleSchedule} onChange={structuralLocked?undefined:next=>setDraft(dates?.restore(next)??next)}/>
       <div className="builder-section"><h4>Planning notes / hypothesis</h4><p className="policy">Planning assumptions belong here. Post-event explanations and learning are recorded in Event Command.</p><textarea readOnly={structuralLocked} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></div>
      </section>
     </div><PlanningLinks label="Return to brief" links={[["brief-controls","↑ Back to save and review"]]}/></>:<p className="policy">Create an Event, Activity or Special Date in House Calendar first.</p>}

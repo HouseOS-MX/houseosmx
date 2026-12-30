@@ -32,24 +32,33 @@ export function weeklyCopyTime(row:Work,anchors:readonly string[],date:string,st
 type Occurrence=Pick<CalendarEvent,'date'|'start'|'end'>&Partial<Pick<CalendarEvent,
  'type'|'id'|'recurrenceSeriesId'|'recurrenceDate'|'recurrenceOverride'>>;
 
+export function isWeeklyOccurrence(event:Occurrence){
+ return event.type==='ACTIVITY'&&event.id&&event.recurrenceSeriesId&&!event.recurrenceOverride&&
+    event.recurrenceDate===event.date&&valid(event.date);
+}
+
+export function weeklyAnchors(event:Occurrence,work:Work[]){
+ const dates=new Set<string>();
+ for(const a of work){
+  if(a.phase!=='DURING'||a.stage==='after'||!a.scheduledAt)continue;
+  const d=a.scheduledAt.slice(0,10);
+  if(!minute.test(a.scheduledAt)||!valid(d))return;
+  dates.add(event.end<=event.start&&a.scheduledAt.slice(11)<=event.end?shift(d,-1):d);
+ }
+ const anchors=[...dates].sort();
+ if(!anchors.length||anchors.some(a=>(Date.parse(a)-Date.parse(anchors[0]))%(7*day)!==0))return;
+ return anchors;
+}
+
 // Display and deadline calculation only. Keep original records for execution
 // comparisons, evidence, revisions and the original-checklist history view.
 export function occurrenceWork(event:Occurrence,work:Work[]){
- if(event.type!=='ACTIVITY'||!event.id||!event.recurrenceSeriesId||event.recurrenceOverride||
-    event.recurrenceDate!==event.date||!valid(event.date))return work;
+ if(!isWeeklyOccurrence(event))return work;
  const generated=(a:Work)=>a.sourceActionId&&a.id?.startsWith('work-'+event.id+'-')&&a.executionRequired!==false;
- const dates=new Set<string>();
- for(const a of work){
-  if(!generated(a)||a.phase!=='DURING'||a.stage==='after'||!a.scheduledAt)continue;
-  const d=a.scheduledAt.slice(0,10);
-  if(!minute.test(a.scheduledAt)||!valid(d))return work;
-  dates.add(event.end<=event.start&&a.scheduledAt.slice(11)<=event.end?shift(d,-1):d);
- }
- const anchors=[...dates];
- if(!anchors.length||anchors.some(a=>(Date.parse(a)-Date.parse(anchors[0]))%(7*day)!==0))return work;
+ const anchors=weeklyAnchors(event,work.filter(generated));
  // An already dated plan can have real week-ahead preparation. Never fold it
  // back onto the event just because its weekday matches a template.
- if(anchors.length===1&&dates.has(event.date))return work;
+ if(!anchors||anchors.length===1&&anchors[0]===event.date)return work;
  return work.map(row=>{
   if(!generated(row))return row;
   const scheduledAt=weeklyCopyTime(row,anchors,event.date,event.start,event.end);

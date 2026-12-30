@@ -1,3 +1,5 @@
+import {recurrenceSeries,recurrenceState} from './fixtures/recurring-activity';
+import {recurringEventFromStandard,recurringPlanFromStandard} from '@/domain/activity-recurrence';
 import {teamExperience} from '@/lib/team-experience';
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
@@ -158,4 +160,84 @@ it('keeps an uncertain conflict locked until a higher saved revision actually fe
  revision++;await tap('Check saved brief');expect(text()).toContain('original command cannot commit later');
  await tap('Keep draft; end original check');expect(button('Save draft')!.props.disabled).toBe(false);
  expect(intention().props.value).toBe('Unconfirmed change');expect(puts).toHaveLength(0);expect(commands).toHaveLength(0);
+});
+
+it('edits a dated weekly revision, recovering and saving only the original Standard clock changes',async()=>{
+ canonical=recurrenceState();mocks.runtime.state=canonical;
+ const published=canonical.standards[0],definition=published.activityDefinition!;
+ definition.successMeasures=[];
+ definition.departmentWork=[
+  {id:'check',task:'Set up',department:'Bar',phase:'BEFORE',stage:'flight',scheduledAt:'2026-11-18T19:30',status:'OPEN'},
+  {id:'host',task:'Host',department:'Activities',phase:'DURING',stage:'live',scheduledAt:'2026-11-18T20:00',status:'OPEN'},
+  {id:'sing',task:'Sing',department:'Activities',phase:'DURING',stage:'live',scheduledAt:'2026-11-25T21:00',status:'OPEN'},
+  {id:'review',task:'Review',department:'Bar',phase:'AFTER',stage:'after',scheduledAt:'2026-11-26T09:00',status:'OPEN'},
+ ];
+ const series={...recurrenceSeries(),weekday:3,startDate:'2026-11-18'};
+ canonical.activityRecurrenceSeries=[series];
+ canonical.calendarEvents=['2026-12-30','2027-01-06'].map(date=>recurringEventFromStandard(series,date,published));
+ canonical.eventPlans=canonical.calendarEvents.map(event=>recurringPlanFromStandard(event.id,published));
+ canonical.standards.push({...structuredClone(published),id:'revision',version:4,status:'DRAFT'});
+ const original=structuredClone(canonical);
+ const fields=()=>renderer!.root.findAllByProps({'data-review-field':'timing'});
+ const times=()=>fields().map(field=>field.props.value);
+ mocks.query=new URLSearchParams('event='+canonical.calendarEvents[0].id);
+ await render();
+ const dates=['2026-12-30T19:30','2026-12-30T20:00','2026-12-30T21:00','2026-12-31T09:00'];
+ expect(times()).toEqual(dates);
+ await tap('Save standard draft');
+ const unchanged=canonical.standards.find(row=>row.id==='revision')!.activityDefinition!.departmentWork;
+ expect(unchanged.map(row=>[row.id,row.scheduledAt])).toEqual(definition.departmentWork.map(row=>[row.id,row.scheduledAt]));
+ await act(async()=>renderer!.root.findAllByProps({'data-review-field':'stage'})[0].props.onChange({target:{value:'prep'}}));
+ expect(times()).toEqual(dates);
+ await act(async()=>renderer!.root.findAllByProps({'aria-label':'Phase'})[0].props.onChange({target:{value:'DURING'}}));
+ expect(times()).toEqual(dates);
+ dates[2]='2026-12-30T21:20';
+ await act(async()=>fields()[2].props.onChange({target:{value:dates[2]}}));
+ await unmount();await render();
+ expect(times()).toEqual(dates);
+ mode='lost-before';await tap('Save standard draft');
+ await unmount();await render();
+ expect(times()).toEqual(dates);
+ await tap('Retry original Builder save');
+ const work=canonical.standards.find(row=>row.id==='revision')!.activityDefinition!.departmentWork;
+ expect(work[0]).toMatchObject({phase:'DURING',stage:'prep'});
+ expect(work.map(row=>row.scheduledAt)).toEqual(['2026-11-18T19:30','2026-11-18T20:00','2026-11-25T21:20','2026-11-26T09:00']);
+ expect(canonical.eventPlans).toEqual(original.eventPlans);
+ expect(canonical.calendarEvents).toEqual(original.calendarEvents);
+ expect(canonical.standards[0]).toEqual(original.standards[0]);
+ await unmount();
+ mocks.query=new URLSearchParams('event='+canonical.calendarEvents[1].id);
+ await render();
+ expect(times()).toEqual(['2027-01-06T19:30','2027-01-06T20:00','2027-01-06T21:20','2027-01-07T09:00']);
+});
+
+it.each(['attribution','conflict','duplicate','different revision'])('protects a recovered optimistic Standard clone on save: %s',async change=>{
+ canonical=recurrenceState();mocks.runtime.state=canonical;
+ const published=canonical.standards[0],series=recurrenceSeries();
+ const event=recurringEventFromStandard(series,series.startDate,published);
+ canonical.calendarEvents=[event];canonical.activityRecurrenceSeries=[series];
+ canonical.eventPlans=[recurringPlanFromStandard(event.id,published)];
+ const draft:StandardTemplateDefinition={...structuredClone(published),id:'draft',status:'DRAFT',version:published.version+1};
+ canonical.standards.push(draft);
+ mocks.query=new URLSearchParams('event='+event.id);
+ await render();await edit('My draft intention');await unmount();
+ const current=structuredClone(draft);
+ current.humanAttribution={created:{actorUserId:'synthetic-owner',actorName:'Synthetic Owner',actorUserCode:'01',actorRole:'Owner'}};
+ if(change==='conflict')current.activityDefinition!.notes='Another saved edit';
+ canonical.standards=[published,current];
+ if(change==='duplicate')canonical.standards.push(structuredClone(current));
+ if(change==='different revision')canonical.standards.push({...current,id:'newer',version:current.version+1});
+ const before=structuredClone(canonical);
+ await render();expect(intention().props.value).toBe('My draft intention');
+ await tap('Save standard draft');
+ if(change==='attribution'){
+  expect(commands).toHaveLength(1);
+  expect(canonical.standards.find(row=>row.id==='draft')).toMatchObject({humanAttribution:current.humanAttribution,activityDefinition:{intention:'My draft intention'}});
+  expect(text()).toContain('Canonical saved values confirmed.');
+ }else{
+  expect(commands).toHaveLength(0);expect(puts).toHaveLength(0);
+  expect(canonical).toEqual(before);
+  expect(intention().props.value).toBe('My draft intention');
+  expect(text()).toContain('Activity Standard changed');
+ }
 });
