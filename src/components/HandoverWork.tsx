@@ -185,6 +185,9 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
    {day&&linking&&<strong>Choose an existing task to follow here</strong>}
    {!day&&!data.bound&&<p>Personal work needs an active login linked in People.</p>}
    {partial&&<details className={styles.issue}><summary>Partial coverage · {data.issues.length} to check</summary>{data.issues.map(i=><div key={i}>{i}</div>)}</details>}
+   {!day&&selected==='team'&&!!data.missingManagers&&<p>
+    <a className="btn" href="/operations/people?reports=missing">Review missing managers in People · {data.missingManagers}</a>
+   </p>}
    {!!reports.length&&<div className={styles.people}>{[...reports].map(p=><button key={p.id} type="button" aria-pressed={person===p.id} onClick={()=>{setPerson(person===p.id?'':p.id);setLimit(24)}}>{p.name} · {active.filter(r=>r.reports.includes(p.id)&&r.period==='Current').length}</button>)}</div>}
    {!day&&selected==='team'&&!reports.length&&<p>Direct reports come from People › Reports to.</p>}
    <div className={styles.subbar}>
@@ -219,7 +222,7 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
       <span className={styles.main}>
        <small>{context}{r.priority==='CRITICAL'||r.priority==='HIGH'?' · '+r.priority:''}</small>
        <strong>{personalGuest?'Guest Care · assigned follow-up':r.title}</strong>
-       <span>{r.owner}{r.next?' → '+r.next:''}{period!=='Past reminders'&&r.age!==null&&!r.closed?' · Open '+age(r.age):''}</span>
+       <span>{r.owner}{r.returnOwner?' · Return follow-up by '+r.returnOwner:''}{r.scheduledOwner?' · From Schedule':''}{r.next?' → '+r.next:''}{period!=='Past reminders'&&r.age!==null&&!r.closed?' · Open '+age(r.age):''}</span>
       </span>
       <span className={styles.when} data-late={(r.overdue&&period!=='Past reminders')||!!r.blocked||r.priority==='CRITICAL'}>
        <b>{r.incoming?'Accept handoff':r.status}</b>

@@ -1,0 +1,6 @@
+.box{margin:.5rem 0;max-width:36rem;min-width:0}
+.box section{border-left:3px solid currentColor;padding:.75rem;margin:.5rem 0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:.55rem;overflow-wrap:anywhere}
+.box section p{margin:0}
+.box label{display:block;max-width:100%;font-weight:600}
+.box select,.box input:not([type=checkbox]){display:block;min-width:0;max-width:100%;margin-top:.25rem;font:inherit;padding:.45rem}
+.box input[type=checkbox]{width:auto;margin-right:.35rem}

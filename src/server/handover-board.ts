@@ -57,15 +57,19 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
  const name=(id?:string|null)=>id?names.get(id)||'Check staff profile':'Unassigned';
  for(const [key,base] of candidates){
   const t=records[key];
-  const ownerId=base.ownerId||(base.source==='Event'?t?.assigned:null)||null;
+  // The published shift fills a vacancy, never a named assignment or accepted transfer.
+  const scheduled=base.source==='Event'&&!!base.ownerId&&base.suggestedId===base.ownerId;
+  const ownerId=scheduled&&t?.assigned?t.assigned:base.ownerId||(base.source==='Event'?t?.assigned:null)||null;
   const item:WorkItem={...base,ownerId,nextId:base.nextId||t?.offered||null};
   const assigned=!!personId&&ownerId===personId;
   const incoming=!!personId&&item.nextId===personId;
   const lead=!!personId&&item.leadId===personId;
   const following=t?.requester===actor.id||!!personId&&item.requesterId===personId;
-  const reports=[ownerId,item.nextId].filter((id):id is string=>!!id&&teamIds.has(id));
+  const returnWork=item.source==='Guest Care'&&item.status?.startsWith('Guest return · ');
+  const canSeeReturn=returnWork&&hasPermission(profile,'GUEST_CASE_VIEW')&&canAccessProductionPath(profile,'/operations/guest-care');
+  const reports=[...new Set([ownerId,item.nextId,returnWork?item.leadId:null])].filter((id):id is string=>!!id&&teamIds.has(id));
   const links:WorkView[]=[];
-  if(assigned||incoming||lead&&item.source==='Maintenance')links.push('mine');
+  if(assigned||incoming||lead&&(item.source==='Maintenance'||returnWork))links.push('mine');
   if(reports.length)links.push('team');
   if(following||lead&&item.source==='Event')links.push('following');
   if(onDuty(item))links.push('duty');
@@ -87,12 +91,13 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   const detail=visibleDetail&&(assigned||incoming||actor.manager||following||lead||reports.length>0);
   const due=dateValue(item.due,true),created=dateValue(item.createdAt);
   const gap=ownerId&&!eligible.has(ownerId)?'Check owner access':item.nextId&&!eligible.has(item.nextId)?'Receiver unavailable':
-    t?.assigned&&item.source==='Event'?(item.suggestedId&&item.suggestedId!==t.assigned?'Review changed cover':null):item.gap||(!ownerId?'Needs owner':null);
+    t?.assigned&&item.source==='Event'?(item.suggestedId&&item.suggestedId!==t.assigned?'Different from Schedule':null):item.gap||(!ownerId?'Needs owner':null);
   const actions=availableActions(item,t,actor,canCreate);
   const allowed=visibleDetail?actions:actions.filter(a=>a==='link');
   const blocked=t?.blocker||item.blocked;
+  const sourceStatus=returnWork&&!canSeeReturn?'Open':item.status;
   const status=t?.closed?'Closed':item.nextId?'Awaiting acceptance':t?.review?item.source==='Event'?'Check in Event Command':'Awaiting verification':
-   blocked?'Blocked':(item.status||'Open').replaceAll('_',' ');
+   blocked?'Blocked':(sourceStatus||'Open').replaceAll('_',' ');
   const href=restricted||item.source==='Training'&&!assigned?null:permittedLink(profile,item,today,assigned||incoming);
   const eventDay=item.occurrenceDate||item.due?.slice(0,10);
   // A reminder may leave Current only when the original system identifies it
@@ -110,6 +115,8 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   rows.push({
    ...(section?{managerSection:{id:section.gapId,title:section.title}}:{}),
    key,version,source:item.source,department:item.department,views:links,reports,
+   ...(scheduled&&!t?.assigned?{scheduledOwner:true}:{}),
+   ...(canSeeReturn&&item.leadId&&item.leadId!==ownerId?{returnOwner:name(item.leadId)}:{}),
    ...(visibleDetail&&dated?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
    ...(visibleDetail&&item.ownerRole?{ownerRole:item.ownerRole}:{}),
    ...(!past&&item.outcome&&(visibleDetail||item.source==='Training'&&assigned&&readSource)?{outcome:item.outcome}:{}),
@@ -133,7 +140,7 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
  }
  const weight=(r:WorkRow)=>r.closed?8:r.priority==='CRITICAL'?0:r.incoming?1:r.overdue?2:r.blocked?3:r.priority==='HIGH'?4:r.due?5:6;
  rows.sort((a,b)=>weight(a)-weight(b)||(a.due||'9999').localeCompare(b.due||'9999')||a.title.localeCompare(b.title));
- const board:WorkBoard={day:day||today,now,rows,issues:[...new Set(issues)],team,views,canCreate,bound:!!personId,
+ const board:WorkBoard={missingManagers:access.missingManagers,day:day||today,now,rows,issues:[...new Set(issues)],team,views,canCreate,bound:!!personId,
   recipients:actor.manager||rows.some(r=>r.actions.includes('handoff'))?people.filter(p=>eligible.has(p.id)):[]};
  return {board,items,names};
 }
@@ -148,7 +155,7 @@ export function boardSummary(board:WorkBoard,context:HandoverContext):HandoverSu
   coverage:incomplete?'Some sources need review. Counts show confirmed records only.':'Current work · upcoming and past events are listed separately.'};
 }
 async function loadSources(access:Directory){
- const events=await readHandoverEvents(access.eligible).catch(()=>({items:[],issues:['Event Command unavailable.']}));
+ const events=await readHandoverEvents(access.eligible,access.eventRecipients).catch(()=>({items:[],issues:['Event Command unavailable.']}));
  const data=await readHandoverSources(events.items).catch(()=>({items:events.items,issues:['Operational work unavailable.']}));
  return {items:data.items,issues:[...events.issues,...data.issues]};
 }

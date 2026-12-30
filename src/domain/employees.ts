@@ -30,6 +30,13 @@ export type DirectoryData={
  today:string;options:ProfileOptions;canCreate:boolean;canSetReportsTo:boolean;
 };
 
+// Review only profiles the editor can see. A department or a shift is not a reporting line.
+export function needsManager(person:Pick<Employee,'id'|'active'|'level'|'reportsTo'>,directory:Pick<DirectoryData,'canSetReportsTo'|'managers'>){
+ if(!directory.canSetReportsTo||!person.active||person.level==='Leadership')return false;
+ return !directory.managers.some(m=>m.id===person.reportsTo&&m.id!==person.id&&
+   (m.level!=='House Manager'||person.level==='Employee'));
+}
+
 export function coursesFor(state:ToolsState,id:string):Course[]{
  if(!Array.isArray(state.trainingProgress)||!Array.isArray(state.trainingPrograms))throw Error('Training unavailable');
  return state.trainingProgress.filter(row=>row.personId===id).map(row=>{

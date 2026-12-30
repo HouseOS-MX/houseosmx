@@ -13,7 +13,8 @@ import {scheduleInterval,weekStartForDate} from '@/domain/schedule-roster';
 import type {CalendarEvent,EventDepartmentWork,EventPlan,ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {getSharedDocumentsRaw,readSharedDocumentFields,getSharedDocumentMetadata,type SharedDocument} from './house-store';
 
-type Source=Pick<ToolsState,'calendarEvents'|'eventPlans'|'scheduleAssignments'|'schedulePublications'>;
+type Source=Pick<ToolsState,'calendarEvents'|'eventPlans'|'scheduleAssignments'|'schedulePublications'> & Partial<Pick<ToolsState,'people'>>;
+type EventRecipients=ReadonlyMap<string,{userId:string;deskOnly:boolean}>;
 type State=Record<string,unknown>;
 type Routing=Pick<WorkItem,'ownerId'|'suggestedId'|'gap'>;
 const text=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
@@ -47,12 +48,19 @@ function shiftRole(shift:ScheduleAssignment){
 
 /** Match a published shift at the action minute. The UTC suffix is only the
  * wall-minute arithmetic used by scheduleInterval, never a timezone conversion.
- * Suggested cover confers neither ownership nor authority in Event Command. */
-function coverage(state:Source,eligible:Set<string>){
+ * A scheduled owner is a projection for Handover only. No rights in Event
+ * Command or staff assignments are written to the event or the roster. */
+function coverage(state:Source,eligible:Set<string>,today:string,recipients?:EventRecipients){
+ const people=byId(state.people??[],p=>p.id);
+ const bindings=byId((state.people??[]).filter(p=>p.authUserId),p=>p.authUserId!);
+ const volunteer=/(?:^|[^a-z])(?:volunteers?|voluntari[oa]s?)(?:$|[^a-z])/i;
  const shifts=new Map<number,Array<{start:number;end:number;row:ScheduleAssignment;role?:EventRole}>>();
  const titleSlots=byId(state.calendarEvents.filter(eligibleEvent),e=>e.date+':'+e.title);
  for(const row of state.scheduleAssignments??[]){
   if(row.status!=='PUBLISHED')continue;
+  // A volunteer may assist at the same time as the responsible staff shift.
+  if(volunteer.test(row.position)||volunteer.test(row.templateSlotId||'')||
+    row.personId&&people.get(row.personId)?.staffType==='VOLUNTEER')continue;
   const week=weekStartForDate(row.date),publication=state.schedulePublications?.[week];
   if(publication&&(publication.weekStart!==week||publication.status!=='PUBLISHED'))continue;
   const span=scheduleInterval(row);
@@ -64,7 +72,7 @@ function coverage(state:Source,eligible:Set<string>){
    shifts.get(day)!.push(entry);
   }
  }
- return (e:CalendarEvent,job:EventRole|undefined,due:string|null):Routing=>{
+ return (e:CalendarEvent,job:EventRole|undefined,due:string|null,department:string):Routing=>{
   if(job==='Event Lead'&&e.eventLeadPersonId){
    return eligible.has(e.eventLeadPersonId)?{ownerId:e.eventLeadPersonId}:{ownerId:null,gap:'Check event lead'};
   }
@@ -81,9 +89,22 @@ function coverage(state:Source,eligible:Set<string>){
     /^(?:(?:activity|activities|event) (?:lead|host|staffing|shift)|activities|host|shift)$/i.test(s.row.position.trim()));
   }
   if(candidates.length>1)return {ownerId:null,gap:'Overlapping shifts'};
-  const id=candidates[0]?.row.personId;
-  if(id&&eligible.has(id))return {ownerId:null,suggestedId:id,gap:'Confirm cover'};
-  return {ownerId:null,gap:candidates.length?'Check staff account':'No published cover'};
+  const row=candidates[0]?.row;
+  if(!row)return {ownerId:null,gap:'No published cover'};
+  const id=row.personId;
+  if(!id||!eligible.has(id))return {ownerId:null,gap:'Check staff account'};
+  // Preserve suggestions for legacy shifts and old work. A schedule alone
+  // never makes somebody the Event Lead or resolves a conflicting role.
+  if(!recipients||!state.schedulePublications?.[weekStartForDate(row.date)]||
+    job==='Event Lead'||role(department)!==job||e.date<today&&due<today+'T07:00'){
+   return {ownerId:null,suggestedId:id,gap:'Confirm cover'};
+  }
+  const login=recipients.get(id),person=people.get(id);
+  if(!login||!person?.active||!person.authUserId||login.userId!==person.authUserId||
+    bindings.get(login.userId)!==person||login.deskOnly&&job!=='Front Desk'){
+   return {ownerId:null,gap:'Check staff account'};
+  }
+  return {ownerId:id,suggestedId:id};
  };
 }
 
@@ -112,7 +133,7 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
  function add(kind:'action'|'check'|'extra'|'team',key:string,title:string,department:string,job:EventRole|undefined,
   due:string|null,status:string,blocked:string|null=null,createdAt:string|null=null,ownerRole?:string){
   const id=prefix+kind+':'+encodeURIComponent(key);
-  const routing=route(e,job,due);
+  const routing=route(e,job,due,department);
   const briefingTeam=kind==='team'?resolveBriefingTeam(key):kind==='check'&&key==='brief'?'Front Desk':undefined;
   items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,leadId,department,due,createdAt,blocked,briefingTeam,ownerRole:ownerRole||job,
    status:briefingTeam?(record.instructions?.[briefingTeam]?'Brief saved · pending':'Briefing pending'):status,
@@ -132,8 +153,7 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
   const blocked=a.status==='BLOCKED'?'Blocked in Event Command':
    unresolvedDependencies.length||a.dependencyIds?.some(id=>actions.get(id)?.status!=='DONE')?'Waiting on a prerequisite':null;
   const stage=stages[eventStage(e,a)];
-  // Only an explicit eventLeadPersonId conveys ownership. Neither free-text
-  // owners nor supporting departments create a second personal assignment.
+  // A free-text name or supporting department never creates a second assignment.
   const team=actionTeam(a);
   add('action',a.id,a.task,team,role(a.owner?.trim()||team),due,stage,blocked,null,a.owner?.trim());
  }
@@ -186,8 +206,8 @@ async function calendarSnapshot(){
 
 /** Read the persisted calendar, never a drag/parking preview or the template.
  * Every dated action ID is namespaced by occurrence and stable across moves. */
-export async function readHandoverEvents(eligible:Set<string>):Promise<WorkRead>{
- return readDatedWork(eligible,await calendarSnapshot());
+export async function readHandoverEvents(eligible:Set<string>,recipients?:EventRecipients):Promise<WorkRead>{
+ return readDatedWork(eligible,await calendarSnapshot(),undefined,recipients);
 }
 
 // A watch read and its Person binding must use one revision. Resolve only
@@ -210,14 +230,15 @@ export async function watchEventLead(actor:{id:string;userCode:string}){
  return {cues,incomplete:result.issues.length>0};
 }
 
-async function readDatedWork(eligible:Set<string>,doc:SharedDocument|null,watch?:{id:string;start:string;until:string;now:Date}):Promise<WorkRead>{
+async function readDatedWork(eligible:Set<string>,doc:SharedDocument|null,watch?:{id:string;start:string;until:string;now:Date},recipients?:EventRecipients):Promise<WorkRead>{
  const items:WorkItem[]=[],issues=new Set<string>();
  const state=doc?.state as Source|undefined;
  if(doc?.scope!=='tools'||!Array.isArray(state?.calendarEvents)||!Array.isArray(state.eventPlans))throw Error('Event calendar unavailable.');
  if(!watch&&!Array.isArray(state.scheduleAssignments))issues.add('Event shift coverage is unavailable.');
  if(state.schedulePublications!=null&&!object(state.schedulePublications))throw Error('Event schedule publication unavailable.');
  const eventById=byId(state.calendarEvents,e=>e.id),byEvent=byId(state.eventPlans,p=>p.eventId),plans=byId(state.eventPlans,p=>p.id);
- const route=watch?()=>({ownerId:null}):coverage(state,eligible),now=watch?.now??new Date(),local=mexicoCityMinute(now),dates=new Map<string,CalendarEvent[]>();
+ const now=watch?.now??new Date(),local=mexicoCityMinute(now),dates=new Map<string,CalendarEvent[]>();
+ const route=watch?()=>({ownerId:null}):coverage(state,eligible,operatingDateFor(now),recipients);
  for(const e of state.calendarEvents){
   if(!eligibleEvent(e))continue;
   if(watch&&(e.eventLeadPersonId!==watch.id||e.type==='SPECIAL_DATE'))continue;

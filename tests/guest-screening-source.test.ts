@@ -166,3 +166,20 @@ describe('saved guest screening source', () => {
     await expect(screeningSource(now)).rejects.toThrow('storage offline');
   });
 });
+
+it('uses only unambiguous solo, current check-ins for guest returns without changing ordinary screening', async () => {
+  const {pms, profiles} = fixture();
+  expect((await screeningSource(now, 'solo-return')).people.map(p => p.guestID)).toEqual(['3']);
+  pms.data.inHouse[0].guestCountEstimated = true;
+  expect((await screeningSource(now, 'solo-return')).people).toEqual([]);
+  pms.data.inHouse[0].guestCountEstimated = false;
+  pms.data.inHouse[0].guestCount = 2;
+  expect((await screeningSource(now, 'solo-return')).people).toEqual([]);
+  pms.data.inHouse[0].guestCount = 1;
+  profiles.data.guests = [{...c, guestName: 'Another guest'}];
+  expect((await screeningSource(now, 'solo-return')).people).toEqual([]);
+  profiles.data.guests = [];
+  pms.data.departures = [{...stay(c, 1),status: 'checked_out'}];
+  expect((await screeningSource(now, 'solo-return')).people).toEqual([]);
+  expect((await screeningSource(now)).people.length).toBeGreaterThan(1);
+});
