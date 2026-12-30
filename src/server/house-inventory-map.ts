@@ -1,3 +1,6 @@
+import {destination} from './handover-destination';
+import {bedAwaitsInspection} from '@/domain/turnover-training';
+import {cloudbedsRequirementSourceRef} from '@/domain/cloudbeds-work';
 import {buildHouseInventoryMap} from '@/domain/house-inventory-map';
 import {readMapInspectionProofs} from './binding-store';
 import type {readSharedDocumentFields,getSharedDocumentRaw} from './house-store';
@@ -11,5 +14,18 @@ export async function projectHouseInventoryMap(input:Omit<Parameters<typeof buil
  // and real cleaning state remain visible; only the affected proof is unknown.
  let proofs:Awaited<ReturnType<typeof readMapInspectionProofs>>=[];
  try{if(input.today&&ids.length)proofs=await readMapInspectionProofs(input.today.property.id,input.today.date,ids)}catch{/* The individual readiness proof remains unknown. */}
- return buildHouseInventoryMap({...input,proofs});
+ const map=buildHouseInventoryMap({...input,proofs});
+ if(!map.current||!input.workCurrent||!input.holdsKnown)return map;
+ for(const room of map.rooms){
+  if(room.houseHold||room.mappingUnknown)continue;
+  for(const unit of room.units){
+   if(unit.state!=='INSPECTION'||unit.houseHold||unit.entryHold||unit.cloudbedsBlock||input.unconfirmed.has(unit.unitId))continue;
+   const rows=input.turnover.filter(t=>t.roomID===unit.unitId&&t.houseRoomId===room.roomId&&t.kind==='TURNOVER');
+   const item=rows[0];
+   if(rows.length!==1||!input.requirementIds.get(item.id)||input.governanceIssues?.has(item.id))continue;
+   if(!bedAwaitsInspection(item,input.work[item.id]??{status:'OPEN',evidence:[]},input.training,new Date(input.now),false))continue;
+   unit.inspectionAnchor=destination('inspection',map.date,cloudbedsRequirementSourceRef(item));
+  }
+ }
+ return map;
 }

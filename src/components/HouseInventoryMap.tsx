@@ -50,7 +50,7 @@ function Rooftop({areas}:{areas?:RoofArea[]|null}) {
    return <article key={name}><b>{name}</b><span>{area?area.status.replaceAll('_',' ')+' · '+area.note:'Area state unconfirmed'}</span></article>;
   })}</div></section>;
 }
-export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{refreshUnavailable?:boolean;map:InventoryMap|null|undefined;now:number;rooftop?:RoofArea[]|null}) {
+export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false,canInspect=false}:{canInspect?:boolean;refreshUnavailable?:boolean;map:InventoryMap|null|undefined;now:number;rooftop?:RoofArea[]|null}) {
  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
  const last=useRef<{generation:number;map:InventoryMap}|null>(null);
  const data=map?.propertyId===INVENTORY_MAP_PROPERTY&&security.phase!=='SIGNED_OUT'&&security.phase!=='PAUSED'?map:null;
@@ -99,6 +99,11 @@ export function HouseInventoryMap({map,now,rooftop,refreshUnavailable=false}:{re
     return <article className={styles.room} aria-label={'Room '+room.id.slice(5)+' · '+states} data-room-id={room.id} key={room.id}>
      <h4><b>{number}</b> {room.name.replace(/^Privada–/,'')}</h4>
      {figures.length?<div className={styles.units}>{figures.map(({unit,historical})=><Unit key={unit.unitId} unit={unit} historical={historical} now={historical?snapshotTime:now} privateRoom={room.kind==='PRIVATE'}/>)}</div>:<small>Inventory mapping unconfirmed</small>}
+     {current&&canInspect&&security.phase==='VERIFIED'&&figures.map(({unit})=>{
+       if(unitState(unit,now)!=='INSPECTION'||!unit.inspectionAnchor||!/^#handover-inspection-[a-f0-9]{64}$/.test(unit.inspectionAnchor))return null;
+       const name=room.kind==='PRIVATE'?'Inspect room':'Inspect bed '+bedNumber(unit);
+       return <a className={styles.inspect} key={unit.unitId} aria-label={name+' · Room '+number} href={'/app'+unit.inspectionAnchor}>{name}</a>;
+     })}
      {figures.map(({unit})=>{
        const reason=bedReviewReason(unit);
        return reason?<small className={styles.review} key={unit.unitId}>{room.kind==='PRIVATE'?'Room':'Bed '+bedNumber(unit)} · {reason} · Do not enter</small>:null;

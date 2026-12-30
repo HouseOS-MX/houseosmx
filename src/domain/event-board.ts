@@ -4,8 +4,8 @@ import type {CalendarEvent,EventDepartmentWork,EventPlan} from './tools';
 import {eventLocalBounds,mexicoCityMinute} from './event-day-sheet';
 
 export type Move={id:string;from:string;to:string};
-export type Stage='prep'|'flight'|'live';
-export const stages={prep:'Preparation',flight:'Preflight',live:'Live execution'};
+export type Stage='prep'|'flight'|'live'|'after';
+export const stages={prep:'Preparation',flight:'Preflight',live:'Live execution',after:'Day After'};
 export const captureTeam='Content creators / photographers';
 export const briefTeams={
  'Event Lead':'Run of show, team handoffs, host cues, changes, backup plan and escalation contact.',
@@ -31,7 +31,7 @@ export type BriefRecord={
  instructions?:Partial<Record<Team,Stamp>>;
  decision?:Stamp&{value:'GO'|'NO GO'};
 };
-export type BriefView={eventId:string;date:string;revision:number;checks:Record<string,boolean>;record:BriefRecord;canWrite:boolean;hold?:string;schedule?:EventRoleSchedule};
+export type BriefView={canAccessFiles?:boolean;eventId:string;date:string;revision:number;checks:Record<string,boolean>;record:BriefRecord;canWrite:boolean;hold?:string;schedule?:EventRoleSchedule};
 export const briefingLimit=2000;
 export function briefingTeam(raw:unknown):Team|undefined{
  if(raw==='Activities')return 'Event Lead';
@@ -64,7 +64,17 @@ export function canMove(e:CalendarEvent,now:string){
  return ['EVENT','ACTIVITY'].includes(e.type)&&!e.briefArchive&&!e.recurrenceArchived&&e.status!=='ARCHIVED'&&
  validDay(e.date)&&(e.date>now.slice(0,10)||(e.date===now.slice(0,10)&&!!eventLocalBounds(e)&&e.date+'T'+e.start>now));
 }
+// Older briefs had only three stages. Re-group dated follow-ups on read,
+// without touching the actual timestamps, IDs, phase, or completion history.
+// A 03:00 reset still belongs to the event even though the date has rolled over.
+export function dayAfterTime(event:CalendarEvent,at?:string){
+ if(!at||!validDay(event.date)||at.slice(0,10)<=event.date||!validDay(at.slice(0,10))||
+    !/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(at.slice(10)))return false;
+ const bounds=eventLocalBounds(event);
+ return !!bounds&&at>bounds.end&&at>=shiftDay(event.date,1)+'T07:00';
+}
 export function eventStage(event:CalendarEvent,action:EventDepartmentWork):Stage{
+ if((!action.stage||action.stage==='live')&&dayAfterTime(event,action.scheduledAt))return 'after';
  if(action.stage&&Object.hasOwn(stages,action.stage))return action.stage;
  if(action.scheduledAt?.slice(0,10)&&action.scheduledAt.slice(0,10)<event.date||Number(action.daysBefore)>0)return 'prep';
  if(action.phase==='DURING'||action.phase==='AFTER')return 'live';
@@ -73,7 +83,10 @@ export function eventStage(event:CalendarEvent,action:EventDepartmentWork):Stage
 }
 export function openingBlockers(event:CalendarEvent,plan:EventPlan){
  const required=(plan.departmentWork??[]).filter(a=>a.executionRequired!==false);
- return required.filter(a=>a.status==='BLOCKED'||(eventStage(event,a)!=='live'&&a.status!=='DONE'));
+ return required.filter(a=>{
+  const stage=eventStage(event,a);
+  return stage!=='after'&&(a.status==='BLOCKED'||(stage!=='live'&&a.status!=='DONE'));
+ });
 }
 export function eventEnded(e:CalendarEvent,now=mexicoCityMinute()){
  const bounds=eventLocalBounds(e);

@@ -1,4 +1,5 @@
 "use client";
+import {currentOwnerLabel} from '@/domain/current-event-owner';
 import dynamic from 'next/dynamic';
 import type {ReviewIssue} from '@/domain/brief-review-types';
 import {guestAccessError} from '@/domain/brief-guest-access';
@@ -103,7 +104,7 @@ export default function EventBuilder(){
  useEffect(()=>{
   if(!sourceSeed?.definition||effectiveStandard||authoredStandardId||loadedSourceId===sourceEventId)return;
   const definition=sourceSeed.definition;setDraft(activityDraftFromDefinition(definition));setSourceBaseline({event:state.calendarEvents.find(row=>row.id===sourceEventId)!,plan:state.eventPlans.find(row=>row.eventId===sourceEventId)!});
-  setBasics({title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,expectedAttendance:definition.expectedAttendance,capacity:definition.capacity,ticketPrice:definition.ticketPrice});setLoadedSourceId(sourceEventId);
+  setBasics({title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:currentOwnerLabel(definition.owner,state.people),expectedAttendance:definition.expectedAttendance,capacity:definition.capacity,ticketPrice:definition.ticketPrice});setLoadedSourceId(sourceEventId);
  },[sourceSeed,sourceEventId,effectiveStandard,authoredStandardId,loadedSourceId,state.calendarEvents,state.eventPlans]);
 
  useEffect(()=>{
@@ -316,7 +317,7 @@ export default function EventBuilder(){
       <div className="builder-section"><h4>Contingencies · one per line</h4><textarea readOnly={structuralLocked} aria-label="Contingencies" value={draft.contingencies.join("\n")} onChange={e=>setDraft({...draft,contingencies:e.target.value.split("\n")})} onBlur={e=>{if(!structuralLocked)setDraft({...draft,contingencies:lines(e.target.value)})}}/></div>
       <div className="builder-section"><h4>Content creators / photographers · one shot per line</h4><p className="policy">These shots appear in the photography briefing in Event Command.</p><textarea aria-label="Content capture" readOnly={structuralLocked} value={draft.contentCapture.join("\n")} onChange={e=>setDraft({...draft,contentCapture:e.target.value.split("\n")})} onBlur={e=>{if(!structuralLocked)setDraft({...draft,contentCapture:lines(e.target.value)})}}/></div>
       <div className="builder-section"><h4>Return to baseline / close conditions</h4><textarea readOnly={structuralLocked} value={draft.closeConditions.join("\n")} onChange={e=>setDraft({...draft,closeConditions:lines(e.target.value)})}/></div>
-      <EventExecutionPlan plan={reviewPlan} jump={focusIssue} schedule={roleSchedule} onChange={structuralLocked?undefined:setDraft}/>
+      <EventExecutionPlan event={event} plan={reviewPlan} jump={focusIssue} schedule={roleSchedule} onChange={structuralLocked?undefined:setDraft}/>
       <div className="builder-section"><h4>Planning notes / hypothesis</h4><p className="policy">Planning assumptions belong here. Post-event explanations and learning are recorded in Event Command.</p><textarea readOnly={structuralLocked} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></div>
      </section>
     </div><PlanningLinks label="Return to brief" links={[["brief-controls","↑ Back to save and review"]]}/></>:<p className="policy">Create an Event, Activity or Special Date in House Calendar first.</p>}

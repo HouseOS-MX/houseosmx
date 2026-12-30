@@ -1,0 +1,7 @@
+.lead-watch{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;width:min(365px,94vw);max-height:min(350px,35dvh);overflow-y:auto;z-index:140;background:#282722;color:#fff9ed;border-left:5px solid #edac4c;border-radius:10px;box-shadow:0 6px 24px #0003;font:14px/1.35 var(--sans,Arial);overflow-wrap:anywhere}
+.lead-watch.urgent{background:#782e26;border-color:#ff8f7e}
+.lead-watch header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:4px 12px;background:inherit}
+.lead-watch button{padding:8px;min-height:44px;background:transparent;color:inherit;text-decoration:underline;border:none;cursor:pointer}
+.lead-watch p,.lead-watch>a{display:block;color:inherit;padding:10px 12px;border-top:1px solid #ffffff44;margin:0}
+.lead-watch a:hover,.lead-watch a:focus-visible{background:#ffffff1a;text-decoration:underline}
+.lead-watch b{display:block;margin-bottom:3px;font-size:12px}

@@ -1,3 +1,4 @@
+import {currentOwnerLabel} from '@/domain/current-event-owner';
 import type {CalendarEvent,EventPlan,ToolsState} from '@/domain/tools';
 import {activityDraftFromDefinition,planningDefinitionFromBrief} from '@/domain/event-to-activity';
 import {mexicoCityClock} from '@/domain/activity-clock';
@@ -25,7 +26,7 @@ export function recreationDestination(state:ToolsState,input:RecreationInput):Ca
  let event={...(target||{}),id:target?.id||input.createdId,type:input.targetType,date:input.date,title:input.title.trim(),start:input.start,end:input.end,location:input.location.trim(),owner:input.owner.trim(),status:'DRAFT'} as CalendarEvent;
  if(input.targetType==='ACTIVITY'){
   const standard=state.standards.find(s=>s.id===input.standardId),definition=standard?.activityDefinition;
-  if(definition)event={...event,title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,activityStandardId:standard!.id,activityStandardVersion:standard!.version};
+  if(definition)event={...event,title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:currentOwnerLabel(definition.owner,state.people),activityStandardId:standard!.id,activityStandardVersion:standard!.version};
  }
  return event;
 }
@@ -86,7 +87,7 @@ export function recreateCalendarBrief(state:ToolsState,input:RecreationInput,tod
   // Re-sanitize even legacy definitions: no actuals or prior human attribution enter a new occurrence.
   const projected=activityDraftFromDefinition(standard.activityDefinition);
   copy=planningDefinitionFromBrief({calendarEvents:[{...source,title:standard.activityDefinition.title}],eventPlans:[{...projected,id:definition.sourceEvent!.eventPlanId,eventId:source.id}]},source.id);
-  event={...event,title:standard.activityDefinition.title,start:standard.activityDefinition.start,end:standard.activityDefinition.end,location:standard.activityDefinition.location,owner:standard.activityDefinition.owner,promise:copy.guestPromise,expectedAttendance:standard.activityDefinition.expectedAttendance,activityStandardId:standard.id,activityStandardVersion:standard.version};
+  event={...event,title:standard.activityDefinition.title,start:standard.activityDefinition.start,end:standard.activityDefinition.end,location:standard.activityDefinition.location,owner:currentOwnerLabel(standard.activityDefinition.owner,state.people),promise:copy.guestPromise,expectedAttendance:standard.activityDefinition.expectedAttendance,activityStandardId:standard.id,activityStandardVersion:standard.version};
  }
  const planId='plan-'+event.id;
  if(state.eventPlans.some(p=>p.id===planId))throw Error('The target plan identity is already in use.');

@@ -41,3 +41,10 @@ describe("House Calendar timeline lifecycle",()=>{
     expect(calendarTimelineStatus(event({date:"2026-09-01",endDate:"2026-09-03"}),new Date("2026-09-02T18:00:00Z"))).toBe("ACTIVE");
   });
 });
+
+it('matches Event Command for a legacy overnight date with no explicit end date',()=>{
+ const night=event({end:'03:00'});
+ expect(calendarTimelineStatus(night,new Date('2026-09-03T03:30:00Z'))).toBe('ACTIVE');
+ expect(calendarTimelineStatus(night,new Date('2026-09-03T07:30:00Z'))).toBe('ACTIVE');
+ expect(calendarTimelineStatus(night,new Date('2026-09-03T09:00:00Z'))).toBe('COMPLETED');
+});

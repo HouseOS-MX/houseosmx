@@ -844,7 +844,7 @@ export async function sessionUser(token:string|undefined,allowTimeClock=false){
 export async function commitEventBoard(writes:RoomMoveWrite[],audit:OperationalEvent){
  const actor=await currentHumanAttribution();
  if(!actor||actor.actorUserId!==audit.payload.actorUserId||audit.actor!==actor.actorName||
-    !['EVENT_CALENDAR_MOVED','EVENT_BRIEF_RECORDED'].includes(audit.eventType)||audit.propertyId!=='8335835769864192'||
+    !['EVENT_CALENDAR_MOVED','EVENT_BRIEF_RECORDED','EVENT_CALENDAR_CHANGED'].includes(audit.eventType)||audit.propertyId!=='8335835769864192'||
     writes.length>25||writes.filter(w=>w.scope==='tools').length!==1||
     writes.some(w=>w.scope!=='tools'&&!(w.scope==='house'&&w.assertOnly===true)&&!/^frontdesk-programming-\d{4}-\d{2}-\d{2}$/.test(w.scope)))throw Error('Invalid event operation.');
  if(!remoteConfig()){
@@ -879,4 +879,25 @@ export async function commitScreeningEvidence(board:RoomMoveWrite,image:RoomMove
  if(!remoteConfig())return sqlite.saveRoomMoveDocuments(writes,undefined,user.displayName);
  return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',
   body:JSON.stringify({p_writes:writes,p_events:[],p_updated_by:user.displayName})});
+}
+
+/** Private event documents never travel with Tools or the general shared API.
+ * Commit the access index, immutable bytes and attribution in one transaction. */
+export async function commitBriefDocument(index:RoomMoveWrite,content:RoomMoveWrite|undefined,toolsRevision:number|undefined,audit:OperationalEvent){
+ const actor=await currentHumanAttribution();
+ if(!actor||actor.actorUserId!==audit.payload.actorUserId||actor.actorName!==audit.actor||
+    audit.propertyId!=='8335835769864192'||audit.entityType!=='EVENT_DOCUMENT'||
+    !['BRIEF_UPLOAD','BRIEF_ATTACH'].includes(audit.eventType)||
+    !/^brief-files-8335835769864192-(library|[0-9a-f]{64})$/.test(index.scope)||index.assertOnly||
+    (!index.scope.endsWith('-library')&&toolsRevision===undefined)||
+    (content&&(!/^brief-file-8335835769864192-[0-9a-f-]{36}$/.test(content.scope)||content.expectedRevision!==0||content.assertOnly)))
+  throw Error('Invalid event file transaction.');
+ const writes:RoomMoveWrite[]=[index];
+ if(toolsRevision!==undefined)writes.push({scope:'tools',expectedRevision:toolsRevision,assertOnly:true});
+ if(content)writes.push(content);
+ if(!remoteConfig()){
+  await initializeLocalWorldBarAudit();
+  return sqlite.saveRoomMoveDocuments(writes,audit,actor.actorName);
+ }
+ return remoteRequest<{ok:boolean}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:actor.actorName})});
 }

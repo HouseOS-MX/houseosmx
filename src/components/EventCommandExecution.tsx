@@ -40,6 +40,7 @@ export function EventCommandExecution({board=false,event,plan,revision,approvedA
    const savedAction=body.plan.departmentWork?.find((row:EventDepartmentWork)=>row.id===id),confirmedAction=confirmed.plan.departmentWork?.find(row=>row.id===id);
    if(!savedAction||!sameEventResults(savedAction,confirmedAction))throw Error('This action changed before confirmation. Review the latest saved action before retrying.');
    setSavedExecution(current=>!current||confirmed.revision>=current.revision?confirmed:current);onSaved?.(confirmed.plan,confirmed.revision);
+   if(typeof window!=='undefined'&&typeof window.dispatchEvent==='function')window.dispatchEvent(new Event('event-work-saved'));
    // The occurrence readback confirms this save. A full Tools refresh adds a
    // separate request and cannot strengthen that already-authoritative receipt.
    feedback(`Action update saved to the canonical Master Execution Plan${current.task?`: ${current.task}`:''}. Canonical readback confirmed.`);

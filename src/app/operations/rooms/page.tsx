@@ -5,6 +5,8 @@ import {commissioningUnconfirmedUnitIds} from "@/domain/commissioning-room-move"
 import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 
 import Link from "next/link";
+import {useAccessSession} from '@/components/AccessGate';
+import {hasPermission} from '@/config/access/permissions';
 import {HouseInventoryMap} from "@/components/HouseInventoryMap";
 import {Fragment,useEffect,useMemo,useState} from "react";
 import {Card,PageHeader,Status} from "@/components/Primitives";
@@ -30,7 +32,9 @@ const bedClass=(status:LiveRoomStatus)=>status==="READY"?"ready":status==="CLEAN
 const statusLabel=(status:LiveRoomStatus)=>status==="N_A"?"N/A":status.replaceAll("_"," ");
 
 export default function RoomsPage(){
-  const {state}=useHouseRuntime();
+  const {profile,verification}=useAccessSession();
+ const canInspect=verification==='AUTHENTICATED'&&!!profile&&hasPermission(profile,'BED_READY_VERIFY')&&hasPermission(profile,'FRONT_DESK_VIEW');
+ const {state}=useHouseRuntime();
   const trainingNow=useTurnoverTrainingClock();
   const [pms,setPms]=useState<LivePms|null>(null);
   const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
@@ -141,7 +145,7 @@ export default function RoomsPage(){
     <strong>{workQueue?`${pendingTurnovers.length} open turnovers · ${atRiskTurnovers} at risk`:workFailed?"Turnover queue unavailable":"Connecting to Cloudbeds"}</strong>
     <div className="l35-actions"><Link className="btn primary" href="/operations/housekeeping">Open Housekeeping</Link><Link className="btn" href="/app">Open Front Desk</Link><Link className="btn" href="/operations/cloudbeds">Cloudbeds</Link><Link className="btn" href="/tools/schedule">Schedule</Link></div>
   </div>
-  <Card title="Room and bed status" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blocksKnown?blockedUnitIDs.size:"N/A"} physical holds`:`N/A · Cloudbeds housekeeping required`}><HouseInventoryMap map={workQueue?.inventoryMap} refreshUnavailable={mapReadGap} now={trainingNow}/></Card>
+  <Card title="Room and bed status" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blocksKnown?blockedUnitIDs.size:"N/A"} physical holds`:`N/A · Cloudbeds housekeeping required`}><HouseInventoryMap canInspect={canInspect} map={workQueue?.inventoryMap} refreshUnavailable={mapReadGap} now={trainingNow}/></Card>
   <Card title="Needs attention" meta={workQueue?`${exceptions.length} items · showing up to 6`:"Queue unavailable"}>
    {workQueue&&!exceptions.length?<p className={view.note}>No turnover exceptions in the current queue.</p>:
    <div className={view.scroll}><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div>{workQueue?exceptions.slice(0,6).map(item=><Fragment key={item.id}><div className="strong atrisk">{item.roomID&&blockedUnitIDs.has(item.roomID)?"BLOCKED":workRisk(item,workStatus(item)).replaceAll("_"," ")}</div><div>{item.outcome||workTitle(item)}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"Front Desk reconciliation":item.ownerFunction}{workStatus(item)==="SUBMITTED"?" + verifier":""}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"NOW":item.dueAt||"N/A"}</div><div className={workStatus(item)==="VERIFIED"?"":"atrisk"}>{item.roomID&&blockedUnitIDs.has(item.roomID)?"WRONG BED":workStatus(item).replaceAll("_"," ")}</div></Fragment>):<><div>N/A</div><div>Cloudbeds work queue unavailable</div><div>N/A</div><div>N/A</div><div>N/A</div></>}</div></div>}

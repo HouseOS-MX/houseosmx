@@ -1,3 +1,4 @@
+import {eventLocalBounds} from './event-day-sheet';
 import type {CalendarEvent,ToolStatus} from "@/domain/tools";
 
 export type CalendarTimelineStatus="DRAFT"|"IN_REVIEW"|"PUBLISHED"|"ACTIVE"|"COMPLETED"|"CANCELLED";
@@ -12,7 +13,7 @@ const mexicoParts=(now:Date)=>{
 export function calendarTimelineStatus(event:Pick<CalendarEvent,"status"|"date"|"endDate"|"start"|"end">,now=new Date()):CalendarTimelineStatus{
   if(event.status==="ARCHIVED")return"CANCELLED";
   if(event.status!=="PUBLISHED")return event.status as Exclude<ToolStatus,"ARCHIVED">;
-  const current=mexicoParts(now),startDate=event.date,endDate=event.endDate||event.date;
+  const current=mexicoParts(now),startDate=event.date,endDate=eventLocalBounds(event)?.end.slice(0,10)||event.endDate||event.date;
   if(current.date<startDate)return"PUBLISHED";
   if(current.date>endDate)return"COMPLETED";
   if(startDate!==endDate){

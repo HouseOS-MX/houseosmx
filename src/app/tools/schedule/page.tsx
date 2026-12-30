@@ -285,6 +285,12 @@ function ManagedSchedulePage(){
   {notice&&!rowHoursDirty&&!timeEdit&&<p className="schedule-notice" role="status">{notice}</p>}
   {runtime.scheduleSave?.message&&!scheduleUnknown&&(!timeEdit&&!rowHoursDirty||busy||failure)&&<p role="status">{runtime.scheduleSave.message}</p>}
   {sync.message&&<p role="status">{sync.message}</p>}
+  {sync.status==='SYNCED'&&propertyScope&&allowed('TOOLS_CALENDAR')&&(department==='ALL'||department==='Activities')&&
+   state.calendarEvents?.filter(event=>event.status==='ARCHIVED'&&event.cancellation&&dates.includes(event.date)&&(!day||day===event.date)&&event.date>=today)
+    .map(event=>{
+     const replacement=state.calendarEvents.find(row=>row.id===event.cancellation?.replacementId&&row.status==='PUBLISHED');
+     return <p className="schedule-notice" key={event.id}><b>{event.date} · {event.title} cancelled.</b>{replacement&&<> Replacement · {replacement.title} · {replacement.date} {replacement.start}–{replacement.end}.</>} Check staffing. Saved shifts stay unchanged. <a href={'/tools/calendar?date='+event.date}>House Calendar</a></p>;
+    })}
   {activityContext?.week===weekStart&&activityContext.error&&<p role="alert">{activityContext.error} Existing saved Activity shifts remain visible.</p>}
   {!historical&&assignmentsForDepartment(assignments,department).some(row=>row.function!=='Activities'&&responsibilityName(row)===null)&&<section className="card" aria-label="Other saved assignments"><h3>Other saved assignments</h3><p>These saved shifts remain visible while their current responsibility linkage is unresolved.</p>{assignmentsForDepartment(assignments,department).filter(row=>row.function!=='Activities'&&responsibilityName(row)===null).map(row=><div className="row" key={row.id}><div><b>{row.person} · {dayLabel(row.date)} · {row.start}–{row.end}</b><p>{row.position} · {row.function} · {row.location} · {row.status.replaceAll('_',' ')}</p></div></div>)}</section>}
   {!historical&&weekStart>=monday()&&department!=="ALL"&&<ScheduleResponsibilitySetup key={department} selectedDate={day} department={department} weekStart={weekStart} today={today} canManage={allowed("SCHEDULE_TEMPLATE_MANAGE")} canOneDay={canCreate} canEditOneDay={canEdit} canRemoveOneDay={canRemove} developmentAmendments={developmentAmendments} canApplyRecurring={propertyScope&&canCreate&&canEdit} writable={writable} onSaved={(week,message)=>{setEditWeek(week);setNotice(message);setFailure("");setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}/>}

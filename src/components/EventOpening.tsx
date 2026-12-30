@@ -1,6 +1,7 @@
 'use client';
 import {eventWorkAnchor} from '@/domain/handover-event-link';
 import React,{useEffect,useRef,useState} from 'react';
+import {EventDocuments} from './EventDocumentsButton';
 import {EventExtraChecks} from './EventExtraChecks';
 import {hasPendingExtraChecks} from '@/domain/event-extra-checks';
 import {buildEventDaySheet,type DaySheetRow,type DaySheetModel} from '@/domain/event-day-sheet';
@@ -39,6 +40,7 @@ export function useOpening(event:CalendarEvent,enabled:boolean,plan?:EventPlan){
    if(!r.ok||!data.ok)throw Error(data.error||'Briefing save unconfirmed.');
    const latest=await read(data.revision);
    if(!latest||latest.revision!==data.revision)throw Error('Checks changed during confirmation. Review the saved state.');
+   if(typeof window!=='undefined'&&typeof window.dispatchEvent==='function')window.dispatchEvent(new Event('event-work-saved'));
    setNotice('Saved · '+(action.kind==='extra'?'Event-specific check':action.team||action.value||checkLabels[action.key as keyof typeof checkLabels]));
    return true;
   }catch(e){setError(e instanceof Error?e.message:'Save unconfirmed. Refresh to check.');return false;}
@@ -77,6 +79,7 @@ function TeamBriefing({team,opening,plan,rows,date,ended}:{team:Team;ended:boole
   <summary>{team} <small>{!value?'Unconfirmed':done?'✓ Briefed'+(saved?' · '+stamp(saved):''):ended&&required?'No confirmation recorded':instructions?'Brief saved · pending':required?'Pending':'If applicable'}</small></summary>
   <p id={eventWorkAnchor('team',team)} tabIndex={-1}>{briefTeams[team]}</p>
   {value&&!done&&required&&<p>{value.canWrite?'Speak to the team, then confirm the briefing. Notes are optional.':ended?'This event has ended. Briefings are read-only.':'Read only. Ask the authorized event lead or planner to confirm the briefing.'}</p>}
+  {value?.canAccessFiles&&<EventDocuments eventId={value.eventId} date={date} team={team}/>}
   {security&&<div className="capture-list"><b>Security plan</b><p className="team-note">{security}</p></div>}
   {team==='Event Lead'&&value&&<p><b>{resolveEventRole(value.schedule,'Event Lead')}</b></p>}
   {!!shots.length&&<div className="capture-list"><b>Content capture</b>
@@ -121,6 +124,7 @@ export function EventOpening({opening,event,plan,today,missing,sheet=buildEventD
   <p>{event.start} · {event.location} · {resolveEventRole(value?.schedule,'Event Lead')} · {plan.guestPromise||event.promise}</p>
   {value?.canWrite&&<p>Save brief keeps instructions for later. The briefing stays pending until you confirm it.</p>}
   {!!plan.contingencies?.length&&<p><b>Backup plan</b> · {plan.contingencies.join(' · ')}</p>}
+  {value?.canAccessFiles&&<EventDocuments eventId={event.id} date={event.date}/>}
   <div className="briefing-teams">
    {(Object.keys(briefTeams) as Team[]).map(team=><TeamBriefing key={event.id+team} team={team} ended={ended} opening={opening} plan={plan} rows={rows} date={event.date}/>)}
   </div>
