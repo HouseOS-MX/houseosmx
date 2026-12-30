@@ -29,3 +29,20 @@
 .record:not([open]) .title b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .recordBody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:0 0 16px}
 .saved{background:#e4f1e7;color:#215944;padding:12px;border-radius:6px;font-weight:600}
+
+.handover.handover{gap:10px}
+.handover>header{align-items:center}
+.handover>header h1{font-size:clamp(26px,3vw,34px);line-height:1.1;margin-top:3px}
+.handover>header a{display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:780px){
+ .handover.handover{padding:10px 10px calc(110px + env(safe-area-inset-bottom))}
+ .handover>header,.handover>header>div{gap:6px}
+ .handover>header a:global(.btn){padding:6px 9px;min-height:44px;letter-spacing:0;font-size:12px}
+}
+@media(max-width:620px){
+ :global(.main):has(.handover) :global(.topactions){gap:4px}
+ :global(.main):has(.handover) :global(.topactions .btn){padding-inline:6px;letter-spacing:0}
+ .handover>header :global(.eyebrow){max-width:108px;line-height:1.25;letter-spacing:.05em}
+ .handover>header h1{font-size:23px}
+ .handover>header a:global(.btn){font-family:inherit;font-weight:600;text-transform:none;padding-inline:6px}
+}
