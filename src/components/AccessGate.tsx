@@ -1,5 +1,6 @@
 "use client";
 import {IDLE_HEADER,IDLE_NOTICE,monitorIdleSession} from '@/lib/session-idle';
+import {withRequestDeadline} from '@/lib/request-deadline';
 import {IdleWarning} from './IdleWarning';
 import {OpsSafety} from './OpsSafety';
 import {GuestScreeningScope} from './GuestScreeningSlots';
@@ -152,10 +153,12 @@ export function AccessGate({children}:{children:React.ReactNode}){
    authChanging.current=true;signedOut.current=true;invalidateCheck();clearClientSecurity();verify('VERIFICATION_UNAVAILABLE');
    sessionEnded.current=false;previouslyAuthenticated.current=false;setUser(null);setProfile(null);setPin('');setUserCode('');
    try{
-    const response=await fetch('/api/auth/logout',{method:'POST',headers:scope?{[IDLE_HEADER]:scope}:undefined,signal:AbortSignal.timeout(15_000)});
-    if(!response.ok||response.redirected)throw new Error('Sign-out unavailable');
+    const result=await withRequestDeadline(15_000,async signal=>{
+     const response=await fetch('/api/auth/logout',{method:'POST',headers:scope?{[IDLE_HEADER]:scope}:undefined,signal});
+     if(!response.ok||response.redirected)throw new Error('Sign-out unavailable');
+     return scope?response.json():null;
+    });
     if(scope){
-     const result=await response.json();
      if(result?.ok!==true)throw new Error('Sign-out unavailable');
      if(result.sessionChanged){window.location.reload();return;}
      try{window.localStorage.setItem(IDLE_NOTICE,scope);window.localStorage.removeItem('houseos:activity:'+scope);}catch{}
