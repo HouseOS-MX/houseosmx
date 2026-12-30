@@ -5,7 +5,7 @@ import {OpsSafety} from './OpsSafety';
 import {GuestScreeningScope} from './GuestScreeningSlots';
 import dynamic from 'next/dynamic';
 const TimeClock=dynamic(()=>import('./TimeClock'));
-import {EmailLogin} from "./EmailLogin";
+import {EmailLogin,LoginMethodSwitch} from "./EmailLogin";
 import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import type {UiRole} from "@/domain/types";
 import type {AccessProfile} from "@/config/access/permissions";
@@ -24,8 +24,11 @@ export function AccessGate({children}:{children:React.ReactNode}){
   const [ready,setReady]=useState(false),[user,setUser]=useState<SessionUser|null>(null),[profile,setProfile]=useState<AccessProfile|null>(null),[needsBootstrap,setNeedsBootstrap]=useState(false);
   const [userCode,setUserCode]=useState(""),[name,setName]=useState(""),[pin,setPin]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [emailAllowed,setEmailAllowed]=useState(false),[recovery,setRecovery]=useState(false);
-  const [emailMode,setEmailMode]=useState(false),[setupToken,setSetupToken]=useState('');
-  const exitEmail=()=>{setEmailMode(false);setSetupToken('');setError('');};
+  const [emailMode,setEmailMode]=useState(true),[setupToken,setSetupToken]=useState('');
+  const sessionMethod=useRef<'staff'|'email'>('staff');
+  const switchLogin=(email:boolean)=>{
+   setEmailMode(email);setSetupToken('');setError('');setPin('');setUserCode('');
+  };
   const statusInFlight=useRef<Promise<void>|null>(null);
   const previouslyAuthenticated=useRef(false);
   const sessionEnded=useRef(false);
@@ -38,7 +41,8 @@ export function AccessGate({children}:{children:React.ReactNode}){
   const [idleNotice,setIdleNotice]=useState(false);
   const stopIdle=()=>{idle.current?.stop();idle.current=null;setIdleSeconds(null);};
   const reloadAfterIdle=()=>{
-   try{window.sessionStorage.setItem(IDLE_NOTICE,'1');}catch{}
+   // A one-use hint for this tab's reload. Never persist credentials or a user ID.
+   try{window.sessionStorage.setItem(IDLE_NOTICE,sessionMethod.current);}catch{}
    window.location.reload();
   };
   const [logoutFailed,setLogoutFailed]=useState(false);
@@ -70,6 +74,10 @@ export function AccessGate({children}:{children:React.ReactNode}){
       else{setSetupToken(fragment.slice(13));setEmailMode(true);}
      }
      if(data.authenticated){
+      // The monitor can expire immediately on wake, even before React re-renders.
+      sessionMethod.current=data.loginMethod==='email'?'email':'staff';
+      setEmailMode(sessionMethod.current==='email');
+      setSetupToken('');
       const scope=data.user.role==='Time Clock'?null:response.headers.get(IDLE_HEADER);
       if(scope!==(idle.current?.scope??null)){
        stopIdle();
@@ -88,7 +96,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
       if(previouslyAuthenticated.current)sessionEnded.current=true;
       previouslyAuthenticated.current=false;setUser(null);setProfile(null);setPin('');setUserCode('');
       setNeedsBootstrap(data.needsBootstrap);verify('CONFIRMED_UNAUTHENTICATED');
-      setError(sessionEnded.current?'Your session has ended. Sign in again with your current code and PIN.':'');
+      setError(sessionEnded.current?'Your session has ended. Sign in again.':'');
      }
     }catch{
      if(generation!==epoch.current)return;
@@ -100,7 +108,15 @@ export function AccessGate({children}:{children:React.ReactNode}){
    void request.finally(()=>{if(statusInFlight.current===request)statusInFlight.current=null;});return request;
   };
   useEffect(()=>{
-   try{if(window.sessionStorage.getItem(IDLE_NOTICE)){setIdleNotice(true);window.sessionStorage.removeItem(IDLE_NOTICE);}}catch{}
+   try{
+    const method=window.sessionStorage.getItem(IDLE_NOTICE);
+    if(method){
+     window.sessionStorage.removeItem(IDLE_NOTICE);
+     setIdleNotice(true);
+     // Earlier versions stored "1" for the keypad.
+     setEmailMode(method!=='staff'&&method!=='1');
+    }
+   }catch{}
    const original=globalThis.fetch;
    const guarded=sessionWriteGuard(sessionReadGuard(original.bind(globalThis),window.location.origin),()=>getClientSecuritySnapshot().phase==='PAUSED'?'VERIFICATION_UNAVAILABLE':verificationRef.current,window.location.origin);
    globalThis.fetch=guarded;
@@ -124,7 +140,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
     if(!response.ok)throw new Error(data.error||'Access denied.');
     // A login screen left open after idle sign-out may itself outlive a deployment.
     if(idleNotice){announceClientSecurityChange();window.location.reload();return;}
-    exitEmail();signedOut.current=false;setLogoutFailed(false);setPin('');setUserCode('');authChanging.current=false;await load();announceClientSecurityChange();
+    setSetupToken('');signedOut.current=false;setLogoutFailed(false);setPin('');setUserCode('');authChanging.current=false;await load();announceClientSecurityChange();
    }catch(err){setPin('');if(email)throw err;setError(err instanceof Error?err.message:'Access denied.');}
    finally{authChanging.current=false;setBusy(false);}
   };
@@ -170,14 +186,22 @@ export function AccessGate({children}:{children:React.ReactNode}){
   if(unavailable&&!logoutFailed)return <div className="session-verification-screen">{warning}</div>;
   return <div className="access-gate">
     <section className="access-art" aria-hidden="true"><div className="access-brand"><span className="mark"/>HOUSE OS</div><div className="access-art-title"><h1>HOUSE<br/>OS</h1><p>THE OPERATING SYSTEM FOR THE HOUSE.<br/>LIVE STATE · CLEAR OWNERSHIP · VERIFIED OUTCOMES.</p></div><div className="access-art-foot"><span>APAPACHO · CDMX</span><span>SHARED OPERATIONS</span><span>L3.11</span></div></section>
-    <section className="access-login-panel"><div className="access-pinbox"><div className="eyebrow">Apapacho · authenticated operating access</div>
-      {emailMode&&emailAllowed&&!logoutFailed?<EmailLogin token={setupToken} recovery={recovery} onExit={exitEmail} onLogin={submit} onConsumed={()=>setSetupToken('')} busy={busy}/>:<><h2>{needsBootstrap?"Create the first owner.":"Enter the house."}</h2><p>{needsBootstrap?"The first owner receives User Code 01. Choose the owner name and a personal 4-digit PIN.":"Enter your 2-digit User Code and personal 4-digit PIN."}</p>
-      {idleNotice&&<p role="status">Signed out after inactivity. House OS has reloaded. Sign in to continue.</p>}
-      {needsBootstrap?<div className="access-field"><label>Owner name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="Name" autoFocus/><small>USER CODE · 01</small></div>:<div className="access-field"><label>User code</label><input value={userCode} onChange={e=>setUserCode(e.target.value.replace(/\D/g,"").slice(0,2))} placeholder="00" inputMode="numeric" autoComplete="username" maxLength={2} autoFocus/><small>2 DIGITS · ASSIGNED TO YOUR PROFILE</small></div>}
+    <section className="access-login-panel"><div className="access-pinbox">
+      <div className="eyebrow">{emailAllowed?'Apapacho · CDMX':'Apapacho · authenticated operating access'}</div>
+      {idleNotice&&<p role="status" className="access-idle">Signed out after inactivity. House OS has reloaded. Sign in to continue.</p>}
+      {emailMode&&emailAllowed&&!logoutFailed?<>{error&&<p className="access-error" role="alert">{error}</p>}
+       <EmailLogin token={setupToken} recovery={recovery} onExit={()=>switchLogin(false)} onLogin={submit} onConsumed={()=>setSetupToken('')} busy={busy}/>
+      </>:<>
+      {emailAllowed&&!logoutFailed&&!needsBootstrap&&<LoginMethodSwitch management={false} busy={busy} onSwitch={()=>switchLogin(true)}/>}
+      <h2>{needsBootstrap?"Create the first owner.":"Enter the house."}</h2>
+      <p>{needsBootstrap?"The first owner receives User Code 01. Choose the owner name and a personal 4-digit PIN.":"Enter your 2-digit User Code and personal 4-digit PIN."}</p>
+      {needsBootstrap?<div className="access-field"><label>Owner name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="Name" autoFocus/><small>USER CODE · 01</small></div>:<div className="access-field"><label htmlFor="staff-code">User code</label><input id="staff-code" value={userCode} onChange={e=>setUserCode(e.target.value.replace(/\D/g,"").slice(0,2))} placeholder="00" inputMode="numeric" autoComplete="username" maxLength={2} autoFocus/>{!emailAllowed&&<small>2 DIGITS · ASSIGNED TO YOUR PROFILE</small>}</div>}
       <div className="pin-display" aria-label={`${pin.length} of 4 PIN digits entered`}><div className="pin-dots">{[0,1,2,3].map(i=><span key={i} className={i<pin.length?"on":""}/>)}</div></div>
       <div className="pin-grid">{[1,2,3,4,5,6,7,8,9].map(n=><button key={n} disabled={busy} onClick={()=>pin.length<4&&setPin(pin+String(n))}>{n}</button>)}<button className="pin-clear" disabled={busy} onClick={()=>setPin("")}>CLR</button><button disabled={busy} onClick={()=>pin.length<4&&setPin(pin+"0")}>0</button><button className="pin-enter" disabled={busy||pin.length!==4||(!needsBootstrap&&userCode.length!==2)||(needsBootstrap&&!name.trim())} onClick={()=>void submit()}>{busy?"…":"ENTER"}</button></div>
-      <div className="access-note">USER CODE · 2 DIGITS &nbsp; / &nbsp; PIN · 4 DIGITS</div>{error&&<p className="access-error">{error}</p>}{logoutFailed&&<button className="btn" onClick={()=>void logout()}>Retry sign out</button>}
-      {emailAllowed&&!logoutFailed&&!needsBootstrap&&<button type="button" className="btn" disabled={busy} onClick={()=>{setPin('');setUserCode('');setError('');setEmailMode(true);}}>Sign in with email</button>}</>}
+      {!emailAllowed&&<div className="access-note">USER CODE · 2 DIGITS &nbsp; / &nbsp; PIN · 4 DIGITS</div>}
+      {error&&<p className="access-error" role="alert">{error}</p>}
+      {logoutFailed&&<button className="btn" onClick={()=>void logout()}>Retry sign out</button>}
+      </>}
     </div></section>
   </div>;
 }
