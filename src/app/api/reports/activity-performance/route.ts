@@ -22,9 +22,9 @@ export async function GET(request:Request){
   const outcomes=details&&canReadActivityOutcomes(profile);
   if(!financial&&!outcomes)return failure('Activity Performance access required.',403);
   const range=query.get('range'),date=query.get('date'),today=mexicoCalendarDate(new Date())!;
-  if(query.size!==(details?3:2)||!date||(range!=='week'&&range!=='month'))return failure('Choose a week or month.',400);
+  if(query.size!==(details?3:2)||!date||(range!=='week'&&range!=='month'&&range!=='weekEnding'))return failure('Choose a week or month.',400);
   try{
-   if(activityWindow(range,date).start>today)return failure('Choose a current or past period.',400);
+   if(activityWindow(range,date).start>today||(range==='weekEnding'&&date>today))return failure('Choose a current or past period.',400);
   }catch{return failure('Choose a valid date.',400)}
   return Response.json(await readActivityPerformance(range,date,today,outcomes?{financial}:undefined),{headers});
  }catch{return failure('Activity Performance unavailable. Try again.',503)}

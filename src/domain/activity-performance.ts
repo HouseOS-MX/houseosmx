@@ -1,18 +1,19 @@
+import {HOUSE_DAY_START_HOUR} from './operating-day';
 import {shiftServiceDate} from './reporting-period';
 import type {ActivityOutcomes} from './activity-outcomes';
 import type {ActivityMoney} from './activity-money';
 import type {CalendarEvent} from './tools';
 
-type Range='week'|'month';
+type Range='week'|'month'|'weekEnding';
 type Kind='ACTIVITY'|'EVENT';
 export type ActivityResult={
  eventId:string;title:string;kind:Kind;date:string;start:string;end:string;
  outcomes:ActivityOutcomes;money?:ActivityMoney;href:string;
  desk:{checked:number;total:number;beforeStart:boolean|null}|null;
 };
-type Showing={eventId?:string;date:string;start:string;end:string;sales:number};
+type Showing={eventId?:string;date:string;serviceDate:string;start:string;end:string;sales:number;shared:boolean};
 type Ranking={
- name:string;kind:Kind;average:number;total:number;perHour:number;count:number;
+ name:string;kind:Kind;average:number;total:number;count:number;
  weekdays:{day:string;average:number;count:number}[];events:Showing[];
 };
 export type ActivityReport={
@@ -20,8 +21,8 @@ export type ActivityReport={
  financial?:boolean;results?:ActivityResult[];barUnavailable?:boolean;
  rankings:Ranking[];excluded:{eventId?:string;name:string;kind:Kind;date:string;reason:string}[];
 };
-// A date in the map certifies a complete POS day. An empty list means no sales.
-export type ActivitySales=Map<string,{minute:number;net:number}[]>;
+// Only complete Bar service nights belong in this map. A real zero is valid.
+export type ActivitySales=ReadonlyMap<string,number>;
 type Occurrence=CalendarEvent&{type:Kind};
 const weekday=(date:string)=>(new Date(date+'T12:00Z').getUTCDay()+6)%7;
 const names=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -29,6 +30,8 @@ const validDate=(date:string)=>/^20\d\d-\d\d-\d\d$/.test(date)&&Number.isFinite(
 
 export function activityWindow(range:Range,date:string){
  if(!validDate(date))throw new Error('Choose a valid date.');
+ // A Learning Report can end on any weekday. Keep its exact seven service dates.
+ if(range==='weekEnding')return {start:shiftServiceDate(date,-6),end:date};
  if(range==='week'){
   const start=shiftServiceDate(date,-weekday(date));
   return {start,end:shiftServiceDate(start,6)};
@@ -41,102 +44,89 @@ export function activityWindow(range:Range,date:string){
 }
 
 const title=(e:Occurrence)=>e.title.trim().replace(/\s+/g,' ');
-// Include the adjacent dates to detect shared hours over a week/month boundary.
-// Use the published occurrence date, including moves, never the series template.
+const clock=(s:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
+
+// Keep the published date for the event link and briefing. A 01:00 start
+// belongs to the previous Bar night even across a week or month boundary.
+export function activityNight(event:CalendarEvent){
+ const from=clock(event.start);
+ return from!==null&&from<HOUSE_DAY_START_HOUR*60?shiftServiceDate(event.date,-1):event.date;
+}
 export function activityCandidates(events:CalendarEvent[],start:string,end:string){
- const first=shiftServiceDate(start,-1),last=shiftServiceDate(end,1);
+ const last=shiftServiceDate(end,1);
  const byId=new Map<string,Occurrence>();
  for(const e of events){
   if(e.status!=='PUBLISHED'||e.briefArchive||e.recurrenceArchived||(e.type!=='ACTIVITY'&&e.type!=='EVENT'))continue;
-  if(e.date<first||e.date>last)continue;
+  if(e.date<start||e.date>last)continue;
   if(!e.id||!validDate(e.date)||!e.title?.trim())throw new Error('Invalid calendar entry.');
   const old=byId.get(e.id);
   if(old&&(old.date!==e.date||old.start!==e.start||old.end!==e.end||old.endDate!==e.endDate||old.type!==e.type||old.title!==e.title))
    throw new Error('Conflicting calendar entries.');
   byId.set(e.id,e as Occurrence);
  }
- return [...byId.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start));
+ return [...byId.values()].filter(e=>{const night=activityNight(e);return night>=start&&night<=end}).sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start));
 }
-const clock=(s:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
-function interval(e:Occurrence){
+function validTimes(e:Occurrence){
  const from=clock(e.start),to=clock(e.end);
- if(from===null||to===null||from===to)return null;
- const next=shiftServiceDate(e.date,1);
- if(e.endDate&&e.endDate!==e.date&&e.endDate!==next)return null;
- const overnight=e.endDate===next||to<from;
- const duration=to-from+(overnight?1440:0);
- if(duration>1440)return null;
- // Compare local wall-clock minutes, including across midnight, without a
- // server-local timezone conversion. Midnight itself is the exclusive end.
- const start=Date.parse(e.date+'T00:00Z')/60000+from;
- const spans=overnight&&to>0?[{date:e.date,from,to:1440},{date:next,from:0,to}]:[{date:e.date,from,to:overnight?1440:to}];
- return {start,end:start+duration,duration,spans};
+ if(from===null||to===null||from===to)return false;
+ return !e.endDate||e.endDate===e.date||(e.endDate===shiftServiceDate(e.date,1)&&to<from);
 }
 
-function prepare(range:Range,date:string,today:string,events:CalendarEvent[],noGo:ReadonlySet<string>,bounds=activityWindow(range,date),includeIds=false){
+function prepare(events:CalendarEvent[],bounds:{start:string;end:string},today:string,noGo:ReadonlySet<string>,includeIds:boolean,openNight:string){
  const {start,end}=bounds;
- const through=start>=today?null:end<today?end:shiftServiceDate(today,-1);
- const selected=activityCandidates(events,start,end);
- const slots=selected.map(event=>({event,time:noGo.has(event.id)?null:interval(event)}));
+ const through=start>=openNight?null:end<openNight?end:shiftServiceDate(openNight,-1);
  const excluded:ActivityReport['excluded']=[];
- const eligible:{event:Occurrence;time:NonNullable<ReturnType<typeof interval>>}[]=[];
- for(const slot of slots){
-  const {event:e,time}=slot;
-  if(e.date<start||e.date>end||e.date>=today)continue;
+ const eligible:{event:Occurrence;serviceDate:string}[]=[];
+ for(const e of activityCandidates(events,start,end)){
+  const serviceDate=activityNight(e);
+  if(serviceDate>=today)continue;
   const exclude=(reason:string)=>excluded.push({...(includeIds?{eventId:e.id}:{}),name:title(e),kind:e.type,date:e.date,reason});
   if(noGo.has(e.id))exclude('No go');
-  else if(!time)exclude('Check times');
-  else if(time.spans.some(span=>span.date>=today))exclude('Awaiting close');
-  else if(slots.some(other=>other!==slot&&other.time&&other.time.start<time.end&&time.start<other.time.end))exclude('Overlapping events');
-  else eligible.push({event:e,time});
+  else if(!validTimes(e))exclude('Check times');
+  else if(serviceDate>=openNight)exclude('Awaiting close');
+  else eligible.push({event:e,serviceDate});
  }
  return {start,end,through,excluded,eligible};
 }
 
-export function activityDates(range:Range,date:string,today:string,events:CalendarEvent[],noGo?:ReadonlySet<string>){
- const {start,end}=activityWindow(range,date);
- if(!noGo)return [...new Set(activityCandidates(events,start,end).map(e=>e.date))];
- const {eligible}=prepare(range,date,today,events,noGo);
- return [...new Set(eligible.flatMap(item=>item.time.spans.map(s=>s.date)))].sort();
+export function activityDates(range:Range,date:string,openNight:string,events:CalendarEvent[],noGo:ReadonlySet<string>){
+ const {eligible}=prepare(events,activityWindow(range,date),openNight,noGo,false,openNight);
+ return [...new Set(eligible.map(item=>item.serviceDate))].sort();
 }
 
-export function buildActivityReport(range:Range,date:string,today:string,events:CalendarEvent[],days:ActivitySales,noGo:ReadonlySet<string>=new Set(),bounds=activityWindow(range,date),includeIds=false):ActivityReport{
- const {start,end,through,eligible,excluded}=prepare(range,date,today,events,noGo,bounds,includeIds);
- const groups=new Map<string,{name:string;kind:Kind;cents:number;minutes:number;events:Showing[]}>();
- // Keep moved and renamed occurrences of a series together. Standalone copies
- // with the same normalized title join the group even without a series ID.
- const series=new Map<string,string>();
- for(const {event:e} of eligible)if(e.recurrenceSeriesId)series.set(e.recurrenceSeriesId,title(e));
- for(const {event:e,time} of eligible){
+export function buildActivityReport(range:Range,date:string,today:string,events:CalendarEvent[],sales:ActivitySales,noGo:ReadonlySet<string>=new Set(),bounds=activityWindow(range,date),includeIds=false,openNight=today):ActivityReport{
+ const {start,end,through,eligible,excluded}=prepare(events,bounds,today,noGo,includeIds,openNight);
+ const groups=new Map<string,{name:string;kind:Kind;nights:Map<string,number>;events:Showing[]}>();
+ const series=new Map<string,string>(),occurrences=new Map<string,number>();
+ for(const {event:e,serviceDate} of eligible){
+  if(e.recurrenceSeriesId)series.set(e.recurrenceSeriesId,title(e));
+  occurrences.set(serviceDate,(occurrences.get(serviceDate)??0)+1);
+ }
+ for(const {event:e,serviceDate} of eligible){
   const name=e.recurrenceSeriesId?series.get(e.recurrenceSeriesId)!:title(e);
-  let cents=0,complete=true;
-  for(const span of time.spans){
-   const orders=days.get(span.date);
-   if(!orders){complete=false;break}
-   for(const order of orders){
-    if(order.minute>=span.from&&order.minute<span.to)cents+=Math.round(order.net*100);
-   }
-  }
-  if(!complete||!Number.isSafeInteger(cents)){
+  const net=sales.get(serviceDate);
+  if(net===undefined||!Number.isSafeInteger(Math.round(net*100))){
    excluded.push({...(includeIds?{eventId:e.id}:{}),date:e.date,name,kind:e.type,reason:'Missing Bar sales'});
    continue;
   }
   const key=e.type+':'+name.normalize('NFKC').toLowerCase();
-  const group=groups.get(key)??{name,kind:e.type,cents:0,minutes:0,events:[] as Showing[]};
-  group.cents+=cents;
-  group.minutes+=time.duration;
-  group.events.push({...(includeIds?{eventId:e.id}:{}),date:e.date,start:e.start,end:e.end,sales:cents/100});
+  const group=groups.get(key)??{name,kind:e.type,nights:new Map<string,number>(),events:[] as Showing[]};
+  // Keep the drill-down for every occurrence, but a second slot of the same
+  // activity on the same night must never increase its revenue or night count.
+  group.nights.set(serviceDate,Math.round(net*100));
+  group.events.push({...(includeIds?{eventId:e.id}:{}),date:e.date,serviceDate,start:e.start,end:e.end,sales:net,shared:occurrences.get(serviceDate)!>1});
   groups.set(key,group);
  }
- const rankings=[...groups.values()].map(({name,kind,cents,minutes,events})=>{
-  const count=events.length;
+ const rankings=[...groups.values()].map(({name,kind,nights,events})=>{
+  const count=nights.size;
+  const cents=[...nights.values()].reduce((sum,n)=>sum+n,0);
   const weekdays=names.flatMap((day,index)=>{
-   const rows=events.filter(row=>weekday(row.date)===index);
+   const rows=[...nights].filter(([night])=>weekday(night)===index);
    if(!rows.length)return [];
-   const net=rows.reduce((sum,row)=>sum+Math.round(row.sales*100),0);
+   const net=rows.reduce((sum,[,amount])=>sum+amount,0);
    return [{day,count:rows.length,average:Math.round(net/rows.length)/100}];
   });
-  return {name,kind,count,total:cents/100,average:Math.round(cents/count)/100,perHour:Math.round(cents*60/minutes)/100,weekdays,events};
+  return {name,kind,count,total:cents/100,average:Math.round(cents/count)/100,weekdays,events};
  }).sort((a,b)=>b.average-a.average||b.count-a.count||a.name.localeCompare(b.name));
  return {ok:true,range,start,end,today,through,rankings,excluded:excluded.sort((a,b)=>a.date.localeCompare(b.date))};
 }

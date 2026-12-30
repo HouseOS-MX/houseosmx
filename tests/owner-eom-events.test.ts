@@ -1,11 +1,15 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {masterAccessProfile} from '@/config/access/permissions';
+import {buildActivityReport} from '@/domain/activity-performance';
+import {linkPublishedActivities} from '@/domain/activity-publication';
 import {briefingKey} from '@/domain/event-board';
 import {programmingScope} from '@/domain/frontdesk-programming';
 import type {EomContext,EomSection} from '@/domain/owner-eom';
 import {reportingDates} from '@/domain/reporting-period';
-import type {CalendarEvent,EventPlan,EventSuccessMeasure} from '@/domain/tools';
+import type {CalendarEvent,EventPlan,EventSuccessMeasure,ToolsState} from '@/domain/tools';
+import {changeCalendar} from '@/server/calendar-change';
 import {ownerEvents} from '@/server/owner-eom-events';
+import {sharedToolsDenial} from '@/server/shared-tools-authorization';
 
 const deps=vi.hoisted(()=>({tools:vi.fn(),briefs:vi.fn()}));
 vi.mock('@/server/house-store',()=>({readSharedDocumentFields:deps.tools,readSharedDocumentFieldsMany:deps.briefs}));
@@ -77,6 +81,27 @@ describe('Owner EOM programme',()=>{
     expect(metric(events,'Event · average')).toMatchObject({value:'MX$4,000.00',note:'Concert · 1 night'});
     expect(metric(events,'Event revenue')?.value).toBe('Unavailable');
     expect(JSON.stringify(events)).not.toMatch(/No show|Old title/);
+  });
+  it('matches Activity Performance when a cancelled date is restored and republished without a replacement',async()=>{
+    const original={calendarEvents:[listing('a')],eventPlans:[plan('a')]} as ToolsState;
+    const {state:cancelled}=changeCalendar(original,{action:'cancel',id:'a',date,confirmed:true,reason:'Venue unavailable'},
+      {actorUserId:'test',actorName:'Demo',actorRole:'Owner',actorUserCode:'01'},new Date(date+'T11:00:00-06:00'),'unused');
+    const transition=(before:ToolsState,status:'DRAFT'|'PUBLISHED')=>{
+      const next=linkPublishedActivities(before,{...before,calendarEvents:before.calendarEvents.map(e=>({...e,status}))});
+      expect(sharedToolsDenial(before,next,masterAccessProfile,{id:'test',displayName:'Demo',userCode:'01'})).toBeNull();
+      return next;
+    };
+    const draft=transition(cancelled,'DRAFT'),published=transition(draft,'PUBLISHED');
+    expect(published.calendarEvents[0].cancellation?.reason).toBe('Venue unavailable');
+    const sales:[string,number][]=[[date,3200]];
+    for(const state of [cancelled,draft,published]){
+      save(state.calendarEvents,state.eventPlans);
+      const [events]=await ownerEvents(ctx(sales));
+      const report=buildActivityReport('month',date,'2027-01-03',state.calendarEvents,new Map(sales));
+      expect(report.rankings).toHaveLength(state===published?1:0);
+      expect(events.headline.value).toBe(String(report.rankings.length));
+      expect(metric(events,'Activity · average')?.value).toBe(state===published?'MX$3,200.00':undefined);
+    }
   });
   it('places 1 am starts in the previous service month only for ranking and preserves a real zero',async()=>{
     save([listing('a',{date:from,start:'01:00',end:'02:00',title:'Earlier'}),listing('b',{date:'2027-01-01',start:'01:00',end:'02:00',title:'Late show'}),
