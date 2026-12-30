@@ -9,27 +9,48 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
  const [saving,setSaving]=useState(false);
  const [message,setMessage]=useState(''),[error,setError]=useState('');
  const busy=useRef(false);
+ const [choice,setChoice]=useState<{inStart:string;outEnd:string;requestId:string}>();
  useEffect(()=>{
   const id=setInterval(()=>setNow(new Date()),10000);
   return ()=>clearInterval(id);
  },[]);
  useEffect(()=>{
-  const timer=setTimeout(()=>{setCode('');setMessage('');setError('');},code?15000:5500);
+  if(saving)return;
+  const timer=setTimeout(()=>{setCode('');setMessage('');setError('');setChoice(undefined);},code?15000:5500);
   return ()=>clearTimeout(timer);
- },[code,message,error]);
- const enter=async()=>{
-  if(busy.current||code.length!==2)return;
+ },[code,message,error,choice,saving]);
+ const clear=()=>{setCode('');setChoice(undefined);setError('');setMessage('')};
+ const enter=async(direction?:'in'|'out')=>{
+  if(busy.current||code.length!==2||!!choice!==!!direction)return;
   busy.current=true;setSaving(true);setError('');setMessage('');
+  let choosing=false;
   try{
-   const r=await fetch('/api/time-clock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code}),signal:AbortSignal.timeout(20000)});
-   const body=await r.json();
-   if(!r.ok||!body.arrival||typeof body.duplicate!=='boolean')setError(body.error||'Clock-in unconfirmed. Enter your code again.');
-   else setMessage((body.duplicate?'Already clocked in at ':'Clocked in at ')+body.arrival+' · Auto clock-out '+body.end);
-  }catch{setError('Clock-in unconfirmed. Check the connection and enter your code again.');}
-  finally{setCode('');busy.current=false;setSaving(false);}
+   // Retry a lost receipt with the same ID. Never turn a retry into a new punch.
+   const requestId=choice?.requestId??crypto.randomUUID();
+   const payload=JSON.stringify({code,requestId,mode:'punch',direction});
+   const send=async()=>{
+    const r=await fetch('/api/time-clock',{method:'POST',headers:{'Content-Type':'application/json'},body:payload,signal:AbortSignal.timeout(12000)});
+    return {r,body:await r.json()};
+   };
+   const {r,body}=await send().catch(()=>send());
+   const isTime=(v:unknown)=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
+   if(r.status===409&&isTime(body.choice?.inStart)&&isTime(body.choice?.outEnd)){
+    choosing=true;
+    setChoice({requestId,inStart:body.choice.inStart,outEnd:body.choice.outEnd});
+   }else if(!r.ok)setError(r.status>=500?'Punch unconfirmed. Ask a manager to check Attendance.':body.error||'Punch unconfirmed. Ask a manager to check Attendance.');
+   else{
+    const out=body.action==='out',time=out?body.departure:body.arrival;
+    if((!out&&body.action!=='in')||!isTime(time)||typeof body.duplicate!=='boolean')throw Error();
+    const wait=body.duplicate&&Number.isInteger(body.waitSeconds)&&body.waitSeconds>0&&body.waitSeconds<=60
+     ?' · Wait '+body.waitSeconds+'s before another punch.':'';
+    setMessage((body.duplicate?'Already clocked ':'Clocked ')+(out?'out':'in')+' at '+time+wait);
+   }
+  }catch{setError('Punch unconfirmed. Ask a manager to check Attendance before trying again.');}
+  finally{if(!choosing){setCode('');setChoice(undefined)}busy.current=false;setSaving(false);}
  };
  const key=(value:string)=>{
   if(busy.current)return;
+  if(choice){if(value==='Clear'||value==='Backspace')clear();return;}
   if(value==='Enter'){void enter();return;}
   setMessage('');setError('');
   setCode(c=>value==='Clear'?'':value==='Backspace'?c.slice(0,-1):(c+value).slice(0,2));
@@ -52,13 +73,19 @@ export default function TimeClock({logout}:{logout:()=>Promise<void>}){
     <div className={s.time}>{localClock(now).time}</div>
     <p>{date} · Mexico City</p>
    </section>
-   <section className={s.pad} aria-label="Staff clock-in">
-    <h2>Clock in</h2>
+   <section className={s.pad} aria-label="Staff time clock">
+    <h2>{choice?'Which shift?':'Clock in or out'}</h2>
+    {choice?<div className={s.choice}>
+     <button disabled={saving} onClick={()=>void enter('out')}>Clock out · shift ending {choice.outEnd}</button>
+     <button disabled={saving} onClick={()=>void enter('in')}>Clock in · shift starting {choice.inStart}</button>
+     <button disabled={saving} onClick={clear}>Cancel</button>
+    </div>:<>
     <div className={s.prompt}>Enter your two-digit code <span aria-label={code.length+' digits entered'}>{code.length?'●':'○'} {code.length===2?'●':'○'}</span></div>
     <div className={s.keys}>
      {['1','2','3','4','5','6','7','8','9','Clear','0','Enter'].map(k=><button type="button" key={k} disabled={saving||(k==='Enter'&&code.length!==2)} onClick={()=>key(k)}>{k}</button>)}
     </div>
-    <div className={s.feedback} role="status">{saving?'Saving…':error?<span>{error}</span>:message||'Your shift closes automatically at the scheduled end.'}</div>
+    </>}
+    <div className={s.feedback} role="status">{saving?'Saving…':error?<span>{error}</span>:message||(choice?'Select the shift you’re leaving or starting.':'Use the same code when you arrive and when you leave.')}</div>
    </section>
   </div>
  </main>;

@@ -57,7 +57,8 @@ export function WeeklyAttendance(){
  const staff=attendanceStaff(current?.rows??[]);
  const selected=staff.find(p=>p.id===person.id);
  const {shifts,lateCount,lateMinutes}=attendanceSummary(current?.rows??[],person.id,after,before);
- const rows=shifts.filter(r=>filter==='All'||r.status===filter);
+ const matches=(r:typeof shifts[number],key:string)=>key==='Missing out'?r.outStatus==='Missing':key==='All'||r.status===key;
+ const rows=shifts.filter(r=>matches(r,filter));
  return <section className={s.wrap}>
   <div className={s.line}><h2>Weekly Attendance</h2><button className="btn" onClick={()=>refresh(n=>n+1)}>Refresh</button></div>
   <div className={s.presets} role="group" aria-label="Date shortcuts">
@@ -98,12 +99,15 @@ export function WeeklyAttendance(){
       <div><dt>Total minutes late</dt><dd>{lateMinutes}</dd></div>
      </dl>
     </div>
-    <div className={s.line}>{['All','On time','Late','Missing'].map(k=><button key={k} className="btn" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{k} · {shifts.filter(r=>k==='All'||r.status===k).length}</button>)}</div>
-    <p>Scheduled starts · Mexico City · No grace period. Automatic clock-outs use the scheduled end. A missing punch does not confirm absence.</p>
-    <div className={s.scroll}><table><thead><tr><th>Shift date</th><th>Staff</th><th>Scheduled</th><th>Clock-in</th><th>Arrival</th><th>Auto out</th></tr></thead><tbody>
+    <div className={s.line}>{['All','On time','Late','Missing','Missing out'].map(k=><button key={k} className="btn" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{k==='Missing'?'Missing in':k} · {shifts.filter(r=>matches(r,k)).length}</button>)}</div>
+    <p>Mexico City · No grace period. A missing punch doesn’t confirm absence. “Auto” marks a scheduled end from the previous system.</p>
+    <div className={s.scroll}><table><thead><tr><th>Shift date</th><th>Staff</th><th>Scheduled</th><th>Clock-in</th><th>Arrival</th><th>Clock-out</th></tr></thead><tbody>
      {rows.map((row,i)=><tr key={i}><td>{day(row.day)}</td><td><b>{row.name}</b></td><td>{row.start}–{row.end}{row.overnight?' (+1)':''}</td>
       <td>{row.arrival||'—'} {row.arrivalDay&&row.arrivalDay!==row.day?day(row.arrivalDay):''}</td>
-      <td data-state={row.status}>{row.late?row.late+' min late':row.status}</td><td>{row.autoOut||'—'}</td></tr>)}
+      <td data-state={row.status}>{row.late?row.late+' min late':row.status}</td><td data-state={row.outStatus}>
+       {row.departure?<>{row.departure} {row.departureDay&&row.departureDay!==row.day?day(row.departureDay):''}</>
+        :row.autoOut?row.autoOut+' · Auto':row.outStatus==='Open'?'On shift':row.outStatus==='Missing'?'Missing out':'—'}
+      </td></tr>)}
     </tbody></table></div>
     {!rows.length&&<p role="status">No matching shifts in this range.</p>}
    </>}

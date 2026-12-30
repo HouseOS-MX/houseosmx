@@ -1,11 +1,11 @@
 import {cookies} from 'next/headers';
 import {hasPropertyAccess} from '@/config/access/permissions';
 import {resolvedAccessProfileForUser} from './access-control';
-import {clockAccounts,getSharedDocument,readSharedDocumentFields,readSharedDocumentFieldsMany,saveSharedDocument,sessionUser,type StoredUser} from './house-store';
-import {attendanceWeek,clockPeople,clockShifts,DEVICE,findShift,localClock,matchingPunch,newPunch,type Punch} from '@/domain/time-clock';
+import {clockAccounts,getSharedDocument,getSharedDocumentsRaw,readSharedDocumentFields,readSharedDocumentFieldsMany,saveSharedDocument,sessionUser,type StoredUser} from './house-store';
+import {attendanceWeek,clockPeople,clockShifts,DEVICE,localClock,newPunch,resolvePunch,type Direction,type Punch} from '@/domain/time-clock';
 import type {RosterPerson,ScheduleAssignment} from '@/domain/tools';
 import {attendanceWeeks,type AttendancePeriod} from '@/domain/attendance-period';
-import {weekStartForDate} from '@/domain/schedule-roster';
+import {addScheduleDays,weekStartForDate} from '@/domain/schedule-roster';
 const property=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 export const configScope='time-clock-config-v1:'+property;
 const weekly=(week:string)=>'time-clock-week-v1:'+property+':'+week;
@@ -35,11 +35,12 @@ export async function roster(){
  const people=clockPeople(raw.people,users);
  return {people,shifts:clockShifts(raw.scheduleAssignments,people),device:users.find(u=>u.role===DEVICE&&u.displayName===DEVICE)};
 }
-async function records(week:string){
- const doc=await getSharedDocument(weekly(week));
- const rows=(doc?.state as {punches?:Punch[]})?.punches;
- if(doc&&!Array.isArray(rows))throw Error('Unreadable week');
- return {rev:doc?.revision||0,rows:rows||[]};
+function records(doc?:{state:unknown}):Punch[]{
+ if(!doc)return [];
+ const rows=(doc.state as {punches?:Punch[]})?.punches;
+ if(!Array.isArray(rows)||rows.some(p=>!p?.personId||!Number.isFinite(Date.parse(p.at))||
+  (p.out!=null&&!(Date.parse(p.out.at)>=Date.parse(p.at)))))throw Error('Unreadable week');
+ return rows;
 }
 export async function enabledAt(){
  const doc=await getSharedDocument(configScope);
@@ -54,10 +55,7 @@ export async function report(period:AttendancePeriod){
  ]);
  const now=new Date();
  const rows=weeks.flatMap(week=>{
-  const doc=logs.get(weekly(week));
-  const punches=(doc?.state as {punches?:Punch[]})?.punches;
-  if(doc&&!Array.isArray(punches))throw Error('Unreadable week');
-  return attendanceWeek(week,source.shifts,punches??[],now,enabled).rows;
+  return attendanceWeek(week,source.shifts,records(logs.get(weekly(week))),now,enabled).rows;
  }).filter(row=>row.day>=period.from&&row.day<=period.to);
  return {...period,week:weeks[0],last:period.to,today:localClock(now).day,enabled:!!enabled,rows};
 }
@@ -73,28 +71,42 @@ async function throttle(device:string,now:Date){
  }
  throw Error('Clock busy');
 }
-export async function clockIn(account:StoredUser,code:string){
+function receipt(p:Punch,action:Direction,duplicate:boolean,waitSeconds?:number){
+ const out=action==='out'&&p.out?localClock(new Date(p.out.at)):null;
+ if(action==='out'&&!out)throw Error('Unconfirmed clock-out');
+ return answer({action,duplicate,waitSeconds,arrival:p.arrival,day:localClock(new Date(p.at)).day,end:p.to,
+  departure:out?.time,departureDay:out?.day});
+}
+export async function recordPunch(account:StoredUser,code:string,requestId:string,direction?:Direction){
  const now=new Date();
  if(!await throttle(account.id,now))return failure('Too many entries. Try again in a minute.',429);
  const [source,activated]=await Promise.all([roster(),enabledAt()]);
  if(!activated||source.device?.id!==account.id||!source.device.active)return failure('Time Clock is not active.',403);
  const persons=source.people.filter(p=>p.code===code);
  const person=persons.length===1?persons[0]:null;
- const shift=person&&findShift(source.shifts,person.id,now);
- if(!shift||!person)return failure('No matching published shift. Check the code or ask a manager.',409);
- const week=weekStartForDate(shift.day);
- const receipt=(p:Punch,duplicate:boolean)=>answer({duplicate,arrival:p.arrival,day:localClock(new Date(p.at)).day,end:p.to});
+ if(!person)return failure('No matching published shift. Check the code or ask a manager.',409);
+ // Read across Monday for overnight departures, early arrivals and request retries.
+ const {week,day}=localClock(now);
+ const weeks=[addScheduleDays(week,-7),week];
+ if(addScheduleDays(week,6)===day)weeks.push(addScheduleDays(week,7));
  for(let i=0;i<6;i++){
-  const {rows,rev}=await records(week);
-  const existing=rows.find(p=>matchingPunch(p,shift));
-  if(existing)return receipt(existing,true);
-  const punch=newPunch(shift,account.id,now);
-  const saved=await saveSharedDocument(weekly(week),{punches:[...rows,punch]},rev,DEVICE);
+  const docs=await getSharedDocumentsRaw(weeks.map(weekly));
+  const rows=weeks.flatMap(w=>records(docs.get(weekly(w))));
+  const decision=resolvePunch(source.shifts,rows,person.id,now,requestId,direction);
+  if('error' in decision)return answer(decision,409);
+  if('duplicate' in decision)return receipt(decision.punch,decision.duplicate,true,decision.waitSeconds);
+  const punch:Punch=decision.action==='in'?newPunch(decision.shift,account.id,now,requestId)
+   :{...decision.punch,out:{at:now.toISOString(),device:account.id,requestId}};
+  const scope=weekly(weekStartForDate(punch.day));
+  const doc=docs.get(scope),prior=records(doc);
+  const punches=decision.action==='in'?[...prior,punch]:prior.map(p=>p===decision.punch?punch:p);
+  const saved=await saveSharedDocument(scope,{...doc?.state as object,punches},doc?.revision||0,DEVICE);
   if(saved.ok){
-   const confirmed=(saved.document.state as {punches:Punch[]}).punches.find(p=>matchingPunch(p,shift));
-   if(!confirmed||confirmed.at!==punch.at)throw Error('Unconfirmed clock-in');
-   return receipt(confirmed,false);
+   const confirmed=records(saved.document).find(p=>p.personId===punch.personId&&p.id===punch.id&&p.at===punch.at);
+   const event=decision.action==='in'?confirmed:confirmed?.out;
+   if(!confirmed||event?.requestId!==requestId||event.at!==now.toISOString())throw Error('Unconfirmed punch');
+   return receipt(confirmed,decision.action,false);
   }
  }
- throw Error('Concurrent clock-in');
+ throw Error('Concurrent punch');
 }

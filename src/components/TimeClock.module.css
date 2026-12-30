@@ -19,3 +19,7 @@
 .feedback{color:#b4edc8;min-height:44px;font-size:16px;margin-top:18px}
 .feedback span{color:#ffd47d}
 @media(max-width:760px),(orientation:portrait){.layout{max-width:440px;grid-template-columns:1fr;gap:18px}.face{display:grid;grid-template-columns:1fr auto;align-items:center}.time{font-size:clamp(40px,8vw,64px)}.face p{grid-column:1/-1;font-size:14px}.screen header{font-size:11px}}
+.choice{display:grid;gap:14px;margin-top:22px}
+.choice button{color:#fff;background:#383832;min-height:68px;font-weight:bold;font-size:18px}
+.choice button:last-child{color:#fff;background:transparent;min-height:50px;font-size:16px}
+.pad h2{font-size:clamp(26px,3.4vw,40px)}
