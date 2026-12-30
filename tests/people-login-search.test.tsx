@@ -55,6 +55,7 @@ describe('People directory login results',()=>{
    await search(query);
    expect(roster()).toHaveLength(0);
    expect(standalone()).toHaveLength(1);
+   expect(text(directory())).not.toContain('No people match this view.');
    const [row]=standalone();
    for(const field of ['Orchid','78','Owner','Active'])expect(text(row)).toContain(field);
    expect(row.findAllByType('button')).toHaveLength(0);
