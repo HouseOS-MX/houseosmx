@@ -8,7 +8,7 @@ export function personHasOperationalHistory(state:Pick<ToolsState,"people"|"sche
  return state.scheduleAssignments.some(row=>row.personId===personId||(!row.personId&&row.person===name))
   ||state.trainingProgress.some(row=>row.personId===personId||row.verifiedBy===name)
   ||state.maintenanceTickets.some(row=>row.assignedPersonId===personId||row.assignedPersonName===name||row.owner===name||row.workSteps?.steps.some(step=>step.personId===personId)||row.workSteps?.history.some(receipt=>receipt.before?.personId===personId||receipt.after.personId===personId||receipt.actorPersonId===personId))
-  ||state.calendarEvents.some(row=>row.owner===name)
+  ||state.calendarEvents.some(row=>row.eventLeadPersonId===personId||row.owner?.trim().toLowerCase()===name.toLowerCase())
   ||state.marketingItems.some(row=>row.owner===name)
   ||state.exportHistory.some(row=>row.generatedBy===name);
 }

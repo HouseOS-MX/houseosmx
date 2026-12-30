@@ -4,6 +4,7 @@ import {IdleWarning} from './IdleWarning';
 import {OpsSafety} from './OpsSafety';
 import {GuestScreeningScope} from './GuestScreeningSlots';
 import dynamic from 'next/dynamic';
+const EventLeadAlerts=dynamic(()=>import('./EventLeadAlerts').then(m=>m.EventLeadAlerts),{ssr:false});
 const TimeClock=dynamic(()=>import('./TimeClock'));
 import {EmailLogin,LoginMethodSwitch} from "./EmailLogin";
 import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore} from "react";
@@ -178,7 +179,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
   if(user&&String(user.role)==='Time Clock')return unavailable?<div className="session-verification-screen">{warning}</div>:<TimeClock logout={logout}/>;
   if(user)return <AccessContext.Provider key={clientSecurityIdentity(user,profile)+':'+security.resetVersion} value={{user,profile,verification:unavailable?'VERIFICATION_UNAVAILABLE':verification,logout}}>
     <GuestScreeningScope enabled={!unavailable&&verification==='AUTHENTICATED'} user={user} profile={profile} signOut={()=>void logout()}>
-    <div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}
+    <div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}<EventLeadAlerts/></div>{unavailable&&warning}
     <OpsSafety enabled={!unavailable&&verification==='AUTHENTICATED'} signOut={()=>void logout()}/>
     {idleSeconds!==null&&<IdleWarning seconds={idleSeconds} stay={()=>idle.current?.stay()} signOut={()=>{expiring.current=idle.current?.scope??null;void logout();}}/>}
     </GuestScreeningScope>

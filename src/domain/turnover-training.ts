@@ -97,7 +97,9 @@ export function bedAwaitsInspection(item: CloudbedsWorkItem, state: CloudbedsWor
     // Maps and lists show releases immediately. Sign-off has its own time gate.
     // Keep an already submitted checklist in place if a hold arrives mid-edit.
     // Front Desk disables its controls. New releases still require a clear bed.
-    if (state.status === 'SUBMITTED') return includeMorningHandoff || turnoverTrainingPhase(context, at) !== 'TURNOVER' || !trainingCheckoutBed(item, context, at, blocked);
+    // Actual cleaning submissions can be inspected immediately. The 13:00
+    // training shortcut applies only to work without a real submission.
+    if (state.status === 'SUBMITTED') return true;
     if (includeMorningHandoff && turnoverTrainingPhase(context, at) !== 'INSPECTION')
         return ['OPEN', 'IN_PROGRESS', 'REJECTED'].includes(state.status) && releasedTrainingBed(item, context, at, blocked, true);
     return trainingInspectionAllowed(item, state, context, at, blocked);

@@ -1,4 +1,4 @@
-import {eventStage,shiftDay,stages,validDay,type Stage} from './event-board';
+import {dayAfterTime,eventStage,shiftDay,stages,validDay,type Stage} from './event-board';
 import {eventLocalBounds} from './event-day-sheet';
 import type {ReviewIssue} from './brief-review-types';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from './tools';
@@ -51,7 +51,7 @@ export function briefReviewRules(event:CalendarEvent|undefined,plan:EventPlan):R
  if(date&&event&&bounds){
   for(const {row,at} of rows){
    if(!at)continue;
-   const suggested:Stage|undefined=at.slice(0,10)<date?'prep':at.length===10?undefined:at<bounds.start?'flight':'live';
+   const suggested:Stage|undefined=at.slice(0,10)<date?'prep':at.length===10?undefined:at<bounds.start?'flight':dayAfterTime(event,at)?'after':'live';
    if(suggested&&suggested!==eventStage(event,row)){
     issues.push({key:'stage-'+row.id,severity:'warning',target:'stage',rowId:row.id,suggestedStage:suggested,
      message:'“'+preview(row)+'” is due '+display(at)+'. Use '+stages[suggested]+' or adjust its deadline.'});

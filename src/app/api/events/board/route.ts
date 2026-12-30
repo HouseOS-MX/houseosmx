@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {authorizeDataAccess} from '@/server/data-access';
 import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {readScheduleActivityDocument,commitEventBoard,getSharedDocumentsRaw,getSharedDocumentRaw,readSharedDocumentFields} from '@/server/house-store';
+import {changeCalendar} from '@/server/calendar-change';
 import {BoardError,calendarMoves,moveChecks} from '@/server/calendar-moves';
 import {hasPermission} from '@/config/access/permissions';
 import {isAssignedEventLead} from '@/domain/event-debrief-access';
@@ -40,6 +41,20 @@ async function handle(request:Request,write=false){
    id:randomUUID(),occurredAt:at,propertyId,eventType,entityId,entityType:'EVENT',source:'HOUSE_OS',sourceRef:'event-board:'+entityId,
    actor:actor!.actorName,payload:{...payload,...actor}
   } as const);
+  if(write&&body.kind==='change'){
+   if(!planner||!hasPermission(profile,'TOOLS_CALENDAR')||body.action!=='cancel'&&!hasPermission(profile,'EVENT_CREATE'))
+    return fail('Calendar edit and publish access is required. Replacements also require event creation access.',403);
+   if(body.revision!==tools.revision)return fail('Schedule changed. Reload and review this date.',409);
+   const change=changeCalendar(state,body,actor!,now,(body.action==='party'?'EVT-':'ACT-')+randomUUID());
+   const {source,replacement}=change;
+   const result=await commitEventBoard([{scope:'tools',expectedRevision:tools.revision,state:change.state}],
+    audit('EVENT_CALENDAR_CHANGED',source?.id??replacement!.id,{date:body.date,action:body.action,reason:body.reason.trim(),
+      originalId:source?.id,replacementId:replacement?.id,eventLeadPersonId:replacement?.eventLeadPersonId,
+      beforeRevision:tools.revision,afterRevision:tools.revision+1}));
+   if(!result.ok)return fail('Schedule changed. Reload and review this date before retrying.',409);
+   after(async()=>{try{await syncEventReadinessThreeSIfActivated()}catch(error){console.error('Calendar readiness refresh failed',error)}});
+   return reply({ok:true,revision:tools.revision+1,replacementId:replacement?.id});
+  }
   if(write&&body.kind==='move'){
    if(!planner||!hasPermission(profile,'TOOLS_CALENDAR'))return fail('Calendar edit and publish permission required.',403);
    if(body.revision!==tools.revision)return fail('Schedule changed. Reload the calendar before moving events.',409);
@@ -59,6 +74,7 @@ async function handle(request:Request,write=false){
   if(matches.length!==1||!validDay(event.date)||!['ACTIVITY','EVENT'].includes(event.type))return fail('Event unavailable.',404);
   const lead=hasPermission(profile,'EVENT_CHECKLIST_EXECUTE')&&isAssignedEventLead(user,event,state.people||[]);
   if(!planner&&!lead&&!hasPermission(profile,'EVENTS_VIEW'))return fail('Event access required.',403);
+  if(event.status==='ARCHIVED'&&event.cancellation)return reply({ok:false,moved:true,error:'This date was cancelled. Open its saved history to find any replacement.'},409);
   if(body.date!==event.date)return reply({ok:false,moved:true,error:'Event date changed. Refresh Event Command.'},409);
   const scope=programmingScope(event.date),doc=await getSharedDocumentRaw(scope);
   const prior=(doc?.state||{}) as Record<string,unknown>,records=(prior[briefingKey]||{}) as Record<string,BriefRecord>;
@@ -70,7 +86,7 @@ async function handle(request:Request,write=false){
   const house=await readSharedDocumentFields('house',['eventPreflight']);
   const readiness=(house?.state as {eventPreflight?:Record<string,string>})?.eventPreflight?.[event.id];
   const hold=!house?'House readiness unavailable':readiness&&!['READY','UNKNOWN'].includes(readiness)?readiness:undefined;
-  if(!write)return reply({ok:true,eventId:event.id,date:event.date,revision:doc?.revision??0,checks,record,canWrite,hold,schedule:readEventRoleSchedule(event,plan,state)});
+  if(!write)return reply({ok:true,eventId:event.id,date:event.date,revision:doc?.revision??0,checks,record,canWrite,canAccessFiles:planner||(lead&&event.status==='PUBLISHED'&&!event.briefArchive&&!event.recurrenceArchived&&plans.length===1&&plan.status==='PUBLISHED'),hold,schedule:readEventRoleSchedule(event,plan,state)});
   if(!canWrite)return fail('Only the authorized lead or planner can update a published, open event.',403);
   if(body.revision!==(doc?.revision??0))return fail('Checks changed. Refresh and review the latest status.',409);
   const next={...record},values={...prior};

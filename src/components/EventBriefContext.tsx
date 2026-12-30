@@ -33,3 +33,7 @@ export function EventCommandReference({plan,children}:{plan:EventPlan;children?:
     </div>
   </section>;
 }
+
+export function BriefDetails({plan}:{plan:EventPlan}){
+ return <><EventBriefContext plan={plan} showTargets={false}/><EventCommandReference plan={plan}/></>;
+}

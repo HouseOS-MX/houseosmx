@@ -24,14 +24,14 @@ export function mexicoCityMinute(date=new Date()){
  return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
 }
 const nextDate=(date:string)=>{const parsed=new Date(`${date}T12:00:00Z`);if(Number.isNaN(parsed.getTime()))return date;parsed.setUTCDate(parsed.getUTCDate()+1);return parsed.toISOString().slice(0,10)};
-export function eventLocalBounds(event:Pick<CalendarEvent,'date'|'start'|'end'>){
+export function eventLocalBounds(event:Pick<CalendarEvent,'date'|'start'|'end'|'endDate'>){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(event.date)||!/^\d{2}:\d{2}$/.test(event.start)||!/^\d{2}:\d{2}$/.test(event.end))return null;
- const start=`${event.date}T${event.start}`,endDate=event.end<=event.start?nextDate(event.date):event.date;
+ const start=`${event.date}T${event.start}`,endDate=event.endDate&&event.endDate>event.date?event.endDate:event.end<=event.start?nextDate(event.date):event.date;
  return{start,end:`${endDate}T${event.end}`};
 }
 // Event Command uses local wall time. Keep the approved brief, original
 // timestamps and action IDs intact, including older spelling variants.
-type DaySheetEvent=Pick<CalendarEvent,'date'|'start'|'end'|'recurrenceSeriesId'|'recurrenceDate'>;
+type DaySheetEvent=Pick<CalendarEvent,'date'|'start'|'end'|'endDate'|'recurrenceSeriesId'|'recurrenceDate'>;
 function commandTime(row:EventDepartmentWork,event:DaySheetEvent){
  const {date}=event;
  if(date<'2026-12-20'||!row.scheduledAt?.endsWith('T23:00')||!scheduledPattern.test(row.scheduledAt))return row;
@@ -48,7 +48,7 @@ export function buildEventDaySheet(event:DaySheetEvent,plan:Pick<EventPlan,'depa
  const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false).map(row=>commandTime(row,event)),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
  const scheduled=actions.filter(row=>Boolean(row.scheduledAt&&scheduledPattern.test(row.scheduledAt))).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!)||a.id.localeCompare(b.id));
  const unfinishedDue=scheduled.filter(row=>row.status==='OPEN'&&!(row.dependencyIds||[]).some(id=>byId.get(id)?.status!=='DONE')&&row.scheduledAt!<=nowLocal);
- const activeTime=(!bounds||nowLocal<=bounds.end)&&unfinishedDue.length?unfinishedDue[unfinishedDue.length-1].scheduledAt:undefined;
+ const activeTime=unfinishedDue.length&&(!bounds||nowLocal<=bounds.end||unfinishedDue.at(-1)?.scheduledAt===nowLocal)?unfinishedDue[unfinishedDue.length-1].scheduledAt:undefined;
  const toRow=(action:EventDepartmentWork):DaySheetRow=>{
   const dependencies=(action.dependencyIds||[]).map(id=>byId.get(id)).filter((row):row is EventDepartmentWork=>Boolean(row));
   const unresolvedDependencies=(action.dependencyIds||[]).map(id=>byId.get(id)).filter((row):row is EventDepartmentWork=>Boolean(row&&row.status!=='DONE'));

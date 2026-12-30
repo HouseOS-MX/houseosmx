@@ -1,3 +1,4 @@
+import {releaseRetiredEventOwners} from '@/domain/current-event-owner';
 import {clearSuspendedVolunteerLogin} from '@/server/house-store';
 import {volunteerEditor} from '@/domain/volunteers';
 import {withHumanAttribution} from '@/server/human-attribution-context';
@@ -58,11 +59,13 @@ async function deleteHandler(request:Request){
   if(STAFF_PHOTO_UPLOAD_ONLY&&mode==='DELETE'&&person.photo)return Response.json({error:'This Person has a saved photo. Directory deletion is disabled during the upload-only photo pilot; no Person data or login access was changed.'},{status:409});
   await suspendAttachedPersonAccess(user,person,people,await listAllUsers());accessStopped=Boolean(person.authUserId);
   const retired=complete.retiredUserCodes||[],next={...state,retiredUserCodes:mode==="DELETE"&&person.userCode?[...new Set([...retired,person.userCode])]:retired,people:mode==="DELETE"?people.filter(row=>row.id!==personId):people.map(row=>row.id===personId?{...row,active:false}:row)};
+  if(state.calendarEvents)next.calendarEvents=releaseRetiredEventOwners(state.calendarEvents,people,person);
+  const releasedEvents=next.calendarEvents?.filter((e,i)=>e!==state.calendarEvents?.[i]).map(e=>e.id);
   const previousPhoto=mode==="DELETE"?photoVersion(person.photo):null;
   if(previousPhoto&&!next.staffPhotoJobs?.some(job=>job.id===previousPhoto))next.staffPhotoJobs=[...(next.staffPhotoJobs||[]),{id:previousPhoto,propertyId:STAFF_PROPERTY_ID,personId,phase:"CLEANUP",createdAt:new Date().toISOString(),actorUserId:user.id}];
   const saved=await saveSharedDocument("tools",next,doc?.revision||0,user.displayName);if(!saved.ok)continue;
   const photoCleanupPending=previousPhoto?!await cleanStaffPhotoJob(previousPhoto,user.displayName):false;
-  try{await appendOperationalEvent({propertyId:"8335835769864192",eventType:mode==="DELETE"?"PERSON_DIRECTORY_DELETED":"PERSON_DEACTIVATED",source:"HOUSE_OS",entityType:"PERSON",entityId:personId,personId,actor:user.displayName,payload:{...identity,name:person.name,userCode:person.userCode||null,authUserId:person.authUserId||null,sessionsRevoked:accessStopped,mode}});}catch{return Response.json({ok:false,lifecycleApplied:true,error:"Person lifecycle was saved and attached access suspended, but its audit event could not be recorded. Reconcile before repeating."},{status:409});}
+  try{await appendOperationalEvent({propertyId:"8335835769864192",eventType:mode==="DELETE"?"PERSON_DIRECTORY_DELETED":"PERSON_DEACTIVATED",source:"HOUSE_OS",entityType:"PERSON",entityId:personId,personId,actor:user.displayName,payload:{...identity,name:person.name,userCode:person.userCode||null,authUserId:person.authUserId||null,sessionsRevoked:accessStopped,mode,releasedEvents}});}catch{return Response.json({ok:false,lifecycleApplied:true,error:"Person lifecycle was saved and attached access suspended, but its audit event could not be recorded. Reconcile before repeating."},{status:409});}
   if(photoCleanupPending)return Response.json({ok:false,lifecycleApplied:true,error:"Person removal was saved, but private photo cleanup is pending. Refresh before retrying."},{status:409});
   return Response.json({ok:true,mode,personId,name:person.name,userCode:person.userCode||null},{headers:{"cache-control":"no-store"}});
  }

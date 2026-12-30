@@ -1,4 +1,5 @@
 "use client";
+import {EventDocuments} from '@/components/EventDocumentsButton';
 import {useStaffDraft} from "@/lib/use-staff-draft";
 import Link from "next/link";
 import styles from "./performance.module.css";
@@ -102,6 +103,7 @@ export default function EventsPage(){
        {canBuilder&&<Link className="btn" href="/tools/events">Open Event Builder</Link>}
      </div>
    </header>
+   {profile&&hasPermission(profile,'EVENT_EDIT')&&hasPermission(profile,'EVENT_PUBLISH')&&<EventDocuments/>}
    <section aria-label="Event date filter" className={`${ui.panel} ${styles.period}`}>
      <div className="cardhead"><h3>Event period</h3>{listConfirmed&&<span role="status">{events.length} of {allEvents.length} events</span>}</div>
      <div className={ui.toolbar}>

@@ -1,3 +1,5 @@
+import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
+import {operatingDateFor} from '@/domain/operating-day';
 import {eventWorkAnchor} from '@/domain/handover-event-link';
 import {HANDOVER_PROPERTY} from '@/domain/handover-context';
 import type {WorkItem,WorkRead} from '@/domain/handover-work';
@@ -129,7 +131,7 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
   if(a.scheduledAt&&!due)issues.push('An event action has invalid timing.');
   const blocked=a.status==='BLOCKED'?'Blocked in Event Command':
    unresolvedDependencies.length||a.dependencyIds?.some(id=>actions.get(id)?.status!=='DONE')?'Waiting on a prerequisite':null;
-  const stage=a.phase==='AFTER'?'After event':stages[eventStage(e,a)];
+  const stage=stages[eventStage(e,a)];
   // Only an explicit eventLeadPersonId conveys ownership. Neither free-text
   // owners nor supporting departments create a second personal assignment.
   const team=actionTeam(a);
@@ -171,12 +173,13 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
 // checking the current canonical revision. Never cache access, decisions or results.
 let briefSnapshot:SharedDocument|null=null;
 async function calendarSnapshot(){
+ if((process.env.CLOUDBEDS_PROPERTY_ID||HANDOVER_PROPERTY)!==HANDOVER_PROPERTY)throw Error('Event property unavailable.');
  if(briefSnapshot){
   const revision=await getSharedDocumentMetadata('tools');
   if(!revision)throw Error('Event calendar unavailable.');
   if(revision.revision===briefSnapshot.revision&&revision.updatedAt===briefSnapshot.updatedAt)return briefSnapshot;
  }
- const current=await readSharedDocumentFields('tools',['calendarEvents','eventPlans','scheduleAssignments','schedulePublications']);
+ const current=await readSharedDocumentFields('tools',['calendarEvents','eventPlans','scheduleAssignments','schedulePublications','people']);
  if(current?.updatedAt&&current.revision>0)briefSnapshot=current;
  return current;
 }
@@ -184,22 +187,52 @@ async function calendarSnapshot(){
 /** Read the persisted calendar, never a drag/parking preview or the template.
  * Every dated action ID is namespaced by occurrence and stable across moves. */
 export async function readHandoverEvents(eligible:Set<string>):Promise<WorkRead>{
- const items:WorkItem[]=[],issues=new Set<string>();
- if((process.env.CLOUDBEDS_PROPERTY_ID||HANDOVER_PROPERTY)!==HANDOVER_PROPERTY)throw Error('Event property unavailable.');
+ return readDatedWork(eligible,await calendarSnapshot());
+}
+
+// A watch read and its Person binding must use one revision. Resolve only
+// published assignments on the server, never a name or an ID from the browser.
+export async function watchEventLead(actor:{id:string;userCode:string}){
  const doc=await calendarSnapshot();
+ const state=doc?.state as ToolsState|undefined;
+ if(!Array.isArray(state?.people))throw Error('People unavailable.');
+ const lead=explicitPersonForAuthUser(state.people,actor.id,actor.userCode);
+ if(!lead||lead.staffType==='VOLUNTEER')return {cues:[],incomplete:false};
+ if(state.people.filter(p=>p.id===lead.id).length!==1)throw Error('Ambiguous lead assignment.');
+ const now=new Date(),start=operatingDateFor(now)+'T07:00',local=mexicoCityMinute(now);
+ const until=mexicoCityMinute(new Date(now.getTime()+600000));
+ const result=await readDatedWork(new Set([lead.id]),doc,{id:lead.id,start,until,now});
+ const cues=result.items.flatMap(item=>{
+  if(item.leadId!==lead.id||!item.href||!item.due||!instant(item.due)||item.due<start||item.due>until)return [];
+  return [{href:item.href,title:item.title,due:item.due,blocked:!!item.blocked,
+   status:item.due<local?'Overdue':item.due===local?'Due now':'Due soon'}];
+ }).sort((a,b)=>a.due.localeCompare(b.due)||a.title.localeCompare(b.title));
+ return {cues,incomplete:result.issues.length>0};
+}
+
+async function readDatedWork(eligible:Set<string>,doc:SharedDocument|null,watch?:{id:string;start:string;until:string;now:Date}):Promise<WorkRead>{
+ const items:WorkItem[]=[],issues=new Set<string>();
  const state=doc?.state as Source|undefined;
  if(doc?.scope!=='tools'||!Array.isArray(state?.calendarEvents)||!Array.isArray(state.eventPlans))throw Error('Event calendar unavailable.');
- if(!Array.isArray(state.scheduleAssignments))issues.add('Event shift coverage is unavailable.');
+ if(!watch&&!Array.isArray(state.scheduleAssignments))issues.add('Event shift coverage is unavailable.');
  if(state.schedulePublications!=null&&!object(state.schedulePublications))throw Error('Event schedule publication unavailable.');
  const eventById=byId(state.calendarEvents,e=>e.id),byEvent=byId(state.eventPlans,p=>p.eventId),plans=byId(state.eventPlans,p=>p.id);
- const route=coverage(state,eligible),now=new Date(),local=mexicoCityMinute(now),dates=new Map<string,CalendarEvent[]>();
+ const route=watch?()=>({ownerId:null}):coverage(state,eligible),now=watch?.now??new Date(),local=mexicoCityMinute(now),dates=new Map<string,CalendarEvent[]>();
  for(const e of state.calendarEvents){
   if(!eligibleEvent(e))continue;
+  if(watch&&(e.eventLeadPersonId!==watch.id||e.type==='SPECIAL_DATE'))continue;
   const plan=byEvent.get(e.id);
   if(!text(e.id)||!text(e.title)||!eventById.get(e.id)||!validDay(e.date)||plan===null||plan&&(!text(plan.id)||!plans.get(plan.id))){
    issues.add('An event or brief could not be uniquely identified.');continue;
   }
   if(plan&&plan.status!=='PUBLISHED'||!plan&&e.type==='SPECIAL_DATE')continue;
+  if(watch){
+   // Older pending work remains in Handover. Keep prompts to this service
+   // day and the next ten minutes, including after midnight and next-day prep.
+   const start=e.date+'T'+e.start;
+   if(!plan||(start<watch.start||start>watch.until)&&!plan.departmentWork?.some(a=>
+     a.executionRequired!==false&&a.status!=='DONE'&&a.scheduledAt&&a.scheduledAt.slice(0,10)>=watch.start.slice(0,10)&&a.scheduledAt.slice(0,10)<=watch.until.slice(0,10)))continue;
+  }
   // Closed opening receipts are locked. Skip historical document reads only
   // when there is also no executable department work left to inspect.
   if(eventEnded(e,local)&&!plan?.departmentWork?.some(a=>a.executionRequired!==false&&a.status!=='DONE'))continue;

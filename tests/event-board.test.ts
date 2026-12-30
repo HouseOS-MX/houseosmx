@@ -75,3 +75,21 @@ it('prevents a conflicting Front Desk override and reopens a prior Go on a chang
  expect(reconcileDeskChecks(prior('GO'),saved)).toBe(true);
  expect(saved[briefingKey]).toEqual({one:{teams:{}}});
 });
+
+it('separates saved day-after work from overnight resets and never charges it to opening or event-night execution',()=>{
+ const e=state.calendarEvents[0];
+ const action=state.eventPlans[0].departmentWork![2];
+ const reset={...action,scheduledAt:b+'T02:00',task:'Close',status:'DONE' as const};
+ const feedback={...action,id:'feedback',stage:'live' as const,scheduledAt:b+'T13:00',task:'Collect feedback',status:'BLOCKED' as const};
+ const plan={...state.eventPlans[0],departmentWork:[reset,feedback]};
+ expect(eventStage(e,reset)).toBe('live');
+ expect(eventStage(e,{...reset,scheduledAt:b+'T06:59'})).toBe('live');
+ expect(eventStage(e,{...reset,scheduledAt:b+'T07:00'})).toBe('after');
+ expect(eventStage({...e,endDate:'2027-01-02'},feedback)).toBe('live');
+ expect(eventStage(e,feedback)).toBe('after');
+ expect(eventStage(e,{...feedback,scheduledAt:undefined,stage:'after'})).toBe('after');
+ expect(openingBlockers(e,plan)).toEqual([]);
+ const data={calendarEvents:[e],eventPlans:[plan],checks:{},readiness:{}};
+ expect(scoreProgramming(a,new Date(b+'T03:00:00-06:00'),data)[1]).toMatchObject({credit:1,detail:'1/1 required tasks done'});
+ expect(feedback.stage).toBe('live');
+});

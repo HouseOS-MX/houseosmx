@@ -318,3 +318,10 @@ it('respects native shift ownership even if a linked requirement transfers or a 
  expect(read({...shift,ownerId:'two'}).rows).toHaveLength(0);
  expect(read({...shift,shiftOwnerId:'one'}).rows[0]).toMatchObject({href:shift.href,outcome:shift.outcome});
 });
+
+it('keeps overnight close in Current and schedules the following daytime check in Upcoming',()=>{
+ const items=[deskEvent({id:'close',occurrenceDate:day,due:'2026-12-02T03:00'}),deskEvent({id:'feedback',occurrenceDate:day,due:'2026-12-02T13:00'})];
+ const display=(time:string)=>projectBoard(access('manager'),manager,actor('manager'),{},{items,issues:[]},null,time).board;
+ expect(display('2026-12-02T08:00:00Z').rows.map(r=>r.period)).toEqual(['Current','Upcoming']);
+ expect(display('2026-12-02T13:00:00Z').rows.map(r=>r.period)).toEqual(['Past events','Current']);
+});

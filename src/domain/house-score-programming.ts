@@ -1,3 +1,4 @@
+import {eventStage} from './event-board';
 import {eventStartAt} from './event-readiness-three-s';
 import {programmingCheckKeys} from './frontdesk-programming';
 import {completionTime} from './preflight-timing';
@@ -51,7 +52,7 @@ export function scoreProgramming(date:string,now:Date,data:ProgramEvidence|null)
     const tasks=plans?.length===1?plans[0].departmentWork:null;
     if(!Array.isArray(tasks)){missingPlan=true;continue;}
     // Invitations and promotions already earn points in the weekly report.
-    const required=tasks.filter(t=>t.executionRequired!==false&&!/invit|promot|check.?in|announce/i.test(t.task));
+    const required=tasks.filter(t=>t.executionRequired!==false&&eventStage(e,t)!=='after'&&!/invit|promot|check.?in|announce/i.test(t.task));
     if(required.some(r=>!r.id||!['DONE','OPEN','BLOCKED'].includes(r.status))||new Set(required.map(t=>t.id)).size!==required.length){missingPlan=true;continue;}
     const completed=required.filter(t=>t.status==='DONE').length;
     total+=required.length;done+=completed;

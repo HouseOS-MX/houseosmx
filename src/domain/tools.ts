@@ -43,6 +43,9 @@ export interface EventBriefArchive{
   otherReason?:string;
 }
 export interface CalendarEvent extends HumanAttributed{
+  /** Server-issued, per occurrence. Preserve the predecessor even when its replacement is subsequently changed. */
+  cancellation?:{at:string;by:string;reason:string;replacementId?:string};
+  replacesId?:string;
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"SPECIAL_DATE"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
   date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
@@ -94,7 +97,7 @@ export interface EventDepartmentWork extends HumanAttributed{
   note?:string;
   status:EventDepartmentWorkStatus;
   phase?:"BEFORE"|"DURING"|"AFTER";
-  stage?:"prep"|"flight"|"live";
+  stage?:"prep"|"flight"|"live"|"after";
   workstream?:string;
   workstreamOwner?:string;
   supportingDepartments?:EventDepartment[];
