@@ -167,3 +167,24 @@ describe('On duty',()=>{
   }
  });
 });
+
+it('restricts automatic event routing to personal Handover users with Event access',async()=>{
+ state.people.push(person('desk',{primaryFunction:'Front Desk'}));
+ db.users.mockResolvedValue([actor,user('desk','Reception'),user('staff','Cleaning')]);
+ db.assignments.mockResolvedValue({'login-desk':{permissions:['EVENTS_VIEW','FRONT_DESK_VIEW','STAFF_OVERVIEW_VIEW'],properties:[HANDOVER_PROPERTY]}});
+ const access=await read();
+ expect(access.eventRecipients?.get('desk')).toEqual({userId:'login-desk',deskOnly:true});
+ expect(access.eventRecipients?.has('staff')).toBe(false);
+ expect(access.missingManagers).toBeUndefined();
+});
+it('shows only People editors their visible missing reporting lines, using the latest profile save',async()=>{
+ const owner=user('person-mario','Owner');
+ state.people.push(person('person-mario'),person('inactive',{active:false}),person('vol',{staffType:'VOLUNTEER'}));
+ db.users.mockResolvedValue([owner,actor,user('staff')]);
+ entries=[report('staff',''),report('staff','person-mario')];
+ const access=await readHandoverAccess(owner,profile);
+ expect(access.missingManagers).toBe(1);
+ expect(access.team.map(r=>r.id)).toEqual(['staff']);
+ entries.push(report('me','person-mario'));
+ expect((await readHandoverAccess(owner,profile)).missingManagers).toBe(0);
+});

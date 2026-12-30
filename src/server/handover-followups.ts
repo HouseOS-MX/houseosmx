@@ -103,7 +103,7 @@ export function availableActions(item:WorkItem,t:Track|undefined,a:Actor,canLink
  }else if(!item.nextId&&!t?.review){
   if(assignable&&a.manager)allowed.push('assign');
   // The underlying systems retain their own assignment authority.
-  if((native||event&&!!t?.assigned)&&(mine||a.manager))allowed.push('handoff');
+  if((native||event&&(!!t?.assigned||!!item.ownerId&&item.ownerId===item.suggestedId&&!item.requirementId))&&(mine||a.manager))allowed.push('handoff');
   if(mine||a.manager||lead){
    if(t?.blocker)allowed.push('resume');
    else if(!item.blocked)allowed.push('block');
@@ -137,7 +137,12 @@ export function transition(item:WorkItem,prior:Track|undefined,key:string,actor:
    if(id===item.ownerId||t.task&&t.requester===actor.id&&id===actor.personId)
     throw new WorkError('Choose a different receiver.',400);
    if(action==='assign')t.assigned=id;
-   else t.offered=id;
+   else{
+    // Keep the original staff member responsible until the receiver accepts,
+    // even if the published shift changes in the meantime.
+    if(!t.assigned&&item.source==='Event'&&item.ownerId&&item.ownerId===item.suggestedId)t.assigned=item.ownerId;
+    t.offered=id;
+   }
    label+=' · '+names.get(id);
    break;
   }
@@ -145,7 +150,10 @@ export function transition(item:WorkItem,prior:Track|undefined,key:string,actor:
   case 'decline':case 'withdraw':delete t.offered;break;
   case 'block':t.blocker=note;break;
   case 'resume':delete t.blocker;break;
-  case 'submit':t.review=true;break;
+  case 'submit':
+   // A submitted result belongs to its performer even after a shift edit.
+   if(item.source==='Event'&&item.ownerId&&item.ownerId===item.suggestedId&&!item.requirementId)t.assigned=item.ownerId;
+   t.review=true;break;
   case 'return':delete t.review;break;
   case 'verify':t.closed=true;delete t.review;break;
  }

@@ -1,5 +1,6 @@
 import {hasPermission,hasPropertyAccess,type AccessProfile,type Permission} from '@/config/access/permissions';
-import {employeeScope} from '@/domain/employees';
+import {employeeLevel,identifyViewer,mayReadEmployee} from './employee-access';
+import {employeeScope,needsManager} from '@/domain/employees';
 import {HANDOVER_PROPERTY,personalHandoverAccess} from '@/domain/handover-context';
 import type {WorkItem,WorkPerson} from '@/domain/handover-work';
 import {coverageClock} from '@/domain/house-coverage';
@@ -11,7 +12,10 @@ import {listUserAccessAssignments,type UserAccessAssignment} from './access-assi
 import {accessWithRoster} from './access-control';
 import {listAllUsers,readSharedDocumentFields,type StoredUser} from './house-store';
 
+type EventRecipients=Map<string,{userId:string;deskOnly:boolean}>;
 type HandoverAccess={
+ eventRecipients?:EventRecipients;
+ missingManagers?:number;
  personId:string|null;
  people:WorkPerson[];
  team:WorkPerson[];
@@ -32,14 +36,16 @@ function checkRoster(people:RosterPerson[]|undefined):asserts people is RosterPe
 }
 
 /** No per-recipient reads. Bind the eligible person to the exact login evaluated in this snapshot. */
-export function handoverRecipients(people:RosterPerson[]|undefined,users:StoredUser[],assignments:Record<string,UserAccessAssignment>){
+export function handoverRecipients(people:RosterPerson[]|undefined,users:StoredUser[],assignments:Record<string,UserAccessAssignment>,events?:EventRecipients){
  checkRoster(people);
  const recipients=new Map<string,string>();
  for(const user of users){
   const person=linkedStaff(people,user);
   if(!person)continue;
   const profile=accessWithRoster(user,assignments[user.id]??null,people);
-  if(personalHandoverAccess(profile))recipients.set(person.id,user.id);
+  if(!profile||!personalHandoverAccess(profile))continue;
+  recipients.set(person.id,user.id);
+  if(hasPermission(profile,'EVENTS_VIEW'))events?.set(person.id,{userId:user.id,deskOnly:!!profile.frontDeskOnly});
  }
  return recipients;
 }
@@ -151,8 +157,22 @@ export async function readHandoverAccess(user:StoredUser,profile:AccessProfile):
  const people=state.people.filter(p=>p.active&&p.staffType!=='VOLUNTEER')
   .map(({id,name})=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name));
  const team=personId?directReports(directory?.state,people,personId,issues):[];
- const eligible=users&&assignments?new Set(handoverRecipients(state.people,users,assignments).keys()):new Set<string>();
+ const eventRecipients:EventRecipients=new Map();
+ const eligible=users&&assignments?new Set(handoverRecipients(state.people,users,assignments,eventRecipients).keys()):new Set<string>();
+ // Count only profiles the current editor is entitled to review in People.
+ // A missing reporting line must never expand a manager's team.
+ let missingManagers:number|undefined;
+ const daily=hasPermission(profile,'HOUSE_MANAGER_DAILY');
+ const viewer=(daily||hasPermission(profile,'HOUSE_OVERVIEW_VIEW'))&&identifyViewer(state.people,user,daily);
+ if(viewer&&viewer.canSetReportsTo&&personId&&!issues.length){
+  const entries=(directory!.state as {entries:ReportEntry[]}).entries;
+  const latest=new Map(entries.map(e=>[e.id,e]));
+  const managers=state.people.filter(p=>p.active&&p.staffType!=='VOLUNTEER'&&employeeLevel(p)!=='Employee')
+   .map(p=>({id:p.id,name:p.name,level:employeeLevel(p)}));
+  missingManagers=state.people.filter(p=>mayReadEmployee(viewer,p,latest.get(p.id))&&
+   needsManager({...p,level:employeeLevel(p),reportsTo:latest.get(p.id)?.fields.reportsTo||''},{canSetReportsTo:true,managers})).length;
+ }
  if(!users||!assignments)issues.push('Recipient access unavailable. Transfers require confirmed login access.');
  const onDuty=personId&&personalHandoverAccess(profile)?dutyScope(state,profile,personId,issues):()=>false;
- return {personId,people,team,eligible,onDuty,issues};
+ return {personId,people,team,eligible,eventRecipients,missingManagers,onDuty,issues};
 }

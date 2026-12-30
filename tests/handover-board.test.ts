@@ -355,3 +355,40 @@ describe('House Manager section follow-ups',()=>{
   expect(db.save).not.toHaveBeenCalled();
  });
 });
+
+describe('Schedule ownership and guest return scope',()=>{
+ it('keeps the original shift owner through handoff, even over a schedule change, then honors acceptance',async()=>{
+  const roster=(ownerId:string)=>db.events.mockResolvedValue({items:[deskEvent({ownerId,suggestedId:ownerId})],issues:[]});
+  roster('one');
+  const work=await mine('one');
+  expect(work).toMatchObject({scheduledOwner:true,owner:'Staff one',suggestion:null});
+  expect((await board('manager')).rows[0].views).toContain('team');
+  await call('one',command(work,'handoff',{recipient:'two',note:'Taking over afternoon'}));
+  roster('outsider');
+  expect(await mine('one')).toMatchObject({owner:'Staff one',next:'Staff two',status:'Awaiting acceptance'});
+  expect(await mine('outsider')).toBeUndefined();
+  await call('two',command(await mine('two'),'accept'));
+  expect(await mine('two')).toMatchObject({owner:'Staff two',gap:'Different from Schedule'});
+  expect(await mine('one')).toBeUndefined();
+ });
+ it('keeps a submitted result waiting on the same performer and preserves an explicit assignment',async()=>{
+  const work=deskEvent({ownerId:'one',suggestedId:'one'});
+  db.events.mockResolvedValue({items:[work],issues:[]});
+  await call('one',command(await mine('one'),'submit',{note:'Invitations sent'}));
+  db.events.mockResolvedValue({items:[deskEvent({suggestedId:'two',ownerId:'two'})],issues:[]});
+  expect(await mine('one')).toMatchObject({owner:'Staff one',status:'Check in Event Command'});
+  expect(await mine('two')).toBeUndefined();
+  expect((await board('manager')).rows[0].actions).not.toContain('verify');
+ });
+ it('keeps a return assignee and the governed case owner on one item with restricted details',async()=>{
+  const guest:WorkItem={source:'Guest Care',department:'Front Desk',id:'guest:abc',title:'Follow up on a guest complaint',
+   sensitive:true,ownerId:'two',leadId:'one',status:'Guest return · Check now',due:now,createdAt:now,href:'/operations/guest-care?case=abc&return=1',permission:'GUEST_CASE_VIEW'};
+  db.events.mockResolvedValue({items:[guest],issues:[]});
+  const visible=await call('one',undefined,null,profile('GUEST_CASE_VIEW','FRONT_DESK_VIEW'));
+  expect(visible.board?.rows).toMatchObject([{views:['mine'],owner:'Staff two',returnOwner:'Staff one',status:'Guest return · Check now'}]);
+  expect((await board('manager')).rows).toMatchObject([{reports:['one'],returnOwner:'Staff one'}]);
+  const denied=await mine('two');
+  expect(denied).toMatchObject({status:'Open',href:null});
+  expect(denied.returnOwner).toBeUndefined();
+ });
+});

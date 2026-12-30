@@ -5,7 +5,7 @@ import {PageHeader} from '@/components/Primitives';
 import {PhotoButton,Nationality,Choices,Discipline} from '../volunteers/ProfileControls';
 import {defaultOptions,departments,type ProfileOptions,type DisciplineNote} from '@/domain/volunteers';
 import {uploadLimit} from '@/domain/training-library';
-import {evidenceLimit,type EmployeeRecord,type EmployeeFile,type ProgramChoice,peopleUrl,type Employee,type DirectoryData} from '@/domain/employees';
+import {needsManager,evidenceLimit,type EmployeeRecord,type EmployeeFile,type ProgramChoice,peopleUrl,type Employee,type DirectoryData} from '@/domain/employees';
 import {trainingSummary} from '@/domain/training-summary';
 import {staffInitials} from '@/domain/staff-identity';
 import css from '../volunteers/volunteers.module.css';
@@ -37,10 +37,11 @@ function Directory(){
   void load().then(result=>{
    if(!live)return;
    setData(result);setEditing(result.options);
-   const id=new URLSearchParams(location.search).get('id');
+   const params=new URLSearchParams(location.search),id=params.get('id');
+   if(result.canSetReportsTo&&params.get('reports')==='missing')setView('Needs manager');
    if(id){
     const row=result.people.find(p=>p.id===id);
-    if(row){setDraft(row);setView(row.active?'Active':'Retired')}
+    if(row){setDraft(row);if(!row.active)setView('Retired')}
     else setError('This profile is outside your current team.');
    }
   }).catch(e=>{if(live)setError(e.message)});
@@ -49,11 +50,15 @@ function Directory(){
   return ()=>{live=false;window.removeEventListener('beforeunload',protect)};
  },[]);
  const lead=data?.level==='Leadership';
- function select(row:Employee|null,updated?:DirectoryData){
+ function select(row:Employee|null,updated?:DirectoryData,tab=view){
   if(!updated&&dirty&&!window.confirm('Discard unsaved changes?'))return;
   setEditing(updated?.options||data?.options||defaultOptions);setNote(null);setProgram('');setPending({target:'',files:[]});requestId.current='';
   setError('');setNotice('');setDraft(row);setDirty(false);setShowID(false);
-  history.replaceState(null,'',location.pathname+(row?'?id='+encodeURIComponent(row.id):''));
+  const params=new URLSearchParams();
+  if(tab==='Needs manager')params.set('reports','missing');
+  if(row)params.set('id',row.id);
+  history.replaceState(null,'',location.pathname+(params.toString()?'?'+params:''));
+  setView(tab);
   if(row)requestAnimationFrame(()=>form.current?.scrollIntoView({block:'start'}));
  }
  function patch(fields:Partial<Employee>){
@@ -111,30 +116,36 @@ function Directory(){
    const response=await fetch(peopleUrl,{method:'POST',body}),result=await response.json();
    if(!response.ok||!result.ok)throw Error(result.error||'Save unconfirmed. Refresh before retrying.');
    const updated=await load(),row=updated.people.find(p=>p.id===draft.id);
-   if(!row||row.lastSave!==result.request)throw Error('Save unconfirmed. Reload and review before retrying.');
+   if(!row||row.lastSave!==result.request||row.reportsTo!==draft.reportsTo)throw Error('Save unconfirmed. Reload and review before retrying.');
    if(pending.files.length){
     const target=pending.target||result.request;
     const saved=row.discipline.find(d=>d.entryId===target),prior=draft.discipline.find(d=>d.entryId===target);
     if(!saved||saved.files.length!==(prior?.files.length??0)+pending.files.length)
      throw Error('Attachments unconfirmed. Refresh and review the entry.');
    }
-   setData(updated);setSearch('');setTeam('');setView(row.active?'Active':'Retired');select(row,updated);
-   setNotice(row.name+(status?(row.active?' restored':' retired · Existing shifts kept'):' saved'));
+   const review=view==='Needs manager'&&row.active&&updated.canSetReportsTo;
+   if(!review){setSearch('');setTeam('')}
+   setData(updated);select(row,updated,review?'Needs manager':row.active?'Active':'Retired');
+   const changed=data.people.find(p=>p.id===row.id)?.reportsTo!==row.reportsTo;
+   const manager=updated.managers.find(m=>m.id===row.reportsTo);
+   setNotice(row.name+(status?(row.active?' restored':' retired · Existing shifts kept'):' saved')+
+    (changed?(manager?' · Reports to '+manager.name:' · Manager unassigned'):''));
   }catch(e){setError(e instanceof Error?e.message:'Save unconfirmed. Reload and review before retrying.')}
   finally{setBusy(false);requestAnimationFrame(()=>form.current?.querySelector('[role=alert]')?.scrollIntoView({block:'center'}))}
  }
  const managerName=(id:string)=>data?.managers.find(m=>m.id===id)?.name||(id?'Assigned manager':'Unassigned');
- const matches=(p:Employee,v:string)=>v==='All'||(v==='Active'?p.active:!p.active);
+ const tabs=data?.canSetReportsTo?['Active','Needs manager','Retired','All']:['Active','Retired','All'];
+ const matches=(p:Employee,v:string)=>v==='Needs manager'?!!data&&needsManager(p,data):v==='All'||(v==='Active'?p.active:!p.active);
  const rows=data?.people.filter(p=>matches(p,view)&&(!team||team===p.department)&&
   [p.name,p.level,p.position,p.department,managerName(p.reportsTo),...p.aptitudes,...p.interests,...p.suitability].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   .sort((a,b)=>a.name.localeCompare(b.name))??[];
  return <div className={'page '+css.page}>
   <PageHeader eyebrow="Apapacho · Team" title="People" right={lead?'All employees':data?.level==='OPS'?'House Managers and employees':data?'Your direct reports':''}/>
   {adding&&data?<AddEmployee people={data.people} onCancel={()=>setAdding(false)} onCreated={(next,p)=>{
-   setAdding(false);setData(next);setSearch('');setTeam('');setView('Active');select(p,next);setNotice(p.name+' created');
+   setAdding(false);setData(next);setSearch('');setTeam('');select(p,next,'Active');setNotice(p.name+' created');
   }}/>:!data?<p role={error?'alert':'status'}>{error||'Loading profiles…'}</p>:<>
    <div className={css.top}>
-    <div className={css.tabs}>{['Active','Retired','All'].map(v=><button key={v} disabled={busy} className="btn" aria-pressed={view===v} onClick={()=>setView(v)}>{v} · {data.people.filter(p=>matches(p,v)).length}</button>)}</div>
+    <div className={css.tabs}>{tabs.map(v=><button key={v} disabled={busy} className="btn" aria-pressed={view===v} onClick={()=>select(null,undefined,v)}>{v} · {data.people.filter(p=>matches(p,v)).length}</button>)}</div>
     {data.canCreate&&<button className="btn primary" disabled={busy||dirty} onClick={()=>{select(null);setAdding(true)}}>+ Add employee</button>}
    </div>
    {error&&!draft&&<p role="alert">{error}</p>}
@@ -147,12 +158,15 @@ function Directory(){
      <div className={css.rows}>{rows.map(p=><button type="button" disabled={busy} key={p.id} aria-pressed={draft?.id===p.id} onClick={()=>select(p)}>
       <span className={css.avatar}>{p.portrait?<img alt="" loading="lazy" src={imageUrl(p,'portrait')}/>:staffInitials(p.name)}</span>
       <span><b>{p.name}</b><small>{p.department}{p.position?' · '+p.position:''}</small>
-       <small>{!p.active?'Retired':p.level==='Employee'?'Reports to '+managerName(p.reportsTo):p.level}</small></span>
+       {(!p.active||p.level!=='Employee')&&<small>{p.active?p.level:'Retired'}</small>}
+       {p.active&&(p.level==='Employee'||data.canSetReportsTo&&(p.level!=='Leadership'||p.reportsTo))&&
+        <small>{needsManager(p,data)?(p.reportsTo?'Review manager':'Needs manager'):'Reports to '+managerName(p.reportsTo)}</small>}</span>
      </button>)}
-     {!rows.length&&<p>{data.level==='House Manager'&&!data.people.length?'No direct reports assigned yet.':'No matching employees.'}</p>}</div>
+     {!rows.length&&<p>{view==='Needs manager'&&!search.trim()&&!team?'No missing managers for active staff outside Leadership.':
+      data.level==='House Manager'&&!data.people.length?'No direct reports assigned yet.':'No matching employees.'}</p>}</div>
     </aside>
     {!draft?<section className={css.intro}><h2>Select an employee</h2><p>Choose a name to review training, update a profile or record a warning.</p>
-     {data.canSetReportsTo&&<p>Choose a manager under Reports to, then save the profile.</p>}
+     {data.canSetReportsTo&&<p>Choose a manager under Reports to and save the profile. Handover uses this for My team.</p>}
     </section>:
     <form ref={form} data-dirty={dirty} autoComplete="off" className={css.editor} key={draft.id+draft.version} onSubmit={save}>
      <fieldset disabled={busy}>
@@ -183,7 +197,7 @@ function Directory(){
 
        </div>
       </div>
-      {data.canSetReportsTo&&<small>Assigning an employee to Tanya gives her access to their profile, ID and warnings.</small>}
+      {data.canSetReportsTo&&<small>Saving a manager updates My team in Handover. A House Manager can see a direct report’s profile, ID and warnings.</small>}
       <label>About<textarea rows={3} maxLength={2400} value={draft.about} onChange={e=>patch({about:e.target.value})}/></label>
       <Training person={draft} today={data.today} patch={patch} data={data} program={program} choose={setProgram} assign={assign} dirty={dirty}/>
       {group('aptitudes','Personal aptitudes','aptitude')}
