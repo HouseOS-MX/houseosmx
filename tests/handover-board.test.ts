@@ -70,18 +70,6 @@ beforeEach(()=>{
 afterEach(()=>vi.useRealTimers());
 
 describe('Handover board scope and redaction',()=>{
- it('keeps quiet reminders searchable without counting them, and keeps ownership, blockers and follow-ups current',()=>{
-  const reminder:WorkItem={id:'old',source:'Requirement',title:'Bar pace',department:'Bar',ownerId:null,due:'2026-11-24',createdAt:'2026-11-24',href:'/operations/requirements/old',pastReminder:'Bar target · 2026-11-24'};
-  const id=bookKey({...reminder,id:'follow'});
-  const tracked:Track={key:id,day:null,requester:actor('manager').id,requesterName:'Staff manager',history:[]};
-  const items=[reminder,reminder,{...reminder,id:'follow'},{...reminder,id:'block',blocked:'Check'},
-   {...reminder,id:'owned',ownerId:'one'},{...reminder,id:'transfer',nextId:'manager'},
-   {...reminder,id:'risk',priority:'CRITICAL' as const}];
-  const {board}=projectBoard(access('manager'),manager,actor('manager'),{[id]:tracked},{items,issues:[]},null,now);
-  expect(board.rows.filter(r=>r.period==='Past reminders').map(r=>r.title)).toEqual(['Bar target · 2026-11-24']);
-  expect(boardSummary(board,'house')).toMatchObject({current:5,incoming:1,pending:1});
-  expect(board.rows.find(r=>r.key===id)?.views).toContain('following');
- });
  it('has a single row across assigned, team, following and duty relationships',()=>{
   const roster={...access('one'),team:[person('two')],onDuty:()=>true};
   const item=deskEvent({ownerId:'one',nextId:'two',requesterId:'one'});
@@ -283,38 +271,4 @@ describe('Source-specific workflow boundaries',()=>{
   const next=transition(item,first,first.key,actor('one'),{action:'resume'},null,now,names);
   expect(availableActions(item,next,actor('one'),false)).toContain('submit');
  });
-});
-
-describe('Existing departmental work',()=>{
- it('keeps prep due today current and separates past and future Marketing by occurrence and due date',()=>{
-  const base=deskEvent({source:'Marketing',permission:'TOOLS_MARKETING',href:'/tools/marketing?task=poster',ownerId:'one',department:'Marketing',
-   briefingTeam:'Event Lead',outcome:'Publish the approved date',occurrenceDate:'2026-12-02'});
-  const items=[base,{...base,id:'later',due:'2026-12-02'},{...base,id:'earlier',occurrenceDate:'2026-11-25',due:'2026-11-24'},
-   {...base,id:'transfer',occurrenceDate:'2026-11-25',due:'2026-11-24',nextId:'two'}];
-  const {board}=projectBoard(access('manager'),manager,actor('manager'),{},{items,issues:[]},null,now);
-  expect(board.rows.find(r=>r.key===bookKey(base))).toMatchObject({period:'Current',owner:'Staff one',outcome:base.outcome,briefingTeam:'Event Lead',occurrenceDate:'2026-12-02'});
-  expect(board.rows.find(r=>r.key===bookKey(items[1]))?.period).toBe('Upcoming');
-  expect(board.rows.find(r=>r.key===bookKey(items[2]))?.period).toBe('Past events');
-  expect(boardSummary(board,'house').current).toBe(2);
-  const denied=projectBoard(access('one'),staff,actor('one'),{},{items,issues:[]},null,now).board;
-  expect(denied.rows.length).toBe(4);
-  expect(denied.rows.every(r=>!r.href&&!r.outcome&&!r.briefingTeam)).toBe(true);
- });
- it('does not disclose protected outcomes or use the role as a named assignment',()=>{
-  const source={items:[deskEvent({ownerRole:'Event Lead'}),deskEvent({id:'protected',sensitive:true,source:'Guest Care',outcome:'private text',ownerRole:'private role'})],issues:[]};
-  const {board}=projectBoard(access('manager'),manager,actor('manager'),{},source,null,now);
-  expect(board.rows.find(r=>r.source==='Event')).toMatchObject({owner:'Unassigned',ownerRole:'Event Lead'});
-  expect(JSON.stringify(board)).not.toContain('private');
- });
-});
-
-it('respects native shift ownership even if a linked requirement transfers or a colleague is on duty',()=>{
- const shift=deskEvent({source:'Shift',permission:'FRONT_DESK_VIEW',ownerId:'one',shiftOwnerId:'two',outcome:'Desk instructions',href:'/app#handover-shift-abc'});
- const source={items:[shift],issues:[]},rights=profile('FRONT_DESK_VIEW');
- const viewer={...access('one'),onDuty:()=>true};
- const read=(item:WorkItem)=>projectBoard(viewer,rights,actor('one'),{},{...source,items:[item]},null,now).board;
- expect(read(shift).rows[0]).toMatchObject({title:'Assigned shift work',href:null,views:['mine']});
- expect(JSON.stringify(read(shift))).not.toContain('Desk instructions');
- expect(read({...shift,ownerId:'two'}).rows).toHaveLength(0);
- expect(read({...shift,shiftOwnerId:'one'}).rows[0]).toMatchObject({href:shift.href,outcome:shift.outcome});
 });

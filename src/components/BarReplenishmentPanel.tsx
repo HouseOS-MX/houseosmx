@@ -9,7 +9,6 @@ import type {BarPurchase} from '@/domain/bar-purchases';
 import {BarRecipeReview} from './BarRecipeReview';
 import {BarSupplierOrder,BarMondaySales} from './BarSupplierOrder';
 import {BarInvoiceFields,BarStandalonePurchase,emptyInvoice,type BarInvoiceInput} from './BarPurchaseForm';
-import {linkedBarOrder} from '@/domain/handover-bar-links';
 import styles from './BarAlcoholDynamicCost.module.css';
 
 type View={propertyId:string;deliveryDate:string;revision:number;index?:BarOrderIndex;indexRevision?:number;order:BarOrder|null;openOrders:Array<{id:string;deliveryDate:string}>;alarms:BarStockAlarm[];alarmAsOf:string|null;purchaseMonth?:string;purchaseRevision?:number;purchases?:BarPurchase[];purchaseFact?:PurchasingFact;currentPurchaseFact?:PurchasingFact;currentPurchaseState?:{purchaseMonth:string;purchaseRevision:number;purchases:BarPurchase[];purchaseFact:PurchasingFact};permissions:{read:boolean;manage:boolean}};
@@ -18,12 +17,7 @@ const stamp=(date:string|null)=>date&&Number.isFinite(Date.parse(date))?new Intl
 export function BarReplenishmentPanel({liveDraft,propertyId='8335835769864192',sourceAsOf,sourceFreshness,sourceTruncated,standardRevision,items=[],thresholds=[],onRecipeSaved,onPurchasesChange,purchaseRefresh=0}:{propertyId?:string;sourceAsOf?:string;sourceFreshness?:'LIVE'|'STALE';sourceTruncated?:boolean;standardRevision?:number;liveDraft?:boolean;items?:BarSupply[];thresholds?:BarInventoryThreshold[];onRecipeSaved?:()=>void;onPurchasesChange?:(value:PurchasingFact|null)=>void;purchaseRefresh?:number}){
  const {user}=useAccessSession();
  const selection=useStaffDraft('bar-delivery-selection:'+propertyId+':'+user.id);
- // A handover link takes precedence over the last selected Tuesday, while
- // keeping any unfinished receipts isolated in their original date's draft.
- const [linked,setLinked]=useState(()=>linkedBarOrder(globalThis.location?.search??''));
- const [selected,setSelected]=staffDraftField(selection,'date',barDeliveryDate(barCalendarDate()));
- const delivery=linked??selected;
- const setDelivery=(value:string)=>{setSelected(value);setLinked(null);};
+ const [delivery,setDelivery]=staffDraftField(selection,'date',barDeliveryDate(barCalendarDate()));
  const recovery=useStaffDraft('bar-delivery:'+propertyId+':'+user.id+':'+delivery);
  const [loaded,setLoaded]=useState<{userId:string;view:View}|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[failure,setFailure]=useState(false),[quantities,setQuantities]=staffDraftField<Record<string,string>>(recovery,'quantities',{}),[note,setNote]=staffDraftField(recovery,'note',''),[final,setFinal]=staffDraftField(recovery,'final',false);
  const [pendingCommand,setPendingCommand]=staffDraftField<Record<string,unknown>|null>(recovery,'pending',null);
@@ -34,14 +28,6 @@ export function BarReplenishmentPanel({liveDraft,propertyId='8335835769864192',s
  const endpoint=`/api/bar/replenishment?propertyId=${encodeURIComponent(propertyId)}&deliveryDate=${encodeURIComponent(delivery)}&purchaseMonth=${purchaseMonth}`;
  const contextData=loaded?.userId===user.id&&loaded.view.propertyId===propertyId&&loaded.view.deliveryDate===delivery?loaded.view:null;
  const data=contextData&&(!contextData.purchaseMonth||contextData.purchaseMonth===purchaseMonth)?contextData:null;
- const panel=useRef<HTMLElement>(null),landed=useRef(false);
- useEffect(()=>{
-  if(!linked||landed.current||!panel.current||(!data&&!failure))return;
-  landed.current=true;
-  const target=panel.current.querySelector<HTMLElement>('[data-order-status]')??panel.current.querySelector('h3');
-  target?.focus({preventScroll:true});
-  target?.scrollIntoView({block:'center'});
- },[linked,data,failure]);
  const original=data?.order;
  const reviewing=liveDraft&&original?.calculationBasis!==undefined&&original.status==='DRAFT'&&delivery===barDeliveryDate(barCalendarDate());
  const source=reviewing&&data?.index&&sourceAsOf&&standardRevision!==undefined&&data.indexRevision!==undefined&&items.length&&thresholds.length&&sourceFreshness==='LIVE'&&sourceTruncated!==true
@@ -81,21 +67,20 @@ export function BarReplenishmentPanel({liveDraft,propertyId='8335835769864192',s
  const subtotal=purchasable.filter(row=>row.purchaseAmount!==null).reduce((sum,row)=>sum+row.purchaseAmount!,0),completeCost=Boolean(purchasable.length&&order?.lines.every(row=>row.purchaseQuantity===0||row.purchaseQuantity!==null&&row.purchaseQuantity>0&&row.purchaseAmount!==null));
  const receiptFeedback=feedbackAction==='RECEIVE'&&Boolean(order);
  const saveFeedback=(notice||hasRetry)&&<div className={styles.saveFeedback} role="group" aria-label={receiptFeedback?'Delivery save feedback':'Order save feedback'}>{notice&&<p role={failure?'alert':'status'}>{notice}</p>}{hasRetry&&<button className="btn" disabled={busy} onClick={()=>void change(String(pendingCommand?.action),true)}>Retry same saved intent</button>}</div>;
- return <section ref={panel} id="weekly-order" className={`card ${styles.view}`} aria-label="Weekly replenishment order">
-  <div className="cardhead"><h3 tabIndex={-1}>Weekly replenishment</h3><span>Sunday / Monday review → Tuesday delivery</span></div>
+ return <section id="weekly-order" className={`card ${styles.view}`} aria-label="Weekly replenishment order">
+  <div className="cardhead"><h3>Weekly replenishment</h3><span>Sunday / Monday review → Tuesday delivery</span></div>
   {recovery.error&&<p role="alert">{recovery.error}</p>}
   <p>Generate the supplier order after Sunday service closes. Record delivery against the quantities saved for that Tuesday.</p>
   <div className="actions"><label>Tuesday delivery <input aria-label="Tuesday delivery" type="date" value={delivery} disabled={busy||hasRetry} onChange={event=>setDelivery(event.target.value)}/></label><button className="btn" disabled={busy} onClick={()=>void read().catch(error=>{setFailure(true);setNotice(error.message);})}>Reload saved list</button>{data?.permissions.manage&&!original&&<button className="btn primary" disabled={busy} onClick={()=>void change('GENERATE')}>Generate order</button>}</div>
   {!receiptFeedback&&saveFeedback}
   {data&&!data.permissions.manage&&<p>Read-only stock access. Order and receipt actions require existing stock-count permission.</p>}
   {data?.openOrders.length? <p>Outstanding supplier orders: {data.openOrders.map(row=><button className="btn" disabled={busy||hasRetry} key={row.id} onClick={()=>setDelivery(row.deliveryDate)}>{row.deliveryDate}</button>)}</p>:null}
-  {linked&&data&&!original&&<p role="alert">No saved order for {delivery}. Reload the saved list to check.</p>}
   {reviewing&&!order&&<p role="alert">Current PAR order unavailable. Reload inventory and published targets before ordering. The original draft is preserved.</p>}
   {data?.index&&delivery===barDeliveryDate(barCalendarDate())&&(!original||order?.status==='DRAFT')&&
    <BarRecipeReview key={user.id+delivery+data.revision} order={order??null} items={items} thresholds={thresholds} index={data.index} current={sourceFreshness==='LIVE'&&!sourceTruncated} disabled={busy||hasRetry}
     save={data.permissions.manage&&!sourceTruncated?recipe=>void change('GENERATE',false,{recipe,expectedIndexRevision:data.indexRevision}):undefined}/>}
   {order&&<>
-   <p tabIndex={-1} data-order-status><strong>{order.status.replaceAll('_',' ')}</strong> · {reviewing?'Current PAR quantities for':'Saved quantities for'} {order.deliveryDate}{pastDraft?' · Historical draft snapshot':''}</p>
+   <p><strong>{order.status.replaceAll('_',' ')}</strong> · {reviewing?'Current PAR quantities for':'Saved quantities for'} {order.deliveryDate}{pastDraft?' · Historical draft snapshot':''}</p>
    {order.automaticReview&&<p>Automatically prepared {stamp(order.automaticReview.preparedAt)} CDMX · Monday 7:00 AM schedule. This is a review list, not a placed supplier order.</p>}
    {reviewing?<p>Parrot stock at {stamp(order.sourceAsOf)} CDMX · Check counts and open deliveries. Marking placed records these exact PAR quantities.</p>:<BarMondaySales order={order}/>}
    <p>{completeCost?'Estimated purchase':'Known purchase-cost subtotal'}: {purchasable.some(row=>row.purchaseAmount!==null)?money(subtotal):'Unavailable'}. Excluded or uncosted lines remain explicit. This is not an accounting purchase total or COGS.</p>

@@ -7,7 +7,6 @@ import {operatingDateFor} from '@/domain/operating-day';
 import {requirementTimestamp} from '@/domain/requirement-timestamp';
 import type {WorkItem,WorkBoard,WorkView,WorkRow,WorkRead} from '@/domain/handover-work';
 import type {StoredUser} from './house-store';
-import {canAccessAssignedTask} from './assigned-task-access';
 import {readHandoverAccess} from './handover-access';
 import {readHandoverEvents} from './handover-events';
 import {readHandoverSources} from './handover-sources';
@@ -70,12 +69,8 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   if(onDuty(item))links.push('duty');
   const ownRepair=assigned||item.requesterId===personId&&!!personId;
   const scopedRepair=item.source==='Maintenance'&&!ownRepair&&!(['TOOLS','MAINTENANCE_ASSIGN','MAINTENANCE_VERIFY','MAINTENANCE_HISTORY_VIEW'] as const).some(p=>hasPermission(profile,p));
-  // The shift screen filters tasks by their original assignment. A linked
-  // requirement can transfer independently and cannot confer task access.
-  const scopedShift=item.source==='Shift'&&!canAccessAssignedTask({assignedPersonId:base.shiftOwnerId===undefined?base.ownerId:base.shiftOwnerId,function:base.department},profile,personId);
-  const restricted=scopedRepair||scopedShift;
-  if(restricted){const i=links.indexOf('duty');if(i>=0)links.splice(i,1);}
-  const readSource=!restricted&&(!item.permission||hasPermission(profile,item.permission));
+  if(scopedRepair){const i=links.indexOf('duty');if(i>=0)links.splice(i,1);}
+  const readSource=!scopedRepair&&(!item.permission||hasPermission(profile,item.permission));
   if(wide&&(readSource||item.source==='Requirement'||item.source==='House Manager'||item.source==='Event'&&hasPermission(profile,'EVENTS_VIEW'))){
    links.push('house');
    if(desk.test(item.department.replaceAll('_',' ')))links.push('front-desk');
@@ -92,27 +87,21 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   const blocked=t?.blocker||item.blocked;
   const status=t?.closed?'Closed':item.nextId?'Awaiting acceptance':t?.review?item.source==='Event'?'Check in Event Command':'Awaiting verification':
    blocked?'Blocked':(item.status||'Open').replaceAll('_',' ');
-  const href=restricted||item.source==='Training'&&!assigned?null:permittedLink(profile,item,today,assigned||incoming);
+  const href=scopedRepair||item.source==='Training'&&!assigned?null:permittedLink(profile,item,today,assigned||incoming);
   const eventDay=item.occurrenceDate||item.due?.slice(0,10);
-  // A reminder may leave Current only when the original system identifies it
-  // as historical and nobody has taken ownership or recorded a follow-up.
-  const past=!t&&!ownerId&&!item.nextId&&!blocked&&item.priority!=='CRITICAL'&&item.pastReminder;
-  const dated=item.source==='Event'||(item.source==='Marketing'&&!!item.occurrenceDate);
-  const period=t?.closed?'History':past?'Past reminders':!dated||item.nextId||t?.review||t?.blocker?'Current':
+  const period=t?.closed?'History':item.source!=='Event'||item.nextId||t?.review||t?.blocker?'Current':
    eventDay&&eventDay<today&&(!item.due||item.due.slice(0,10)<today)?'Past events':
    item.due&&item.due.slice(0,10)>today?'Upcoming':'Current';
-  const version=digest([item.id,item.due,item.title,item.outcome,item.ownerRole,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
+  const version=digest([item.id,item.due,item.title,item.ownerId,item.status,item.blocked,item.nextId,item.suggestedId,t?.history.length,t?.history.at(-1)?.at]);
   items.set(key,item);
   rows.push({
    key,version,source:item.source,department:item.department,views:links,reports,
-   ...(visibleDetail&&dated?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
-   ...(visibleDetail&&item.ownerRole?{ownerRole:item.ownerRole}:{}),
-   ...(!past&&item.outcome&&(visibleDetail||item.source==='Training'&&assigned&&readSource)?{outcome:item.outcome}:{}),
-   title:visibleDetail||item.sensitive&&readSource&&item.source!=='Training'?past||item.title:item.source==='Training'&&assigned?item.title:'Assigned '+item.source.toLowerCase()+' work',
+   ...(visibleDetail&&item.source==='Event'?{occurrenceDate:item.occurrenceDate,briefingTeam:item.briefingTeam}:{}),
+   title:visibleDetail||item.sensitive&&readSource&&item.source!=='Training'?item.title:item.source==='Training'&&assigned?item.title:'Assigned '+item.source.toLowerCase()+' work',
    status,priority:item.priority||'NORMAL',owner:name(ownerId),next:item.nextId?name(item.nextId):null,
-   due:item.due?.length===10?item.due:due,overdue:!!due&&!past&&!t?.closed&&Date.parse(due)<clock,
+   due:item.due?.length===10?item.due:due,overdue:!!due&&!t?.closed&&Date.parse(due)<clock,
    age:created?Math.max(0,Math.floor((clock-Date.parse(created))/60000)):null,createdAt:created,
-   gap:past?null:gap,blocked:blocked?detail?blocked:'Blocked at source':null,
+   gap,blocked:blocked?detail?blocked:'Blocked at source':null,
    requester:detail?t?.requesterName||(item.requesterId?name(item.requesterId):null):null,
    suggestion:actor.manager&&item.suggestedId&&!ownerId?item.suggestedId:null,href,
    requirementId:item.requirementId&&(wide||incoming)&&hasPermission(profile,'SHIFT_EXECUTION')?item.requirementId:null,

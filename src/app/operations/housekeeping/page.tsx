@@ -1,5 +1,4 @@
 "use client";
-import {useHandoverDestination} from '@/lib/use-handover-destination';
 import view from "@/app/operations/room-work.module.css";
 import review from "@/app/operations/operations-review.module.css";
 
@@ -12,7 +11,7 @@ import {departureQueuePresentation,partitionDepartureQueue} from '@/domain/front
 import {housekeepingWorkDateAllowed} from '@/domain/housekeeping-day-view';
 import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
 import {turnoverGovernanceIssue,turnoverGovernanceReason} from "@/domain/turnover-governance";
-import {cloudbedsRequirementSourceRef,compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {workAfterCleaningClearance} from '@/domain/cleaning-obstruction';
 import {CleaningObstructionControl,type ObstructionDraft} from '@/components/CleaningObstructionControl';
@@ -110,9 +109,6 @@ export default function HousekeepingPage(){
   const roomGroups=makeGroups(actionable);
   const inspectionGroups=makeGroups(submitted);
   const sourceKnown=Boolean(queue&&housekeepingWorkDateAllowed(queue.date,state.operatingDate,queue.prelaunchCalendarAdmission===true));
-  const cleaningLink=useHandoverDestination('cleaning',sourceKnown&&sync.status==='SYNCED',actionable,
-    item=>[sharedDate,cloudbedsRequirementSourceRef(item)],()=>setMobileStage('cleaning'),
-    item=>document.getElementById('cleaning-work-'+item.id));
   visibleActions.current=itemActions;
   useTeamExperienceScreen('CLEANING',sourceKnown,Boolean(error));
   const report=(id:string,outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED')=>timing.visible(tokens.current.get(id)??null,outcome,()=>{const row=visibleActions.current[id];return Boolean(row&&!row.busy&&(outcome==='CONFIRMED'?row.notice:row.error));});
@@ -181,7 +177,7 @@ export default function HousekeepingPage(){
     const linkageIssue=turnoverGovernanceIssue(queue,item);
     const statusLabel=s.status==="IN_PROGRESS"?"CLEANING":s.status.replaceAll("_"," ");
     const stateLabel=linkageIssue||queue?.physicalBlocks?.status==='UNAVAILABLE'?"READINESS UNKNOWN":item.roomOccupied?"OCCUPIED · NOT RELEASED":blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):`${statusLabel}${busy?feedback?.checking?" · CHECKING SAVED WORK":" · SAVING":feedback?.error?" · ERROR":feedback?.notice?" · SAVED":""}`;
-    return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id} id={'cleaning-work-'+item.id} tabIndex={-1} data-work-id={item.id} aria-busy={busy}>
+    return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id} data-work-id={item.id} aria-busy={busy}>
       <div className="hk-head311"><div><b>{workTitle(item)}</b><small className="hk-location311">{workLocation(item)}</small></div><span className="hk-item-state311">{stateLabel}</span></div>
       {arrivalText&&<div className={`hk-arrival311 ${risk.toLowerCase().replaceAll("_","-")}`}><b>{arrivalText}</b><span>{riskLabel(risk)}</span></div>}
       <p className="hk-outcome311">{item.outcome}</p>
@@ -231,7 +227,6 @@ export default function HousekeepingPage(){
  return <div className={`page housekeeping311 ${view.page}`}>
   <div className="pagehead"><div><div className="eyebrow">Room turnover</div><h1>Housekeeping</h1></div><div className="right">Updates every 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · {sync.status}</div></div>
   {error&&<section className="card"><div className="cardhead"><h3>Housekeeping source unavailable</h3><span>SOURCE UNAVAILABLE</span></div><p className="policy">{error} Current turnover demand and verification counts are unknown.</p></section>}
-  {cleaningLink&&<p role="status" className="policy">{cleaningLink}</p>}
   <TurnoverGovernanceNotice queue={queue} current={sourceKnown}/>
   <div className={`${review.summary} ${view.stages}`} aria-label="Housekeeping workflow stages">
     <div><button type="button" onClick={()=>jumpTo("cleaning")}><b>{quantity(actionable.length)}</b><span>Cleaning route →</span></button></div>

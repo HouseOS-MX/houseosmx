@@ -8,7 +8,6 @@ vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>session}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...props}>{children}</a>}));
 import ContextualHandover,{HandoverContextCard} from '@/components/ContextualHandover';
 import PersonalHandover from '@/components/PersonalHandover';
-import HandoverWork from '@/components/HandoverWork';
 import HandoverPage from '@/app/operations/handover/page';
 import {useHandoverRead} from '@/lib/use-handover-read';
 import {isHandoverSummary,type HandoverContext,type HandoverSummary} from '@/domain/handover-context';
@@ -90,24 +89,4 @@ it('places each handover in one queue and flags only confirmed past deadlines',a
   expect(section.findAllByType('button')).toHaveLength(id==='incoming'?1:0);
   expect(section.findAllByType('span').some(n=>n.children.includes('Overdue'))).toBe(id!=='team');
  }
-});
-it('keeps past reminders out of the default list and makes their original record accessible on demand',async()=>{
- const item={key:'repair',title:'Replace the switch',source:'Requirement',department:'Maintenance',priority:'NORMAL',status:'OPEN',
-  views:['house'],owner:'Unassigned',period:'Current',age:120,history:[],actions:[],requirementId:'switch'};
- const reminder={...item,key:'target',title:'Bar target · 2026-11-24',department:'Bar',period:'Past reminders',overdue:true,
-  due:'2026-11-25T05:59:59Z',requirementId:'target',href:'/operations/requirements/target'};
- const board={rows:[item,reminder],views:['house'],issues:[],recipients:[],team:[],bound:true};
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,board})));
- await mount(<HandoverWork initial="house" transferTargets={new Set(['switch'])}/>);
- const shown=()=>renderer!.root.findAllByType('details').map(row=>row.props['data-key']);
- const period=(name:string)=>renderer!.root.findAllByType('button').find(btn=>btn.children[0]===name);
- expect(shown()).toEqual(['repair']);
- expect(period('Current')?.children.join('')).toBe('Current · 1');
- expect(period('Past events')).toBeUndefined();
- expect(period('Transfer details')).toBeDefined();
- await act(async()=>period('Past reminders')!.props.onClick());
- expect(shown()).toEqual(['target']);
- expect(text()).not.toContain('Overdue · ');
- expect(renderer!.root.findByType('a').props.href).toBe(reminder.href);
- expect(period('Transfer details')).toBeUndefined();
 });

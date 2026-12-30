@@ -17,15 +17,3 @@
 .shift {display:grid;gap:4px;border-bottom:1px solid var(--line);padding-bottom:10px}
 .shift b {font-size:18px}
 .manual {font-weight:500}
-.item:has(.record){margin-top:0;padding-top:0}
-.record{scroll-margin-top:185px;overflow-wrap:anywhere;min-width:0}
-.record>summary{list-style:none;padding:12px 24px 12px 0;position:relative}
-.record>summary::-webkit-details-marker{display:none}
-.record>summary:after{content:'';position:absolute;right:5px;top:calc(50% - 5px);width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-.record[open]>summary:after{transform:rotate(225deg)}
-.record>summary:hover{background:var(--paper);text-decoration:none}
-.record .meta{font-weight:400;font-size:13px;margin-top:4px;color:var(--secondary)}
-.record .title b{font-size:16px;line-height:1.35}
-.record:not([open]) .title b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.recordBody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:0 0 16px}
-.saved{background:#e4f1e7;color:#215944;padding:12px;border-radius:6px;font-weight:600}

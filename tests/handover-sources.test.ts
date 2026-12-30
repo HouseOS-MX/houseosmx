@@ -121,41 +121,6 @@ describe('read-only work from canonical sources',()=>{
    {source:'Inspection',department:'Front Desk',requirementId:'r1'},{source:'Cleaning',department:'Cleaning'}]);
   expect(JSON.stringify(result)).not.toContain('Secret guest');
  });
- it('routes current named cleaning and active work through the native queue, without routine unassigned or held beds',async()=>{
-  const bed={kind:'TURNOVER',ownerFunction:'Cleaning',workReleased:true,houseRoomNumber:5,roomID:'a'};
-  state.population.queue.turnover=['named','routine','started','held'].map(id=>({...bed,id,entryHold:id==='held'}));
-  state.population.context.source.currentTurnovers={named:{workStatus:'OPEN'},routine:{workStatus:'OPEN'},
-   started:{workStatus:'IN_PROGRESS'},held:{workStatus:'IN_PROGRESS'}};
-  state.population.current=[req({source:'CLOUDBEDS',sourceRef:'named',assignedPersonId:'p1'})];
-  const result=await readHandoverSources([]);
-  const rows=result.items.filter(i=>i.source==='Cleaning');
-  expect(rows).toMatchObject([{sourceRef:'named',ownerId:'p1',requirementId:'r1'},{sourceRef:'started',status:'IN_PROGRESS'}]);
-  expect(rows[0].href).toMatch(/^\/operations\/housekeeping#handover-cleaning-[a-f0-9]{64}$/);
-  expect(rows[0].href).not.toBe(rows[1].href);
- });
- it('keeps named and started Cleaning on the route during training until submission',async()=>{
-  const bed={kind:'TURNOVER',ownerFunction:'Cleaning',workReleased:true,houseRoomNumber:5,roomID:'a',
-   houseRoomId:'room',readinessReason:'DEPARTURE',mappingConfidence:'EXACT_ID',releaseState:'RELEASED',roomOccupied:false,roomBlocked:false};
-  state.population.queue.turnoverTraining={enabled:true,available:true,propertyId:property,revision:1};
-  state.population.queue.turnover=['named','routine','started','sent'].map(id=>({...bed,id}));
-  state.population.context.source.currentTurnovers={named:{workStatus:'OPEN'},routine:{workStatus:'OPEN'},
-   started:{workStatus:'IN_PROGRESS'},sent:{workStatus:'SUBMITTED'}};
-  state.population.current=[req({source:'CLOUDBEDS',sourceRef:'named',assignedPersonId:'p1'})];
-  const result=await readHandoverSources([]);
-  expect(result.items.filter(i=>i.source==='Cleaning').map(i=>i.sourceRef)).toEqual(['named','started']);
-  expect(result.items.filter(i=>i.source==='Inspection').map(i=>i.sourceRef)).toEqual(['routine','sent']);
- });
- it('links only the native Front Desk shift list for today and keeps earlier tasks in Handover',async()=>{
-  const current={function:'Front Desk',title:'Review keys',desiredOutcome:'All keys accounted for',scheduledDate:date,dueAt:'12:00',role:'MANAGER',status:'OPEN'};
-  state.house.tasks=[{...current,id:'current'},{...current,id:'prior',scheduledDate:'2026-11-30'},
-   {...current,id:'bar',function:'Bar'},{...current,id:'guest',source:'GUEST',desiredOutcome:'Private guest detail'}];
-  const result=await readHandoverSources([]);
-  const rows=result.items.filter(i=>i.source==='Shift');
-  expect(rows[0].href).toMatch(/^\/app#handover-shift-[a-f0-9]{64}$/);
-  expect(rows[0].outcome).toBe(current.desiredOutcome);
-  expect(rows[1].href).toBeNull();expect(rows[2].href).toBeNull();
-  expect(JSON.stringify(rows)).not.toContain('Private guest detail');
- });
  it('includes earlier partial receipts and a current buying draft without treating either as received',async()=>{
   const earlier='2026-11-24';
   state.bar['bar-order-index:'+property]={state:{schemaVersion:1,open:[{id:earlier,deliveryDate:earlier,lines:[{quantity:4,received:1}]}]}};
