@@ -6,7 +6,7 @@ export {mexicoCityClock,type RecurrenceClock} from './activity-clock';
 import type {ActivityRecurrenceSeries,CalendarEvent,EventDepartmentWork,EventPlan,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 import {occurrenceMeasures} from "@/domain/event-brief";
 import {eventActionKey} from "@/domain/event-action-readiness";
-import {datedRevision,serviceDates,weeklyCopyTime,type RevisionHistory} from './weekly-action-dates';
+import {weeklyCopyTime} from './weekly-action-dates';
 
 export const ACTIVITY_RECURRENCE_HORIZON_DAYS=84;
 
@@ -73,25 +73,29 @@ export class RecurringActionTimingError extends Error{}
  * day, unlike an unrelated old occurrence. Agree on one day; never assume the
  * earliest action is event day, since it may be preparation days beforehand. */
 function duringDates(standard:StandardTemplateDefinition){
- const definition=standard.activityDefinition!;
- const dates=serviceDates(definition,definition.departmentWork);
- if(!dates)throw new RecurringActionTimingError('Recurring action dates require valid DURING timing in the pinned Standard. Nothing was saved.');
- return dates;
+ const definition=standard.activityDefinition!,during=definition.departmentWork.filter(row=>row.phase==='DURING'&&row.stage!=='after'&&row.executionRequired!==false&&row.scheduledAt);
+ if(!during.length)return new Set<string>();
+ const time=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+ const overnight=time.test(definition.start)&&time.test(definition.end)&&definition.end<=definition.start;
+ return new Set(during.map(row=>{
+  const value=row.scheduledAt!,date=value.slice(0,10),at=value.slice(11);
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date||!time.test(at))throw new RecurringActionTimingError('Recurring action dates require valid DURING timing in the pinned Standard. Nothing was saved.');
+  return overnight&&at<=definition.end?addDays(date,-1):date;
+ }));
 }
 /** Explicit source authority wins. Legacy phased execution provides its own
  * reference day; unphased legacy definitions retain the existing fallback. */
-export function recurringPlanDates(series:ActivityRecurrenceSeries,standard:StandardTemplateDefinition,date:string,state?:RevisionHistory):OccurrenceDates{
+export function recurringPlanDates(series:ActivityRecurrenceSeries,standard:StandardTemplateDefinition,date:string,state?:Pick<ToolsState,'calendarEvents'>):OccurrenceDates{
  if(!validDate(series.startDate)||!Number.isInteger(series.weekday)||series.weekday<0||series.weekday>6)throw Error('Recurring action dates require a valid series start and weekday.');
  const definition=standard.activityDefinition!;
  if(definition.sourceEvent?.date)return {occurrenceDate:date,referenceDate:definition.sourceEvent.date};
- const anchors=duringDates(standard);
+ const anchors=[...duringDates(standard)].sort();
  if(anchors.length){
   // Some Standards were assembled from more than one weekly copy. Require
   // one weekday and an unambiguous offset for every dated execution row.
   const referenceDate=anchors[0],weekday=dateAtNoon(referenceDate).getUTCDay();
   const conflict=()=>new RecurringActionTimingError('Recurring action dates have conflicting DURING days. Review the pinned Standard timing; nothing was saved.');
-  if(anchors.some(day=>dateAtNoon(day).getUTCDay()!==weekday)&&
-     !datedRevision(anchors,definition.departmentWork,series.id,state,standard))throw conflict();
+  if(anchors.some(day=>dateAtNoon(day).getUTCDay()!==weekday))throw conflict();
   const weeklyTimes=definition.departmentWork.map(row=>{
    if(!row.scheduledAt||row.executionRequired===false)return;
    if(anchors.length===1&&row.phase!=='AFTER'&&row.stage!=='after')return;
@@ -119,7 +123,7 @@ export function standaloneActivityTiming(standard:StandardTemplateDefinition, da
  const definition=standard.activityDefinition!;
  if(!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date)throw Error('Choose a valid activity date.');
  const source=definition.sourceEvent?.date;
- const anchors=source?[source]:duringDates(standard);
+ const anchors=source?[source]:[...duringDates(standard)].sort();
  if(anchors.length<2){
   if(!anchors.length && definition.departmentWork.some(row=>row.scheduledAt))
    throw new RecurringActionTimingError('Check the activity date in the Standard before publishing. No dated event action was found.');

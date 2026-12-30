@@ -1,14 +1,14 @@
-import type {ActivityStandardDefinition,CalendarEvent,EventPlan,StandardTemplateDefinition} from './tools';
+import type {ActivityStandardDefinition,CalendarEvent,EventPlan} from './tools';
 import {eventActionKey} from './event-action-readiness';
 import {shiftDay,validDay} from './event-board';
-import {isWeeklyOccurrence,weeklyAnchors,weeklyCopyTime,type RevisionHistory} from './weekly-action-dates';
+import {isWeeklyOccurrence,weeklyAnchors,weeklyCopyTime} from './weekly-action-dates';
 
 // Freeze each action's offset against the saved revision, never an edited phase.
 // Display the selected night, but keep draft, recovery and writes in template time.
-export function revisionDates(event?:CalendarEvent,definition?:ActivityStandardDefinition,history?:RevisionHistory,standard?:StandardTemplateDefinition){
+export function revisionDates(event?:CalendarEvent,definition?:ActivityStandardDefinition){
  if(!event||!isWeeklyOccurrence(event)||!definition)return;
  const source=definition.sourceEvent?.date,rows=definition.departmentWork||[];
- const anchors=source?undefined:weeklyAnchors(event,rows.filter(row=>row.executionRequired!==false),history,standard);
+ const anchors=source?undefined:weeklyAnchors(event,rows.filter(row=>row.executionRequired!==false));
  // New and previously untimed actions use the same reference as recurringPlanDates.
  const reference=source||anchors?.[0];
  if(!reference||!validDay(reference)||new Set(rows.map(r=>r.id)).size!==rows.length)return;
@@ -21,9 +21,7 @@ export function revisionDates(event?:CalendarEvent,definition?:ActivityStandardD
   const at=row.scheduledAt;
   const view=anchors&&weeklyCopyTime(row,anchors,event.date,event.start,event.end);
   const key=eventActionKey(row);
-  // With just one service date, generation preserves the exact day offset
-  // even for an outlying preparation row. Edits must use its inverse too.
-  offsets.set(key,at&&view?delta(view.slice(0,10),at.slice(0,10)):at&&anchors&&anchors.length>1?0:fallback);
+  offsets.set(key,source||!at?fallback:view?delta(view.slice(0,10),at.slice(0,10)):0);
   // Legacy midnight rows are stored on the service date but shown tomorrow.
   // An edited timestamp must use the service week's offset, without that extra day.
   if(at&&view&&row.phase==='AFTER'&&anchors){

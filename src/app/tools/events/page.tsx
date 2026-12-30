@@ -322,7 +322,7 @@ export default function EventBuilder(){
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
  const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
- const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition,state,baseStandard),[event,baseStandard,state]);
+ const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition),[event,baseStandard]);
  const reviewPlan=useMemo(()=>event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard
   ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:dates?.display(draft)??draft,
   [event,structuralLocked,existing,publishedStandard,draft,dates]);
