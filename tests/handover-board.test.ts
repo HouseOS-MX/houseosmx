@@ -307,3 +307,14 @@ describe('Existing departmental work',()=>{
   expect(JSON.stringify(board)).not.toContain('private');
  });
 });
+
+it('respects native shift ownership even if a linked requirement transfers or a colleague is on duty',()=>{
+ const shift=deskEvent({source:'Shift',permission:'FRONT_DESK_VIEW',ownerId:'one',shiftOwnerId:'two',outcome:'Desk instructions',href:'/app#handover-shift-abc'});
+ const source={items:[shift],issues:[]},rights=profile('FRONT_DESK_VIEW');
+ const viewer={...access('one'),onDuty:()=>true};
+ const read=(item:WorkItem)=>projectBoard(viewer,rights,actor('one'),{},{...source,items:[item]},null,now).board;
+ expect(read(shift).rows[0]).toMatchObject({title:'Assigned shift work',href:null,views:['mine']});
+ expect(JSON.stringify(read(shift))).not.toContain('Desk instructions');
+ expect(read({...shift,ownerId:'two'}).rows).toHaveLength(0);
+ expect(read({...shift,shiftOwnerId:'one'}).rows[0]).toMatchObject({href:shift.href,outcome:shift.outcome});
+});

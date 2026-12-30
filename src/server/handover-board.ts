@@ -7,6 +7,7 @@ import {operatingDateFor} from '@/domain/operating-day';
 import {requirementTimestamp} from '@/domain/requirement-timestamp';
 import type {WorkItem,WorkBoard,WorkView,WorkRow,WorkRead} from '@/domain/handover-work';
 import type {StoredUser} from './house-store';
+import {canAccessAssignedTask} from './assigned-task-access';
 import {readHandoverAccess} from './handover-access';
 import {readHandoverEvents} from './handover-events';
 import {readHandoverSources} from './handover-sources';
@@ -69,8 +70,12 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   if(onDuty(item))links.push('duty');
   const ownRepair=assigned||item.requesterId===personId&&!!personId;
   const scopedRepair=item.source==='Maintenance'&&!ownRepair&&!(['TOOLS','MAINTENANCE_ASSIGN','MAINTENANCE_VERIFY','MAINTENANCE_HISTORY_VIEW'] as const).some(p=>hasPermission(profile,p));
-  if(scopedRepair){const i=links.indexOf('duty');if(i>=0)links.splice(i,1);}
-  const readSource=!scopedRepair&&(!item.permission||hasPermission(profile,item.permission));
+  // The shift screen filters tasks by their original assignment. A linked
+  // requirement can transfer independently and cannot confer task access.
+  const scopedShift=item.source==='Shift'&&!canAccessAssignedTask({assignedPersonId:base.shiftOwnerId===undefined?base.ownerId:base.shiftOwnerId,function:base.department},profile,personId);
+  const restricted=scopedRepair||scopedShift;
+  if(restricted){const i=links.indexOf('duty');if(i>=0)links.splice(i,1);}
+  const readSource=!restricted&&(!item.permission||hasPermission(profile,item.permission));
   if(wide&&(readSource||item.source==='Requirement'||item.source==='House Manager'||item.source==='Event'&&hasPermission(profile,'EVENTS_VIEW'))){
    links.push('house');
    if(desk.test(item.department.replaceAll('_',' ')))links.push('front-desk');
@@ -87,7 +92,7 @@ export function projectBoard(access:Directory,profile:AccessProfile,actor:Actor,
   const blocked=t?.blocker||item.blocked;
   const status=t?.closed?'Closed':item.nextId?'Awaiting acceptance':t?.review?item.source==='Event'?'Check in Event Command':'Awaiting verification':
    blocked?'Blocked':(item.status||'Open').replaceAll('_',' ');
-  const href=scopedRepair||item.source==='Training'&&!assigned?null:permittedLink(profile,item,today,assigned||incoming);
+  const href=restricted||item.source==='Training'&&!assigned?null:permittedLink(profile,item,today,assigned||incoming);
   const eventDay=item.occurrenceDate||item.due?.slice(0,10);
   // A reminder may leave Current only when the original system identifies it
   // as historical and nobody has taken ownership or recorded a follow-up.

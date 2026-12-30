@@ -4,6 +4,7 @@ export type WorkSource = 'Requirement'|'Maintenance'|'Inspection'|'Cleaning'|'Gu
 /** Internal projection. Never return this object directly to a client. Dates use ISO with offset, or CDMX wall time. */
 export type WorkItem = {
  outcome?:string; ownerRole?:string;
+ shiftOwnerId?:string|null;
  id:string; source:WorkSource; title:string; ownerId:string|null; department:string;
  due:string|null; createdAt:string|null; href:string|null;
  permission?:Permission; // required to open the source

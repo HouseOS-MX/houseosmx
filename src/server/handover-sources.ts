@@ -98,7 +98,7 @@ function shiftWork(house:RuntimeState){
   const privateTask=task.source==='GUEST'||task.source==='RECOVERY';
   items.push({id:key('task',task.id),source:'Shift',sourceRef:task.id,status:task.status,
    department:task.function||task.role,title:privateTask?'Guest recovery task':label(task.title),sensitive:privateTask,
-   ownerId:task.assignedPersonId??null,requesterId:requester(task),
+   ownerId:task.assignedPersonId??null,shiftOwnerId:task.assignedPersonId??null,requesterId:requester(task),
    createdAt:null,due,
    outcome:privateTask?'Check the recovery instructions with the shift lead.':label(task.desiredOutcome||(
     desk?'Finish the Front Desk checklist item and submit it for verification.':'Confirm the original shift task with the department lead.')),
@@ -166,11 +166,13 @@ function inspectionWork(population:Population){
   const saved=physical[ref];
   if(!saved||saved.verifiedReady||bed.entryHold||bed.confirmedCheckIn||bed.roomOccupied||bed.workReleased===false)continue;
   const rework=saved.workStatus==='REJECTED';
-  const inspect=!rework&&bedAwaitsInspection(bed,{status:saved.workStatus,evidence:[]},training,now,saved.blocked,true);
-  // A started reclean stays on the route until submission. Keep routine
-  // unassigned open turnovers in Housekeeping, out of the handover queue.
-  if(!inspect&&!(bed.kind==='TURNOVER'&&bed.ownerFunction==='Cleaning'&&(rework||saved.workStatus==='IN_PROGRESS'
-   ||saved.workStatus==='OPEN'&&assigned.has(ref))))continue;
+  // Training may allow early inspection. A named or started clean still
+  // belongs to Cleaning until submitted. Keep routine, unassigned open
+  // turnovers on the native route unless they already await inspection.
+  const cleaning=bed.kind==='TURNOVER'&&bed.ownerFunction==='Cleaning'&&(rework||saved.workStatus==='IN_PROGRESS'
+   ||saved.workStatus==='OPEN'&&assigned.has(ref));
+  const inspect=!cleaning&&bedAwaitsInspection(bed,{status:saved.workStatus,evidence:[]},training,now,saved.blocked,true);
+  if(!cleaning&&!inspect)continue;
   const location=bed.houseRoomNumber?'Room '+bed.houseRoomNumber+(bed.bedNumber?' · Bed '+bed.bedNumber:''):'Released room';
   items.push({id:key('turnover',ref),sourceRef:ref,source:inspect?'Inspection':'Cleaning',
    title:(inspect?'Inspect ':rework?'Reclean ':'Clean ')+location,department:inspect?'Front Desk':'Cleaning',ownerId:null,
