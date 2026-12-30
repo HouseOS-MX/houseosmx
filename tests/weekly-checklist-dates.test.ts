@@ -96,6 +96,28 @@ describe('dated recurring Standard revisions',()=>{
   expect(dates.restore(view).departmentWork).toEqual([...rows].reverse().map(row=>row.id===host.id?{...row,stage:'prep'}:row));
   expect(draft).toEqual(original);
  });
+ it('round trips midnight unchanged but saves an edited evening close against the actual service day',()=>{
+  const plan=fixture(),work=plan.departmentWork!;
+  work[4].stage='live';
+  const def={...recurrenceStandard.activityDefinition!,departmentWork:work};
+  const dates=revisionDates(e,def)!;
+  const shown=dates.display(plan);
+  expect(shown.departmentWork![4].scheduledAt).toBe('2026-12-31T00:00');
+  expect(dates.restore(shown)).toEqual(plan);
+  shown.departmentWork![4].scheduledAt='2026-12-30T23:00';
+  const saved=dates.restore(shown);
+  expect(saved.departmentWork![4].scheduledAt).toBe('2026-11-18T23:00');
+  expect(dates.display(saved)).toEqual(shown);
+  const next={...e,date:'2027-01-06',recurrenceDate:'2027-01-06'};
+  const reopened=revisionDates(next,{...def,departmentWork:saved.departmentWork!})!;
+  expect(reopened.display(saved).departmentWork![4].scheduledAt).toBe('2027-01-06T23:00');
+  const legacy=structuredClone(saved);
+  legacy.departmentWork![4].scheduledAt='2026-11-17T23:00';
+  const older=revisionDates(e,{...def,departmentWork:legacy.departmentWork!})!;
+  expect(older.display(legacy)).toEqual(shown);
+  expect(older.restore(shown)).toEqual(legacy);
+  expect(view(legacy.departmentWork!)[4]).toBe('2026-12-30T23:00');
+ });
  it('keeps new, formerly untimed and removed actions aligned by identity across weeks',()=>{
   const draft=fixture(),rows=draft.departmentWork!;
   rows.push({...item('untimed',''),scheduledAt:undefined});
