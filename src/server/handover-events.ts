@@ -1,3 +1,4 @@
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import {operatingDateFor} from '@/domain/operating-day';
 import {eventWorkAnchor} from '@/domain/handover-event-link';
@@ -251,7 +252,7 @@ async function readDatedWork(eligible:Set<string>,doc:SharedDocument|null,watch?
    // Older pending work remains in Handover. Keep prompts to this service
    // day and the next ten minutes, including after midnight and next-day prep.
    const start=e.date+'T'+e.start;
-   if(!plan||(start<watch.start||start>watch.until)&&!plan.departmentWork?.some(a=>
+   if(!plan||(start<watch.start||start>watch.until)&&!occurrenceWork(e,plan.departmentWork??[]).some(a=>
      a.executionRequired!==false&&a.status!=='DONE'&&a.scheduledAt&&a.scheduledAt.slice(0,10)>=watch.start.slice(0,10)&&a.scheduledAt.slice(0,10)<=watch.until.slice(0,10)))continue;
   }
   // Closed opening receipts are locked. Skip historical document reads only

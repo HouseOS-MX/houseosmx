@@ -1,4 +1,5 @@
 "use client";
+import {occurrenceWork} from '@/domain/weekly-action-dates';
 import {isParty,partyTerminals} from '@/domain/party-terminals';
 import {mexicoCityClock} from '@/domain/activity-clock';
 import {currentOwnerLabel} from '@/domain/current-event-owner';
@@ -313,7 +314,9 @@ export default function EventBuilder(){
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
  const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
- const reviewPlan=event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard?existing:draft;
+ const reviewPlan=useMemo(()=>event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard
+  ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:draft,
+  [event,structuralLocked,existing,publishedStandard,draft]);
  const roleSchedule=useMemo(()=>event&&reviewPlan.eventId===event.id&&propertySchedule&&planConfirmed
   ?readEventRoleSchedule(event,reviewPlan,state):undefined,[event,reviewPlan,state,propertySchedule,planConfirmed]);
  const stale=useMemo(()=>!isActivity&&!!existing&&!sameBuilderRecord(basePlan,existing),[isActivity,basePlan,existing]);
