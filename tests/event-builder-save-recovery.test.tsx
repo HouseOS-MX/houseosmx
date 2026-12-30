@@ -99,3 +99,49 @@ let frames:Array<()=>void>=[];const timed=()=>{teamExperience.reset();teamExperi
 it('keeps Builder SAVE timing on the original tap through same-body retry and exact confirmed values',async()=>{timed();await render();await edit('Synthetic timed planning');mode='lost-before';await tap('Save draft');await paint();expect(timings('SAVE')).toMatchObject([{outcome:'UNCONFIRMED'}]);await tap('Retry original Builder save');await paint();expect(timings('SAVE')).toMatchObject([{outcome:'CONFIRMED',confirmation:'AFTER_CHECKING'}]);expect(puts).toEqual([commands[0]]);expect(timings('REOPEN')).toEqual([])});
 it('times a restored Builder REOPEN only on exact read-only original proof, keeping the earlier SAVE uncertain',async()=>{timed();await render();await edit('Synthetic saved Builder');mode='lost-after';await tap('Save draft');await paint();await unmount();await render();await paint();expect(timings('REOPEN')).toEqual([]);await tap('Check saved brief');await paint();expect(timings('REOPEN')).toMatchObject([{outcome:'CONFIRMED'}]);expect(timings('SAVE')).toMatchObject([{outcome:'UNCONFIRMED'}]);expect(commands).toHaveLength(1);expect(puts).toHaveLength(0);expect(JSON.stringify(teamExperience.snapshot().samples)).not.toContain('Synthetic saved Builder')});
 it('never calls a fenced old Builder command saved and does not backfill a retry as prior durability',async()=>{timed();await render();await edit('Synthetic unsaved Builder');mode='lost-before';await tap('Save draft');await paint();await unmount();await render();await tap('Check saved brief');await paint();expect(timings('REOPEN')).toMatchObject([{outcome:'UNCONFIRMED'}]);await tap('Retry original Builder save');await paint();expect(timings('REOPEN')).toMatchObject([{outcome:'UNAVAILABLE'}]);expect(timings('SAVE')).toMatchObject([{outcome:'UNCONFIRMED'}]);expect(puts).toEqual([commands[0]])});
+
+it('opens a clean old tab on the newest plan, then combines recovered disjoint edits without writing',async()=>{
+ await render();await unmount();
+ canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],intention:'Latest shared intent'}]};revision++;mocks.runtime.state=canonical;
+ await render();expect(intention().props.value).toBe('Latest shared intent');expect(button('Review latest plan')).toBeUndefined();
+ await edit('Retained intention');await unmount();
+ canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],notes:'Another editor’s notes'}]};revision++;
+ mocks.runtime.state={...canonical,eventPlans:[]};mocks.runtime.sync.status='LOADING';await render();
+ mocks.runtime.state=canonical;mocks.runtime.sync.status='SYNCED';await act(async()=>renderer!.update(<EventBuilder/>));
+ expect(intention().props.value).toBe('Retained intention');await tap('Review latest plan');
+ expect(text()).toContain('Saved changes combined');expect(commands).toHaveLength(0);
+ await unmount();await render();expect(intention().props.value).toBe('Retained intention');await tap('Save draft');
+ expect(canonical.eventPlans[0]).toMatchObject({intention:'Retained intention',notes:'Another editor’s notes'});expect(commands).toHaveLength(1);
+});
+
+it.each(['Keep mine','Use saved'])('requires a choice for overlapping edits and another explicit save after %s',async choice=>{
+ await render();await edit('My intention');
+ canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],intention:'Latest intention'}]};revision++;
+ await tap('Save draft');await tap('Review latest plan');
+ expect(button('Save draft')!.props.disabled).toBe(true);expect(button('Apply choices')!.props.disabled).toBe(true);
+ expect(text()).toContain('Latest intention');await tap(choice);await tap('Apply choices');
+ const selected=choice==='Keep mine'?'My intention':'Latest intention';
+ expect(intention().props.value).toBe(selected);expect(commands).toHaveLength(0);expect(canonical.eventPlans[0].intention).toBe('Latest intention');
+ await tap('Save draft');expect(commands).toHaveLength(1);expect(canonical.eventPlans[0].intention).toBe(selected);
+});
+
+it('does not drop newer typing or silently save when another change lands during review',async()=>{
+ await render();await edit('My pending intention');
+ canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],intention:'Another editor'}]};revision++;
+ await tap('Save draft');await tap('Review latest plan');await tap('Use saved');await edit('Later typing');await tap('Apply choices');
+ expect(intention().props.value).toBe('Later typing');expect(text()).toContain('draft changed during review');
+ await tap('Review latest plan');await tap('Keep mine');await tap('Apply choices');
+ canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],notes:'Just saved'}]};revision++;
+ await tap('Save draft');expect(text()).toContain('Event plan changed');expect(commands).toHaveLength(0);expect(intention().props.value).toBe('Later typing');
+});
+
+it('checks a rejected revision before allowing review and never repeats the failed PUT',async()=>{
+ await render();await edit('Local change');
+ mocks.runtime.saveEventPlanConfirmed.mockImplementationOnce(async(plan:EventPlan,_expected:EventPlan,_publish:boolean,prepared:(command:PreparedSharedWrite)=>void)=>{
+  const body=toolsWriteBody(canonical,{...canonical,eventPlans:[plan]},revision);prepared({body,expectedRevision:revision});
+  canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],notes:'Shared update'}]};revision++;throw new RejectedSharedWrite('Changed on another device',true);
+ });
+ await tap('Save draft');expect(button('Check saved brief')).toBeUndefined();expect(mocks.runtime.readToolsConfirmed).toHaveBeenCalledTimes(1);
+ await tap('Review latest plan');expect(puts).toHaveLength(0);expect(commands).toHaveLength(0);await tap('Save draft');
+ expect(canonical.eventPlans[0]).toMatchObject({notes:'Shared update',intention:'Local change'});expect(commands).toHaveLength(1);
+});
