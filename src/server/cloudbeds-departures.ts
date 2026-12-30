@@ -1,6 +1,7 @@
 import {withConditionChecks} from './turnover-condition-checks';
 import {turnoverObservations} from './turnover-observations';
-import {exactUnitCounts,pendingArrivalCounts} from '@/domain/room-physical-state';
+import {operatingDateFor} from '@/domain/operating-day';
+import {bedEntryHold,exactUnitCounts,pendingArrivalCounts} from '@/domain/room-physical-state';
 import {mergeUnitUses,useTag} from './map-unit-use';
 import {reconcileDepartureSubjects,type DepartureSubjectState} from "@/domain/front-desk-controls";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -16,6 +17,33 @@ const authoritativeCheckedOut=(stay:CloudbedsStay)=>checkedOut(stay.sourceStatus
 
 type DepartureSnapshot=Pick<CloudbedsTodaySnapshot,'date'|'departures'|'inHouse'> &
  Partial<Pick<CloudbedsTodaySnapshot,'housekeeping'|'counts'|'activity'|'completedMapUses'|'arrivals'>>;
+
+// A booking can still list a bed that was checked out before a block.
+// Require the same unique physical checkout in both histories plus a current
+// sibling. This restores the condition check, never a departure or a pass.
+function endedBlockOnFormerBed(snapshot:CloudbedsTodaySnapshot,unit:CloudbedsTodaySnapshot['housekeeping'][number],
+ stay:CloudbedsStay,occupied:Map<string,number>,pending:Map<string,number>){
+ const {activity:a,turnoverDay:day,mapUseHistory:history,date,property}=snapshot;
+ const id=unit.roomID;
+ if(property?.id!=='8335835769864192'||!day?.unblocked?.includes(id)||!Array.isArray(day.blocked)||day.blocked.includes(id)||
+    !Array.isArray(day.due)||day.due.includes(id)||!Number.isFinite(Date.parse(date))||
+    !a||!history||!snapshot.counts.housekeepingAvailable||unit.roomBlocked!==false||unit.blockKnown!==true||
+    bedEntryHold(unit,property.id)||unit.occupancyState==='INCOMPLETE'||unit.sourceRoomOccupied===true||
+    (unit.occupancyState==='OCCUPIED'&&unit.occupancyBasis!=='CURRENT_IN_HOUSE')||
+    (unit.roomOccupied!==false&&!(unit.occupancyBasis==='CURRENT_IN_HOUSE'&&unit.sourceRoomOccupied===false))||
+    snapshot.housekeeping.filter(u=>u.roomID===id).length!==1)return false;
+ if(![a.diagnostics?.inHouse,a.diagnostics?.departures].every(d=>d?.state==='COMPLETE'&&d.unassignedUnits===0)||
+    a.diagnostics?.arrivals?.state!=='COMPLETE'||a.diagnostics.arrivals.unassignedUnits!==(a.unassignedPendingArrivalUnits??0)||
+    !Array.isArray(a.checkoutUnitIds)||a.checkoutUnitIds.includes(id)||a.unusedDepartureUnitIds?.includes(id)||
+    !Array.isArray(a.lateArrivalUnitIds)||a.lateArrivalUnitIds.includes(id)||pending.has(id)||occupied.has(id)||
+    !stay.assignedRooms.some(other=>other.roomID!==id&&occupied.get(other.roomID)===1))return false;
+ const use=snapshot.completedMapUses?.[id],prior=history.units[id];
+ const last=Date.parse(snapshot.lastOccupiedAt?.[id]??'');
+ return !!use?.segment&&!!stay.reservationID&&stay.reservationID!=='unknown'&&use.stay===useTag(stay.reservationID)&&
+   history.through===new Date(Date.parse(date)-86400000).toISOString().slice(0,10)&&
+   use.date>=history.from&&use.date<date&&prior?.date===use.date&&prior.stay===use.stay&&prior.segment===use.segment&&
+   Number.isFinite(last)&&operatingDateFor(new Date(last))<=use.date;
+}
 
 // Reservation-wide assignments include past and future beds on split stays.
 // Only a unique checked-out segment, matched to its original booking, can
@@ -143,6 +171,8 @@ export function reconcileCloudbedsTodaySnapshot(snapshot:CloudbedsTodaySnapshot)
      (unit.sourceRoomOccupied??(unit.occupancyBasis==='CURRENT_IN_HOUSE'?undefined:unit.roomOccupied))===false&&
      unit.occupancyState!=='INCOMPLETE'&&snapshot.counts.housekeepingAvailable)
    return {...unit,roomOccupied:false,occupancyState:'VACANT' as const,occupancyBasis:'HOUSEKEEPING' as const,currentGuestName:null};
+  if(current.length===1&&exact&&pending&&endedBlockOnFormerBed(snapshot,unit,current[0],exact,pending))
+   return {...unit,sourceRoomOccupied:false,roomOccupied:false,occupancyState:'VACANT' as const,occupancyBasis:'HOUSEKEEPING' as const,currentGuestName:null};
   if(current.length===1)return{...unit,sourceRoomOccupied:unit.sourceRoomOccupied??(unit.occupancyBasis===undefined?unit.roomOccupied:undefined),roomOccupied:true,occupancyState:"OCCUPIED" as const,occupancyBasis:"CURRENT_IN_HOUSE" as const,currentGuestName:current[0].guestName};
   if(current.length>1)return{...unit,occupancyState:"INCOMPLETE" as const,occupancyBasis:"CONTRADICTORY" as const,currentGuestName:null};
   if(confirmedDepartureUnits.has(unit.roomID))return{...unit,roomOccupied:false,occupancyState:"VACANT" as const,occupancyBasis:"CONFIRMED_CHECKOUT" as const,currentGuestName:null};
