@@ -145,3 +145,17 @@ it('checks a rejected revision before allowing review and never repeats the fail
  await tap('Review latest plan');expect(puts).toHaveLength(0);expect(commands).toHaveLength(0);await tap('Save draft');
  expect(canonical.eventPlans[0]).toMatchObject({notes:'Shared update',intention:'Local change'});expect(commands).toHaveLength(1);
 });
+
+it('keeps an uncertain conflict locked until a higher saved revision actually fences the original write',async()=>{
+ await render();await edit('Unconfirmed change');
+ mocks.runtime.saveEventPlanConfirmed.mockImplementationOnce(async(plan:EventPlan,_expected:EventPlan,_publish:boolean,prepared:(command:PreparedSharedWrite)=>void)=>{
+  prepared({body:toolsWriteBody(canonical,{...canonical,eventPlans:[plan]},revision),expectedRevision:revision});
+  throw new RejectedSharedWrite('Changed on another device',true);
+ });
+ await tap('Save draft');
+ expect(button('Review latest plan')).toBeUndefined();expect(button('Save draft')!.props.disabled).toBe(true);
+ await tap('Check saved brief');expect(button('Keep draft; end original check')).toBeUndefined();
+ revision++;await tap('Check saved brief');expect(text()).toContain('original command cannot commit later');
+ await tap('Keep draft; end original check');expect(button('Save draft')!.props.disabled).toBe(false);
+ expect(intention().props.value).toBe('Unconfirmed change');expect(puts).toHaveLength(0);expect(commands).toHaveLength(0);
+});
