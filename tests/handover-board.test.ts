@@ -392,38 +392,3 @@ describe('Schedule ownership and guest return scope',()=>{
   expect(denied.returnOwner).toBeUndefined();
  });
 });
-
-describe('Handover by operating day',()=>{
- it('moves a future House Manager task to Upcoming in all views and brings decisions back to Current',async()=>{
-  await call('manager',{...create,due:'2026-12-02T13:15'},day);
-  const task=await mine('one');
-  expect(task.period).toBe('Upcoming');
-  const lead=await board('manager');
-  expect(lead.rows.filter(r=>r.key===task.key)).toHaveLength(1);
-  expect(lead.rows[0].period).toBe('Upcoming');
-  expect(lead.rows[0].views).toEqual(expect.arrayContaining(['team','following','house']));
-  expect(boardSummary(lead,'house').current).toBe(0);
-  await call('one',command(task,'handoff',{recipient:'two',note:'Check in the morning.'}));
-  const incoming=await mine('two');
-  expect(incoming).toMatchObject({period:'Current',group:'Handoffs',incoming:true});
-  await call('two',command(incoming,'accept'));
-  expect((await mine('two')).period).toBe('Upcoming');
-  await call('two',command(await mine('two'),'submit',{note:'Checked with the supervisor.'}));
-  expect(await mine('two')).toMatchObject({period:'Current',group:'Waiting for verification'});
-  await call('manager',command((await board('manager')).rows[0],'verify'));
-  expect(await mine('two')).toMatchObject({period:'History',closed:true});
- });
- it('separates overdue, undated and future work without delaying critical or blocked items',()=>{
-  const make=(id:string,due:string|null,extra:Partial<WorkItem>={})=>deskEvent({source:'Maintenance',id,due,title:id,...extra});
-  const items=[make('late',day+'T12:15'),make('unknown',null),make('today',day),
-   make('night','2026-12-02T12:59:00Z'),make('tomorrow','2026-12-02T13:00:00Z'),
-   make('urgent','2026-12-02',{priority:'CRITICAL'}),make('blocked','2026-12-02',{blocked:'Check supplies'}),
-   make('review','2026-12-02',{status:'Needs verification'})];
-  const {board}=projectBoard(access('manager'),manager,actor('manager'),{}, {items,issues:[]},null,now);
-  expect(Object.fromEntries(board.rows.map(r=>[r.title,r.group??r.period]))).toEqual({
-   late:'Overdue',unknown:'No deadline',today:'Today',night:'Today',tomorrow:'Upcoming',
-   urgent:'Urgent',blocked:'Blocked',review:'Waiting for verification'
-  });
-  expect(boardSummary(board,'house').current).toBe(7);
- });
-});

@@ -73,8 +73,7 @@ import {FrontDeskCleaningObstructions} from './FrontDeskCleaningObstructions';
 import {FrontDeskRoomMoveReconciliation} from './FrontDeskRoomMoveReconciliation';
 import {programPreflights,birthdayPreflights} from '@/domain/house-preflights';
 import {useProgrammingChecks} from "@/lib/use-programming-checks";
-import type {CalendarEvent,EventPlan} from "@/domain/tools";
-import {deskCheckAnchor,nextMorningCheck} from "@/domain/handover-event-link";
+import {deskCheckAnchor} from "@/domain/handover-event-link";
 import styles from "./FrontDeskCommand311.module.css";
 
 type RoomMapStatus="READY"|"VACANT"|"OCCUPIED"|"DIRTY"|"TURNOVER_DUE"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
@@ -86,39 +85,6 @@ const exceptionSeverityRank:Record<OperationalException["severity"],number>={CRI
 const normalizeChecks=(value:unknown)=>{if(!value||typeof value!=="object"||Array.isArray(value))return{};const out:Record<string,boolean>={};for(const [key,row] of Object.entries(value as Record<string,unknown>))out[key]=Boolean(row);return out};
 const programmingChecklist=[["details","Know the time, location and guest promise"],["brief","Brief the Front Desk team before guests ask"],["owner","Confirm the activity / event owner and escalation contact"],["readiness","Confirm current readiness before promoting it to guests"],["guest-impact","Monitor guest impact and log any failed promise or issue"]] as const;
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog":code<=57?"Drizzle":code<=67?"Rain":code<=82?"Rain showers":"Thunderstorms";
-
-type DeskItems={items:CalendarEvent[];plans:EventPlan[]};
-function MorningProgramming({items,plans}:DeskItems){
- const date=items[0].date;
- const checks=useProgrammingChecks(date);
- return <><h4>After midnight · {date} · {checks.status}</h4>
-  <DeskProgramming items={items} plans={plans} checks={checks}/></>;
-}
-
-function DeskProgramming({items,plans,checks}:DeskItems&{checks:ReturnType<typeof useProgrammingChecks>}){
- const landed=useRef('');
- useEffect(()=>{
-  if(checks.status!=='SYNCED'||typeof window==='undefined')return;
-  const anchor=window.location?.hash?.slice(1);
-  if(!anchor?.startsWith('desk-programme-')||landed.current===anchor||
-    !items.some(item=>programmingChecklist.some(([key])=>deskCheckAnchor(item.id,key)===anchor)))return;
-  const check=document.getElementById(anchor);
-  if(check){landed.current=anchor;check.scrollIntoView({block:'center'});check.focus({preventScroll:true});}
- },[checks.status,items]);
- return <>{checks.message&&<p role="status">{checks.message}</p>}
-  <div className="fd-program-list311">{items.map(item=>{
-   const plan=plans.find(plan=>plan.eventId===item.id);
-   return <div className="fd-program-card311" key={item.id}>
-    <div className="fd-program-head311"><div><span>{item.type}</span><b>{item.title}</b><small>{item.start}–{item.end} · {item.location} · owner {item.owner}</small></div>
-     <strong>{item.promise||plan?.guestPromise||"Guest promise not recorded"}</strong></div>
-    <div className="fd-program-checks311">{programmingChecklist.map(([key,label])=>{
-     const id=item.id+':'+key,checked=Boolean(checks.state[id]);
-     return <button id={deskCheckAnchor(item.id,key)} type="button" className={checked?"done":""} disabled={checks.status!=="SYNCED"}
-      onClick={()=>void checks.toggle(id)} key={key}><i>{checked?"✓":""}</i><span>{label}</span></button>;
-    })}</div>
-   </div>;
-  })}</div></>;
-}
 
 export default function FrontDeskCommand311(){
  const inspectionNotes=useStaffNotePrompt("inspection");
@@ -202,8 +168,7 @@ export default function FrontDeskCommand311(){
 
  useEffect(()=>{setBedAcceptance({});setExpandedInspection(null);},[conditionScope]);
  useEffect(()=>{if(inspectionAction.feedback&&['CONFIRMED','UNCONFIRMED','FAILED','RECORDED'].includes(inspectionAction.feedback.phase))feedbackRef.current?.focus();},[inspectionAction.feedback]);
- const deskChecks=useProgrammingChecks(state.operatingDate);
- const {state:eventChecks,status:eventCheckStatus}=deskChecks;
+ const {state:eventChecks,toggle:toggleEventCheck,status:eventCheckStatus,message:eventCheckMessage}=useProgrammingChecks(state.operatingDate);
 
  useEffect(()=>{
   let active=true,readinessRequest=0,controller=new AbortController();
@@ -228,16 +193,16 @@ export default function FrontDeskCommand311(){
   task=>[state.operatingDate,task.id],()=>{},task=>document.getElementById('desk-task-'+task.id));
  const taskVerified=frontDeskTasks.filter(t=>t.status==="VERIFIED").length;
  const taskCompletion=frontDeskTasks.length?Math.round(taskVerified/frontDeskTasks.length*100):0;
- const {programming,morning}=useMemo(()=>{
-  const programming:CalendarEvent[]=[],morning:CalendarEvent[]=[];
-  for(const item of tools.calendarEvents){
-   if(item.status!=="PUBLISHED"||item.briefArchive||item.recurrenceArchived||(item.type!=="ACTIVITY"&&item.type!=="EVENT"))continue;
-   if(item.date===state.operatingDate)programming.push(item);
-   else if(nextMorningCheck(state.operatingDate,item.date,item.start))morning.push(item);
-  }
-  const byTime=(a:CalendarEvent,b:CalendarEvent)=>a.start.localeCompare(b.start);
-  return {programming:programming.sort(byTime),morning:morning.sort(byTime)};
- },[tools.calendarEvents,state.operatingDate]);
+ const programming=useMemo(()=>tools.calendarEvents.filter(item=>item.date===state.operatingDate&&item.status==="PUBLISHED"&&!item.briefArchive&&!item.recurrenceArchived&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,state.operatingDate]);
+ // A handover link may arrive before the published calendar has loaded.
+ const landedCheck=useRef('');
+ useEffect(()=>{
+  if(eventCheckStatus!=='SYNCED'||typeof window==='undefined')return;
+  const anchor=window.location?.hash?.slice(1);
+  if(!anchor?.startsWith('desk-programme-')||landedCheck.current===anchor)return;
+  const check=document.getElementById(anchor);
+  if(check){landedCheck.current=anchor;check.scrollIntoView({block:'center'});check.focus({preventScroll:true});}
+ },[eventCheckStatus,programming]);
  const activeActivity=programming.find(item=>item.type==="ACTIVITY");const activeEvent=programming.find(item=>item.type==="EVENT");
  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>exceptionSeverityRank[b.severity]-exceptionSeverityRank[a.severity]),[state.exceptions]);
  const blockedUnitIDs=useMemo(()=>new Set([...openBedBlockUnitIds(state.guestCases,queue?roomMoveBlockContext(queue,work):undefined),...(queue?.physicalBlocks?.status==='CURRENT'?queue.physicalBlocks.unitIds:queue?.physicalBlocks?.status==='UNAVAILABLE'?queue.turnover.flatMap(item=>item.roomID?[item.roomID]:[]):[]),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId),...(queue?.turnover||[]).filter(item=>item.houseRoomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].some(hold=>state.rooms[item.houseRoomId!]===hold||state.roomControls[item.houseRoomId!]?.status===hold)).flatMap(item=>item.roomID?[item.roomID]:[])]),[state.guestCases,state.cleaningObstructions,state.rooms,state.roomControls,queue,work]);
@@ -463,7 +428,7 @@ export default function FrontDeskCommand311(){
    <button className="btn" type="button" disabled={savingBed!==null} onClick={cancel}>Cancel</button></div>
   </form></dialog>;
  };
-
+ const toggleProgrammingCheck=(eventId:string,key:string)=>{void toggleEventCheck(`${eventId}:${key}`)};
 
  const calendarPreflights=profile&&hasPermission(profile,'EVENTS_VIEW')?programPreflights(programming.map(e=>({...e,readiness:state.eventPreflight[e.id]})),eventCheckStatus==='SYNCED'&&toolsSync?.status==='SYNCED'?eventChecks:null):[];
  const pmsSource={state:pmsError?(pms?"LAST_CONFIRMED" as const:"UNAVAILABLE" as const):pms?"CURRENT" as const:"UNAVAILABLE" as const,value:pms,lastConfirmedValue:pms,lastConfirmedAt:pms?.sync?.syncedAt||null,lastAttemptAt:null,latestAttempt:pmsError?"FAILED" as const:pms?"SUCCESS" as const:pmsAttempted?"FAILED" as const:null,error:pmsError,loading:reading,refresh:()=>retrySources.current?.()};
@@ -540,11 +505,7 @@ export default function FrontDeskCommand311(){
 
    <section className="card fd-checklist311"><div className="cardhead"><h3>Front Desk checklist</h3><span>{taskVerified}/{frontDeskTasks.length} VERIFIED</span></div><div className="fd-mini-progress311"><i style={{width:`${taskCompletion}%`}}/></div><div className="fd-task-list311">{frontDeskTasks.map(task=><div id={'desk-task-'+task.id} tabIndex={-1} className={`fd-task-row311 ${task.status.toLowerCase()}`} key={task.id}><button className="fd-check311" disabled={task.status==="SUBMITTED"||task.status==="VERIFIED"} onClick={()=>actTask(task)}>{task.status==="VERIFIED"?"✓":task.status==="SUBMITTED"?"↗":task.status==="IN_PROGRESS"?"→":task.status==="REJECTED"?"!":""}</button><div><b>{task.dueAt} · {task.title}</b><p>{task.desiredOutcome}</p><small>{task.owner} · {task.status.replaceAll("_"," ")}</small></div><div className="fd-row-actions311">{task.status==="SUBMITTED"&&<><button className="btn" onClick={()=>rejectTask(task.id,"Acceptance criterion not achieved")}>Reject</button><button className="btn primary" onClick={()=>verifyTask(task.id)}>Verify</button></>}</div></div>)}{!frontDeskTasks.length&&<p className="fd-empty311">No Front Desk baseline checklist has been generated for today.</p>}</div></section>
 
-   <section className="card fd-programming311"><div className="cardhead"><h3>Activities + events · Front Desk execution</h3><span>{programming.length+morning.length} THIS OPERATING DAY · CHECKS {eventCheckStatus}</span></div>
-    <DeskProgramming items={programming} plans={tools.eventPlans} checks={deskChecks}/>
-    {!programming.length&&!morning.length&&<p className="fd-empty311">No published Activity or Event today.</p>}
-    {!!morning.length&&<MorningProgramming key={morning[0].date} items={morning} plans={tools.eventPlans}/>}
-    {profile&&!profile.frontDeskOnly&&hasPermission(profile,"EVENTS_VIEW")&&<a className="fd-link311" href="/operations/events">Open Event Command →</a>}</section>
+   <section className="card fd-programming311"><div className="cardhead"><h3>Activities + events · Front Desk execution</h3><span>{programming.length} PUBLISHED TODAY · CHECKS {eventCheckStatus}</span></div>{eventCheckMessage&&<p role="status">{eventCheckMessage}</p>}<div className="fd-program-list311">{programming.map(item=>{const plan=tools.eventPlans.find(plan=>plan.eventId===item.id);return <div className="fd-program-card311" key={item.id}><div className="fd-program-head311"><div><span>{item.type}</span><b>{item.title}</b><small>{item.start}–{item.end} · {item.location} · owner {item.owner}</small></div><strong>{item.promise||plan?.guestPromise||"Guest promise not recorded"}</strong></div><div className="fd-program-checks311">{programmingChecklist.map(([key,label])=>{const checked=Boolean(eventChecks[`${item.id}:${key}`]);return <button id={deskCheckAnchor(item.id,key)} type="button" className={checked?"done":""} disabled={eventCheckStatus!=="SYNCED"} onClick={()=>toggleProgrammingCheck(item.id,key)} key={key}><i>{checked?"✓":""}</i><span>{label}</span></button>})}</div></div>})}{!programming.length&&<p className="fd-empty311">No published Activity or Event today.</p>}</div>{profile&&!profile.frontDeskOnly&&hasPermission(profile,"EVENTS_VIEW")&&<a className="fd-link311" href="/operations/events">Open Event Command →</a>}</section>
 
    <FrontDeskCleaningObstructions/>
 

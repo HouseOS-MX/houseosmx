@@ -161,7 +161,7 @@ export default function HandoverPage(){
   </section>
  );
  const teamLabel=context==="front-desk"?"Front Desk continuity":"House carry-forward";
- return <div className={`${ui.page} ${styles.handover}`}>
+ return <div className={ui.page}>
    <header className={ui.header}>
      <div><div className="eyebrow">Shift change · Mexico City time</div>
        <h1>{context==="front-desk"?"Front Desk handover":"Handover"}</h1>

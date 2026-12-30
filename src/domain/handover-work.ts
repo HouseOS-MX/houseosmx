@@ -12,7 +12,7 @@ export type WorkItem = {
  requesterId?:string|null; nextId?:string|null; leadId?:string|null;
  gap?:string|null; blocked?:string|null; requirementId?:string; pastReminder?:string;
  // Link a source-specific row to a generic requirement without creating a second task.
- deskStart?:string; occurrenceDate?:string; briefingTeam?:string; sourceRef?:string; sensitive?:boolean; suggestedId?:string|null;
+ occurrenceDate?:string; briefingTeam?:string; sourceRef?:string; sensitive?:boolean; suggestedId?:string|null;
 };
 export type WorkRead = {items:WorkItem[]; issues:string[]};
 export type WorkPerson = {id:string;name:string};
@@ -20,9 +20,7 @@ export type WorkView = 'mine'|'team'|'following'|'duty'|'house'|'front-desk';
 
 
 export type WorkAction='assign'|'handoff'|'accept'|'decline'|'withdraw'|'block'|'resume'|'submit'|'verify'|'return'|'note'|'link'|'follow';
-export const workGroups=['Urgent','Handoffs','Overdue','Blocked','Today','Waiting for verification','No deadline'] as const;
 export type WorkRow={
- group?:typeof workGroups[number];
  scheduledOwner?:boolean;
  returnOwner?:string;
  managerSection?:{id:string;title:string};

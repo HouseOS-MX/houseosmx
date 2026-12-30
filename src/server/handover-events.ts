@@ -135,7 +135,7 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
   const id=prefix+kind+':'+encodeURIComponent(key);
   const routing=route(e,job,due,department);
   const briefingTeam=kind==='team'?resolveBriefingTeam(key):kind==='check'&&key==='brief'?'Front Desk':undefined;
-  items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,...(kind==='check'?{deskStart:e.start}:{}),leadId,department,due,createdAt,blocked,briefingTeam,ownerRole:ownerRole||job,
+  items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,leadId,department,due,createdAt,blocked,briefingTeam,ownerRole:ownerRole||job,
    status:briefingTeam?(record.instructions?.[briefingTeam]?'Brief saved · pending':'Briefing pending'):status,
    title:e.title+' · '+(briefingTeam?'Confirm '+briefingTeam+' briefing':title),permission:'EVENTS_VIEW',href:plan?eventCommandHref(e)+'#'+eventWorkAnchor(kind,key):null,
    ...routing,gap:routing.gap||(!due||!instant(due)?'Confirm time':null)});
