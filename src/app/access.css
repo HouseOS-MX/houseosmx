@@ -27,3 +27,28 @@ dialog.idle-warning::backdrop{background:rgb(24 23 19 / 60%)}
 .idle-warning [role=timer]{font-weight:700;font-variant-numeric:tabular-nums}
 .idle-warning>div{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
 .idle-warning .btn{min-height:44px}
+
+/* Sign-in methods share the same position on both forms. */
+.login-methods{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:14px 0 24px;border:1px solid var(--line);border-radius:12px;background:var(--paper2)}
+.login-methods button{min-width:0;min-height:44px;background:transparent;color:var(--ink);border:0;border-radius:8px;font:600 15px var(--sans);cursor:pointer}
+.login-methods button[aria-pressed=true]{color:var(--white);background:var(--dark);cursor:default}
+.login-methods button[aria-pressed=false]:hover{background:var(--paper)}
+.login-methods button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.login-methods button:disabled{cursor:wait}
+.access-pinbox>p.access-idle{margin:12px 0}
+.access-pinbox:has(.login-methods) .eyebrow{font-size:11px}
+.access-pinbox:has(.login-methods) h2{margin-bottom:14px}
+.access-pinbox:has(.login-methods) .access-field label{font-size:12px}
+.access-pinbox:has(.login-methods) .access-field input{font:16px var(--sans);height:46px}
+.access-pinbox:has(.login-methods) .access-error{font:14px/1.45 var(--sans)}
+.access-pinbox:has(.login-methods) .btn{font-size:13px}
+.access-pinbox:has(.login-methods) .pin-grid button{font-size:18px}
+.access-pinbox:has(.login-methods) .pin-grid :is(.pin-clear,.pin-enter){font-size:12px}
+@media(max-width:880px){
+ .access-gate:has(.login-methods){grid-template-rows:auto 1fr;min-height:100svh}
+ .access-gate:has(.login-methods) .access-art{min-height:0;padding:24px 22px}
+ .access-gate:has(.login-methods) :is(.access-art-title,.access-art-foot){display:none}
+ .access-gate:has(.login-methods) .access-login-panel{padding-block:22px}
+ .access-gate:has(.login-methods) .access-pinbox{max-width:430px}
+ .access-gate:has(.login-methods) .login-methods{margin-bottom:18px}
+}
