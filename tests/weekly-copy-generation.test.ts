@@ -1,3 +1,4 @@
+import {revisionDates} from '@/domain/event-builder-revision-dates';
 import {describe,expect,it} from 'vitest';
 import {appliedActivityPlan,generateRecurringActivities,mexicoCityClock,recurringPlanDates,saveRecurringSeries,upgradeRecurringSeriesStandard} from '@/domain/activity-recurrence';
 import {sharedToolsDenial} from '@/server/shared-tools-authorization';
@@ -106,5 +107,93 @@ describe('weekly checklists built from multiple copies of a service night',()=>{
   const before=structuredClone(state);
   expect(()=>saveRecurringSeries(state,series,clock)).toThrow(index===3?/conflicting DURING/:/review/);
   expect(state).toEqual(before);
+ });
+});
+
+function datedEdit(){
+ const {state,series,standard,definition}=fixture();
+ Object.assign(series,{weekday:1,startDate:'2026-11-09',endDate:'2027-01-11'});
+ const row=(id:string,scheduledAt:string,phase:Work['phase'],stage?:Work['stage']):Work=>({
+  id,sourceActionId:id,phase,stage,scheduledAt,department:'Activities',owner:'Activities',task:id,status:'OPEN'
+ });
+ definition.departmentWork=[
+  row('prep','2026-10-01T13:00','BEFORE','prep'),row('desk','2026-10-02T14:00','DURING','flight'),
+  row('start','2026-10-02T20:00','DURING','live'),row('round','2026-10-09T20:00','BEFORE'),
+  row('photos','2026-10-02T11:00','BEFORE'),row('report','2026-10-03T11:00','AFTER','after')
+ ];
+ const old=saveRecurringSeries(state,series,clock).state;
+ const newer=structuredClone(standard);
+ newer.id='next-standard';newer.version++;
+ const rows=newer.activityDefinition!.departmentWork;
+ Object.assign(rows[3],{phase:'DURING',stage:'live',scheduledAt:'2027-01-04T20:00'});
+ Object.assign(rows[4],{stage:'flight',scheduledAt:'2027-01-04T11:00'});
+ old.standards.push(newer);
+ return {old,newer,series};
+}
+
+describe('saved weekly revision with an occurrence date among template dates',()=>{
+ it('shows the same deadlines on both dated previews, upgrade, reapply and server validation without editing either Standard',()=>{
+  const {old,newer,series}=datedEdit(),before=structuredClone(old);
+  const next=upgradeRecurringSeriesStandard(old,series.id,newer.id,'Owner',clock).state;
+  expect(next.standards).toEqual(before.standards);
+  expect(old).toEqual(before);
+  expect(next.eventPlans).toHaveLength(2);
+  for(const [i,plan] of next.eventPlans.entries()){
+   const event=next.calendarEvents.find(e=>e.id===plan.eventId)!;
+   const days=i?['10','11','12']:['03','04','05'];
+   const expected=[days[0]+'T13:00',days[1]+'T14:00',days[1]+'T20:00',days[1]+'T20:00',days[1]+'T11:00',days[2]+'T11:00'].map(t=>'2027-01-'+t);
+   const draft={...plan,departmentWork:newer.activityDefinition!.departmentWork};
+   const dates=revisionDates(event,newer.activityDefinition,old,newer)!;
+   const shown=dates.display(draft);
+   expect(shown.departmentWork!.map(w=>w.scheduledAt)).toEqual(expected);
+   expect(dates.restore(shown)).toEqual(draft);
+   expect(plan.departmentWork!.map(w=>w.scheduledAt)).toEqual(expected);
+   expect(appliedActivityPlan(next,event,newer,plan)).toEqual(plan);
+  }
+  expect(sharedToolsDenial(old,next,owner,actor)).toBeNull();
+ });
+ it('preserves the mapping through a cloned version only while the audit trail is intact',()=>{
+  const {old,newer,series}=datedEdit();
+  const clone=structuredClone(newer);
+  clone.id='clone';clone.version++;
+  const upgraded=upgradeRecurringSeriesStandard(old,series.id,newer.id,'Owner',clock).state;
+  upgraded.standards.push(clone);
+  const next=upgradeRecurringSeriesStandard(upgraded,series.id,clone.id,'Owner',clock).state;
+  expect(next.eventPlans[1].departmentWork![1].scheduledAt).toBe('2027-01-11T14:00');
+  upgraded.standards=upgraded.standards.filter(s=>s.id!==newer.id);
+  expect(()=>upgradeRecurringSeriesStandard(upgraded,series.id,clone.id,'Owner',clock)).toThrow(/conflicting DURING/);
+ });
+ it.each(['skip','move'])('keeps later weekly dates usable after a subsequent %s',action=>{
+  const {old,newer,series}=datedEdit();
+  const state=upgradeRecurringSeriesStandard(old,series.id,newer.id,'Owner',clock).state;
+  const input={...state.activityRecurrenceSeries![0],endDate:'2027-01-18'};
+  if(action==='skip')input.skippedDates=['2027-01-04'];
+  else Object.assign(state.calendarEvents[0],{date:'2027-01-05',recurrenceOverride:true});
+  const changed=saveRecurringSeries(state,input,clock).state;
+  const extended=saveRecurringSeries(changed,{...input,endDate:'2027-01-25'},clock).state;
+  expect(extended.eventPlans.at(-1)!.departmentWork![3].scheduledAt).toBe('2027-01-25T20:00');
+  const second=extended.eventPlans[1];
+  expect(appliedActivityPlan(extended,extended.calendarEvents[1],newer,second)).toEqual(second);
+  expect(extended.calendarEvents[0]).toEqual(changed.calendarEvents[0]);
+ });
+ it.each(['no history','archived','other week','outside hours','other time','override','other series','other task','different phase','regular prep','ambiguous baseline','extra live day'])('keeps blocking unproven mixed days (%s)',reason=>{
+  const {old,newer,series}=datedEdit(),prior=old.standards[0].activityDefinition!.departmentWork;
+  const selected=old.calendarEvents.find(e=>e.date==='2027-01-04')!;
+  const rows=newer.activityDefinition!.departmentWork;
+  if(reason==='no history')old.standards.shift();
+  if(reason==='archived')selected.status='ARCHIVED';
+  if(reason==='other week')prior[3].scheduledAt='2026-10-16T20:00';
+  if(reason==='outside hours'){rows[3].scheduledAt='2027-01-04T04:00';prior[3].scheduledAt='2026-10-09T04:00'}
+  if(reason==='other time')prior[3].scheduledAt='2026-10-09T21:00';
+  if(reason==='override')selected.recurrenceOverride=true;
+  if(reason==='other series')selected.recurrenceSeriesId='unrelated';
+  if(reason==='other task')rows[3].sourceActionId='other';
+  if(reason==='different phase')prior[3].phase='AFTER';
+  if(reason==='regular prep')prior[3].scheduledAt='2026-10-01T20:00';
+  if(reason==='ambiguous baseline')prior[2].scheduledAt='2026-10-03T20:00';
+  if(reason==='extra live day')rows[2].scheduledAt='2026-10-03T20:00';
+  const before=structuredClone(old);
+  expect(()=>upgradeRecurringSeriesStandard(old,series.id,newer.id,'Owner',clock)).toThrow(/conflicting DURING/);
+  expect(old).toEqual(before);
  });
 });

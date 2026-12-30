@@ -28,13 +28,15 @@ import {EVENT_BRIEF_ARCHIVE_REASONS,eventBriefDeleteAssessment} from "@/domain/e
 import {planningDefinitionFromBrief,activityDraftFromDefinition} from '@/domain/event-to-activity';
 import {eventBuilderNavigation,seriesNavigationId} from '@/domain/event-builder-navigation';
 import {EventLeadIdentityAssignment} from '@/components/EventLeadIdentityAssignment';
-import {RecreateBriefPanel} from '@/components/RecreateBriefPanel';
 import {RecurringActivityBuilder} from '@/components/RecurringActivityBuilder';
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import type {ActivityStandardDefinition,CalendarEvent,EventBriefArchiveReason,EventPlan,StandardTemplateDefinition,ToolStatus} from "@/domain/tools";
 
+const RecreateBriefPanel=dynamic(()=>import('@/components/RecreateBriefPanel').then(m=>m.RecreateBriefPanel),{
+ loading:({error,retry})=>error?<button className="btn" onClick={retry}>Retry loading brief recreation</button>:null
+});
 const BriefReadinessReview=dynamic(()=>import('@/components/BriefReadinessReview'),{
  ssr:false,loading:({error})=><p role="status">{error?'Review unavailable. Reload to check the brief.':'Checking brief readiness…'}</p>
 });
@@ -322,7 +324,7 @@ export default function EventBuilder(){
  const propertySchedule=!!profile&&(hasPermission(profile,'TOOLS')||hasPermission(profile,'TOOLS_SCHEDULE')||hasPermission(profile,'SCHEDULE_PROPERTY_VIEW'));
  // A dated locked Standard uses the occurrence's actual deadlines and assignments.
  const withTerminals=event&&!structuralLocked&&canPlanParty()?partyTerminals(event,draft,basePlan,true):draft;
- const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition),[event,baseStandard]);
+ const dates=useMemo(()=>revisionDates(event,baseStandard?.activityDefinition,state,baseStandard),[event,baseStandard,state]);
  const reviewPlan=useMemo(()=>event?.type==='ACTIVITY'&&structuralLocked&&existing&&existing.activityStandardId===publishedStandard?.id&&publishedStandard
   ?{...existing,departmentWork:occurrenceWork(event,existing.departmentWork??[])}:dates?.display(draft)??draft,
   [event,structuralLocked,existing,publishedStandard,draft,dates]);
