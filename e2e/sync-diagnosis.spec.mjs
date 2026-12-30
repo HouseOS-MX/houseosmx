@@ -128,14 +128,27 @@ test('rejected shared writes recover canonical sync sequentially',async({page})=
   trace.push({scope:scenario.scope,afterResponse:await badge.innerText(),canonicalRevision:(await getShared(page,scenario.scope)).revision,beforeRevision:before.revision});
   if(scenario.scope==='tools'){
    const save=page.getByRole('button',{name:'Save draft',exact:true});await expect(page.getByLabel('Intention',{exact:true})).toHaveValue('Synthetic rejected Tools edit');
+   const originalWrites=trace.filter(row=>row.scope==='tools'&&row.method==='PUT').length;
    if(rejectedStatus===403)await expect(save).toBeEnabled();
-   else{
-    await expect(save).toBeDisabled();const originalWrites=trace.filter(row=>row.scope==='tools'&&row.method==='PUT').length;
+   else if(rejectedStatus===409){
+    // The automatic saved read proves a higher revision. The rejected command
+    // cannot land later. Review must keep the edit and never replay the PUT.
+    const rejectedWrite=trace.filter(row=>row.scope==='tools'&&row.method==='PUT').at(-1);
+    expect(canonical.revision).toBeGreaterThan(rejectedWrite.expectedRevision);
+    await expect(page.getByRole('region',{name:'Builder save recovery',exact:true})).not.toBeVisible();
+    await expect(page.getByRole('alert').filter({hasText:'Not saved.'})).toBeVisible();
+    await page.getByRole('button',{name:'Review latest plan',exact:true}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved changes combined with your draft'})).toBeVisible();
+    await expect(page.getByLabel('Intention',{exact:true})).toHaveValue('Synthetic rejected Tools edit');
+    await expect(save).toBeEnabled();
+   }else{
+    await expect(save).toBeDisabled();
     await page.getByRole('button',{name:'Check saved brief',exact:true}).click();
-    if(rejectedStatus===409){await expect(page.getByRole('alert').filter({hasText:'original command cannot commit later'})).toBeVisible();await page.getByRole('button',{name:'Keep draft; end original check',exact:true}).click();await expect(save).toBeEnabled();}
-    else{await expect(page.getByRole('region',{name:'Builder save recovery',exact:true})).toBeVisible();await expect(save).toBeDisabled();}
-    expect(trace.filter(row=>row.scope==='tools'&&row.method==='PUT')).toHaveLength(originalWrites);
+    await expect(page.getByRole('region',{name:'Builder save recovery',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Review latest plan',exact:true})).not.toBeVisible();
+    await expect(save).toBeDisabled();
    }
+   expect(trace.filter(row=>row.scope==='tools'&&row.method==='PUT')).toHaveLength(originalWrites);
   }
   await page.reload();await expect(badge).toContainText('SHARED');
   if(scenario.scope==='tools'){
