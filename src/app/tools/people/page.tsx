@@ -69,18 +69,39 @@ export default function PeopleTool(){
  const reloadWithNotice=(message:string)=>{sessionStorage.setItem("houseos-people-notice-v1",message);window.location.reload();};
  const bindExisting=async(personId:string,userId:string)=>{setBusy("bind-existing");setAccessError("");try{const response=await fetch("/api/people",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({personId,userId})});const payload=await response.json() as {ok?:boolean;error?:string};if(!response.ok||!payload.ok)throw new Error(payload.error||"Binding was not saved.");reloadWithNotice("Explicit login binding saved. Find the attached login in the Person profile.");}catch(error){setAccessError(error instanceof Error?error.message:"Binding was not saved.");}finally{setBusy("");}};
  const reactivatePerson=async(person:RosterPerson)=>{setBusy(`reactivate-${person.id}`);setAccessError("");try{const response=await fetch("/api/people",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({personId:person.id,action:"REACTIVATE"})});const payload=await response.json() as {ok?:boolean;error?:string};if(!response.ok||!payload.ok)throw new Error(payload.error||"Person was not reactivated.");reloadWithNotice(`${person.name} is active again. Login access was not reactivated.`);}catch(error){setAccessError(error instanceof Error?error.message:"Person was not reactivated.");}finally{setBusy("");}};
- const accessFor=(person:RosterPerson)=>accessRows.find(row=>Boolean(person.authUserId)&&row.user.id===person.authUserId);
  const [loginFilter,setLoginFilter]=useState("ALL");
- const people=useMemo(()=>state.people.filter(person=>showInactive||person.active)
-   .sort((a,b)=>Number(b.active)-Number(a.active)||a.name.localeCompare(b.name)),[state.people,showInactive]);
+ useEffect(()=>{
+   const code=window.location?.hash?.match(/^#login=([0-9]{2})$/)?.[1];
+   if(code&&validAccessCode(code))setQuery(code);
+ },[]);
+ // Only a saved auth ID joins a login to a profile. Hidden staff still own their logins.
+ const byId=new Map(accessRows.map(row=>[row.user.id,row]));
+ const assignedCodes=new Set(accessRows.map(row=>row.user.userCode));
+ const accessFor=(person:RosterPerson)=>person.authUserId?byId.get(person.authUserId):undefined;
+ const linkedIds=new Set(state.people.map(person=>person.authUserId));
+ const searching=Boolean(query.trim());
+ const includeAllLogins=searching||["ACTIVE","SUSPENDED","CUSTOM","STANDALONE"].includes(loginFilter);
+ const people=useMemo(()=>state.people.filter(person=>showInactive||person.active||(includeAllLogins&&person.authUserId))
+   .sort((a,b)=>Number(b.active)-Number(a.active)||a.name.localeCompare(b.name)),[state.people,showInactive,includeAllLogins]);
  const matches=directorySearch(query);
+ const matchesFilter=(row:AccessRow)=>loginFilter==="ALL"||loginFilter===(row.user.active?"ACTIVE":"SUSPENDED")
+   ||(loginFilter==="CUSTOM"&&row.customPermissions);
+ const standalone=accessLoaded?accessRows.filter(row=>!linkedIds.has(row.user.id)
+   &&(row.user.active||showInactive||includeAllLogins)
+   &&(loginFilter==="STANDALONE"||matchesFilter(row))
+   &&matches(row.user.displayName,row.user.userCode,row.user.role))
+   .sort((a,b)=>Number(b.user.active)-Number(a.user.active)||a.user.displayName.localeCompare(b.user.displayName)):[];
  const visiblePeople=new Set(people.filter(person=>{
-   const linked=accessLoaded?accessFor(person):undefined;
-   const status=person.staffType==="VOLUNTEER"?"UNLINKED":!accessLoaded?"UNKNOWN":!person.authUserId?"UNLINKED":!linked?"UNKNOWN":linked.user.active?"ACTIVE":"SUSPENDED";
-   const included=loginFilter==="ALL"||loginFilter===status||(loginFilter==="CUSTOM"&&linked?.customPermissions);
-   return included&&matches(person.staffType==="VOLUNTEER"?undefined:person.userCode,person.name,person.primaryFunction,functionCsv(person.functions),person.email,
-     staffTypeText(person.staffType),linked?.user.role);
+   const volunteer=person.staffType==="VOLUNTEER";
+   const linked=accessLoaded&&!volunteer?accessFor(person):undefined;
+   const missing=volunteer||(accessLoaded&&!person.authUserId)?"UNLINKED":"UNKNOWN";
+   const included=linked?matchesFilter(linked):loginFilter==="ALL"||loginFilter===missing;
+   // A historical code must not point at two different people after reassignment.
+   const lastCode=!volunteer&&person.userCode&&!assignedCodes.has(person.userCode)?person.userCode:undefined;
+   return included&&matches(linked?.user.displayName,linked?.user.userCode||lastCode,linked?.user.role,person.name,person.primaryFunction,
+     functionCsv(person.functions),person.email,staffTypeText(person.staffType));
  }).map(person=>person.id));
+ const resultCount=visiblePeople.size+standalone.length;
  const createPerson=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget,fd=new FormData(form);const primary=String(fd.get("primaryFunction")||"Front Desk") as ToolFunction;const selected=functions.filter(fn=>fd.get(`fn-${fn}`)==="on");setBusy("create-person");setNotice("");setAccessError("");try{const response=await fetch("/api/people",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"CREATE",requestId:entry.operationId(),person:{name:String(fd.get("name")||"").trim(),primaryFunction:primary,staffType:String(fd.get("staffType")||"")||undefined,functions:selected.includes(primary)?selected:[primary,...selected],phone:String(fd.get("phone")||"").trim(),email:String(fd.get("email")||"").trim(),availability:String(fd.get("availability")||"").trim(),notes:String(fd.get("notes")||"").trim(),active:true,capabilities:[]}})});const payload=await response.json() as {ok?:boolean;person?:RosterPerson;error?:string};if(!response.ok||!payload.ok||!payload.person)throw new Error(payload.error||"Could not create person.");entry.clear();form.reset();reloadWithNotice(`${payload.person.name} created. NO CURRENT ACCESS CODE; enable login only when needed.`);}catch(error){setAccessError(error instanceof Error?error.message:"Could not create person.");}finally{setBusy("");}};
  const inviteOwner=async()=>{
   if(!inviteOwnerEmail||busy||!window.confirm('Give full Owner access to '+inviteOwnerEmail+' once they set their password?'))return;
@@ -140,19 +161,29 @@ export default function PeopleTool(){
    <section className="card tool-main" tabIndex={-1} id="staff-directory">
     <div className="cardhead"><h3>Staff directory</h3><span>{state.people.filter(p=>p.active).length} active · {state.people.filter(p=>!p.active).length} inactive</span></div>
     <div className="directory-filters">
-      <label>Find a person<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, code, function or role"/></label>
+      <label>Find a person or login<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, code, function or role"/></label>
       <label>Login access<select value={loginFilter} disabled={!accessLoaded} onChange={e=>setLoginFilter(e.target.value)}>
-        <option value="ALL">All logins</option><option value="ACTIVE">Active login</option>
+        <option value="ALL">All logins</option><option value="STANDALONE">Standalone logins</option><option value="ACTIVE">Active login</option>
         <option value="SUSPENDED">Suspended login</option><option value="UNLINKED">No linked login</option>
         <option value="CUSTOM">Custom access</option><option value="UNKNOWN">Login unavailable</option>
       </select></label>
-      <button className="btn" type="button" aria-pressed={showInactive} onClick={()=>setShowInactive(value=>!value)}>{showInactive?"Hide inactive":"Show inactive"}</button>
+      {!includeAllLogins&&<button className="btn" type="button" aria-pressed={showInactive} onClick={()=>setShowInactive(value=>!value)}>{showInactive?"Hide inactive":"Show inactive"}</button>}
       <button className="btn back-to-list" type="button" onClick={()=>goToPlanningSection("add-person")}>Add person</button>
     </div>
-    <div className="directory-count"><span role="status">{visiblePeople.size} of {people.length} {showInactive?"people":"active people"} · {!accessLoaded?accessLoading?"Checking logins…":"Logins unavailable":"Select a person to see access"}</span>
+    <div className="directory-count"><span role="status">
+      {accessLoaded?(resultCount===0?"No matches":`${resultCount} result${resultCount===1?"":"s"}`):accessLoading?"Checking logins…":"Logins unavailable"}
+    </span>
       {(query||loginFilter!=="ALL")&&<button type="button" className="btn" onClick={()=>{setQuery("");setLoginFilter("ALL")}}>Clear filters</button>}
     </div>
-    <div className="template-list">{people.map(person=>{const access=accessFor(person);const shifts=state.scheduleAssignments.filter(row=>row.personId===person.id);const training=state.trainingProgress.filter(row=>row.personId===person.id);return <PersonCard canManageVolunteers={canManageVolunteers} hidden={!visiblePeople.has(person.id)} key={person.id} person={person} access={access} accessLoaded={accessLoaded} accessLoading={accessLoading} shifts={shifts.length} training={training.length} nextCode={nextCode} releaseCertified={Boolean(person.userCode&&state.recyclableUserCodes?.includes(person.userCode))} releasePending={Boolean((access?.user.userCode&&state.pendingUserCodeReleases?.includes(access.user.userCode))||(person.userCode&&state.pendingUserCodeReleases?.includes(person.userCode)))} canRelease={Boolean(profile&&hasPermission(profile,"USER_EDIT")&&hasPermission(profile,"USER_SUSPEND"))} canRestore={Boolean(profile&&hasPermission(profile,"USER_EDIT")&&hasPermission(profile,"USER_REACTIVATE"))} onRelease={()=>codeAction(person,access!,"RELEASE_CODE")} onRestore={()=>codeAction(person,access!,"ASSIGN_CODE")} busy={busy} onSave={async (patch,original)=>{setBusy(`profile-${person.id}`);setNotice("");setAccessError("");try{await updatePerson(person.id,patch,original);setNotice(`${patch.name||person.name} profile saved.`);return true;}catch(error){setAccessError(error instanceof Error?error.message:"Profile was not saved.");return false;}finally{setBusy("");}}} onRemove={()=>removePerson(person,access)} onReactivate={()=>reactivatePerson(person)} onCreateAccess={input=>createAccess(person,input)} onSaveAccess={saveAccess} onResetPin={resetPin}/> })}{!visiblePeople.size&&<div className="row"><div><b>No people match this view.</b><p>{showInactive?"Try another search.":"Use Show inactive to view former staff."}</p></div></div>}</div>
+    {standalone.length>0&&<section className="standalone-logins" aria-label="Standalone logins">
+      <h4 className="eyebrow">Standalone logins</h4>
+      <ul>{standalone.map(({user})=><li className="standalone-login" key={user.id}>
+        <strong>{user.displayName}</strong>
+        <span>{user.userCode?`Current code ${user.userCode}`:"No current code"} · {user.role}</span>
+        <span className={`tool-status ${user.active?"published":"archived"}`}>{user.active?"Active":"Suspended"}</span>
+      </li>)}</ul>
+    </section>}
+    <div className="template-list">{people.map(person=>{const access=accessFor(person);const shifts=state.scheduleAssignments.filter(row=>row.personId===person.id);const training=state.trainingProgress.filter(row=>row.personId===person.id);return <PersonCard canManageVolunteers={canManageVolunteers} hidden={!visiblePeople.has(person.id)} key={person.id} person={person} access={access} accessLoaded={accessLoaded} accessLoading={accessLoading} shifts={shifts.length} training={training.length} nextCode={nextCode} releaseCertified={Boolean(person.userCode&&state.recyclableUserCodes?.includes(person.userCode))} releasePending={Boolean((access?.user.userCode&&state.pendingUserCodeReleases?.includes(access.user.userCode))||(person.userCode&&state.pendingUserCodeReleases?.includes(person.userCode)))} canRelease={Boolean(profile&&hasPermission(profile,"USER_EDIT")&&hasPermission(profile,"USER_SUSPEND"))} canRestore={Boolean(profile&&hasPermission(profile,"USER_EDIT")&&hasPermission(profile,"USER_REACTIVATE"))} onRelease={()=>codeAction(person,access!,"RELEASE_CODE")} onRestore={()=>codeAction(person,access!,"ASSIGN_CODE")} busy={busy} onSave={async (patch,original)=>{setBusy(`profile-${person.id}`);setNotice("");setAccessError("");try{await updatePerson(person.id,patch,original);setNotice(`${patch.name||person.name} profile saved.`);return true;}catch(error){setAccessError(error instanceof Error?error.message:"Profile was not saved.");return false;}finally{setBusy("");}}} onRemove={()=>removePerson(person,access)} onReactivate={()=>reactivatePerson(person)} onCreateAccess={input=>createAccess(person,input)} onSaveAccess={saveAccess} onResetPin={resetPin}/> })}{resultCount===0&&<div className="row"><div><b>No people match this view.</b><p>{showInactive?"Try another search.":"Use Show inactive to view former staff."}</p></div></div>}</div>
    </section>
    <section className="card tool-side" id="add-person" tabIndex={-1}><div className="cardhead"><h3>Add person</h3><button type="button" className="btn back-to-list" onClick={()=>goToPlanningSection("staff-directory")}>Directory</button></div><form onSubmit={createPerson}><div className="field"><label>Name</label><input name="name" value={entry.fields.name??""} onChange={e=>entry.change("name",e.target.value)} required placeholder="Person name"/></div><div className="field"><label>Staff type</label><select name="staffType" value={entry.fields.staffType??""} onChange={e=>entry.change("staffType",e.target.value)}><option value="">Not recorded</option><option value="STAFF">Staff</option></select></div><div className="field"><label>Primary function</label><select name="primaryFunction" value={entry.fields.primaryFunction??"Front Desk"} onChange={e=>entry.change("primaryFunction",e.target.value)}>{functions.map(fn=><option key={fn}>{fn}</option>)}</select></div><div className="field"><label>Eligible functions</label><div className="token-list">{functions.map(fn=><label className="token" key={fn}><input name={`fn-${fn}`} type="checkbox" checked={entry.fields["fn-"+fn]==="true"} onChange={e=>entry.change("fn-"+fn,String(e.target.checked))}/> {fn}</label>)}</div></div><div className="field"><label>Phone</label><input name="phone" value={entry.fields.phone??""} onChange={e=>entry.change("phone",e.target.value)}/></div><div className="field"><label>Email</label><input name="email" value={entry.fields.email??""} onChange={e=>entry.change("email",e.target.value)} type="email"/></div><div className="field"><label>Availability</label><input name="availability" value={entry.fields.availability??""} onChange={e=>entry.change("availability",e.target.value)} placeholder="Known availability / constraints"/></div><div className="field"><label>Notes</label><textarea name="notes" value={entry.fields.notes??""} onChange={e=>entry.change("notes",e.target.value)}/></div><button className="btn primary" disabled={busy==="create-person"} type="submit">{busy==="create-person"?"Creating…":"Create person"}</button><p className="policy">Creating a Person does not consume an access code. A Person does <b>not</b> need a PIN/login unless they will use House OS directly.</p>{entry.error&&<p role="alert">{entry.error}</p>}</form></section>
    <PeopleIdentityReconciliation pendingUserCodeReleases={state.pendingUserCodeReleases} people={state.people} logins={accessRows} loaded={accessLoaded} canBind={Boolean(profile&&hasPermission(profile,"USER_EDIT"))} busy={busy!==""} onBind={bindExisting}/>
@@ -193,6 +224,7 @@ function PersonCard({canManageVolunteers,hidden,person,access,accessLoaded,acces
   if(await onSave(patch,original))edit.clear();
  };
  return <details className="criteria-item directory-person" hidden={hidden} open={false}><summary style={{cursor:"pointer"}}><b><StaffIdentity personId={person.id} name={person.name||person.id} surface="PEOPLE" version={person.photo}/></b> <span className={`tool-status ${person.active?"published":"archived"}`} style={{marginLeft:8}}>{person.active?"ACTIVE":"INACTIVE"}</span><span className="policy" style={{marginLeft:8}}>{codeLabel} {!volunteer&&personRoleText(!accessLoaded?undefined:!person.authUserId?{personId:person.id,role:null,state:"UNLINKED",customPermissions:false}:access?{personId:person.id,role:access.user.role,state:access.user.active?"LINKED":"SUSPENDED",customPermissions:Boolean(access.customPermissions)}:undefined)}</span>
+    {!volunteer&&accessLoaded&&access&&access.user.displayName!==person.name&&<span className="person-function">Login · {access.user.displayName}</span>}
     <ClockProfile personId={person.id}/>
     <span className="person-function">Function: {person.primaryFunction} · {staffTypeText(person.staffType)}</span>
   </summary><div className="tool-grid" style={{marginTop:12}}>
