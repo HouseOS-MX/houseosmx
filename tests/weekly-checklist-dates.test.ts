@@ -109,11 +109,11 @@ describe('dated recurring Standard revisions',()=>{
   expect(saved.departmentWork![4].scheduledAt).toBe('2026-11-18T23:00');
   expect(dates.display(saved)).toEqual(shown);
   const next={...e,date:'2027-01-06',recurrenceDate:'2027-01-06'};
-  const reopened=revisionDates(next,{...def,departmentWork:saved.departmentWork})!;
+  const reopened=revisionDates(next,{...def,departmentWork:saved.departmentWork!})!;
   expect(reopened.display(saved).departmentWork![4].scheduledAt).toBe('2027-01-06T23:00');
   const legacy=structuredClone(saved);
   legacy.departmentWork![4].scheduledAt='2026-11-17T23:00';
-  const older=revisionDates(e,{...def,departmentWork:legacy.departmentWork})!;
+  const older=revisionDates(e,{...def,departmentWork:legacy.departmentWork!})!;
   expect(older.display(legacy)).toEqual(shown);
   expect(older.restore(shown)).toEqual(legacy);
   expect(view(legacy.departmentWork!)[4]).toBe('2026-12-30T23:00');
