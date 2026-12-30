@@ -3,13 +3,12 @@ import type {Permission} from '@/config/access/permissions';
 export type WorkSource = 'Requirement'|'Maintenance'|'Inspection'|'Cleaning'|'Guest Care'|'Bar'|'Purchasing'|'Shift'|'Event'|'Marketing'|'Training'|'House Manager'|'Other';
 /** Internal projection. Never return this object directly to a client. Dates use ISO with offset, or CDMX wall time. */
 export type WorkItem = {
- outcome?:string; ownerRole?:string;
  id:string; source:WorkSource; title:string; ownerId:string|null; department:string;
  due:string|null; createdAt:string|null; href:string|null;
  permission?:Permission; // required to open the source
  priority?:'CRITICAL'|'HIGH'|'NORMAL'|'LOW'; status?:string;
  requesterId?:string|null; nextId?:string|null; leadId?:string|null;
- gap?:string|null; blocked?:string|null; requirementId?:string; pastReminder?:string;
+ gap?:string|null; blocked?:string|null; requirementId?:string;
  // Link a source-specific row to a generic requirement without creating a second task.
  occurrenceDate?:string; briefingTeam?:string; sourceRef?:string; sensitive?:boolean; suggestedId?:string|null;
 };
@@ -20,14 +19,13 @@ export type WorkView = 'mine'|'team'|'following'|'duty'|'house'|'front-desk';
 
 export type WorkAction='assign'|'handoff'|'accept'|'decline'|'withdraw'|'block'|'resume'|'submit'|'verify'|'return'|'note'|'link'|'follow';
 export type WorkRow={
- outcome?:string; ownerRole?:string;
  occurrenceDate?:string; briefingTeam?:string;
  key:string; version:string; source:WorkSource; title:string; department:string;
  owner:string; next:string|null; due:string|null; overdue:boolean; age:number|null; createdAt:string|null;
  views:WorkView[]; reports:string[]; status:string; priority:string; gap:string|null; blocked:string|null;
  requester:string|null; suggestion:string|null; href:string|null; requirementId:string|null; incoming:boolean;
  actions:WorkAction[]; history:{at:string;actor:string;label:string;note:string}[];
- closed:boolean; linked:boolean; linkedDay:string|null; period:'Current'|'Upcoming'|'Past events'|'Past reminders'|'History';
+ closed:boolean; linked:boolean; linkedDay:string|null; period:'Current'|'Upcoming'|'Past events'|'History';
 };
 export type WorkBoard={
  rows:WorkRow[]; views:WorkView[]; issues:string[]; team:WorkPerson[]; recipients:WorkPerson[];

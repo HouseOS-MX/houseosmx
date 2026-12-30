@@ -108,11 +108,11 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
  const leadId=e.eventLeadPersonId&&eligible.has(e.eventLeadPersonId)?e.eventLeadPersonId:null;
  const prefix='event:'+encodeURIComponent(e.id)+':';
  function add(kind:'action'|'check'|'extra'|'team',key:string,title:string,department:string,job:EventRole|undefined,
-  due:string|null,status:string,blocked:string|null=null,createdAt:string|null=null,ownerRole?:string){
+  due:string|null,status:string,blocked:string|null=null,createdAt:string|null=null){
   const id=prefix+kind+':'+encodeURIComponent(key);
   const routing=route(e,job,due);
   const briefingTeam=kind==='team'?resolveBriefingTeam(key):kind==='check'&&key==='brief'?'Front Desk':undefined;
-  items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,leadId,department,due,createdAt,blocked,briefingTeam,ownerRole:ownerRole||job,
+  items.push({id,source:'Event',sourceRef:id,occurrenceDate:e.date,leadId,department,due,createdAt,blocked,briefingTeam,
    status:briefingTeam?(record.instructions?.[briefingTeam]?'Brief saved · pending':'Briefing pending'):status,
    title:e.title+' · '+(briefingTeam?'Confirm '+briefingTeam+' briefing':title),permission:'EVENTS_VIEW',href:plan?eventCommandHref(e)+'#'+eventWorkAnchor(kind,key):null,
    ...routing,gap:routing.gap||(!due||!instant(due)?'Confirm time':null)});
@@ -133,7 +133,7 @@ function occurrence(e:CalendarEvent,plan:EventPlan|undefined,saved:State,route:R
   // Only an explicit eventLeadPersonId conveys ownership. Neither free-text
   // owners nor supporting departments create a second personal assignment.
   const team=actionTeam(a);
-  add('action',a.id,a.task,team,role(a.owner?.trim()||team),due,stage,blocked,null,a.owner?.trim());
+  add('action',a.id,a.task,team,role(a.owner?.trim()||team),due,stage,blocked);
  }
 
  // Opening and team receipts are locked after the occurrence. In contrast,

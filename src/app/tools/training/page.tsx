@@ -1,5 +1,4 @@
 "use client";
-import {useHandoverDestination} from '@/lib/use-handover-destination';
 import {useEffect,useState} from 'react';
 import {ActorSnapshot} from '@/components/ActorSnapshot';
 import {PageHeader} from '@/components/Primitives';
@@ -65,12 +64,6 @@ export default function TrainingPage(){
  const writable=!busy&&sync.status==='SYNCED';
  const reset=()=>{setReviewOnly(false);setFilter('all');setError('');setNotice('');setDue('')};
  const open=(p:TrainingProgram,next:View)=>{reset();select(p.id);setTab(next)};
- const linkedLessons=progress.filter(r=>self?.active&&r.personId===self.id&&trainingPhase(r.status)==='open'
-  &&all.some(p=>p.id===r.programId&&p.status==='PUBLISHED'&&p.modules.some(m=>m.id===r.moduleId)));
- const lessonLink=useHandoverDestination('lesson',sync.status==='SYNCED'&&!busy&&!editor,linkedLessons,
-  row=>[row.personId,row.programId,row.moduleId,row.id],
-  row=>{setTab('My Training');select(row.programId);setFilter('all')},
-  row=>document.getElementById('my-lesson-'+row.id));
  async function run(action:()=>Promise<void>,success:string){
   if(!writable)return;setBusy(true);setError('');setNotice('');
   try{await action();setNotice(success)}
@@ -101,7 +94,6 @@ export default function TrainingPage(){
  const message=<>{busy&&<p role="status">Saving…</p>}{notice&&<p role="status" className="training-notice">{notice}</p>}{error&&<p role="alert">{error}</p>}</>;
  return <div className="page tools-page builder-workspace training-workspace">
   <PageHeader eyebrow="Training" title="Training Center" right={team?'Programs, assignments and certification':'Your assigned training'}/><ToolsNav/>
-  {lessonLink&&<p role="status" className="policy">{lessonLink}</p>}
   <nav className="training-actions" aria-label="Training views">
    {views.map(v=><button key={v} className="btn" aria-pressed={view===v} disabled={busy||!!editor} onClick={()=>{reset();setTab(v);setHistory(false)}}>{v}</button>)}
    {catalog&&author&&!editor&&<button className="btn primary" disabled={!writable} onClick={()=>{reset();setEditor({})}}>+ New program</button>}
@@ -177,7 +169,7 @@ export default function TrainingPage(){
         const canComplete=allowed('TRAINING_COMPLETE')&&person?.id===self?.id&&status!=='OBSERVED'&&status!=='CERTIFIED';
         const review=standardReview(m,available);
         if(catalog&&reviewOnly&&!review.review)return null;
-        return <article className="training-module" key={m.id} tabIndex={-1} id={mine&&record?'my-lesson-'+record.id:undefined}>
+        return <article className="training-module" key={m.id}>
          <Lesson lesson={m} program={program.id}/>
          {catalog?review.review&&<div className="lesson-warning">
           {review.gap&&<><strong>{review.linked?'Partial coverage':'Standard missing'}</strong><p>{review.gap}</p></>}

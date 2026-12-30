@@ -69,7 +69,7 @@ export function DormRound({beds,shared,expanded,open,canStage,canVerify,busy,sav
       <p>Check each item on every listed bed. Select a bed to flag an issue or set it aside.</p>
       <div className={styles.bedPicks}>
         {beds.map(b=><button type="button" className="btn" key={b.item.id} disabled={busy}
-          id={'dorm-bed-'+b.item.id} data-testid={'dorm-bed-'+b.item.id} aria-expanded={target===b}
+          data-testid={'dorm-bed-'+b.item.id} aria-expanded={target===b}
           onClick={()=>setIssue(target===b?undefined:b.binding)}>
           Bed {b.item.bedNumber} · {b.hold||(b.checking?'Check saved inspection':keys.includes(b.binding)?b.rework?'Rechecking':'Included':b.rework?'Needs rework':'Separate')}
         </button>)}
