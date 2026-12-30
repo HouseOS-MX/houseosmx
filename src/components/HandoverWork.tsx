@@ -1,16 +1,19 @@
 'use client';
-import {useCallback,useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
+import {Fragment,useCallback,useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import {useAccessSession} from './AccessGate';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useStaffDraft} from '@/lib/use-staff-draft';
 import {pollVisibleSource} from '@/lib/poll-visible-source';
-import {actionLabels,viewLabels,type WorkAction,type WorkBoard,type WorkRow,type WorkView} from '@/domain/handover-work';
+import {actionLabels,viewLabels,workGroups,type WorkAction,type WorkBoard,type WorkRow,type WorkView} from '@/domain/handover-work';
 import styles from './HandoverWork.module.css';
 
 export type SectionActions={start:(sectionId:string)=>void;show:(row:WorkRow)=>void};
 type DayEditor={actions:Ref<SectionActions>;titles:Map<string,string>;onBoard:(data:WorkBoard|null)=>void};
 type Props={dayEditor?:DayEditor;personalTransfers?:boolean;day?:string;initial?:WorkView;onAccepted?:()=>void;transferTargets?:ReadonlySet<string>};
 type Period=WorkRow['period'];
+function centerAction(form:HTMLFormElement|null){
+ form?.scrollIntoView?.({block:'center'});
+}
 const periods:Period[]=['Current','Upcoming','Past events','Past reminders','History'];
 function revealTransfer(id:string){
  const details=document.getElementById('requirement-transfers') as HTMLDetailsElement|null;
@@ -145,25 +148,44 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
  const pool=data?.rows||[];
  const active=pool.filter(r=>day?linking?r.actions.includes('link'):r.linkedDay===day:r.views.includes(selected));
  const reports=selected==='team'&&!day?data?.team||[]:[];
- const scope=active.filter(r=>!person||r.reports.includes(person));
- const matching=scope.filter(r=>r.period===period&&(filter==='All'||filter==='Overdue'&&r.overdue||filter==='Blocked'&&r.blocked||
-   filter==='Incoming'&&r.incoming||filter==='Needs owner'&&r.owner==='Unassigned'||filter===r.source)
-  &&[r.title,r.managerSection?.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate,r.outcome,r.ownerRole,r.briefingTeam].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
- const featured=matching.find(r=>r.key===focus);
- const visible=(featured?[featured,...matching.filter(r=>r!==featured)]:matching).slice(0,limit);
+ // A team change can remove a selected person or department while the
+ // board is open. Never keep filtering by a value the controls can't show.
+ const selectedPerson=reports.some(p=>p.id===person)?person:'';
+ const scope=active.filter(r=>!selectedPerson||r.reports.includes(selectedPerson));
  const allFilters=['All','Incoming','Overdue','Blocked','Needs owner',...Array.from(new Set(scope.map(r=>r.source))).sort()];
- const currentCount=(v:WorkView)=>pool.filter(r=>r.views.includes(v)&&r.period==='Current').length;
+ const appliedFilter=allFilters.includes(filter)?filter:'All';
+ useEffect(()=>{
+  if(!data)return;
+  if(person&&!selectedPerson){setPerson('');setFilter('All');setSearch('');setLimit(24)}
+  else if(filter!==appliedFilter){setFilter('All');setLimit(24)}
+ },[data,person,selectedPerson,filter,appliedFilter]);
+ const matching=scope.filter(r=>r.period===period&&(appliedFilter==='All'||appliedFilter==='Overdue'&&r.overdue||appliedFilter==='Blocked'&&r.blocked||
+   appliedFilter==='Incoming'&&r.incoming||appliedFilter==='Needs owner'&&r.owner==='Unassigned'||appliedFilter===r.source)
+  &&[r.title,r.managerSection?.title,r.department,r.owner,r.requester,r.source,r.status,r.next,r.due,r.occurrenceDate,r.outcome,r.ownerRole,r.briefingTeam].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+ // Keep each task in one group. A saved item is brought to the front
+ // without making a duplicate or hiding it beyond the first page.
+ const buckets=new Map<string,WorkRow[]>();
+ for(const r of matching){
+  const group=r.group||'';
+  if(!buckets.has(group))buckets.set(group,[]);
+  const rows=buckets.get(group)!;
+  if(r.key===focus)rows.unshift(r);else rows.push(r);
+ }
+ const first=matching.find(r=>r.key===focus)?.group;
+ const order=first?[first,...workGroups.filter(g=>g!==first)]:workGroups;
+ const visible=[...order,''].flatMap(g=>buckets.get(g)||[]).slice(0,limit);
+ const viewCount=(v:WorkView)=>pool.filter(r=>r.views.includes(v)&&r.period===period).length;
  const options=data?.recipients.map(p=><option key={p.id} value={p.id}>{p.name}</option>);
  const partial=!!data?.issues.length;
  return <section className={styles.board} aria-label={day?'House Manager follow-ups':'Connected work'} id={day?'follow-ups':'work-list'} aria-busy={loading||busy}>
   <header className={styles.header}>
-   <h2>{day?'Follow-ups':'Work list'}</h2>
+   {personalTransfers?<h1>Your handover</h1>:<h2>{day?'Follow-ups':'Work list'}</h2>}
    <div className={styles.actions}>
     {day&&data?.canCreate&&<>
      <button type="button" className="btn primary" onClick={()=>setCreating(!creating)}>{creating?'Hide form':'New follow-up'}</button>
      <button type="button" className="btn" onClick={()=>{setLinking(!linking);resetFilters();setPeriod('Current')}}>{linking?'Back to this day':'Link existing'}</button>
     </>}
-    <button className="btn" type="button" disabled={busy||loading} onClick={()=>void read()}>{loading?'Refreshing…':'Refresh'}</button>
+    <button className="btn" type="button" disabled={busy||loading} onClick={()=>{onAccepted?.();void read()}}>{loading?'Refreshing…':'Refresh'}</button>
    </div>
   </header>
   {day&&creating&&data?.canCreate&&<form className={styles.form} onSubmit={e=>{e.preventDefault();void save('create')}}>
@@ -180,7 +202,7 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
   {error&&<p role="alert" className={styles.alert}>{error}</p>}
   {data&&<>
    {!day&&<div className={styles.tabs} role="group" aria-label="View work">
-    {data.views.map(v=><button type="button" key={v} aria-pressed={selected===v} onClick={()=>{setView(v);resetFilters();setPeriod('Current');setNotice('')}}>{viewLabels[v]} <b>{currentCount(v)}</b></button>)}
+    {data.views.map(v=><button type="button" key={v} aria-pressed={selected===v} onClick={()=>{setView(v);resetFilters();setNotice('')}}>{viewLabels[v]} <b>{viewCount(v)}</b></button>)}
    </div>}
    {day&&linking&&<strong>Choose an existing task to follow here</strong>}
    {!day&&!data.bound&&<p>Personal work needs an active login linked in People.</p>}
@@ -188,24 +210,28 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
    {!day&&selected==='team'&&!!data.missingManagers&&<p>
     <a className="btn" href="/operations/people?reports=missing">Review missing managers in People · {data.missingManagers}</a>
    </p>}
-   {!!reports.length&&<div className={styles.people}>{[...reports].map(p=><button key={p.id} type="button" aria-pressed={person===p.id} onClick={()=>{setPerson(person===p.id?'':p.id);setLimit(24)}}>{p.name} · {active.filter(r=>r.reports.includes(p.id)&&r.period==='Current').length}</button>)}</div>}
+   {!!reports.length&&<div className={styles.people}>{[...reports].map(p=><button key={p.id} type="button" aria-pressed={selectedPerson===p.id} onClick={()=>{resetFilters();setPerson(selectedPerson===p.id?'':p.id);setNotice('')}}>{p.name} · {active.filter(r=>r.reports.includes(p.id)&&r.period===period).length}</button>)}</div>}
    {!day&&selected==='team'&&!reports.length&&<p>Direct reports come from People › Reports to.</p>}
    <div className={styles.subbar}>
     <div className={styles.periods}>{periods.map(p=>{
      const count=scope.filter(r=>r.period===p).length;
      if(!count&&period!==p&&p!=='Current'&&p!=='History')return null;
-     return <button key={p} type="button" aria-pressed={period===p} onClick={()=>{setPeriod(p);setFilter('All');setLimit(24);setFocus('')}}>{p} · {count}</button>
+     return <button key={p} type="button" aria-pressed={period===p} onClick={()=>{setPeriod(p);setFilter('All');setSearch('');setLimit(24);setFocus('');setEdit(null);setNotice('')}}>{p} · {count}</button>
     })}</div>
     <div className={styles.search}>
      <input aria-label="Search tasks" type="search" placeholder="Search work" value={search} onChange={e=>{setSearch(e.target.value);setLimit(24)}}/>
-     <select aria-label="Filter work" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(24)}}>{allFilters.map(f=><option key={f} value={f}>{f==='All'?'All work':f==='Event'?'Events & activities':f}</option>)}</select>
+     <select aria-label="Filter work" value={appliedFilter} onChange={e=>{setFilter(e.target.value);setLimit(24)}}>{allFilters.map(f=><option key={f} value={f}>{f==='All'?'All work':f==='Event'?'Events & activities':f}</option>)}</select>
     </div>
    </div>
+   {(appliedFilter!=='All'||search.trim())&&<div className={styles.filterNotice}>
+    <span role="status">{matching.length} of {scope.filter(r=>r.period===period).length} shown</span>
+    <button className="btn" type="button" onClick={()=>{setSearch('');setFilter('All');setLimit(24)}}>Clear filters</button>
+   </div>}
    {period==='Past events'&&<small>These items remain open from earlier events. Check the original record for the result.</small>}
    {period==='Past reminders'&&<small>Earlier bar targets and Guest Moments. Review the original record before taking action.</small>}
    {period==='History'&&<small>Verified follow-ups appear here. Other completed work stays in its original history.</small>}
    {!visible.length&&<p className={styles.empty}>{partial?'No matching items in the available records.':day&&!linking?'No follow-ups in this view for '+day+'.':'No matching items in this view.'}</p>}
-   {visible.map(r=>{
+   {visible.map((r,index)=>{
     const editing=edit?.key===r.key?edit:null;
     const recipient=editing?.action==='assign'||editing?.action==='handoff';
     const prompt=editing&&prompts[editing.action];
@@ -216,8 +242,11 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
     const sourceLabel=r.source!=='Event'?r.source:requirement?'requirement':desk?'Front Desk':r.briefingTeam?'team briefing':'Event Command';
     const role=r.ownerRole||(r.source==='Marketing'?r.briefingTeam:undefined);
     const origin=r.source==='Event'?(desk?'Front Desk':requirement?'Requirement':r.href?'Event Command':'Event'):r.source;
-    const context=[...new Set([origin==='Requirement'?null:origin,r.occurrenceDate,r.department,role,r.managerSection?.title,r.managerSection&&r.linkedDay].filter(Boolean))].join(' · ');
-    return <details key={r.key} className={styles.task} data-highlight={focus===r.key} data-key={r.key}>
+    const context=[origin==='Requirement'?null:origin,r.occurrenceDate,r.department,role,r.managerSection?.title,r.managerSection&&r.linkedDay]
+     .filter((part,i,parts)=>part&&parts.findIndex(p=>p?.trim().toLowerCase()===part.trim().toLowerCase())===i).join(' · ');
+    return <Fragment key={r.key}>
+    {r.group&&visible[index-1]?.group!==r.group&&<h3 className={styles.groupHeading} data-group={r.group}>{r.group} <b>{buckets.get(r.group)?.length}</b></h3>}
+    <details className={styles.task} data-highlight={focus===r.key} data-key={r.key}>
      <summary>
       <span className={styles.main}>
        <small>{context}{r.priority==='CRITICAL'||r.priority==='HIGH'?' · '+r.priority:''}</small>
@@ -255,7 +284,7 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
        {!personalTransfers&&r.incoming&&r.requirementId&&!r.actions.includes('accept')&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void save('requirement',r)}>Accept ownership</button>}
        {r.actions.filter(a=>!day||!linking||a==='link').map(a=><button key={a} type="button" className={'btn '+(['assign','accept','submit','verify','link'].includes(a)?'primary':'')} disabled={busy} onClick={()=>act(a)}>{actionLabels[a]}</button>)}
       </div>
-      {editing&&<form className={styles.form} key={editing.action} onSubmit={e=>{e.preventDefault();if(editing.version===r.version)void save(editing.action,r,new FormData(e.currentTarget))}}>
+      {editing&&<form ref={centerAction} className={styles.form} key={editing.action} onSubmit={e=>{e.preventDefault();if(editing.version===r.version)void save(editing.action,r,new FormData(e.currentTarget))}}>
        {recipient&&<label>Receiver<select required name="recipient" defaultValue={editing.action==='assign'?r.suggestion||'':''}><option value="">Choose staff</option>{options}</select></label>}
        {prompt&&<label className={styles.wide}>{prompt}<textarea required maxLength={500} rows={2} name="note"/></label>}
        {editing.version!==r.version&&<p role="alert">Work changed. Reopen this action.</p>}
@@ -263,7 +292,7 @@ function Board({day,dayEditor,initial='mine',onAccepted,personalTransfers,transf
        <button className="btn" type="button" disabled={busy} onClick={()=>setEdit(null)}>Cancel</button></div>
       </form>}
      </div>
-    </details>;
+    </details></Fragment>;
    })}
    {matching.length>limit&&<button type="button" className="btn" onClick={()=>setLimit(limit+24)}>Show more · {matching.length-limit} remaining</button>}
   </>}

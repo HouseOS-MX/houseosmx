@@ -17,9 +17,10 @@ export default function FrontDeskPage(){
 function DeskWithPersonalWork(){
  const query=useSearchParams(),task=query.get("handoff");
  if(!task&&query.get("handover")!=="personal")return <Desk/>;
+ if(!task)return <PersonalHandover backToDesk/>;
  return <>
   <div className="page"><Link className="btn" href="/app">Back to Front Desk</Link></div>
-  {task?<GuestOperationalTask id={task}/>:<PersonalHandover/>}
+  <GuestOperationalTask id={task}/>
  </>;
 }
 
