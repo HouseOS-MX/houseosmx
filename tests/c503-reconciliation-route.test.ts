@@ -1,0 +1,18 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({user:{id:'synthetic-owner'} as any,authorize:vi.fn(),commit:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic session'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:async()=>m.user}));
+vi.mock('@/server/c503-reconciliation',()=>({authorizeC503Correction:(u:unknown)=>m.authorize(u),reconcileC503OriginalRequirement:(...a:unknown[])=>m.commit(...a)}));
+import {POST} from '@/app/api/system/c503-reconciliation/route';
+const body={reason:'Correct the independently documented erroneous supersession.'};
+const post=(value:unknown=body,origin='https://synthetic.invalid')=>POST(new Request('https://synthetic.invalid/api/system/c503-reconciliation',{method:'POST',headers:{origin},body:JSON.stringify(value)}));
+beforeEach(()=>{m.user={id:'synthetic-owner'};m.authorize.mockReset().mockResolvedValue(undefined);m.commit.mockReset().mockResolvedValue({receiptId:'synthetic receipt'});vi.stubEnv('HOUSEOS_C503_RECONCILIATION_ENABLED','true')});
+afterEach(()=>vi.unstubAllEnvs());
+it('requires authentication',async()=>{m.user=null;expect((await post()).status).toBe(401);expect(m.commit).not.toHaveBeenCalled()});
+it('requires explicit fixed-scope authority',async()=>{m.authorize.mockRejectedValue(new Error('denied'));expect((await post()).status).toBe(403);expect(m.commit).not.toHaveBeenCalled()});
+it('rejects cross-origin correction requests',async()=>{expect((await post(body,'https://untrusted.invalid')).status).toBe(403);expect(m.commit).not.toHaveBeenCalled()});
+it('is runtime-disabled pending separate release/execution approval',async()=>{vi.stubEnv('HOUSEOS_C503_RECONCILIATION_ENABLED','');expect((await post()).status).toBe(503);expect(m.commit).not.toHaveBeenCalled()});
+it.each(['id','propertyId','status','actor','sourceRef','expectedUpdatedAt'])('rejects client-supplied %s',async key=>{expect((await post({...body,[key]:'untrusted'})).status).toBe(400);expect(m.commit).not.toHaveBeenCalled()});
+it('rejects missing correction reasons',async()=>{expect((await post({reason:''})).status).toBe(400);expect(m.commit).not.toHaveBeenCalled()});
+it('returns the committed receipt with no-store',async()=>{const r=await post();expect(r.status).toBe(200);expect(r.headers.get('cache-control')).toBe('no-store');expect(await r.json()).toEqual({ok:true,receiptId:'synthetic receipt'})});
+it('never turns a failed or unconfirmed commit into success',async()=>{m.commit.mockRejectedValue(new Error('synthetic audit failure'));const r=await post();expect(r.status).toBe(409);expect(await r.json()).toMatchObject({ok:false,error:expect.stringContaining('not confirmed')})});
